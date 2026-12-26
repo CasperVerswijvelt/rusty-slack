@@ -351,10 +351,10 @@ fn name_part(s: &State, ui: &EmojiAddUi, t: &Theme) -> El {
     let problem = refused.or_else(|| typed.filter(|_| !ui.sent));
     let colon = || {
         text(":")
-            .font(TextStyle::new(MODAL_BODY_FONT + z(1.0), 400.0))
+            .font(TextStyle::new(MODAL_FIELD_FONT, 400.0))
             .color(t.text_tertiary)
     };
-    let field = text_input(&ui.name, TextStyle::new(MODAL_BODY_FONT + z(1.0), 400.0))
+    let field = text_input(&ui.name, TextStyle::new(MODAL_FIELD_FONT, 400.0))
         .key(NAME_KEY)
         .on_mount(|_: &mut State, tx: &mut Tx| tx.focus(NAME_KEY, true))
         .grow(1.0)
@@ -409,7 +409,7 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
         .child(spacer())
         .child(modal::glyph_button(
             "emoji-add-close",
-            "Cancel",
+            "Close",
             &icons::CLOSE_16,
             t,
             |s| s.close_emoji_add(),

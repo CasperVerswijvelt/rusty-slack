@@ -72,7 +72,7 @@ pub struct ChannelRow {
     pub second_name: String,
     /// What a search writes to mean a direct message's person; empty for the rest.
     pub search_name: String,
-    /// A group DM's last message day, short ("17 Apr"); empty for the rest or without one.
+    /// A group DM's last message day, short ("Apr 17"); empty for the rest or without one.
     pub last_message: String,
     /// A direct message's person by every name besides the shown one, for matching.
     pub aliases: Vec<String>,

@@ -131,7 +131,7 @@ async fn save_failure_rolls_back() {
         .until(|v| {
             v.toast
                 .as_ref()
-                .is_some_and(|t| t.text == "Could not save the message.")
+                .is_some_and(|t| t.text == "Couldn't save the message. Try again.")
         })
         .await;
     assert_eq!(row_saved(&v, T1), Some(false));

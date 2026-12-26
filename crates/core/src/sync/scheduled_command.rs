@@ -7,7 +7,7 @@ pub enum ScheduledCommand {
     /// Schedules `text` as typed for `post_at` (unix seconds; 5 minutes to 120 days ahead, D22)
     /// in `channel` or its thread. Nothing changes until Slack accepts it: then the composer's
     /// draft goes, [`ViewState::composer_cleared`] tells the app to clear it, and a toast says
-    /// "Message scheduled for ..." with a "See all" action opening [`ViewKind::Scheduled`]. A
+    /// "Message scheduled for …" with a "See all" action opening [`ViewKind::Scheduled`]. A
     /// refusal keeps the text and shows a toast with the reason.
     Schedule {
         channel: String,

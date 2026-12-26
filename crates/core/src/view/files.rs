@@ -230,7 +230,7 @@ pub(crate) fn kind_label(filetype: Option<&str>, mimetype: Option<&str>) -> &'st
         "json" => "JSON",
         "html" => "HTML",
         "markdown" | "md" => "Markdown",
-        "text" | "txt" => "Plain Text",
+        "text" | "txt" => "Plain text",
         _ => "",
     };
     if !known.is_empty() {

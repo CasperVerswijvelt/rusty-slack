@@ -175,6 +175,7 @@ fn unnamed(rt: &Runtime<State>) -> Vec<String> {
 
 /// The buttons of dialog title lines (`modal::glyph_button`).
 const TITLE_BUTTONS: &[&str] = &[
+    "add-people-close",
     "app-dialog-back",
     "app-dialog-x",
     "bulk-close",
@@ -182,6 +183,7 @@ const TITLE_BUTTONS: &[&str] = &[
     "form-close",
     "full-profile-edit-close",
     "group-close",
+    "posting-close",
     "shortcuts-close",
     "snippet-close",
 ];

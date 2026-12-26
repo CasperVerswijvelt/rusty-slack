@@ -6,7 +6,7 @@ use super::workspace_menu::{Press, menu_row, pressable};
 use super::{State, empty, icons, modal, switcher::fade_through, theme::*};
 use rune::{
     El, Key, KeyEvent, Mods, ScrollPos, ScrollSpec, TextEdit, TextStyle, Tx, col, edit_access_opt,
-    icon, row, spacer, text, text_input,
+    row, spacer, text, text_input,
 };
 use slack_core::shortcuts::{self, Action, Platform, Row, Section, WindowAction};
 
@@ -20,8 +20,6 @@ const W: f32 = z(560.0);
 /// The modal is as tall as the window less this, up to `MAX_H`.
 const WINDOW_GAP: f32 = 64.0;
 const MAX_H: f32 = 640.0;
-const PAD: f32 = 20.0;
-const FIELD_H: f32 = 36.0;
 const ROW_H: f32 = 32.0;
 const FONT: f32 = 14.0;
 const HEADING_FONT: f32 = 13.0;
@@ -149,17 +147,7 @@ pub(super) fn view(s: &State, t: &Theme, window_h: f32) -> Option<El> {
         }))
         .on_input_change(|_: &mut State, tx: &mut Tx| tx.scroll_to_y(LIST_KEY, 0.0))
         .on_key_preview(|s: &mut State, ev: &KeyEvent, tx: &mut Tx| s.shortcuts_key(ev, tx));
-    let find = row()
-        .w_full()
-        .h(FIELD_H)
-        .px(z(10.0))
-        .gap(z(8.0))
-        .radius(MODAL_BUTTON_RADIUS)
-        .border(z(0.8), t.composer_border)
-        .center_y()
-        .focus_visible_within_ring(z(0.8), 0.0, t.focus_ring)
-        .child(icon(&icons::SEARCH_16, 15.0).color(t.text_tertiary))
-        .child(field);
+    let find = modal::search_field(field, t);
     let sections = shortcuts::sections(
         Platform::here(),
         s.settings.enter,
@@ -197,9 +185,9 @@ pub(super) fn view(s: &State, t: &Theme, window_h: f32) -> Option<El> {
         .child(
             col()
                 .w_full()
-                .px(PAD)
-                .pt(PAD * 0.8)
-                .pb(PAD * 0.6)
+                .px(MODAL_PAD_X)
+                .pt(MODAL_TITLE_TOP)
+                .pb(12.0)
                 .gap(z(14.0))
                 .child(title)
                 .child(find),
@@ -217,7 +205,7 @@ pub(super) fn view(s: &State, t: &Theme, window_h: f32) -> Option<El> {
 }
 
 fn rows(sections: &[Section], t: &Theme) -> El {
-    let mut all = col().key(ROWS_KEY).w_full().px(PAD).pb(PAD * 0.6);
+    let mut all = col().key(ROWS_KEY).w_full().px(MODAL_PAD_X).pb(12.0);
     for section in sections {
         let mut head = col().w_full().pt(z(16.0)).pb(z(4.0)).gap(z(2.0)).child(
             text(section.title)

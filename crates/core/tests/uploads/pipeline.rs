@@ -22,7 +22,7 @@ async fn attach_starts_upload_and_reports_progress() {
     let row = &s.files[0];
     assert_eq!(row.name, "notes.txt");
     assert_eq!(row.size_label, "1000 B");
-    assert_eq!(row.kind_label, "Plain Text");
+    assert_eq!(row.kind_label, "Plain text");
     assert_eq!(row.preview, None, "not an image");
     assert!(s.can_send_files, "Send may be pressed while uploading");
     assert_eq!(*slots.lock().unwrap(), [("notes.txt".to_string(), 1000)]);

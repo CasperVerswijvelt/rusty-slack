@@ -99,7 +99,7 @@ impl When {
 
     /// "Feb 18, 2014".
     fn short(&self) -> String {
-        self.with_year(self.at.format("%b %-d").to_string())
+        self.with_year(crate::day_chip::short_date(self.at.date_naive()))
     }
 
     /// The year is left out within six months of now.

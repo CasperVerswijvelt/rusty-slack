@@ -11,7 +11,7 @@ pub enum ChannelAdminCommand {
     MakePrivate { channel: String },
     /// Shown at once.
     SetPosting { channel: String, posting: Posting },
-    /// "Close Channel" of the archived bar: back to the conversation opened last that is still
+    /// "Close channel" of the archived bar: back to the conversation opened last that is still
     /// in the sidebar, else Home.
     Close { channel: String },
 }

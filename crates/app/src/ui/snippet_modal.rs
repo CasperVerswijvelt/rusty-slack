@@ -372,7 +372,7 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
         })
         .opacity_motion(Motion::fade(Motion::SHORT, std::time::Duration::ZERO))
     };
-    let title = text_input(&d.title, TextStyle::new(MODAL_BODY_FONT + z(1.0), 400.0))
+    let title = text_input(&d.title, TextStyle::new(MODAL_FIELD_FONT, 400.0))
         .key(TITLE_KEY)
         .grow(1.0)
         .min_w(0.0)
@@ -506,7 +506,7 @@ fn type_box(kind: &SnippetType, locked: bool, t: &Theme) -> El {
         .label(slack_core::menu_value_label(kind.label, "Type"))
         .child(
             text(kind.label)
-                .font(TextStyle::new(MODAL_BODY_FONT + z(1.0), 400.0))
+                .font(TextStyle::new(MODAL_FIELD_FONT, 400.0))
                 .color(t.text_body),
         )
         .child(spacer())

@@ -273,7 +273,7 @@ async fn a_failed_move_does_not_undo_a_newer_one() {
         .until(|v| {
             v.toast
                 .as_ref()
-                .is_some_and(|t| t.text == "Could not complete the item.")
+                .is_some_and(|t| t.text == "Couldn't complete the item. Try again.")
         })
         .await;
     assert!(later_ts(&v).is_empty());

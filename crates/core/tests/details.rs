@@ -195,7 +195,7 @@ async fn integrations_error_shows_line() {
         .await;
     assert_eq!(
         details(&v).integrations,
-        Loadable::Failed("Couldn't load the apps. Try again.".into())
+        Loadable::Failed("Couldn't load the apps.".into())
     );
     // Opening the tab again asks again.
     r.s.set_apps(Ok(vec![app("B1", "Deploy Bot", "Ship releases")]));

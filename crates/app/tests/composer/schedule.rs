@@ -41,7 +41,7 @@ fn open_custom(rt: &mut Runtime<State>) {
     assert!(has_key(rt, "schedule-modal"));
 }
 
-/// "Other date..." ends the long date menu, which scrolls when the window has no room for it:
+/// "Other date…" ends the long date menu, which scrolls when the window has no room for it:
 /// Up from nothing wraps to it, and the menu scrolls it into view.
 fn pick_other_date(rt: &mut Runtime<State>) {
     press(rt, Key::Up, Mods::NONE);
@@ -102,7 +102,7 @@ fn send_chevron_inside_send_tile() {
 fn date_field_selects_a_day_or_types() {
     let mut rt = with_text("see you then");
     open_custom(&mut rt);
-    // A select, not a text box, until "Other date...".
+    // A select, not a text box, until "Other date…".
     assert!(!has_key(&rt, "schedule-date"));
     rt.click("schedule-date-select");
     settle(&mut rt);

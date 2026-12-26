@@ -8,3 +8,4 @@ mod support;
 mod temp_dirs;
 mod time_limits;
 mod ui_boundary;
+mod wording;

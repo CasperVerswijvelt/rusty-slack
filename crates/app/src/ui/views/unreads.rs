@@ -4,8 +4,8 @@
 
 use super::{State, conversation_name, count_pill, empty_state, loading_row, small_button};
 use crate::ui::{
-    channel_browser::chooser, clickable::clickable, compact_row, fit, messages, motion::Motion,
-    switcher, theme::*,
+    channel_browser::chooser, clickable::clickable, compact_row, empty, fit, messages,
+    motion::Motion, switcher, theme::*,
 };
 use rune::{Color, El, GrowthSpec, Spring, TextStyle, Tx, col, el, row, text};
 use rune_kit::Placement;
@@ -302,23 +302,16 @@ fn line(s: &State, groups: &[UnreadGroup], e: Entry, t: &Theme) -> El {
 
 /// A failed group in one line, with the button that opens the view again.
 fn error_row(channel: &str, msg: &str, t: &Theme) -> El {
-    let _ = channel;
-    row()
-        .w_full()
-        .h(VIEW_MORE_H)
-        .px(GUTTER)
-        .gap(SEARCH_HEADER_GAP)
-        .center_y()
-        .child(
-            text(msg.to_string())
-                .font(TextStyle::new(SECONDARY_FONT, 400.0))
-                .color(t.text_tertiary),
-        )
-        .child(super::retry_button(
-            &format!("unread-retry-{channel}"),
-            t,
-            |s| s.open_view(ViewKind::Unreads),
-        ))
+    empty::failed(
+        &format!("unread-failed-{channel}"),
+        &format!("unread-retry-{channel}"),
+        msg,
+        false,
+        Some(|s: &mut State| s.open_view(ViewKind::Unreads)),
+        t,
+    )
+    .min_h(VIEW_MORE_H)
+    .px(GUTTER)
 }
 
 /// Chevron, the conversation's glyph and name, its mention count; then Mark as read. A click

@@ -203,7 +203,10 @@ async fn a_refused_partial_read_says_so() {
     seen(&r, Some("C1"));
     arrives(&r, msg(T4, "U1"));
     let v = r.until(|v| v.toast.is_some()).await;
-    assert_eq!(v.toast.as_ref().unwrap().text, "Could not mark as read.");
+    assert_eq!(
+        v.toast.as_ref().unwrap().text,
+        "Couldn't mark as read. Try again."
+    );
 }
 
 #[tokio::test(start_paused = true)]

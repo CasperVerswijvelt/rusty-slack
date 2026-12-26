@@ -46,7 +46,7 @@ pub struct JumpItem {
     pub search_name: String,
     /// A group's people, you included; 0 for the rest.
     pub members: u32,
-    /// A group's last message day, short ("17 Apr"); empty for the rest or without one.
+    /// A group's last message day, short ("Apr 17"); empty for the rest or without one.
     pub last_message: String,
     /// A person's names besides `label`: they match too, after `label` matches.
     pub aliases: Vec<String>,

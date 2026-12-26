@@ -63,6 +63,8 @@ impl Model {
         let selected = self.selected.as_deref();
         let closed = self.closed.ids();
         let mut sections = sidebar(&self.convs, &self.layout, selected, &closed, &names);
+        let instant = chrono::DateTime::from_timestamp(now, 0).unwrap_or_default();
+        let today = crate::day_chip::day_in(instant, tz);
         let peers: HashMap<&str, &str> = self
             .convs
             .iter()
@@ -78,7 +80,7 @@ impl Model {
         for s in &mut sections {
             for r in &mut s.rows {
                 r.last_message = latest.get(r.id.as_str()).map_or_else(String::new, |ts| {
-                    crate::view_sidebar::short_day(Some(ts), tz)
+                    crate::view_sidebar::short_day(Some(ts), tz, today)
                 });
                 // A failed message is in the Drafts list too.
                 r.has_draft = self.drafts.contains_key(&composer_key(&r.id, None))

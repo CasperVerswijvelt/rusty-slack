@@ -30,8 +30,8 @@ Defaults taken while you were away, for you to judge: the choice, `alt:` the alt
 - A dragged item dims to 40% in place; the drop line is white on the rail, blue in the sidebar · alt: hide it; blue on both.
 - Preferences > Navigation rows move at once · alt: glide them.
 - Hidden rail tabs are listed on top of More, and Activity's badge moves to More · alt: no badge while hidden.
-- "New section..." from bulk manage closes that dialog first · alt: name it inside.
-- A row menu has Mark as read, Star, Move to, Mute, Notifications, Copy, Leave or Close; a header menu has Rename, Delete, New section, Filter, Sort, Collapse all · alt: Slack's full menus.
+- "Create section" from bulk manage closes that dialog first · alt: name it inside.
+- A row menu has Mark as read, Star, Move to, Mute, Notifications, Copy, Leave or Close; a header menu has Rename, Delete, Create section, Filter, Sort, Collapse all · alt: Slack's full menus.
 - Section collapse animates its height; views swap at once · alt: no animation.
 - A draft pencil marks channel rows only, not threads; a mention badge wins · alt: thread drafts too.
 - "Add channels" is the last row of Channels and hides when it collapses · alt: always visible.
@@ -86,6 +86,7 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - The animation switch is in Messages, under Pictures · alt: Accessibility, as Slack.
 - One-click reactions start as your most used · alt: three of your own, or none.
 - Skin tone is your account's until picked here; it applies to picker, `:` and one-click inserts · alt: per emoji.
+- In a narrow pane the hover toolbar drops below the stuck day chip · alt: over the chip.
 
 ## Threads
 
@@ -181,7 +182,7 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - "This week" ends Friday night, or Sunday on a weekend · alt: Slack's unknown rule.
 - Custom date accepts ISO, day-first and words; a passed date without a year is next year; a time in a clock gap is refused · alt: month first.
 - Dialogs default to tomorrow 9:00 (reminder: an hour ahead), show the time zone, check live; Cancel keeps the text.
-- Times are a list of quarter hours (no typing, no scroll to current); dates list 14 days plus "Other date..."; rows are one label · alt: a calendar, typed times · cost: a popover or a time parser.
+- Times are a list of quarter hours (no typing, no scroll to current); dates list 14 days plus "Other date…"; rows are one label · alt: a calendar, typed times · cost: a popover or a time parser.
 - The list is soonest first with "Today at", "Tomorrow at", weekday or "Dec 24th at" (no year) · alt: newest first.
 - Scheduling clears the text only if unchanged and deletes the saved draft.
 - Send now posts directly and hands the text back on failure · alt: the normal failed row.
@@ -280,7 +281,7 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - The forward lock icon is 0.8 of the tile · alt: bolder #.
 - Pins and bookmarks load once per channel per run, DMs too, failing quietly · alt: channels only.
 - File pins are ignored; a pin whose message is not loaded cannot be toggled; Later and Activity show plain "Pinned".
-- Pins popover: closes on Esc, outside press, jump or switch, reloads on open, fixed row heights, no retry button.
+- Pins popover: closes on Esc, outside press, jump or switch, reloads on open, fixed row heights.
 - Popover rows show the first paragraph only; the two header rules stay separate drawings.
 - Add bookmark closes on success; a link must start with http:// or https:// · alt: add https://.
 - Folders show as chips without links, linkless chips stay disabled · alt: a folder menu.
@@ -295,7 +296,7 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - No "Recommended" sort, opens A to Z, archived only under Archived · alt: none known.
 - A browser row shows topic, else purpose · alt: purpose first.
 - A press on a browser or search row of a channel you are not in opens a preview; only Join joins · alt: the press joins.
-- A public channel missing from your list shows the Join bar until Slack says you are in it · alt: the message box until Slack says you are not. A jump to one whose name is not known yet shows an empty card until Slack names it, and the box if Slack cannot say.
+- A public channel missing from your list shows the Join bar until Slack says you are in it · alt: the message box until Slack says you are not. A jump to one whose name is not known yet shows an empty card until Slack names it, and the box if Slack cannot say · alt for that card: loading text.
 - The browser stays open until the channel a row opens shows, and closing it drops the lookup · alt: close at once, with no box focused meanwhile.
 - Back and Forward look a preview up again, so offline they toast and stay; a channel only reached by a jump from search is still skipped once left · alt: keep its record.
 - A search message hit in a channel you are not in shows the message box until Slack says you are not a member · alt: ask before the jump · cost: a failed or overtaken `conversations.info` then loses the jump.
@@ -405,7 +406,7 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - The first Up or Down there starts at the first cell on screen · alt: the first cell of the grid.
 - Focus rings: blue on the pane and popups, white or dark on the rail, sidebar and selected rows, inside the row in the sidebar, 2 pt off filled buttons · alt: the system ring · cost: it is under 3:1 on several of these.
 - Colours changed to read: muted rows (per theme), the star, the composer border, light inline code, danger text, mention text and the dark selected row · alt: Slack's values · cost: the contrast table test fails.
-- A message being sent is drawn at 0.93 opacity, not 0.5, and gets a "Sending..." mark after 1 s; a screen reader is told "sending" at once · alt: Slack's 0.5; the mark at once.
+- A message being sent is drawn at 0.93 opacity, not 0.5, and gets a "Sending…" mark after 1 s; a screen reader is told "sending" at once · alt: Slack's 0.5; the mark at once.
 - Tinted rows: saved and pinned rows have a weaker hover (darker in dark), the dark jump tint is amber, and a hovered row under the tint gets darker in dark and paler in light · alt: Slack's shades · cost: the contrast table test fails.
 - A picked row of a multi-select list is read with ", chosen" after its name · alt: the selected state, which here means the row Enter takes.
 - A list's count is not said while its search is still out · alt: say the old rows' count too.
@@ -492,6 +493,7 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - Optional fields can be cleared (x or "Clear"), which the approved pictures lack.
 - Dialog links open in the browser and mentions are plain.
 - Footer spacing is 9 pt less than the approved picture.
+- Its fields stay 42.5 tall with 16.25 text, as approved; other dialogs have 44 and 15 · alt: the same there.
 
 ## Not yet checked on a real account or machine
 
@@ -602,7 +604,7 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - A file whose uploader is unknown offers no delete, such as in a message cached before this until it loads again · alt: guess from the message's author · cost: a Delete that Slack refuses.
 - A lost connection counts as a refusal: the file comes back with a toast · alt: delete once connected · cost: a kept queue.
 - The Sent tab still names a deleted file until it opens again · alt: strip it there too · cost: a second list to filter.
-- A file of yours in the search results, which had no row menu, gets a More button and a right-click with "Delete file..." alone · alt: the whole row menu of the Files view · cost: more wiring for search rows.
+- A file of yours in the search results, which had no row menu, gets a More button and a right-click with "Delete file" alone · alt: the whole row menu of the Files view · cost: more wiring for search rows.
 - With no download folder a search row beside the deleted one takes no press, so the focus is not moved to it · alt: make every search row focusable · cost: a focus stop that does nothing.
 - With no row beside a deleted file, or none mounted, the focus goes to the Files view's filter field, the search's Files tab or the channel's "Files and links" tab · alt: the search field itself · cost: focusing it opens its suggestions.
 - On a failed picture tile Retry sits half way down, so the pencil and ALT keep their places · alt: move the pencil · cost: it jumps when an upload fails.
@@ -677,3 +679,8 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - One person who joined then left reads "ada joined and left" (or "left and joined"); in a longer run they count under the last thing they did. A mixed run does not name the channel.
 - The full sentence names up to 20 people per part, then "N others".
 - Only the channel's list collapses; the Unreads view shows each line.
+
+## Wording
+
+- The Mac app menu says "Settings…", the rest "Preferences" · alt: one name.
+- Dialog titles stay "Create a channel" and "Create a section" while the menu items say "Create channel" and "Create section" · alt: one name.

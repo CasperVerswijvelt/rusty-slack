@@ -92,7 +92,7 @@ fn save_sessions(sessions: Vec<StoredSession>) -> slack_auth::Result<Vec<String>
 pub(super) fn screen(s: &State, t: &Theme) -> El {
     let running = s.signin == Signin::Running;
     let (id, label) = if running {
-        ("label-waiting", "Waiting for the sign-in window...")
+        ("label-waiting", "Waiting for the sign-in window…")
     } else if s.signin == Signin::Idle {
         ("label-idle", "Sign in to Slack")
     } else {
@@ -205,7 +205,7 @@ mod tests {
         };
         Sample {
             old: rel("Sign in to Slack"),
-            new: rel("Waiting for the sign-in window..."),
+            new: rel("Waiting for the sign-in window…"),
             width: b.rect[2],
             target: b.target[2],
         }

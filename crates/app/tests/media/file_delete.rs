@@ -1,4 +1,4 @@
-//! "Delete file..." for your own file: where it is offered, the confirm, and where the focus and
+//! "Delete file" for your own file: where it is offered, the confirm, and where the focus and
 //! the large view go. Headless, on demo data.
 
 use std::sync::Arc;
@@ -117,13 +117,13 @@ fn the_message_menu_offers_only_your_own_files_by_name_when_there_are_several() 
     let mut rt = design();
     let ts = shown(&mut rt, LAST);
     message_menu(&mut rt, &ts);
-    assert!(has_key(&rt, &item(LAST)) && has_text(&rt, "Delete file..."));
+    assert!(has_key(&rt, &item(LAST)) && has_text(&rt, "Delete file"));
     key(&mut rt, Key::Escape);
     let two = shown(&mut rt, KEPT);
     message_menu(&mut rt, &two);
     for (file, label) in [
-        (PICTURE, "Delete portrait-270.png..."),
-        (KEPT, "Delete icons-270.zip..."),
+        (PICTURE, "Delete portrait-270.png"),
+        (KEPT, "Delete icons-270.zip"),
     ] {
         assert!(has_key(&rt, &item(file)) && has_text(&rt, label), "{label}");
     }

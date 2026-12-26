@@ -2,6 +2,7 @@
 //! it, and a change edits only that modifier's tokens (`edit.rs`). What the pickers list is in
 //! `options.rs`.
 
+use crate::day_chip::short_date_from;
 use crate::display::NameForm;
 use crate::model::{Model, Users};
 use crate::search::{DateRange, Filter, parse_at};
@@ -381,15 +382,6 @@ fn is_date(f: &Filter) -> bool {
     )
 }
 
-/// "17 Dec", with the year when it is not `today`'s.
-pub(crate) fn day(d: NaiveDate, today: NaiveDate) -> String {
-    if d.year() == today.year() {
-        d.format("%-d %b").to_string()
-    } else {
-        d.format("%-d %b %Y").to_string()
-    }
-}
-
 /// A preset's name only when the date is exactly its own as of `today`; `after:` with
 /// `before:` is the range between them, both ends inside.
 fn date_label(dates: &[&Filter], today: NaiveDate) -> Option<String> {
@@ -400,14 +392,18 @@ fn date_label(dates: &[&Filter], today: NaiveDate) -> Option<String> {
         if first > last {
             return Some(format!(
                 "After {}, before {}",
-                day(*a, today),
-                day(*b, today)
+                short_date_from(*a, today),
+                short_date_from(*b, today)
             ));
         }
         return Some(if first == last {
-            day(first, today)
+            short_date_from(first, today)
         } else {
-            format!("{} to {}", day(first, today), day(last, today))
+            format!(
+                "{} to {}",
+                short_date_from(first, today),
+                short_date_from(last, today)
+            )
         });
     }
     let one = |f: &&Filter| {
@@ -418,9 +414,9 @@ fn date_label(dates: &[&Filter], today: NaiveDate) -> Option<String> {
             return label.to_string();
         }
         match f {
-            Filter::On(d) => format!("On {}", day(*d, today)),
-            Filter::Before(d) => format!("Before {}", day(*d, today)),
-            Filter::After(d) => format!("After {}", day(*d, today)),
+            Filter::On(d) => format!("On {}", short_date_from(*d, today)),
+            Filter::Before(d) => format!("Before {}", short_date_from(*d, today)),
+            Filter::After(d) => format!("After {}", short_date_from(*d, today)),
             Filter::During(r) => during_label(r, today),
             _ => String::new(),
         }
@@ -437,6 +433,10 @@ pub(crate) fn during_label(r: &DateRange, today: NaiveDate) -> String {
         r.start.year().to_string()
     } else {
         let last = r.end.pred_opt().unwrap_or(r.end);
-        format!("{} to {}", day(r.start, today), day(last, today))
+        format!(
+            "{} to {}",
+            short_date_from(r.start, today),
+            short_date_from(last, today)
+        )
     }
 }

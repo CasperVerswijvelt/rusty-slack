@@ -53,7 +53,7 @@ fn f_opens_forward_for_focused_message() {
     assert!(!has_key(&rt, "forward-modal"));
     open_forward(&mut rt);
     assert!(has_key(&rt, "forward-modal"));
-    assert!(has_text(&rt, "Forward this message"));
+    assert!(has_text(&rt, "Forward message"));
     assert_eq!(
         count(&rt, |c| matches!(c, Command::Share(ShareCommand::Open))),
         1

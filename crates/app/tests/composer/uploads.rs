@@ -163,7 +163,7 @@ fn a_file_dialog_that_fails_says_so() {
     rt.frame(1.0 / 60.0);
     wait(&mut rt, "the toast", |s| {
         let toast = s.view_state().toast.as_ref();
-        toast.is_some_and(|t| t.text == "Couldn't open the file dialog.")
+        toast.is_some_and(|t| t.text == "Couldn't open the file dialog. Try again.")
     });
 }
 

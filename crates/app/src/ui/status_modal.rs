@@ -31,7 +31,6 @@ const CLEAR_AFTER_KEY: &str = "status-clear-after";
 
 /// Pixels at 100% (slack-ui.md "Set-status modal").
 const MODAL_WIDTH: f32 = 520.0;
-const FIELD_H: f32 = 44.0;
 const FIELD_RADIUS: f32 = 8.0;
 const FIELD_INSET: f32 = 8.0;
 const EMOJI_BUTTON: f32 = 28.0;
@@ -308,23 +307,14 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
                 .color(t.text_strong),
         )
         .child(spacer())
-        .child(
-            clickable(
-                row()
-                    .key("status-close")
-                    .role("button")
-                    .label("Cancel")
-                    .help("Cancel")
-                    .size(THREAD_CLOSE_BUTTON, THREAD_CLOSE_BUTTON)
-                    .radius(TOOLBAR_BUTTON_RADIUS)
-                    .center()
-                    .child(icon(&icons::CLOSE_16, THREAD_CLOSE_GLYPH).color(t.toolbar_glyph)),
-                t.hover_pane,
-                Some(|s: &mut State| s.close_status_modal()),
-            )
-            // The field keeps the focus a modal gives its first control.
-            .keyboard_focus_only(),
-        );
+        // The field keeps the focus a modal gives its first control.
+        .child(modal::glyph_button(
+            "status-close",
+            "Close",
+            &icons::CLOSE_16,
+            t,
+            |s| s.close_status_modal(),
+        ));
     let face = match &m.emoji {
         Some(e) => emoji_box(s, e, PRESET_EMOJI, "status-field", t),
         None => icon(&icons::EMOJI_20, PRESET_EMOJI).color(t.toolbar_glyph),
@@ -344,8 +334,9 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
             s.open_picker(emoji_picker::Target::Status, EMOJI_BUTTON_KEY.into(), tx)
         }),
     );
-    let field = text_input(&m.field, TextStyle::new(TEXT_SIZE, 400.0))
+    let field = text_input(&m.field, TextStyle::new(MODAL_FIELD_FONT, 400.0))
         .key(INPUT_KEY)
+        .single_line()
         .on_mount(|_: &mut State, tx: &mut Tx| tx.focus(INPUT_KEY, true))
         .grow(1.0)
         .color(t.text_body)
@@ -366,7 +357,7 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
         .on_submit(|s: &mut State, _: &mut Tx| s.save_status());
     let input = row()
         .w_full()
-        .h(FIELD_H)
+        .h(MODAL_FIELD_H)
         .px(FIELD_INSET)
         .gap(FIELD_INSET)
         .radius(FIELD_RADIUS)

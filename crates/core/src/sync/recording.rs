@@ -39,14 +39,14 @@ use tokio::sync::mpsc::UnboundedReceiver;
 pub(super) const SIGNED_OUT: &str = "You are not signed in to this workspace.";
 pub(super) const NO_CONVERSATION: &str = "This conversation is not available.";
 const BUSY: &str = "Another message is still being sent here. Try again in a moment.";
-const UNREADABLE: &str = "The recording's file could not be read.";
+const UNREADABLE: &str = "Couldn't read the recording's file.";
 const EMPTY: &str = "The recording is empty.";
 const TOO_BIG: &str = "The recording is over 1 GB.";
 const UNCONFIRMED: &str = "Slack did not confirm it. Try again to check.";
 const CHECK: &str = "Slack did not confirm it. Check the conversation before you try again.";
 const THREAD_ONLY: &str = "It was sent to the thread, but not to the channel.";
 pub(super) const OTHER_FAILED: &str =
-    "Another file here could not be uploaded. Try that one again or remove it.";
+    "Couldn't upload another file here. Try that one again or remove it.";
 pub(super) const DROPPED: &str = "The message was discarded.";
 
 /// The looks for a message whose answer was lost, and for one Slack took without naming it.

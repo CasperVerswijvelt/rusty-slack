@@ -451,7 +451,7 @@ async fn send_now_posts_before_deleting() {
     let v = r.until(|v| v.toast.is_some()).await;
     assert_eq!(
         v.toast.as_ref().unwrap().text,
-        "Could not send the message now."
+        "Couldn't send the message now. Try again."
     );
     assert!(writes(&r).is_empty());
     assert_eq!(r.s.posts.lock().unwrap().len(), 1);

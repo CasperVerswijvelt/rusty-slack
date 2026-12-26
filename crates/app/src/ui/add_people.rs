@@ -4,7 +4,7 @@
 //! out over `Motion::SHORT`, like every modal.
 
 use super::pick_list::{self, CHIP_AVATAR, ROW_AVATAR, ROW_H, TEXT_SIZE};
-use super::{State, avatar, list_counts, modal, switcher::appear_now, theme::*};
+use super::{State, avatar, icons, list_counts, modal, switcher::appear_now, theme::*};
 use rune::{
     El, Key, KeyEvent, Mods, TextEdit, TextStyle, Tx, col, edit_access_opt, el, row, spacer, text,
     text_input,
@@ -18,7 +18,6 @@ const ADD_KEY: &str = "add-people-add";
 
 /// Pixels at 100%, as the forward modal.
 const MODAL_WIDTH: f32 = 520.0;
-const FIELD_MIN_H: f32 = 44.0;
 const FIELD_RADIUS: f32 = 8.0;
 const FIELD_INSET: f32 = 12.0;
 /// The height of a full dropdown, kept free under the field.
@@ -191,8 +190,15 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
                 .font(TextStyle::new(MODAL_TITLE_FONT, 900.0))
                 .color(t.text_strong),
         )
-        .child(spacer());
-    let input = text_input(&a.query, TextStyle::new(TEXT_SIZE, 400.0))
+        .child(spacer())
+        .child(modal::glyph_button(
+            "add-people-close",
+            "Close",
+            &icons::CLOSE_16,
+            t,
+            State::close_add_people,
+        ));
+    let input = text_input(&a.query, TextStyle::new(MODAL_FIELD_FONT, 400.0))
         .key(FIELD_KEY)
         .min_w(140.0)
         .grow(1.0)
@@ -244,7 +250,7 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
     let field_box = row()
         .key("add-people-box")
         .w_full()
-        .min_h(FIELD_MIN_H)
+        .min_h(MODAL_FIELD_H)
         .px(FIELD_INSET)
         .py(8.0)
         .gap(6.0)
@@ -261,7 +267,7 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
         .child(field_box)
         .children(dropdown(s, t).map(|d| {
             d.raise()
-                .pin(Some(0.0), Some(FIELD_MIN_H + 4.0), Some(0.0), None)
+                .pin(Some(0.0), Some(MODAL_FIELD_H + 4.0), Some(0.0), None)
         }));
     let add = (!a.chips.is_empty()).then_some(|s: &mut State, _: &mut Tx| s.add_people_submit());
     let footer = row()

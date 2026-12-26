@@ -60,7 +60,7 @@ impl State {
     /// Says that a file dialog could not be shown (no portal, for one).
     pub(super) fn file_dialog_failed(&mut self) {
         self.command(Command::ShowToast {
-            text: "Couldn't open the file dialog.".to_string(),
+            text: "Couldn't open the file dialog. Try again.".to_string(),
         });
     }
 
@@ -168,7 +168,7 @@ impl State {
             .is_some_and(|dir| self.settings.save(dir).is_err());
         if failed {
             self.command(Command::ShowToast {
-                text: "Couldn't save your settings.".to_string(),
+                text: "Couldn't save your settings. Try again.".to_string(),
             });
         }
         !failed

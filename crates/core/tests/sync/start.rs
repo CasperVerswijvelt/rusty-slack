@@ -113,7 +113,7 @@ fn network_error_with_cache_sets_offline() {
     );
     let v = wait_for(&core, &rx, |v| v.status != Status::Loading);
     assert!(
-        matches!(&v.status, Status::Error(m) if m == "Cannot reach Slack."),
+        matches!(&v.status, Status::Error(m) if m == "Can't reach Slack."),
         "{v:?}"
     );
 }
@@ -371,7 +371,7 @@ fn refresh_after_error_recovers_to_ready() {
     let auth = f.auth.clone();
     let (core, rx) = start(Store::open_in_memory().unwrap(), f);
     let v = wait_for(&core, &rx, |v| v.status != Status::Loading);
-    assert_eq!(v.status, Status::Error("Cannot reach Slack.".into()));
+    assert_eq!(v.status, Status::Error("Can't reach Slack.".into()));
 
     *auth.lock().unwrap() = AuthResult::Ok;
     core.send(Command::Refresh);

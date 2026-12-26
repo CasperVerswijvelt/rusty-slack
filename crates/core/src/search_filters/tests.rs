@@ -89,20 +89,20 @@ fn chips_show_typed_modifiers() {
         ("-in:#general", In, Some("Not #general")),
         ("on:today", Date, Some("Today")),
         ("on:2026-12-23", Date, Some("Yesterday")),
-        ("on:2026-12-01", Date, Some("On 1 Dec")),
-        ("before:2025-03-04", Date, Some("Before 4 Mar 2025")),
+        ("on:2026-12-01", Date, Some("On Dec 1")),
+        ("before:2025-03-04", Date, Some("Before Mar 4, 2025")),
         ("after:2026-12-17", Date, Some("Last 7 days")),
-        ("after:2026-12-16", Date, Some("After 16 Dec")),
+        ("after:2026-12-16", Date, Some("After Dec 16")),
         (
             "after:2026-12-16 before:2026-12-21",
             Date,
-            Some("17 Dec to 20 Dec"),
+            Some("Dec 17 to Dec 20"),
         ),
-        ("before:2026-12-19 after:2026-12-17", Date, Some("18 Dec")),
+        ("before:2026-12-19 after:2026-12-17", Date, Some("Dec 18")),
         (
             "after:2026-12-17 before:2026-12-18",
             Date,
-            Some("After 17 Dec, before 18 Dec"),
+            Some("After Dec 17, before Dec 18"),
         ),
         ("during:2025", Date, Some("2025")),
         ("during:march", Date, Some("March 2026")),
@@ -187,17 +187,17 @@ fn date_choices_round_trip() {
         (
             DateChoice::On(d(2026, 12, 31)),
             "x on:2026-12-31",
-            "On 31 Dec 2026",
+            "On Dec 31, 2026",
         ),
         (
             DateChoice::Before(d(2027, 1, 2)),
             "x before:2027-01-02",
-            "Before 2 Jan",
+            "Before Jan 2",
         ),
         (
             DateChoice::After(d(2026, 12, 1)),
             "x after:2026-12-01",
-            "After 1 Dec 2026",
+            "After Dec 1, 2026",
         ),
     ] {
         let set = set_filter("x during:march", FilterEdit::Date(choice), now);
@@ -291,8 +291,8 @@ fn a_chip_change_keeps_with_and_is() {
 fn chips_read_the_new_values() {
     use FilterKind::{Date, Has};
     for (query, want) in [
-        ("during:\"this week\"", "21 Dec to 27 Dec"),
-        ("during:\"last week\"", "14 Dec to 20 Dec"),
+        ("during:\"this week\"", "Dec 21 to Dec 27"),
+        ("during:\"last week\"", "Dec 14 to Dec 20"),
         ("during:\"last month\"", "November 2026"),
         ("during:\"this year\"", "2026"),
         ("on:today", "Today"),

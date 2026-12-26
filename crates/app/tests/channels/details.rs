@@ -521,3 +521,48 @@ fn copy_member_names_takes_the_whole_list() {
         })
     );
 }
+
+/// Opens `dialog` from the focused `opener` by keyboard and closes it with its X.
+fn closes_by_its_x(rt: &mut Runtime<State>, opener: &str, x: &str, dialog: &str) {
+    rt.update(|_, tx| tx.focus(opener.to_string(), true));
+    settle(rt);
+    press(rt, Key::Text(" ".into()), Mods::NONE);
+    settle(rt);
+    assert!(has_key(rt, dialog), "{opener} opens {dialog}");
+    rt.update(|_, tx| tx.focus(x.to_string(), true));
+    settle(rt);
+    press(rt, Key::Text(" ".into()), Mods::NONE);
+    settle(rt);
+    assert!(!has_key(rt, dialog), "{x} closes {dialog}");
+    assert_eq!(focused_key(rt).as_deref(), Some(opener));
+}
+
+#[test]
+fn the_x_of_add_people_closes_it_and_gives_the_focus_back() {
+    let mut rt = ready();
+    open(&mut rt);
+    tab(&mut rt, "details-tab-members", DetailsTab::Members);
+    closes_by_its_x(
+        &mut rt,
+        "details-add-people",
+        "add-people-close",
+        "add-people-modal",
+    );
+}
+
+#[test]
+fn the_x_of_posting_permissions_closes_it_and_gives_the_focus_back() {
+    let mut rt = ready();
+    open(&mut rt);
+    settings(&mut rt);
+    wait(&mut rt, "the posting permissions", |s| {
+        let details = s.view_state().details.as_ref();
+        details.is_some_and(|d| d.posting.is_some())
+    });
+    closes_by_its_x(
+        &mut rt,
+        "details-edit-posting",
+        "posting-close",
+        "details-posting",
+    );
+}

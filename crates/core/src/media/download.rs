@@ -253,7 +253,7 @@ async fn save_one<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, file: FileRecord)
     }
 }
 
-/// The one toast of a batch: "2 files saved. Could not save a.pdf". At most two names are
+/// The one toast of a batch: "2 files saved. Couldn't save a.pdf". At most two names are
 /// given. `None` when there is nothing to say.
 fn batch_words(saved: usize, failed: &[String], notice: Option<String>) -> Option<String> {
     let mut parts = Vec::new();
@@ -262,7 +262,7 @@ fn batch_words(saved: usize, failed: &[String], notice: Option<String>) -> Optio
         1 => parts.push("1 file saved".to_string()),
         n => parts.push(format!("{n} files saved")),
     }
-    parts.extend(some_names(failed).map(|names| format!("Could not save {names}")));
+    parts.extend(some_names(failed).map(|names| format!("Couldn't save {names}")));
     parts.extend(notice);
     (!parts.is_empty()).then(|| parts.join(". "))
 }
@@ -719,14 +719,14 @@ mod tests {
         assert_eq!(words(0, &[]), None);
         assert_eq!(words(1, &[]).as_deref(), Some("1 file saved"));
         assert_eq!(words(3, &[]).as_deref(), Some("3 files saved"));
-        assert_eq!(words(0, &["a"]).as_deref(), Some("Could not save a"));
+        assert_eq!(words(0, &["a"]).as_deref(), Some("Couldn't save a"));
         assert_eq!(
             words(0, &["a", "b"]).as_deref(),
-            Some("Could not save a and b")
+            Some("Couldn't save a and b")
         );
         assert_eq!(
             words(2, &["a", "b", "c", "d"]).as_deref(),
-            Some("2 files saved. Could not save a, b and 2 more")
+            Some("2 files saved. Couldn't save a, b and 2 more")
         );
         let notice = Some("Couldn't use X. Saved to Y.".to_string());
         assert_eq!(
