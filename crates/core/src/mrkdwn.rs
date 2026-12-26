@@ -12,6 +12,8 @@ pub struct TextStyle {
     pub italic: bool,
     pub strike: bool,
     pub code: bool,
+    /// Never set by mrkdwn: only a message's `rich_text` says so.
+    pub underline: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -21,6 +23,9 @@ pub enum Span {
         style: TextStyle,
     },
     CodeBlock(String),
+    /// The spans up to the next [`Span::QuoteEnd`] are a quote. Quotes do not nest.
+    QuoteStart,
+    QuoteEnd,
     Link {
         url: String,
         text: String,
@@ -68,11 +73,11 @@ pub struct EmojiRef {
 /// empty, and not opening with a code block, a quote or a list.
 pub fn starts_with_paragraph(spans: &[Span]) -> bool {
     match spans.first() {
-        None | Some(Span::CodeBlock(_)) => false,
+        None | Some(Span::CodeBlock(_) | Span::QuoteStart) => false,
         Some(Span::Text { text, .. }) => {
             let t = text.trim_start_matches(' ');
             let number = t.trim_start_matches(|c: char| c.is_ascii_digit());
-            !(t.starts_with(['>', '\n', '•', '◦', '▪'])
+            !(t.starts_with(['\n', '•', '◦', '▪'])
                 || (number.len() < t.len() && number.starts_with(". ")))
         }
         Some(_) => true,
@@ -163,6 +168,14 @@ pub trait NameLookup {
     fn clock(&self) -> crate::display::HourClock {
         Default::default()
     }
+    /// The zone dates are written in: your own.
+    fn zone(&self) -> chrono_tz::Tz {
+        chrono_tz::Tz::UTC
+    }
+    /// The time, in unix seconds, that "today" and "ago" count from.
+    fn now(&self) -> i64 {
+        crate::saved::now_secs()
+    }
     /// The signed-in user's id.
     fn me(&self) -> Option<&str> {
         None
@@ -209,8 +222,29 @@ pub fn parse_mrkdwn(text: &str, names: &impl NameLookup) -> Vec<Span> {
         &closers,
         &mut out,
     );
+    if out.quote.is_some() {
+        out.push(Span::QuoteEnd);
+    }
     out.flush(TextStyle::default());
     out.spans
+}
+
+/// The quote marker at the start of `rest`, a line: its length with the space after it, and
+/// whether it quotes all that follows (`>>>`). Slack sends `>` as `&gt;`.
+fn quote_marker(rest: &[char]) -> Option<(usize, bool)> {
+    let one = |at: usize| match rest.get(at..)? {
+        ['>', ..] => Some(at + 1),
+        ['&', 'g', 't', ';', ..] => Some(at + 4),
+        _ => None,
+    };
+    let first = one(0)?;
+    let three = one(first).and_then(one);
+    let mut len = three.unwrap_or(first);
+    len += usize::from(rest.get(len) == Some(&' '));
+    if three.is_some() {
+        len += usize::from(rest.get(len) == Some(&'\n'));
+    }
+    Some((len, three.is_some()))
 }
 
 #[derive(Default)]
@@ -218,6 +252,8 @@ struct Out {
     spans: Vec<Span>,
     buf: String,
     buf_style: TextStyle,
+    /// Inside a quote; true when it runs to the end.
+    quote: Option<bool>,
 }
 
 impl Out {
@@ -267,6 +303,35 @@ fn parse(
     while i < hi {
         let c = chars[i];
         let rest = &chars[i..hi];
+        let line_start = i == 0 || chars[i - 1] == '\n';
+        if line_start
+            && out.quote.is_none()
+            && let Some((len, all)) = quote_marker(rest)
+        {
+            // The quote is a block of its own: the line break before it is not drawn.
+            if out.buf.ends_with('\n') {
+                out.buf.pop();
+            }
+            out.push(Span::QuoteStart);
+            out.quote = Some(all);
+            i += len;
+            continue;
+        }
+        if c == '\n' && out.quote == Some(false) {
+            match quote_marker(&chars[i + 1..hi]) {
+                Some((len, all)) => {
+                    out.text("\n", style);
+                    out.quote = Some(all);
+                    i += 1 + len;
+                }
+                None => {
+                    out.push(Span::QuoteEnd);
+                    out.quote = None;
+                    i += 1;
+                }
+            }
+            continue;
+        }
         if rest.starts_with(&['`', '`', '`']) {
             if let Some(end) = closers.find(Pat::Fence, i + 3, hi) {
                 let body: String = chars[i + 3..end].iter().collect();
@@ -432,6 +497,9 @@ fn token(inner: &str, names: &impl NameLookup, style: TextStyle) -> Option<Span>
         });
     }
     if let Some(cmd) = head.strip_prefix('!') {
+        if let Some(date) = cmd.strip_prefix("date^") {
+            return Some(crate::date_token::span(date, label, names, style));
+        }
         if matches!(cmd, "here" | "channel" | "everyone") {
             return Some(Span::Broadcast {
                 name: cmd.into(),
@@ -536,6 +604,64 @@ mod tests {
         fn channel(&self, _: &str) -> Option<String> {
             None
         }
+    }
+
+    /// The spans, one short word each.
+    fn shape(raw: &str) -> Vec<String> {
+        parse_mrkdwn(raw, &NoNames)
+            .into_iter()
+            .map(|s| match s {
+                Span::QuoteStart => "[".into(),
+                Span::QuoteEnd => "]".into(),
+                Span::Text { text, style } if style.bold => format!("b:{text}"),
+                Span::Text { text, .. } => text,
+                Span::CodeBlock(code) => format!("code:{code}"),
+                Span::Link { text, .. } => format!("link:{text}"),
+                other => format!("{other:?}"),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn quoted_lines_join_in_one_quote() {
+        for (raw, want) in [
+            ("&gt; one", vec!["[", "one", "]"]),
+            ("> one", vec!["[", "one", "]"]),
+            ("&gt;one\n&gt; two", vec!["[", "one\ntwo", "]"]),
+            ("a\n&gt; b\nc", vec!["a", "[", "b", "]", "c"]),
+            ("a\n\n&gt; b\n\nc", vec!["a\n", "[", "b", "]", "\nc"]),
+            ("&gt; a\n&gt;\n&gt; b", vec!["[", "a\n\nb", "]"]),
+            ("&gt; ", vec!["[", "]"]),
+            ("a &gt; b", vec!["a > b"]),
+            ("&gt; *bold* x", vec!["[", "b:bold", " x", "]"]),
+            ("&gt; <https://e.com|site>", vec!["[", "link:site", "]"]),
+            ("&gt; • one\n&gt; • two", vec!["[", "• one\n• two", "]"]),
+        ] {
+            assert_eq!(shape(raw), want, "{raw:?}");
+        }
+    }
+
+    #[test]
+    fn three_markers_quote_the_rest() {
+        for (raw, want) in [
+            ("&gt;&gt;&gt; a\nb\n\nc", vec!["[", "a\nb\n\nc", "]"]),
+            ("x\n&gt;&gt;&gt;\na\nb", vec!["x", "[", "a\nb", "]"]),
+            ("&gt; a\n&gt;&gt;&gt; b\nc", vec!["[", "a\nb\nc", "]"]),
+            (">>> a\n&gt; b", vec!["[", "a\n> b", "]"]),
+        ] {
+            assert_eq!(shape(raw), want, "{raw:?}");
+        }
+    }
+
+    #[test]
+    fn code_keeps_its_markers() {
+        assert_eq!(shape("```a\n&gt; b```"), vec!["code:a\n> b"]);
+        assert_eq!(shape("`&gt; b`"), vec!["> b"]);
+        assert_eq!(
+            shape("&gt; ```a\nb``` c\nd"),
+            vec!["[", "code:a\nb", " c", "]", "d"]
+        );
+        assert_eq!(shape("```x```\n&gt; q"), vec!["code:x", "[", "q", "]"]);
     }
 
     #[test]

@@ -703,5 +703,5 @@ pub(crate) fn body_spans(
             return parse_plain(&fallback.join("\n"), names);
         }
     }
-    parse_mrkdwn(&m.text, names)
+    crate::underline::apply(parse_mrkdwn(&m.text, names), &m.rich_text)
 }

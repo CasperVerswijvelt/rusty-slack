@@ -663,3 +663,10 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - The quoted parent is one line cut with an ellipsis, in link colour. A parent of files only shows their names. With no parent known, or a deleted one, the line is "replied to a thread" and all of it is the link.
 - A screen reader says "replied to a thread: ..." before the reply's text. The thread pane shows no line, as before.
 - The demo: a long parent in #random, a parent older than a page further up in #design.
+
+## Message text: quotes, underline, dates
+
+- Copying a quote gives its words without "> ", as copying a code block gives no backticks.
+- Underline shows on words and links, not on mentions or emoji.
+- Dates say "yesterday", "today" and "tomorrow" in lower case. "ago" counts from when the row was built: it and the day words move on only when the rows are next rebuilt (a change, or the first update of a new day) · alt: a minute timer.
+- A rich text date in the edit box stays "[unsupported]" and is kept as sent.

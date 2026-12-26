@@ -10,6 +10,7 @@ mod decorate;
 mod details;
 mod dialogs;
 mod emoji;
+mod format;
 mod links;
 mod media;
 mod notify;
@@ -201,6 +202,7 @@ pub(crate) fn build_for(w: DemoWorkspace) -> Data {
         DemoWorkspace::Main => {
             let mut d = build();
             channels::extend(&mut d);
+            format::extend(&mut d);
             links::extend(&mut d);
             apps::extend(&mut d);
             clips::extend(&mut d);

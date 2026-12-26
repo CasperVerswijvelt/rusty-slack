@@ -270,6 +270,8 @@ fn read_text<'a>(spans: impl IntoIterator<Item = &'a Span>) -> (String, bool) {
     let mut read = Reading::default();
     for span in spans {
         let (mark, text) = match span {
+            Span::QuoteStart => (" quote: ", ""),
+            Span::QuoteEnd => (" ", ""),
             Span::Text { text, .. } | Span::CodeBlock(text) | Span::Link { text, .. } => {
                 ("", text.as_str())
             }

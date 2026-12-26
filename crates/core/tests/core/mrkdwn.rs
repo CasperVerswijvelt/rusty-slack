@@ -175,3 +175,25 @@ fn text_in_another_script_between_colons_stays_text() {
         assert_eq!(emoji(text), count, "{text}");
     }
 }
+
+#[test]
+fn three_quote_markers_quote_everything_after_them_in_the_edit_box() {
+    let plain = |text: &str| Inline::Text {
+        text: text.into(),
+        style: Style::default(),
+    };
+    let q = |x: &str| DocBlock::Quote(vec![plain(x)]);
+    for text in ["a\n&gt;&gt;&gt; b\nc", "a\n>>>\nb\nc"] {
+        let blocks = vec![DocBlock::Paragraph(vec![plain("a")]), q("b"), q("c")];
+        assert_eq!(Doc::from_mrkdwn(text).blocks, blocks, "{text:?}");
+    }
+    let code = DocBlock::Code {
+        text: "x".into(),
+        border: true,
+        language: None,
+    };
+    assert_eq!(
+        Doc::from_mrkdwn("&gt;&gt;&gt; a\n```x```\nb").blocks,
+        vec![q("a"), code, q("b")]
+    );
+}

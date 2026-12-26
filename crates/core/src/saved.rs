@@ -50,6 +50,7 @@ pub(crate) fn plain_line(spans: &[Span]) -> String {
     let mut out = String::new();
     for s in spans {
         match s {
+            Span::QuoteStart | Span::QuoteEnd => out.push(' '),
             Span::Text { text, .. } | Span::Link { text, .. } | Span::CodeBlock(text) => {
                 out.push_str(text)
             }
