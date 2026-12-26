@@ -7,13 +7,10 @@
 
 use super::edit_flow::Return;
 use super::pick_list::{self, CHIP_AVATAR, ROW_AVATAR, TEXT_SIZE};
-use super::{
-    Pane, State, attachments, clickable::clickable, icons, list_counts, modal,
-    switcher::appear_now, theme::*,
-};
+use super::{Pane, State, attachments, icons, list_counts, modal, switcher::appear_now, theme::*};
 use rune::{
-    El, Key, KeyEvent, Mods, TextEdit, TextStyle, Tx, auto_grow, col, edit_access_opt, el, icon,
-    row, spacer, text, text_input,
+    El, Key, KeyEvent, Mods, TextEdit, TextStyle, Tx, auto_grow, col, edit_access_opt, el, row,
+    spacer, text, text_input,
 };
 use slack_core::{Command, ForwardTarget, MessageRow, ShareCommand};
 
@@ -24,7 +21,6 @@ const SEND_KEY: &str = "forward-send";
 
 /// Pixels at 100% (slack-ui.md "Forward modal").
 const MODAL_WIDTH: f32 = 520.0;
-const FIELD_H: f32 = 44.0;
 const FIELD_RADIUS: f32 = 8.0;
 const FIELD_INSET: f32 = 12.0;
 const NOTE_MIN_H: f32 = 72.0;
@@ -252,20 +248,8 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
         )
         .child(spacer())
         .child(
-            clickable(
-                row()
-                    .key("forward-close")
-                    .role("button")
-                    .label("Cancel")
-                    .help("Cancel")
-                    .size(THREAD_CLOSE_BUTTON, THREAD_CLOSE_BUTTON)
-                    .radius(TOOLBAR_BUTTON_RADIUS)
-                    .center()
-                    .child(icon(&icons::CLOSE_16, THREAD_CLOSE_GLYPH).color(t.toolbar_glyph)),
-                t.hover_pane,
-                Some(|s: &mut State, tx: &mut Tx| s.close_forward(tx)),
-            )
-            .keyboard_focus_only(),
+            modal::glyph_button("forward-close", "Close", &icons::CLOSE_16, t, |_| {})
+                .on_press(|s: &mut State, tx: &mut Tx| s.close_forward(tx)),
         );
     let dest = match &f.chosen {
         Some(c) => chip(s, c, t),
@@ -274,7 +258,7 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
     let dest_box = row()
         .key("forward-box")
         .w_full()
-        .h(FIELD_H)
+        .h(MODAL_FIELD_H)
         .px(FIELD_INSET)
         .radius(FIELD_RADIUS)
         .border(z(0.8), t.composer_border)
@@ -287,7 +271,7 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
         .child(dest_box)
         .children(dropdown(s, t).map(|d| {
             d.raise()
-                .pin(Some(0.0), Some(FIELD_H + 4.0), Some(0.0), None)
+                .pin(Some(0.0), Some(MODAL_FIELD_H + 4.0), Some(0.0), None)
         }));
     let note = text_input(&f.note, TextStyle::new(TEXT_SIZE, 400.0))
         .key(NOTE_KEY)

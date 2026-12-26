@@ -15,7 +15,7 @@ use super::edit_flow::Return;
 use super::{
     State,
     clickable::clickable,
-    empty,
+    empty, filter_chips,
     form_modal::{self, Spec},
     icons, list_counts,
     menu::{Anchor, Item, Menu},
@@ -49,7 +49,6 @@ const MAX_H: f32 = 720.0;
 /// Space under the last row, so it does not touch the modal's edge.
 const LIST_PAD_B: f32 = 12.0;
 const ROW_H: f32 = 56.0;
-const PAD: f32 = 20.0;
 /// A row's tint reaches this far past its content, which lines up with the title and the field.
 const ROW_INSET: f32 = z(6.0);
 const FIELD_H: f32 = 36.0;
@@ -393,7 +392,7 @@ pub(super) fn view(s: &State, t: &Theme, window_h: f32) -> Option<El> {
                 s.browser_list_id().unwrap_or("loading"),
                 col()
                     .w_full()
-                    .px(PAD - ROW_INSET)
+                    .px(MODAL_PAD_X - ROW_INSET)
                     .pb(LIST_PAD_B)
                     .child(list),
             )
@@ -412,9 +411,9 @@ pub(super) fn view(s: &State, t: &Theme, window_h: f32) -> Option<El> {
         .child(
             col()
                 .w_full()
-                .px(PAD)
-                .pt(PAD * 0.8)
-                .pb(PAD * 0.6)
+                .px(MODAL_PAD_X)
+                .pt(MODAL_TITLE_TOP)
+                .pb(12.0)
                 .gap(z(14.0))
                 .child(title)
                 .child(tools)
@@ -427,7 +426,7 @@ pub(super) fn view(s: &State, t: &Theme, window_h: f32) -> Option<El> {
             row()
                 .key("browser-partial")
                 .w_full()
-                .px(PAD)
+                .px(MODAL_PAD_X)
                 .py(z(10.0))
                 .child(
                     text(PARTIAL_NOTE)
@@ -654,13 +653,10 @@ fn empty_state(v: &Browser, t: &Theme) -> El {
     if !v.choices.filtered() {
         return block;
     }
-    block.child(modal::button(
+    block.child(filter_chips::clear_button(
         "browser-clear",
-        "Clear filters",
-        Kind::Outline,
-        modal::MEDIUM,
-        t,
         |s: &mut State, tx: &mut Tx| s.browse_clear_filters(tx),
+        t,
     ))
 }
 

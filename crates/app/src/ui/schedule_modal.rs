@@ -23,10 +23,8 @@ const DATE_SELECT_KEY: &str = "schedule-date-select";
 /// Pixels at 100% (slack-ui.md "Send-button menu and custom schedule modal").
 const MENU_WIDTH: f32 = 260.0;
 const MODAL_WIDTH: f32 = 520.0;
-const FIELD_H: f32 = 44.0;
 const FIELD_RADIUS: f32 = 8.0;
 const FIELD_GAP: f32 = 12.0;
-const TEXT_SIZE: f32 = 15.0;
 const NOTE_SIZE: f32 = 13.0;
 
 /// What the modal sets a time for.
@@ -342,7 +340,7 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
         );
     let heading = row().w_full().items_start().child(title_col).child(close);
     let (date_w, time_w) = field_widths();
-    let date = text_input(&m.date, TextStyle::new(TEXT_SIZE, 400.0))
+    let date = text_input(&m.date, TextStyle::new(MODAL_FIELD_FONT, 400.0))
         .key(DATE_KEY)
         .grow(1.0)
         .color(t.text_body)
@@ -363,7 +361,7 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
     let date_field = if m.typing {
         row()
             .w(date_w)
-            .h(FIELD_H)
+            .h(MODAL_FIELD_H)
             .px(12.0)
             .radius(FIELD_RADIUS)
             .border(z(0.8), t.composer_border)
@@ -415,6 +413,8 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
         .then_some(|s: &mut State, _: &mut Tx| s.save_schedule());
     let footer = row()
         .w_full()
+        // The footer keeps its 20 under the body.
+        .pt(z(16.0 - 12.0))
         .gap(MODAL_BUTTON_GAP)
         .child(spacer())
         .child(modal::button(
@@ -440,7 +440,7 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
             role: "dialog",
             label: title.into(),
             w: MODAL_WIDTH,
-            gap: z(16.0),
+            gap: z(12.0),
             shadow: true,
         },
         t,

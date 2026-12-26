@@ -231,7 +231,7 @@ fn close_button(t: &Theme) -> El {
             .size(CLOSE, CLOSE)
             .radius(MODAL_BUTTON_RADIUS)
             .center()
-            .child(icon(&icons::CLOSE_14, 14.0).color(t.toolbar_glyph)),
+            .child(icon(&icons::CLOSE_16, THREAD_CLOSE_GLYPH).color(t.toolbar_glyph)),
         t.hover_pane,
         Some(|s: &mut State| s.close_details()),
     )

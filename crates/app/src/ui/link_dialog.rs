@@ -178,7 +178,8 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
         .then_some(|s: &mut State, _: &mut Tx| s.save_link());
     let footer = row()
         .w_full()
-        .pt(MODAL_FOOTER_PAD_Y)
+        // With the gap, the footer's 24 above the buttons.
+        .pt(MODAL_FOOTER_PAD_Y - z(12.0))
         .gap(MODAL_BUTTON_GAP)
         .child(spacer())
         .child(modal::button(
@@ -222,7 +223,7 @@ fn input(
     t: &Theme,
     access: fn(&mut State) -> Option<&mut TextEdit>,
 ) -> El {
-    let field = text_input(edit, TextStyle::new(MODAL_BODY_FONT + z(1.0), 400.0))
+    let field = text_input(edit, TextStyle::new(MODAL_FIELD_FONT, 400.0))
         .key(key.to_string())
         .grow(1.0)
         .color(t.text_body)

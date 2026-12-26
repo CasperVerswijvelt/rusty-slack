@@ -491,6 +491,7 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - Optional fields can be cleared (x or "Clear"), which the approved pictures lack.
 - Dialog links open in the browser and mentions are plain.
 - Footer spacing is 9 pt less than the approved picture.
+- Its fields stay 42.5 tall with 16.25 text, as approved; other dialogs have 44 and 15 · alt: the same there.
 
 ## Not yet checked on a real account or machine
 

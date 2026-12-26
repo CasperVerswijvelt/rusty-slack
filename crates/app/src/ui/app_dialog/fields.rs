@@ -128,7 +128,7 @@ fn input_row(s: &State, d: &DialogView, input: &InputRow, i: usize, t: &Theme) -
         }
         InputField::Unsupported(why) => (
             format!("app-dialog-{}-row-{i}", d.key),
-            form_modal::field_frame(error, t).child(
+            frame(error, t).child(
                 text(*why)
                     .font(TextStyle::new(MODAL_BODY_FONT + z(1.0), 400.0))
                     .color(t.text_tertiary)
@@ -164,6 +164,11 @@ fn input_row(s: &State, d: &DialogView, input: &InputRow, i: usize, t: &Theme) -
         }))
 }
 
+/// [`form_modal::field_frame`] at the height of the app dialog's approved mockup.
+fn frame(error: bool, t: &Theme) -> El {
+    form_modal::field_frame(error, t).h(z(34.0))
+}
+
 /// A text, number, email or link field; a long text grows with what is typed.
 fn text_box(
     s: &State,
@@ -175,7 +180,7 @@ fn text_box(
 ) -> El {
     let (error, label) = (input.error.is_some(), input.spoken());
     let Some(state) = s.app_dialog.fields.get(&f.id) else {
-        return form_modal::field_frame(error, t);
+        return frame(error, t);
     };
     let multiline = f.kind == TextKind::Plain { multiline: true };
     let id = f.id.clone();
@@ -225,7 +230,7 @@ fn text_box(
         let grown = auto_grow(input.return_inserts_newline(true), 3, 8);
         form_modal::field_box(error, t).py(z(8.0)).child(grown)
     } else {
-        form_modal::field_frame(error, t).child(input.single_line())
+        frame(error, t).child(input.single_line())
     };
     dimmed(frame, f.enabled)
 }
@@ -243,7 +248,7 @@ fn select_box(c: &Control, input: &InputRow, key: String, clear: Option<El>, t: 
     let chosen = c.selected.as_ref().is_some_and(|s| !s.texts.is_empty());
     let color = if chosen { t.text_body } else { t.text_tertiary };
     let words = c.shown();
-    let frame = form_modal::field_frame(input.error.is_some(), t)
+    let frame = frame(input.error.is_some(), t)
         .key(key.clone())
         .role("button")
         .label(input.spoken())

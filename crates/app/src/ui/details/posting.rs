@@ -6,6 +6,7 @@ use super::{Confirm, TEXT_FONT, TEXT_LINE, about::card, settings::radio};
 use crate::ui::{
     State, checkbox,
     clickable::{roomy, tall},
+    icons,
     modal::{self, Kind},
     theme::*,
 };
@@ -127,10 +128,23 @@ pub(super) fn dialog(was: Posting, draft: Posting, t: &Theme) -> El {
         },
         t,
         [
-            text(title)
-                .role("heading")
-                .font(TextStyle::new(MODAL_TITLE_FONT, 900.0))
-                .color(t.text_strong),
+            row()
+                .w_full()
+                .center_y()
+                .child(
+                    text(title)
+                        .role("heading")
+                        .font(TextStyle::new(MODAL_TITLE_FONT, 900.0))
+                        .color(t.text_strong),
+                )
+                .child(spacer())
+                .child(modal::glyph_button(
+                    "posting-close",
+                    "Close",
+                    &icons::CLOSE_16,
+                    t,
+                    |s| s.details_confirm = None,
+                )),
             col()
                 .w_full()
                 .gap(8.0)
