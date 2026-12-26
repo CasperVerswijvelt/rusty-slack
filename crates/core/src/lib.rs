@@ -16,6 +16,7 @@ pub mod clip;
 mod compose;
 mod composer_bar;
 mod custom_emoji;
+mod date_token;
 mod day_chip;
 mod demo;
 mod details;

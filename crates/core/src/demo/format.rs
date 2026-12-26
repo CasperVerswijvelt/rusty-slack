@@ -1,5 +1,5 @@
-//! Text formatting in #releases: quotes, a quote in an attachment, underline and strike, just before the newest
-//! message. Added after `demo::channels`.
+//! Text formatting in #releases, just before the newest message: quotes (one in an attachment),
+//! underline, strike and dates. Added after `demo::channels`.
 
 use super::{Data, messages};
 use serde_json::{Value, json};
@@ -58,5 +58,12 @@ pub(super) fn extend(data: &mut Data) {
              "style": {"strike": true}},
         ]},
     ]})];
-    data.messages.extend([quote, rest, shared, struck]);
+    let dated = message(
+        "UDEMO5",
+        "The window opens <!date^1797498000^{date_long} at {time}|Thursday 09:00 UTC> \
+         (<!date^1797498000^{ago}|soon>), build of <!date^1797238800^{date_short_pretty}|Monday>.",
+        end,
+        2,
+    );
+    data.messages.extend([quote, rest, shared, struck, dated]);
 }

@@ -20,6 +20,17 @@ use slack_store::{ConversationKind, ConversationRecord, UserRecord};
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
+/// The ending of the day `d` of a month: "st", "nd", "rd" or "th".
+pub(crate) fn ordinal(d: u32) -> &'static str {
+    match (d % 10, d / 10) {
+        (_, 1) => "th",
+        (1, _) => "st",
+        (2, _) => "nd",
+        (3, _) => "rd",
+        _ => "th",
+    }
+}
+
 /// "Dec 14th": the day with its ordinal. With `current_year`, the year follows ("Dec 14th,
 /// 2024") when `t` is in another one.
 pub(crate) fn day_label<Tz: TimeZone>(t: &chrono::DateTime<Tz>, current_year: Option<i32>) -> String
@@ -28,14 +39,7 @@ where
 {
     use chrono::Datelike;
     let d = t.day();
-    let suffix = match (d % 10, d / 10) {
-        (_, 1) => "th",
-        (1, _) => "st",
-        (2, _) => "nd",
-        (3, _) => "rd",
-        _ => "th",
-    };
-    let base = format!("{} {d}{suffix}", t.format("%b"));
+    let base = format!("{} {d}{}", t.format("%b"), ordinal(d));
     match current_year {
         Some(y) if y != t.year() => format!("{base}, {}", t.year()),
         _ => base,

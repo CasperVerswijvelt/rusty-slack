@@ -657,3 +657,10 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - A grouped message's time in the avatar column leaves AM or PM off in the 12-hour setting, as Slack does.
 - The full date is "Monday, December 14, 2026 at 16:28:05", in English, under the time · alt: above it.
 - Messages of one bot group only under one name and picture.
+
+## Message text: quotes, underline, dates
+
+- Copying a quote gives its words without "> ", as copying a code block gives no backticks.
+- Underline shows on words and links, not on mentions or emoji.
+- Dates say "yesterday", "today" and "tomorrow" in lower case. "ago" counts from when the row was built: it and the day words move on only when the rows are next rebuilt (a change, or the first update of a new day) · alt: a minute timer.
+- A rich text date in the edit box stays "[unsupported]" and is kept as sent.

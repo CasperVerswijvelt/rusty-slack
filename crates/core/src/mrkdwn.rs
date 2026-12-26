@@ -168,6 +168,14 @@ pub trait NameLookup {
     fn clock(&self) -> crate::display::HourClock {
         Default::default()
     }
+    /// The zone dates are written in: your own.
+    fn zone(&self) -> chrono_tz::Tz {
+        chrono_tz::Tz::UTC
+    }
+    /// The time, in unix seconds, that "today" and "ago" count from.
+    fn now(&self) -> i64 {
+        crate::saved::now_secs()
+    }
     /// The signed-in user's id.
     fn me(&self) -> Option<&str> {
         None
@@ -489,6 +497,9 @@ fn token(inner: &str, names: &impl NameLookup, style: TextStyle) -> Option<Span>
         });
     }
     if let Some(cmd) = head.strip_prefix('!') {
+        if let Some(date) = cmd.strip_prefix("date^") {
+            return Some(crate::date_token::span(date, label, names, style));
+        }
         if matches!(cmd, "here" | "channel" | "everyone") {
             return Some(Span::Broadcast {
                 name: cmd.into(),
