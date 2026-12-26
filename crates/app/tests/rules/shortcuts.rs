@@ -160,6 +160,8 @@ fn each_toolkit_chord_does_its_thing_in_a_box() {
             }
             // Clicks, not chords: `read_keys.rs` and `sections.rs` test them.
             T::MarkUnreadClick | T::FoldAllClick => {}
+            // `pending_edit.rs` and `viewer/steps.rs`, with tests of their own.
+            T::MoveFile | T::StepPicture => {}
         }
     }
 }

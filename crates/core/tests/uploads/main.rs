@@ -691,6 +691,7 @@ mod archived;
 mod broadcast;
 mod edit;
 mod files;
+mod kept_files;
 mod kept_text;
 mod new_message;
 mod pipeline;

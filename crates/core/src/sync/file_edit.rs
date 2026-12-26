@@ -11,6 +11,7 @@ use crate::arrange::{Side, moved};
 use crate::drafts::split_composer_key;
 use crate::file_edit::{description_of, description_problem, title_of};
 use crate::source::SlackSource;
+use crate::unsent::files::keep;
 use std::sync::Arc;
 
 pub(super) fn edit<S: SlackSource + 'static>(
@@ -59,6 +60,8 @@ fn apply<S: SlackSource + 'static>(
         begin(ctx, f);
     }
     f.title = title_of(&f.name, title);
+    drop(m);
+    keep(ctx, &[&key], None);
     Ok(())
 }
 
@@ -68,7 +71,7 @@ pub(super) fn shift<S: SlackSource + 'static>(
     anchor: u64,
     side: Side,
 ) {
-    {
+    let key = {
         let mut m = ctx.model.lock().unwrap();
         let Some(key) = m.uploads.strip_of(local_id) else {
             return;
@@ -83,6 +86,8 @@ pub(super) fn shift<S: SlackSource + 'static>(
         let order = moved(&ids, &local_id, &anchor, side);
         c.files
             .sort_by_key(|f| order.iter().position(|id| *id == f.local_id));
-    }
+        key
+    };
+    keep(ctx, &[&key], None);
     ctx.publish();
 }

@@ -3,6 +3,7 @@
 mod absent;
 mod ac;
 mod activity;
+mod attach;
 mod availability;
 mod back;
 mod bookmark_command;
@@ -29,6 +30,7 @@ mod gifs;
 mod groups;
 mod history;
 mod interact;
+mod kept_files;
 mod later;
 mod launch;
 mod link_open;
@@ -120,6 +122,7 @@ pub use scheduled_command::ScheduledCommand;
 pub(crate) use sent::Sent;
 mod files_command;
 mod share_command;
+pub(crate) use attach::local_media;
 pub use emoji::EmojiAddCommand;
 pub(crate) use emoji::changed as emoji_changed;
 pub use files_command::FilesCommand;
@@ -141,7 +144,6 @@ pub use text_files::TextFilesCommand;
 pub use toast::Toast;
 pub(crate) use toast::ToastState;
 pub(crate) use unfurl::remove_attachment;
-pub(crate) use uploads::local_media;
 pub(crate) use users::{
     authors, conv_record, drop_token, fetch_users, file_record, records, user_record,
 };

@@ -1,6 +1,8 @@
 //! What a composer holds that no draft does, kept in the cache's `unsent` table (kept over a
 //! version change, like drafts) and gone with the cache at sign-out.
 
+pub(crate) mod files;
+
 use crate::channels::{PersonRow, person_row};
 use crate::model::Model;
 use crate::richtext::Doc;
@@ -30,7 +32,7 @@ struct SavedGifs {
 }
 
 /// The New message pane's Send whose conversation had not opened when the app quit: the pane
-/// opens with both again, and nothing is sent by itself.
+/// opens with both again, and nothing is sent by itself. Both empty: the pane has only files.
 #[derive(Debug, Clone, PartialEq)]
 pub struct KeptNewMessage {
     pub people: Vec<PersonRow>,
@@ -59,17 +61,20 @@ pub(crate) fn gifs_name(key: &str) -> String {
     format!("{GIFS}{key}")
 }
 
-/// Runs `write`; it takes over what is kept under `moved`, which goes with it in one
-/// transaction.
+/// Runs `write`; it takes over what is kept under each name of `moved`, which goes with it in one
+/// transaction: a quit leaves that in one place, never in both.
 pub(crate) fn moving<T>(
     store: &Store,
-    moved: Option<&str>,
+    moved: &[String],
     write: impl FnOnce() -> slack_store::Result<T>,
 ) -> slack_store::Result<T> {
-    match moved {
-        Some(name) => store.moving_unsent(name, write),
-        None => write(),
-    }
+    store.in_one_write(|| {
+        let out = write()?;
+        for name in moved {
+            store.set_unsent(name, None)?;
+        }
+        Ok(out)
+    })
 }
 
 /// Writes the New message pane's people and text still waiting, if any.
@@ -148,6 +153,8 @@ pub(crate) fn load(store: &Store, m: &mut Model) {
             if let Some(c) = m.uploads.composers.get_mut(key) {
                 c.gifs_at = saved.at;
             }
+        } else if let Some(key) = name.strip_prefix(files::FILES) {
+            files::load(m, key, &value);
         } else if name == NEW_MESSAGE
             && let Ok(saved) = serde_json::from_str::<SavedMessage>(&value)
         {

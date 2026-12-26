@@ -61,12 +61,10 @@ impl Store {
         Ok(())
     }
 
-    /// Runs `write` and deletes `name` of the `unsent` table in one transaction: a quit leaves
-    /// what `name` held in one place, never in both.
-    pub fn moving_unsent<T>(&self, name: &str, write: impl FnOnce() -> Result<T>) -> Result<T> {
+    /// Runs `write` in one transaction: all of it lands, or none.
+    pub fn in_one_write<T>(&self, write: impl FnOnce() -> Result<T>) -> Result<T> {
         let tx = self.conn.unchecked_transaction()?;
         let out = write()?;
-        self.set_unsent(name, None)?;
         tx.commit()?;
         Ok(out)
     }
@@ -76,6 +74,13 @@ impl Store {
         let mut st = self.conn.prepare("SELECT name, value FROM unsent")?;
         let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    /// Replaces the `rich` of message `id`.
+    pub fn set_outbox_rich(&self, id: i64, rich: Option<&str>) -> Result<()> {
+        let sql = "UPDATE outbox SET rich = ?2 WHERE id = ?1";
+        self.conn.execute(sql, params![id, rich])?;
+        Ok(())
     }
 
     pub fn delete_outbox(&self, id: i64) -> Result<()> {

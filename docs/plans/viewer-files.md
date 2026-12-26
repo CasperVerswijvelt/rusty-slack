@@ -49,7 +49,9 @@ Demo data for its cases (invented names, generated pictures), snaps light and da
 - [x] 3
 - [x] 4a, core: name, description, order, received descriptions
 - [x] 4b, app: the Edit dialog, reorder by drag and keys, the ALT mark
-- [ ] 5
+- [x] 4c
+- [ ] 5a core
+- [ ] 5b app
 - [ ] review, fixes
 - [ ] land
 
@@ -94,5 +96,11 @@ Task 5
 - Own delete steps the viewer to a neighbour, or closes it when alone; step before the row changes. Refused afterwards: stay, toast. Someone else's delete: as 2a.
 - A message left with nothing to show keeps its row with the muted line "This file was deleted."; Slack sends `message_deleted` when it goes.
 - Item in the message More menu (by file name when several are own), the file list menu and the viewer's menu. Confirm above the viewer as `ask_delete` (A/edit_flow.rs about 437); new modal state in `MODAL_KINDS`. "Already gone" errors as C/sync/recording.rs about 502. Reuse `delete_file`, `delete_confirm`, `ctx.write_failed`, `Item::danger()`. Demo `upload_delete` also strips demo messages and lists.
+
+Task 4c. Model: opus
+- Files waiting in a message box (channel, thread, New message) come back after a quit, with name, description and order, through the kept `unsent` table (crates/core/src/unsent.rs, as chosen GIFs do). Kept: the path, size and modified time, title, alt, place. At the next start the file is attached again and uploads again; an upload id is never stored or reused.
+- A file that is gone or changed (size or time) is not attached; one toast names what could not come back. Nothing is ever sent by itself. A send moves the files out of `unsent` in the same transaction as the text rule of main, so a quit during a send never both sends and restores.
+- Bytes without a path (pasted pictures): kept only if an existing folder for recordings or the like can hold them at small cost, otherwise not kept, noted in docs/review-later.md.
+- Shortcut list gets rows for moving an attached file and for the viewer's Left and Right.
 
 Small leftover of task 1 for the fix wave: folding a section while Slack still creates it is lost when it gets its id.

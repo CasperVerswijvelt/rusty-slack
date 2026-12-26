@@ -505,8 +505,8 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - A message that failed, or was on its way at quit, is a failed row in its conversation after a restart, with Retry and Delete, and never sent by itself · alt: send again at start.
 - A failed message is also a row in the Drafts tab, marked "Not sent": a press opens its place, which has Retry, and Delete drops it. It counts in the Drafts count and gives its conversation's row the pencil, a thread reply none, as with drafts · alt: Retry in the list; a mark of its own in the sidebar.
 - A failed message whose conversation is not known at start becomes a draft of it; with a GIF it stays a failed message, so the GIF is not lost, and can only be read, copied and deleted · alt: put it back in the box, which keeps GIFs now · cost: small.
-- A send whose files were going up at quit comes back as text in its box, after what is there, without the files · alt: keep the file paths and upload again · cost: files may have moved or changed.
-- A GIF waiting in an archived channel's box is listed in Drafts as "1 GIF". GIFs chosen in a box come back after a restart; files waiting there do not · alt: keep the file paths too · cost: files may have moved or changed.
+- A send whose files were going up at quit comes back in its box, text and files, after what is there, and waits for Send · alt: send it by itself.
+- A GIF waiting in an archived channel's box is listed in Drafts as "1 GIF". GIFs chosen and files waiting in a box come back after a restart.
 
 ## Slash commands
 
@@ -543,6 +543,14 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - The button's row keeps its height under the files while hidden, so nothing moves when it shows · alt: overlay the last file · cost: covers its buttons.
 - The menu item and the button stay, disabled, once every file is saved · alt: hide them · cost: the menu changes by state.
 - A file saved and then removed from disk still counts as saved until a single Open notices, so with all saved the item stays disabled · alt: look at the disk when the menu opens · cost: disk reads in the view.
+
+## Files after a quit defaults
+
+- Pasted pictures do not come back; the toast at the next start names them · alt: keep a copy in a folder of their own · cost: files to clean up.
+- A file whose size or modified time changed does not come back · alt: attach the new version · cost: you may send what you did not check.
+- A quit while Slack is posting the message brings its text back but not its files, since Slack may have them · alt: bring both back · cost: a possible double send.
+- The New message pane brings back its files, but its people and text only when its Send was waiting or it had come back already · alt: save them while typing · cost: writes while typing.
+- Files that come back with no connection fail and wait for Retry · alt: upload once connected · cost: a wait state.
 
 ## Name, description and order of files defaults
 

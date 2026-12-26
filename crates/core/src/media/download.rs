@@ -262,15 +262,19 @@ fn batch_words(saved: usize, failed: &[String], notice: Option<String>) -> Optio
         1 => parts.push("1 file saved".to_string()),
         n => parts.push(format!("{n} files saved")),
     }
-    let not = match failed {
+    parts.extend(some_names(failed).map(|names| format!("Could not save {names}")));
+    parts.extend(notice);
+    (!parts.is_empty()).then(|| parts.join(". "))
+}
+
+/// `names` as a toast says them: at most two are given. `None` for none.
+pub(crate) fn some_names(names: &[String]) -> Option<String> {
+    match names {
         [] => None,
         [a] => Some(a.clone()),
         [a, b] => Some(format!("{a} and {b}")),
         [a, b, rest @ ..] => Some(format!("{a}, {b} and {} more", rest.len())),
-    };
-    parts.extend(not.map(|names| format!("Could not save {names}")));
-    parts.extend(notice);
-    (!parts.is_empty()).then(|| parts.join(". "))
+    }
 }
 
 /// Saves `url` under `file`'s name in `folder`. The saved path, and what to say when the chosen

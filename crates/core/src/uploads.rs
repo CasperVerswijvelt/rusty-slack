@@ -190,6 +190,8 @@ pub(crate) struct PendingFile {
     pub mime: Option<String>,
     pub source: Source,
     pub state: UploadState,
+    /// When the file was last changed, as it was attached ([`crate::unsent::files::modified`]).
+    pub modified: Option<i64>,
     /// The running upload; aborting it drops the request.
     pub task: Option<AbortHandle>,
     /// Bumped at each start: an answer from an earlier attempt is dropped.
@@ -225,6 +227,7 @@ impl PendingFile {
             mime,
             source,
             state: UploadState::Queued,
+            modified: None,
             task: None,
             attempt: 0,
             completed: None,
@@ -278,6 +281,8 @@ pub(crate) struct SendJob {
     pub stored: Option<i64>,
     /// The complete call runs: the files are fixed.
     pub completing: bool,
+    /// The pending files it posts, once `completing`.
+    pub posting: Vec<u64>,
     /// The recording sent with them ([`Uploads::recordings`]).
     pub recording: Option<String>,
 }
@@ -370,6 +375,8 @@ pub(crate) struct Uploads {
     pub composers: HashMap<String, Composer>,
     /// By recording id.
     pub recordings: HashMap<String, KeptRecording>,
+    /// What an earlier run left and cannot come back, by composer key and name, until it is said.
+    pub lost: Vec<(String, String)>,
     next_id: u64,
     /// The New message pane's Send waits for its conversation to open.
     pub opening: bool,

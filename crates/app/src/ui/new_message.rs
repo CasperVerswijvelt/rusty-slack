@@ -205,8 +205,8 @@ impl State {
         true
     }
 
-    /// An earlier run's Send never reached its conversation: the pane opens with its people
-    /// and text, once. Nothing is sent.
+    /// An earlier run's Send never reached its conversation, or files waited in the pane: it
+    /// opens with its people and text, once. Nothing is sent.
     pub(super) fn restore_new_message(&mut self, view: &ViewState) {
         let Some(kept) = &view.new_message_kept else {
             return;
@@ -226,8 +226,11 @@ impl State {
             avatar: p.avatar.clone(),
         });
         let mut text = richtext_edit::edit_from_doc(&kept.doc, &view.pill_names);
-        text.focused = true;
+        text.focused = !kept.people.is_empty();
+        let mut to = TextEdit::default();
+        to.focused = !text.focused;
         self.new_msg = Some(NewMessage {
+            to,
             kept: Some((ids, richtext_edit::doc_from_edit(&text))),
             chips: chips.collect(),
             text,

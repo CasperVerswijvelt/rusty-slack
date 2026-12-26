@@ -1312,6 +1312,12 @@ second place. In Slack: the names, the order, and the description under the pict
 rusty-slack after a restart, a screen reader says that description on the picture. Repeat as a
 thread reply also sent to the channel: `files.share` must keep the order.
 
+## Files after a quit
+
+In your self-DM, about 2 minutes. Attach two files, describe one, quit before sending and start
+again: both are back in order, with the description, and upload again. Send them: the message has
+each file once.
+
 ## Download all
 
 In rusty-slack (`scripts/run`), about 1 minute, nothing is posted. On a message with several files

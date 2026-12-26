@@ -36,7 +36,7 @@ pub(super) fn wait_without_session(
             shared.unsaved.write_into(store);
         }
     };
-    let mut unsent = |channel: &str, thread: Option<&str>, out: Outgoing| {
+    let unsent = |uploads: &mut Uploads, channel: &str, thread: Option<&str>, out: Outgoing| {
         write();
         let key = composer_key(channel, thread);
         shared.unsaved.taken(&key, &out.typed());
@@ -63,20 +63,33 @@ pub(super) fn wait_without_session(
                     let _disk = shared.unsaved.lock_disk();
                     shared.unsaved.forget_new_message();
                     crate::unsent::delete_new_message(store);
+                    let files = crate::unsent::files::name(NEW_MESSAGE_KEY);
+                    let _ = store.set_unsent(&files, None);
                 }
+                uploads.composers.remove(NEW_MESSAGE_KEY);
             }
             Some(Command::Send {
                 channel,
                 thread_ts,
                 text,
                 ..
-            }) => unsent(&channel, thread_ts.as_deref(), Outgoing::Text(text)),
+            }) => unsent(
+                uploads,
+                &channel,
+                thread_ts.as_deref(),
+                Outgoing::Text(text),
+            ),
             Some(Command::SendDoc {
                 conversation,
                 thread,
                 doc,
                 ..
-            }) => unsent(&conversation, thread.as_deref(), Outgoing::Doc(doc)),
+            }) => unsent(
+                uploads,
+                &conversation,
+                thread.as_deref(),
+                Outgoing::Doc(doc),
+            ),
             Some(Command::SaveDraft { key, .. }) => {
                 shared.unsaved.handled(&key);
                 write();
