@@ -1,8 +1,44 @@
-//! What a message box does beyond text: `+:emoji:` reacts to the latest message.
+//! What a message box does beyond text: `+:emoji:` reacts to the latest message, and a very
+//! long paste is offered as a text snippet.
 
 use crate::custom_emoji::CustomEmoji;
 use crate::emoji_names::{send_name, standard};
 use crate::{Doc, DocBlock, Inline};
+use std::ops::Range;
+
+/// A paste of this many characters or more is offered as a snippet.
+pub const LONG_PASTE_CHARS: usize = 4000;
+
+/// The offer's words, shown and announced.
+pub const LONG_PASTE_OFFER: &str = "Long text. Send it as a text snippet?";
+
+pub fn is_long_paste(text: &str) -> bool {
+    text.chars().nth(LONG_PASTE_CHARS - 1).is_some()
+}
+
+/// Where a paste landed: it replaced `selection` of a text that was `before` bytes long and is
+/// `after` bytes now.
+pub fn inserted_range(selection: (usize, usize), before: usize, after: usize) -> Range<usize> {
+    let tail = before.saturating_sub(selection.1);
+    selection.0..after.saturating_sub(tail).max(selection.0)
+}
+
+/// Where `part` still stands unchanged in `text`: the occurrence nearest to byte `at`.
+pub fn find_part(text: &str, part: &str, at: usize) -> Option<Range<usize>> {
+    if part.is_empty() {
+        return None;
+    }
+    // Overlapping occurrences too, so a repeating paste is found where it was put.
+    let near = text
+        .get(at..)
+        .filter(|rest| rest.starts_with(part))
+        .map(|_| at);
+    let start = near.or_else(|| {
+        let all = text.match_indices(part).map(|(i, _)| i);
+        all.min_by_key(|i| i.abs_diff(at))
+    })?;
+    Some(start..start + part.len())
+}
 
 /// The reaction a message that is only `+:emoji:` asks for, spelled as Slack takes it. `None`:
 /// send it as text.

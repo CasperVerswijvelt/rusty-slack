@@ -1,12 +1,16 @@
-//! What the message box does beyond text: typed list markers, `+:emoji:`. Headless, on demo data, with real key events.
+//! What the message box does beyond text: typed list markers, `+:emoji:`, and the snippet offer
+//! of a long paste. Headless, on demo data, with real key events.
 
 use crate::support;
 use rune::{Key, Mods, Runtime};
 use rusty_slack::ui::State;
 use slack_core::{Command, Doc, DocBlock, Inline, Style};
-use support::{count, demo_runtime_keys, press, primary, settle, type_text, wait};
+use support::{
+    click, count, demo_runtime_keys, focused_key, has_key, press, primary, settle, type_text, wait,
+};
 
 const GENERAL: &str = "CDEMOGEN";
+const OFFER: &str = "long-paste";
 
 fn open() -> Runtime<State> {
     let mut rt = demo_runtime_keys();
@@ -142,6 +146,106 @@ fn an_unknown_emoji_is_sent_as_text() {
     settle(&mut rt);
     assert_eq!(added(&rt), vec![]);
     assert_eq!(sends(&rt), 1);
+}
+
+fn long() -> String {
+    "line of a long log ".repeat(250)
+}
+
+fn paste_after(rt: &mut Runtime<State>, typed: &str) {
+    keys(rt, typed);
+    rt.paste(long());
+    settle(rt);
+}
+
+#[test]
+fn a_short_paste_gets_no_offer() {
+    let mut rt = open();
+    rt.paste("a".repeat(3999));
+    settle(&mut rt);
+    assert!(!has_key(&rt, OFFER));
+}
+
+#[test]
+fn cancelling_the_snippet_leaves_the_box() {
+    let mut rt = open();
+    paste_after(&mut rt, "see: ");
+    assert!(has_key(&rt, OFFER));
+    let all = format!("see: {}", long());
+    assert_eq!(rt.state.composer_text(), all, "the paste is immediate");
+    click(&mut rt, "long-paste-create");
+    settle(&mut rt);
+    assert_eq!(rt.state.snippet_fields().expect("the dialog").2, long());
+    press(&mut rt, Key::Escape, Mods::NONE);
+    settle(&mut rt);
+    assert_eq!(rt.state.composer_text(), all);
+    assert!(has_key(&rt, OFFER));
+}
+
+#[test]
+fn a_sent_snippet_takes_out_exactly_the_pasted_part() {
+    let mut rt = open();
+    paste_after(&mut rt, "see: ");
+    keys(&mut rt, " thanks");
+    click(&mut rt, "long-paste-create");
+    settle(&mut rt);
+    press(&mut rt, Key::Enter, primary());
+    wait(&mut rt, "the snippet", |s| s.snippet_fields().is_none());
+    settle(&mut rt);
+    assert_eq!(rt.state.composer_text(), "see:  thanks");
+    assert!(!has_key(&rt, OFFER));
+}
+
+#[test]
+fn the_offer_goes_when_dismissed_deleted_or_left() {
+    let mut rt = open();
+    paste_after(&mut rt, "");
+    click(&mut rt, "long-paste-keep");
+    settle(&mut rt);
+    assert!(!has_key(&rt, OFFER));
+    assert_eq!(rt.state.composer_text(), long());
+
+    clear(&mut rt);
+    paste_after(&mut rt, "");
+    clear(&mut rt);
+    assert!(!has_key(&rt, OFFER), "deleted");
+
+    paste_after(&mut rt, "");
+    rt.click("CDEMOENG");
+    wait(&mut rt, "another channel", |s| {
+        s.view_state().selected.as_deref() != Some(GENERAL)
+    });
+    rt.click(GENERAL);
+    wait(&mut rt, "back", |s| {
+        s.view_state().selected.as_deref() == Some(GENERAL)
+    });
+    settle(&mut rt);
+    assert!(!has_key(&rt, OFFER), "left");
+}
+
+#[test]
+fn esc_in_the_offer_dismisses_it() {
+    let mut rt = open();
+    paste_after(&mut rt, "");
+    press(&mut rt, Key::Escape, Mods::NONE);
+    settle(&mut rt);
+    assert!(has_key(&rt, OFFER), "Esc in the box leaves the offer");
+    let back = Mods {
+        shift: true,
+        ..Mods::NONE
+    };
+    for _ in 0..30 {
+        if focused_key(&rt).as_deref() == Some("long-paste-keep") {
+            break;
+        }
+        press(&mut rt, Key::Tab, back);
+        settle(&mut rt);
+    }
+    assert_eq!(focused_key(&rt).as_deref(), Some("long-paste-keep"));
+    press(&mut rt, Key::Escape, Mods::NONE);
+    settle(&mut rt);
+    assert!(!has_key(&rt, OFFER));
+    assert_eq!(focused_key(&rt).as_deref(), Some("composer-input"));
 }
 
 #[test]

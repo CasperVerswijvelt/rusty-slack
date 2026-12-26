@@ -169,7 +169,9 @@ pub use compose::{
 };
 pub use composer_bar::{ArchivedBar, ComposerBar};
 mod composer_assist;
-pub use composer_assist::{plus_reaction, plus_reaction_said};
+pub use composer_assist::{
+    LONG_PASTE_OFFER, find_part, inserted_range, is_long_paste, plus_reaction, plus_reaction_said,
+};
 pub use copy_image::{CopyImage, IMAGE_COPIED, IMAGE_COPY_FAILED, IMAGE_TOO_BIG};
 pub use custom_emoji::{CustomEmoji, CustomTarget};
 pub use day_chip::{

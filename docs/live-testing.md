@@ -1512,3 +1512,6 @@ for a large one (a headless run has no GPU, which Rune's decode waits for).
 
 `+:emoji:`: only a real account shows that `reactions.add` takes the name the box gives, with a skin
 tone (`wave::skin-tone-3`) and for a custom emoji alias.
+
+Long text: only a real account shows what Slack does with a message over about 40000 characters
+(refused as `msg_too_long`, or cut).

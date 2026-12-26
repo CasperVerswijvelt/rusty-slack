@@ -708,3 +708,9 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 
 - Reacts to the newest message shown that someone or an app wrote, also after a jump into history · alt: send it as text there.
 - Only alone in the box with nothing attached. An unknown emoji is sent as text; a reaction you have stays.
+
+## Long paste offer
+
+- 4000 characters or more in one paste. The offer goes when its pasted part is edited or deleted, on send, on dismissing and on leaving the conversation or thread. No offer in New message or the edit box.
+- The snippet takes the clipboard's text. A dialog holding text written in it keeps that text instead.
+- A message over Slack's limit (`msg_too_long`) stays as a "not sent" row with its text; no own wording for it.

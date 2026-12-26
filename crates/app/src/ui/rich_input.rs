@@ -70,8 +70,9 @@ impl State {
     /// the pair turns into the style. A typed `>` that starts a plain line makes it a quote, three
     /// backticks there a code block, `- `, `* ` or `1. ` a list item.
     /// Pasting, deleting, undo and typing inside code never convert.
-    pub(super) fn typed_markdown(&mut self, field: &Field, tx: &Tx) {
+    pub(super) fn typed_markdown(&mut self, field: &Field, tx: &mut Tx) {
         self.typed_emoticon(field, tx);
+        self.long_paste_edited(field, tx);
         if !matches!(
             tx.input_cause(),
             Some(InputCause::Typed | InputCause::ImeCommit)

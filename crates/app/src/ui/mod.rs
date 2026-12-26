@@ -166,6 +166,7 @@ mod inline;
 mod intake;
 mod intake_images;
 mod join_bar;
+mod long_paste;
 mod row_state;
 mod snippet_modal;
 mod spelling;

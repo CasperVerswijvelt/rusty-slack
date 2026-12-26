@@ -81,3 +81,20 @@ fn anything_else_is_text() {
     };
     assert_eq!(react(vec![code]), None);
 }
+
+#[test]
+fn long_paste_is_counted_in_characters() {
+    assert!(!is_long_paste(&"é".repeat(LONG_PASTE_CHARS - 1)));
+    assert!(is_long_paste(&"é".repeat(LONG_PASTE_CHARS)));
+}
+
+#[test]
+fn the_pasted_part_is_found_only_unchanged() {
+    // Over a selection of "XX" in "a XX b".
+    assert_eq!(inserted_range((2, 4), 6, 9), 2..7);
+    assert_eq!(find_part("ab cd ab", "ab", 6), Some(6..8));
+    assert_eq!(find_part("ab cd ab", "ab", 1), Some(0..2));
+    assert_eq!(find_part("aaaa", "aa", 1), Some(1..3));
+    assert_eq!(find_part("a b", "ab", 0), None);
+    assert_eq!(find_part("ab", "", 0), None);
+}

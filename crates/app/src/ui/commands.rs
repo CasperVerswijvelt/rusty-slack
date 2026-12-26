@@ -250,6 +250,7 @@ impl State {
         let focused = edit.focused;
         *edit = empty_edit();
         edit.focused = focused;
+        self.long_paste.clear();
         // A `/` command runs; its reply comes back as an ephemeral row. With files the text is
         // their comment; GIFs stay in the strip.
         if slash {
