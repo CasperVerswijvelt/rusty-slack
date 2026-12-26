@@ -40,7 +40,8 @@ const TABS_FOLD_BELOW: f32 = 480.0;
 pub fn low_window(view_h: f32) -> LowWindow {
     let under = |limit: f32| view_h > 0.0 && view_h < limit;
     LowWindow {
-        strip: under(MIN_WINDOW.1),
+        // 1 pt of room: the window's own minimum in whole pixels can give back 539.96.
+        strip: under(MIN_WINDOW.1 - 1.0),
         tabs: under(TABS_FOLD_BELOW),
     }
 }
@@ -107,9 +108,18 @@ mod tests {
         assert_eq!(folds(0.0), (false, false), "not measured yet");
         assert_eq!(folds(800.0), (false, false));
         assert_eq!(folds(MIN_WINDOW.1), (false, false));
-        assert_eq!(folds(MIN_WINDOW.1 - 1.0), (true, false));
+        assert_eq!(folds(MIN_WINDOW.1 - 1.5), (true, false));
         // 1200x800 at 200%.
         assert_eq!(folds(400.0), (true, true));
+    }
+
+    #[test]
+    fn the_windows_own_minimum_folds_nothing_after_rounding() {
+        // Text at 14/13 on a 2x screen: whole pixels give back a little under 540 view points.
+        let zoom = zoom_factor(100, 14.0 / 13.0);
+        let height = (min_window(zoom, None).1 * 2.0).round() / 2.0 / zoom;
+        assert!(height < MIN_WINDOW.1, "{height}");
+        assert_eq!(low_window(height), LowWindow::default());
     }
 
     #[test]

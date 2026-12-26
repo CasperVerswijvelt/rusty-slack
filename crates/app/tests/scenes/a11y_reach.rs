@@ -55,7 +55,7 @@ const FIELD_CLEARS: Known = &[
     ("files-find-clear", "files-no-match"),
 ];
 
-const KNOWN: &[Known] = &[CATCHERS, SECOND_WAYS, SHORTCUTS, FIELD_CLEARS];
+pub(super) const KNOWN: &[Known] = &[CATCHERS, SECOND_WAYS, SHORTCUTS, FIELD_CLEARS];
 
 /// Every theme's ring colours. That they show at 3:1 is pinned by the contrast table.
 fn ring_colours() -> Vec<Color> {

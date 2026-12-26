@@ -5,6 +5,9 @@
 use super::{Pane, State};
 use rune::Tx;
 
+/// How many frames the control under a closed dialog is waited for.
+const INERT_FRAMES: u8 = 8;
+
 /// What the keyboard can be on.
 enum At {
     Control(String),
@@ -70,14 +73,36 @@ impl State {
                     self.focus_message(pane, &ts, tx);
                 }
             }
-            At::Control(key) => tx.read_elements(move |s: &mut State, elements, tx| {
-                let mut all = elements.iter();
-                if all.any(|e| !e.exiting && e.key.as_deref() == Some(key.as_str())) {
-                    s.blur_boxes();
-                    tx.focus(key, true);
-                }
-            }),
+            At::Control(key) => self.focus_back(key, selected, INERT_FRAMES, tx),
         }
+    }
+
+    /// Focuses the control `key`, else the message box: a button left disabled, such as Send
+    /// once its box is empty, takes no focus. Read off a later frame: the last one still has the
+    /// dialog, and all under it is inert there, for up to `frames` of them.
+    fn focus_back(&mut self, key: String, selected: Option<String>, frames: u8, tx: &mut Tx) {
+        tx.read_elements(move |s: &mut State, elements, tx| {
+            // By now another conversation or dialog may be there.
+            if s.view.selected != selected || s.modal_open() {
+                return;
+            }
+            let mut all = elements.iter();
+            let found = all.find(|e| !e.exiting && e.key.as_deref() == Some(key.as_str()));
+            let Some(e) = found else {
+                return;
+            };
+            if e.inert && frames > 0 {
+                return s.focus_back(key, selected, frames - 1, tx);
+            }
+            if e.focusable && !e.disabled && !e.inert {
+                s.blur_boxes();
+                tx.focus(key, true);
+            } else if key.starts_with(Pane::Thread.prefix()) {
+                s.focus_composer(Pane::Thread);
+            } else {
+                s.focus_composer(Pane::Channel);
+            }
+        });
     }
 
     /// Or the box a dialog's close chose would take the focus again.

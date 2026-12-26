@@ -145,7 +145,12 @@ impl State {
         // The keyboard's focus in the sidebar or the rail moves and presses there. A row left
         // focused by a click gives its keys to the view.
         let space = matches!(&ev.key, Key::Text(t) if t == " ");
-        let own = space || matches!(ev.key, Key::Up | Key::Down | Key::Enter);
+        // Left and Right are the sidebar's on a section header only.
+        let folds = matches!(ev.key, Key::Left | Key::Right)
+            && tx
+                .focused()
+                .is_some_and(|k| k.starts_with("section-header-"));
+        let own = space || folds || matches!(ev.key, Key::Up | Key::Down | Key::Enter);
         if own && tx.focus_visible() && (tx.focus_within("sidebar-rows") || tx.focus_within("rail"))
         {
             return false;

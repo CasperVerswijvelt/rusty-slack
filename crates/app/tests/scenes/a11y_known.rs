@@ -19,7 +19,10 @@ const TEXT_FIELDS: &[Known] = &[
     known(SmallTarget, "files-pick-field", "files-picker"),
     known(SmallTarget, "forward-to", "t12-forward-dropdown"),
     known(SmallTarget, "add-people-field", "add_people"),
-    known(SmallTarget, "app-dialog-*", "app-dialog"),
+    known(SmallTarget, "app-dialog-1-title-title", "app-dialog"),
+    known(SmallTarget, "app-dialog-1-agenda-link-agenda-link", "app-dialog-controls"),
+    known(SmallTarget, "app-dialog-1-contact-contact", "app-dialog-controls"),
+    known(SmallTarget, "app-dialog-1-seats-seats", "app-dialog-controls"),
     known(SmallTarget, "search-field", "arrange-custom-emoji"),
     known(SmallTarget, "search-pick-field", "search-controls-from-picker"),
     known(SmallTarget, "browser-input", "browser"),
@@ -77,7 +80,22 @@ const START_TITLES: &[Known] = &[
 // starts with the label.
 #[rustfmt::skip]
 const FIELD_VALUES: &[Known] = &[
-    known(LabelInNameMismatch, "app-dialog-*", "app-dialog"),
+    known(LabelInNameMismatch, "app-dialog-1-room-room", "app-dialog"),
+    known(LabelInNameMismatch, "app-dialog-1-day-day", "app-dialog"),
+    known(LabelInNameMismatch, "app-dialog-1-announce-in-announce-in", "app-dialog-controls"),
+    known(LabelInNameMismatch, "app-dialog-1-attendees-attendees", "app-dialog-controls"),
+    known(LabelInNameMismatch, "app-dialog-1-backup-backup", "app-dialog-controls"),
+    known(LabelInNameMismatch, "app-dialog-1-channel-channel", "app-dialog-controls"),
+    known(LabelInNameMismatch, "app-dialog-1-conversation-conversation", "app-dialog-controls"),
+    known(LabelInNameMismatch, "app-dialog-1-doors-open-doors-open", "app-dialog-controls"),
+    known(LabelInNameMismatch, "app-dialog-1-equipment-equipment", "app-dialog-controls"),
+    known(LabelInNameMismatch, "app-dialog-1-floor-floor", "app-dialog-controls"),
+    known(LabelInNameMismatch, "app-dialog-1-host-host", "app-dialog-controls"),
+    known(LabelInNameMismatch, "app-dialog-1-project-project", "app-dialog-controls"),
+    known(LabelInNameMismatch, "app-dialog-1-projects-projects", "app-dialog-controls"),
+    known(LabelInNameMismatch, "app-dialog-1-remind-remind", "app-dialog-controls"),
+    known(LabelInNameMismatch, "app-dialog-1-starts-starts", "app-dialog-controls"),
+    known(LabelInNameMismatch, "app-dialog-1-tell-tell", "app-dialog-controls"),
 ];
 
 // Lasting: a custom emoji's picture reads :name:, its control says the name.

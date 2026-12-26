@@ -216,10 +216,31 @@ async fn a_held_toast_goes_on_with_the_time_left_at_least_3_s() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_reader_holds_only_toasts_with_an_action() {
+async fn with_a_reader_an_action_toast_stays_60_s_longer_only_under_pointer_or_focus() {
     let (r, _) = marked_all().await;
     r.send(Command::ReaderActive(true));
-    assert!(toast_after(&r, 60).await);
+    assert!(toast_after(&r, 59).await);
+    assert!(!toast_after(&r, 2).await);
+
+    r.send(Command::MarkUnread {
+        channel: "C1".into(),
+        ts: T3.into(),
+    });
+    r.send(Command::MarkAllRead);
+    let seq = r
+        .until(|v| v.toast.is_some())
+        .await
+        .toast
+        .as_ref()
+        .unwrap()
+        .seq;
+    assert!(toast_after(&r, 30).await);
+    r.send(Command::ToastOver { seq, over: true });
+    assert!(toast_after(&r, 90).await);
+    r.send(Command::ToastOver { seq, over: false });
+    assert!(toast_after(&r, 29).await);
+    assert!(!toast_after(&r, 2).await);
+
     // A newer toast replaces it, and without an action it goes as ever.
     r.send(Command::ShowToast {
         text: "Link copied".into(),
@@ -235,4 +256,15 @@ async fn a_reader_holds_only_toasts_with_an_action() {
     });
     r.until(|v| v.toast.is_some()).await;
     assert!(!toast_after(&r, 6).await);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_toast_whose_button_was_pressed_goes_at_once() {
+    let (r, seq) = marked_all().await;
+    r.send(Command::ReaderActive(true));
+    // Another toast's button leaves this one.
+    r.send(Command::ToastUsed { seq: seq + 1 });
+    assert!(toast_after(&r, 1).await);
+    r.send(Command::ToastUsed { seq });
+    r.until(|v| v.toast.is_none()).await;
 }

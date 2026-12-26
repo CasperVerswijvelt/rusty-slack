@@ -94,3 +94,39 @@ fn core_hears_that_a_reader_is_on() {
     settle(&mut rt);
     assert_eq!(reader(&rt), Some(true));
 }
+
+#[test]
+fn a_held_toast_is_let_go_before_another_workspace_takes_over() {
+    // Both demo workspaces.
+    let mut state = State::demo(None, false, chrono_tz::Tz::UTC, None);
+    state.record_commands();
+    let mut rt = support::launch(state, true);
+    show(&mut rt, "Undo", 1);
+    hover(&mut rt, "toast-1");
+    assert_eq!(over(&rt), Some((1, true)));
+    // No frame after it: what is heard here went to the workspace left behind.
+    rt.state.notification_clicked_in("TDEMO2", "none", None);
+    assert_eq!(rt.state.workspace_teams().1, 1);
+    assert_eq!(over(&rt), Some((1, false)));
+}
+
+#[test]
+fn a_pressed_button_takes_its_toast_away() {
+    let mut rt = demo_runtime_keys();
+    let used = |rt: &Runtime<State>| {
+        (rt.state.sent_commands().iter())
+            .filter(|c| matches!(c, Command::ToastUsed { .. } | Command::UndoMarkAllRead))
+            .cloned()
+            .collect::<Vec<_>>()
+    };
+    show(&mut rt, "Undo", 1);
+    rt.update(|_, tx| tx.focus("toast-undo", true));
+    settle(&mut rt);
+    press(&mut rt, Key::Text(" ".into()), Mods::NONE);
+    settle(&mut rt);
+    // The action first: core takes an undo only while its toast is shown.
+    assert_eq!(used(&rt), [undone(), Command::ToastUsed { seq: 1 }]);
+    show(&mut rt, "Undo", 2);
+    undo_key(&mut rt);
+    assert_eq!(used(&rt)[2..], [undone(), Command::ToastUsed { seq: 2 }]);
+}

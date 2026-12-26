@@ -375,3 +375,30 @@ fn esc_closes_each_dialog_and_gives_focus_back() {
         "(dialog, open before, (left, focus)): {wrong:#?}"
     );
 }
+
+#[test]
+fn focus_does_not_go_back_to_a_button_the_dialog_left_disabled() {
+    let mut rt = demo_runtime_keys();
+    rt.poll = Some(ui::poll);
+    support::wait_synced(&mut rt);
+    // Enough people that "@channel" asks.
+    let id = support::channel(&rt);
+    let mut view = rt.state.view_state().clone();
+    view.audiences.get_mut(&id).expect("a channel").members = 12;
+    rt.state.publish_view(std::sync::Arc::new(view));
+    rt.invalidate();
+    settle(&mut rt);
+    support::type_text(&mut rt, "@channel");
+    press(&mut rt, Key::Enter, Mods::NONE);
+    support::type_text(&mut rt, "now");
+    press_on(&mut rt, "composer-send", Key::Text(" ".into()), Mods::NONE);
+    assert!(dialogs(&rt) > 0, "no confirmation");
+    press(&mut rt, Key::Enter, Mods::NONE);
+    settle(&mut rt);
+    rt.state.refresh();
+    rt.invalidate();
+    settle(&mut rt);
+    assert_eq!(dialogs(&rt), 0);
+    support::type_text(&mut rt, "after");
+    assert_eq!(rt.state.composer_text(), "after");
+}

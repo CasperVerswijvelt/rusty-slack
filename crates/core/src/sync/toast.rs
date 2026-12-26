@@ -14,6 +14,9 @@ const TOAST_FOR: Duration = Duration::from_secs(5);
 const UNDO_TOAST_FOR: Duration = Duration::from_secs(20);
 /// How long a toast with another action stays.
 const ACTION_TOAST_FOR: Duration = Duration::from_secs(10);
+/// How long a toast with an action stays while a screen reader is on. Not for ever: window
+/// managers and password tools count as one too.
+const READER_TOAST_FOR: Duration = Duration::from_secs(60);
 /// The least a toast stays after it was held.
 const LEFT_AFTER_HOLD: Duration = Duration::from_secs(3);
 const UNDO: &str = "Undo";
@@ -54,7 +57,16 @@ impl ToastState {
     /// Whether the shown toast's time stands still.
     fn held(&self) -> bool {
         let shown = self.current.as_ref();
-        shown.is_some_and(|t| self.over == Some(t.seq) || (self.reader && t.undo.is_some()))
+        shown.is_some_and(|t| self.over == Some(t.seq))
+    }
+
+    /// How long the shown toast stays in all, `wait` without a screen reader.
+    fn stays(&self, wait: Duration) -> Duration {
+        let action = self.current.as_ref().is_some_and(|t| t.undo.is_some());
+        match self.reader && action {
+            true => READER_TOAST_FOR,
+            false => wait,
+        }
     }
 }
 
@@ -70,6 +82,19 @@ impl<S: SlackSource + 'static> Ctx<S> {
         let mut m = self.model.lock().unwrap();
         set(&mut m.toast);
         m.toast.changed.send_replace(());
+    }
+
+    /// The button of toast `seq` was pressed: it goes, a newer one stays.
+    pub(super) fn used_toast(&self, seq: u64) {
+        {
+            let mut m = self.model.lock().unwrap();
+            if m.toast.current.as_ref().is_none_or(|t| t.seq != seq) {
+                return;
+            }
+            m.toast.current = None;
+            m.toast.changed.send_replace(());
+        }
+        self.publish();
     }
 
     /// [`crate::model::Model::refuses_sends`], with the toast that says so.
@@ -121,21 +146,18 @@ impl<S: SlackSource + 'static> Ctx<S> {
         tokio::spawn(self.clone().expire(seq, wait, changed));
     }
 
-    /// Clears toast `seq` once it was shown for `left`, not counting the time it was held.
-    async fn expire(
-        self: Arc<Self>,
-        seq: u64,
-        mut left: Duration,
-        mut changed: watch::Receiver<()>,
-    ) {
+    /// Clears toast `seq` once it was shown for its time ([`ToastState::stays`] of `wait`), not
+    /// counting the time it was held.
+    async fn expire(self: Arc<Self>, seq: u64, wait: Duration, mut changed: watch::Receiver<()>) {
+        let mut shown = Duration::ZERO;
         let mut waited = false;
         loop {
-            let held = {
+            let (held, stays) = {
                 let m = self.model.lock().unwrap();
                 if m.toast.current.as_ref().is_none_or(|t| t.seq != seq) {
                     return;
                 }
-                m.toast.held()
+                (m.toast.held(), m.toast.stays(wait))
             };
             if held {
                 waited = true;
@@ -145,16 +167,16 @@ impl<S: SlackSource + 'static> Ctx<S> {
                 continue;
             }
             if std::mem::take(&mut waited) {
-                left = left.max(LEFT_AFTER_HOLD);
+                shown = shown.min(stays.saturating_sub(LEFT_AFTER_HOLD));
             }
             let since = tokio::time::Instant::now();
             tokio::select! {
-                _ = tokio::time::sleep(left) => break,
+                _ = tokio::time::sleep(stays.saturating_sub(shown)) => break,
                 r = changed.changed() => {
                     if r.is_err() {
                         return;
                     }
-                    left = left.saturating_sub(since.elapsed());
+                    shown += since.elapsed();
                 }
             }
         }

@@ -127,6 +127,7 @@ impl State {
             }
         }
         self.tell_seen(None);
+        self.release_toast();
         self.set_held(false);
         self.clear_vip_search();
         self.drop_emoji_add();

@@ -155,12 +155,14 @@ pub struct Settings {
     pub notifications: NotifyChoices,
 }
 
-/// The file: the settings, and the one custom colour older versions read.
+/// The file: the settings, and the two keys older versions read.
 #[derive(Serialize)]
 struct Saved<'a> {
     #[serde(flatten)]
     settings: &'a Settings,
     custom_sidebar: Option<Rgb>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    play_animations: Option<bool>,
 }
 
 impl Default for Settings {
@@ -341,6 +343,7 @@ impl Settings {
         let file = Saved {
             settings: self,
             custom_sidebar: self.shared_theme.custom.map(|c| c.navigation),
+            play_animations: self.play_animations,
         };
         std::fs::write(
             &tmp,

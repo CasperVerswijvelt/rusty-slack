@@ -3,7 +3,7 @@
 use crate::support;
 use rune::{Key, Mods, Runtime};
 use rusty_slack::ui::State;
-use support::{demo_runtime_keys, focused_key, press, settle, type_text, wait_synced};
+use support::{demo_runtime_keys, focused_key, press, primary, settle, type_text, wait_synced};
 
 fn channel() -> Runtime<State> {
     let mut rt = demo_runtime_keys();
@@ -65,4 +65,35 @@ fn f6_goes_back_to_the_message_it_was_on() {
     assert!(rt.state.composer_focused());
     key(&mut rt, Key::Function(6), Mods::SHIFT);
     assert_eq!(rt.state.focused_message(), Some(older.as_str()));
+}
+
+/// The path of the focused element, empty with none.
+fn path(rt: &Runtime<State>) -> String {
+    let found = rt.elements().into_iter().find(|e| e.focused);
+    found.map_or_else(String::new, |e| e.path)
+}
+
+#[test]
+fn shift_f6_from_a_message_goes_to_the_region_before_it() {
+    // Beside a side list, then with the sidebar hidden.
+    for (hidden, region) in [(false, "/sidebar-pane/"), (true, "/rail/")] {
+        let mut rt = channel();
+        if hidden {
+            let mods = Mods {
+                shift: true,
+                ..primary()
+            };
+            key(&mut rt, Key::Command('d'), mods);
+        } else {
+            rt.click("rail-tile-DMs");
+            support::wait(&mut rt, "the list", |s| s.view_state().side.is_some());
+            settle(&mut rt);
+            rt.click("composer-input");
+            settle(&mut rt);
+        }
+        key(&mut rt, Key::Up, Mods::SHIFT);
+        assert!(rt.state.focused_message().is_some(), "{region}");
+        key(&mut rt, Key::Function(6), Mods::SHIFT);
+        assert!(path(&rt).contains(region), "{region}: {:?}", path(&rt));
+    }
 }

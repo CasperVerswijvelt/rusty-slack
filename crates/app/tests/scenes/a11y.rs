@@ -282,12 +282,13 @@ fn a_row_that_is_read_and_pressed_says_what_the_press_does() {
 
 #[test]
 fn every_known_issue_names_a_scene() {
-    let lost: Vec<&str> = KNOWN
-        .iter()
-        .copied()
-        .flatten()
-        .filter(|k| !SCENES.iter().any(|(name, _)| *name == k.seen))
-        .map(|k| k.seen)
+    let audit = KNOWN.iter().copied().flatten().map(|k| k.seen);
+    let reach = reach::KNOWN.iter().copied().flatten().map(|k| k.1);
+    let on_top = dialogs::ON_TOP.iter().map(|k| k.0);
+    let lost: Vec<&str> = audit
+        .chain(reach)
+        .chain(on_top)
+        .filter(|seen| !SCENES.iter().any(|(name, _)| name == seen))
         .collect();
     // The PDF scenes exist on macOS only.
     assert!(

@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 /// Scenes where something lies on the dialog: the first Esc takes that away and the dialog
 /// stays, the next one closes it.
-const ON_TOP: &[(&str, &str)] = &[
+pub(super) const ON_TOP: &[(&str, &str)] = &[
     ("browser-sort-menu", "the sort menu"),
     ("bulk-menu", "the move menu"),
     ("navigation-drag-row", "a row being dragged"),

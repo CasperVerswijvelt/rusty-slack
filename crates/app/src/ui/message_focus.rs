@@ -47,11 +47,15 @@ impl State {
         if tx.focused().is_none() && self.focused().is_some_and(|(p, _)| p == pane) {
             if !back {
                 self.focus_composer(pane);
-            } else if self.side_kind().is_none() && self.sidebar.is_open() {
-                tx.focus_next_in("sidebar-rows", true);
-            } else {
-                return false;
+                return true;
             }
+            // Back to the region before the messages: the toolkit would loop to the box.
+            let before = match (self.sidebar.is_open(), self.side_kind()) {
+                (false, _) => "rail",
+                (true, None) => "sidebar-rows",
+                (true, Some(_)) => "sidebar-pane",
+            };
+            tx.focus_next_in(before, true);
             return true;
         }
         let enters = tx.focused_path().is_some_and(|p| {

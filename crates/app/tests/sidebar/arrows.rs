@@ -182,3 +182,47 @@ fn the_rail_is_one_tab_stop_that_presses_on_enter() {
     key(&mut rt, Key::Tab);
     assert!(!path(&rt).contains("/rail/"), "{}", path(&rt));
 }
+
+#[test]
+fn left_on_a_section_header_folds_the_section_beside_the_unreads_view() {
+    let mut rt = ready();
+    let unreads = slack_core::ViewKind::Unreads;
+    rt.state.send(slack_core::Command::OpenView(unreads));
+    support::wait(&mut rt, "the view", |s| s.view_state().view.is_some());
+    let section = rt.state.view_state().sections[0].id.clone();
+    let header = format!("section-header-{section}");
+    rt.update(|_, tx| tx.focus(header.clone(), true));
+    settle(&mut rt);
+    for (arrow, folded) in [(Key::Left, true), (Key::Right, false)] {
+        key(&mut rt, arrow);
+        support::wait(&mut rt, "the fold", |s| {
+            let all = &s.view_state().sections;
+            all.iter().any(|x| x.id == section && x.collapsed == folded)
+        });
+    }
+}
+
+#[test]
+fn a_typed_letter_jumps_to_the_row_that_starts_with_it() {
+    let mut rt = ready();
+    let rows = |rt: &Runtime<State>| {
+        let all = rt.state.view_state().sections.iter();
+        let shown = all.filter(|s| !s.collapsed).flat_map(|s| s.rows.clone());
+        shown
+            .filter(|r| !r.out_of_sight)
+            .map(|r| (r.id.clone(), r.name.to_lowercase()))
+            .collect::<Vec<_>>()
+    };
+    let all = rows(&rt);
+    let first = &all[0];
+    let letter = |name: &str| name.chars().next().unwrap();
+    let to = (all.iter().skip(1))
+        .find(|(_, name)| letter(name) != letter(&first.1))
+        .expect("another letter")
+        .clone();
+    rt.update(|_, tx| tx.focus(first.0.clone(), true));
+    settle(&mut rt);
+    key(&mut rt, Key::Text(letter(&to.1).to_string()));
+    assert_eq!(focused_key(&rt), Some(to.0));
+    assert_eq!(rt.state.composer_text(), "", "the box hears nothing");
+}

@@ -600,8 +600,12 @@ pub enum Command {
         seq: u64,
         over: bool,
     },
-    /// A screen reader is on or off: while on, a toast with an action stays.
+    /// A screen reader is on or off: while on, a toast with an action stays longer.
     ReaderActive(bool),
+    /// The button of toast `seq` was pressed: it goes.
+    ToastUsed {
+        seq: u64,
+    },
     /// As [`Command::ShowToast`] with an "Open" action for the message box of `target`.
     ShowOpenToast {
         text: String,

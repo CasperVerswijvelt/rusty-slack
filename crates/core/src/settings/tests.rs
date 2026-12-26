@@ -330,6 +330,9 @@ fn animations_follow_reduce_motion_until_chosen() {
         s.reduce_motion = true;
         assert!(!s.animations_play(false), "our own switch counts too");
     }
+    // Our key wins over the old one.
+    let both = r#"{"animations":true,"play_animations":false}"#;
+    assert_eq!(load(both).play_animations, Some(true));
     assert_eq!(
         load(r#"{"play_animations":false}"#).play_animations,
         Some(false)
@@ -340,6 +343,10 @@ fn animations_follow_reduce_motion_until_chosen() {
             ..Settings::default()
         };
         s.save(&d).unwrap();
+        // An older version reads the old key.
+        let written: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(d.join(FILE)).unwrap()).unwrap();
+        assert_eq!(written["play_animations"], serde_json::json!(choice));
         let s = Settings::load(&d);
         assert_eq!(s.play_animations, Some(choice));
         assert_eq!(s.animations_play(true), choice);

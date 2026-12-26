@@ -28,26 +28,77 @@ pub(super) struct Hold {
     focus: bool,
 }
 
-impl State {
-    fn hold_toast(&mut self, seq: u64, set: impl FnOnce(&mut Hold)) {
-        if self.toast_hold.seq != seq {
-            self.toast_hold = Hold {
+#[derive(Clone, Copy)]
+enum On {
+    Pointer,
+    Focus,
+}
+
+impl Hold {
+    /// The pointer or the focus came onto the pill of toast `seq` or left it: whether it is
+    /// held now. None for a late leave of an old pill, which changes nothing.
+    fn set(&mut self, seq: u64, what: On, on: bool) -> Option<bool> {
+        if self.seq != seq {
+            if !on {
+                return None;
+            }
+            *self = Hold {
                 seq,
                 ..Hold::default()
             };
         }
-        set(&mut self.toast_hold);
-        let over = self.toast_hold.hover || self.toast_hold.focus;
-        self.command(Command::ToastOver { seq, over });
+        match what {
+            On::Pointer => self.hover = on,
+            On::Focus => self.focus = on,
+        }
+        Some(self.hover || self.focus)
+    }
+
+    /// Lets go: the seq of the toast that was held, if one was.
+    fn release(&mut self) -> Option<u64> {
+        let held = std::mem::take(self);
+        (held.hover || held.focus).then_some(held.seq)
+    }
+}
+
+impl State {
+    fn hold_toast(&mut self, seq: u64, what: On, on: bool) {
+        if let Some(over) = self.toast_hold.set(seq, what, on) {
+            self.command(Command::ToastOver { seq, over });
+        }
+    }
+
+    /// Before another workspace becomes active: a later leave would be told to that one.
+    pub(super) fn release_toast(&mut self) {
+        if let Some(seq) = self.toast_hold.release() {
+            self.command(Command::ToastOver { seq, over: false });
+        }
+    }
+
+    /// The button of toast `seq`: its action, and the toast goes.
+    fn use_toast(&mut self, seq: u64, action: &Command) {
+        let used = Command::ToastUsed { seq };
+        match action {
+            // It may open in another workspace.
+            Command::OpenComposer(target) => {
+                self.command(used);
+                self.open_recording(target);
+            }
+            // The action first: core takes an undo only while its toast is shown.
+            action => {
+                self.command(action.clone());
+                self.command(used);
+            }
+        }
     }
 
     /// The undo key: what the shown toast's Undo button does. False without one.
     pub(super) fn undo_toast(&mut self) -> bool {
         let toast = self.view_state().toast.as_ref();
-        let Some(undo) = toast.and_then(|t| t.key_undo()).cloned() else {
+        let Some((seq, undo)) = toast.and_then(|t| Some((t.seq, t.key_undo()?.clone()))) else {
             return false;
         };
-        self.command(undo);
+        self.use_toast(seq, &undo);
         true
     }
 }
@@ -114,10 +165,10 @@ fn strip(s: &State, action: bool, t: &Theme) -> El {
             .shadow(6.0, 18.0, t.modal_shadow)
             .center_y()
             .on_hover_change(move |s: &mut State, inside: bool, _: &mut Tx| {
-                s.hold_toast(seq, |h| h.hover = inside)
+                s.hold_toast(seq, On::Pointer, inside)
             })
             .on_focus_within_change(move |s: &mut State, within, _: &mut Tx| {
-                s.hold_toast(seq, |h| h.focus = within)
+                s.hold_toast(seq, On::Focus, within)
             })
             .child(
                 text(toast.text.clone())
@@ -143,13 +194,28 @@ fn strip(s: &State, action: bool, t: &Theme) -> El {
                             .color(t.toast_action),
                     ),
                 t.hover_pane,
-                Some(move |s: &mut State, _: &mut Tx| match &undo {
-                    Command::OpenComposer(target) => s.open_recording(target),
-                    undo => s.command(undo.clone()),
-                }),
+                Some(move |s: &mut State, _: &mut Tx| s.use_toast(seq, &undo)),
             ));
         }
         fade_in_out(pill)
     });
     row().center().children(pill).children(told)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Hold, On};
+
+    #[test]
+    fn a_late_leave_of_an_old_pill_keeps_the_new_ones_hold() {
+        let mut hold = Hold::default();
+        assert_eq!(hold.set(1, On::Pointer, true), Some(true));
+        assert_eq!(hold.set(2, On::Focus, true), Some(true));
+        assert_eq!(hold.set(1, On::Pointer, false), None);
+        assert_eq!(hold.set(2, On::Pointer, false), Some(true));
+        assert_eq!(hold.release(), Some(2));
+        // Nothing held: a leave after that says nothing.
+        assert_eq!(hold.release(), None);
+        assert_eq!(hold.set(2, On::Focus, false), None);
+    }
 }

@@ -163,6 +163,7 @@ pub(super) async fn serve<S: SlackSource + 'static>(
                 }
             }),
             Command::ReaderActive(on) => ctx.hold_toast(|t| t.reader = on),
+            Command::ToastUsed { seq } => ctx.used_toast(seq),
             Command::ShowOpenToast { text, target } => {
                 ctx.toast_action(text, "Open", Some(Command::OpenComposer(target)))
             }

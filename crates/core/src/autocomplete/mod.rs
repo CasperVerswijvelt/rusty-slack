@@ -239,12 +239,21 @@ impl AcRow {
         if self.kind == AcKind::Emoji {
             return spoken_emoji(&self.primary).into();
         }
+        // A person says presence and status, as their DM row does.
+        let presence = match &self.icon {
+            AcIcon::Avatar { presence, .. } => crate::a11y::rows::presence(*presence),
+            _ => "",
+        };
+        let status = crate::a11y::rows::status(self.status.as_ref());
         let more = [&self.hint, &self.secondary, &self.context];
         let mut said = Cow::Borrowed(self.primary.as_str());
-        for part in more.into_iter().flatten() {
-            let said = said.to_mut();
-            said.push_str(", ");
-            said.push_str(part);
+        let more = more.into_iter().flatten().map(String::as_str);
+        for part in [presence, status.as_str()].into_iter().chain(more) {
+            if !part.is_empty() {
+                let said = said.to_mut();
+                said.push_str(", ");
+                said.push_str(part);
+            }
         }
         said
     }
@@ -586,5 +595,23 @@ mod tests {
         );
         emoji.secondary = Some("not drawn".into());
         assert_eq!(emoji.spoken(), "sweat smile");
+
+        // A person's row says what their DM row says.
+        let icon = AcIcon::Avatar {
+            avatar: None,
+            tile: "A".into(),
+            presence: Some(Presence::Away),
+        };
+        let mut person = AcRow::new("p".into(), AcKind::Person, "ada".into(), icon);
+        person.secondary = Some("Ada Lovelace".into());
+        person.status = Some(StatusChip {
+            emoji: crate::EmojiRef {
+                name: "palm_tree".into(),
+                unicode: None,
+                custom: None,
+            },
+            label: "Holiday".into(),
+        });
+        assert_eq!(person.spoken(), "ada, away, status: Holiday, Ada Lovelace");
     }
 }

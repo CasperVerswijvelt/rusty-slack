@@ -102,3 +102,19 @@ fn focus_in_what_folds_moves_to_the_composer() {
         assert_eq!(focused_key(&rt).as_deref(), Some("composer-input"), "{key}");
     }
 }
+
+#[test]
+fn focus_in_a_strip_that_folds_as_the_window_grows_moves_to_the_composer() {
+    let mut rt = open((1200.0, 800.0));
+    // Hidden by choice, shown by Aa while the window is low.
+    rt.click("composer-aa");
+    settle(&mut rt);
+    scale(&mut rt, 2.0);
+    rt.click("composer-aa");
+    settle(&mut rt);
+    rt.update(|_, tx| tx.focus(BOLD, true));
+    settle(&mut rt);
+    assert_eq!(focused_key(&rt).as_deref(), Some(BOLD));
+    scale(&mut rt, 1.0);
+    assert_eq!(focused_key(&rt).as_deref(), Some("composer-input"));
+}
