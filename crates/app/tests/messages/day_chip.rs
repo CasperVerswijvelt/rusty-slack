@@ -434,6 +434,40 @@ fn a_narrow_pane_drops_the_toolbar_below_the_stuck_chip() {
     }
 }
 
+/// A row hovered while the pane is wide reports nothing: narrowed, it has to take that up.
+#[test]
+fn a_toolbar_hovered_wide_drops_below_the_chip_once_the_pane_narrows() {
+    let mut rt = under_chip_runtime((1200.0, 800.0));
+    let (ts, _, _) = hover_under_the_chip(&mut rt);
+    rt.set_viewport(MIN_WINDOW, 1.0);
+    settle(&mut rt);
+    let top = rect_of(&rt, LIST).expect("the list")[1];
+    // The same row back under the chip, the pointer not moved.
+    rt.update(|_, tx| tx.scroll_into_view(ts.clone()));
+    settle(&mut rt);
+    let mut y = 300.0;
+    let under = |r: [f32; 4]| r[1] >= top + 34.0 && r[1] <= top + 46.0;
+    while !rect_of(&rt, &ts).is_some_and(under) {
+        assert!(y < 3000.0, "the row never came under the chip");
+        scroll_to(&mut rt, y);
+        y += 7.0;
+    }
+    settle(&mut rt);
+    let pill = rt
+        .elements()
+        .into_iter()
+        .filter(|e| !e.exiting)
+        .find(|e| {
+            e.key.as_deref().is_some_and(|k| k.starts_with("jump-day-")) && e.rect[1] < top + 40.0
+        })
+        .expect("the stuck chip")
+        .rect;
+    let bar = info(&rt, &format!("actions-{ts}"))
+        .expect("the toolbar")
+        .rect;
+    assert!(!overlaps(bar, pill), "{bar:?} over {pill:?}");
+}
+
 /// Where the chip is not across the toolbar, the toolbar stays where it always is.
 #[test]
 fn a_wide_pane_keeps_the_toolbar_up_beside_the_chip() {

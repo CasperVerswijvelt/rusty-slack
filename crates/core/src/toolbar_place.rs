@@ -35,6 +35,18 @@ pub struct Block {
     pub y: VSpan,
 }
 
+/// Whether two extents from left to right share some width.
+fn across(a: [f32; 2], b: [f32; 2]) -> bool {
+    a[0] < b[1] && b[0] < a[1]
+}
+
+/// Whether a toolbar (`bar_x` wide) can lie across a chip centred in `list_x` and at most
+/// `chip_width` wide: only then does a row have to know where it is to keep clear of one.
+pub fn may_meet_chip(bar_x: [f32; 2], list_x: [f32; 2], chip_width: f32) -> bool {
+    let mid = (list_x[0] + list_x[1]) / 2.0;
+    across(bar_x, [mid - chip_width / 2.0, mid + chip_width / 2.0])
+}
+
 /// `rise`, unless the toolbar (`bar_x` wide, `height` tall) would then lie over `chip` both
 /// across and down: then it drops to start at the chip's bottom, but at most `overlap` above the
 /// row's bottom, so that the pointer still reaches it from its row.
@@ -47,9 +59,8 @@ pub fn clear_of_chip(
     overlap: f32,
 ) -> f32 {
     let top = row.top - rise;
-    let across = bar_x[0] < chip.x[1] && chip.x[0] < bar_x[1];
     let down = top < chip.y.bottom && chip.y.top < top + height;
-    if !(across && down) {
+    if !(across(bar_x, chip.x) && down) {
         return rise;
     }
     row.top - chip.y.bottom.min(row.bottom - overlap).max(top)
@@ -137,6 +148,14 @@ mod tests {
             bottom: 370.0,
         };
         assert_eq!(cleared(low, [250.0, 500.0]), 39.0);
+    }
+
+    #[test]
+    fn meets_a_centred_chip_only_in_a_narrow_list() {
+        // A chip 200 wide in the middle, a toolbar 270 wide that ends 10 short of the edge.
+        let meets = |width: f32| may_meet_chip([width - 280.0, width - 10.0], [0.0, width], 200.0);
+        assert!(meets(759.0));
+        assert!(!meets(760.0));
     }
 
     #[test]

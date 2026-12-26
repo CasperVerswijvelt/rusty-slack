@@ -28,6 +28,8 @@ const STICK_INSET: f32 = 2.5;
 pub(super) const CLEAR_OF_CHIP: f32 = STICK_INSET + ROW_H - (ROW_H - CHIP_H) / 2.0;
 /// The same for the pill's top.
 pub(super) const STUCK_PILL_TOP: f32 = CLEAR_OF_CHIP - CHIP_H;
+/// No pill is wider: "Wednesday, 30 September 2025" and its chevron.
+pub(super) const MAX_PILL_W: f32 = 260.0;
 const LINE_GAP: f32 = 8.0;
 /// The chevron icon's box. Its stroke spans half the box (6 to 18 of 24), so the glyph is 5 wide
 /// with 2.5 of empty box either side.

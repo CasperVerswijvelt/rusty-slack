@@ -251,9 +251,9 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
     let toolbar = list.and_then(|_| message_actions::toolbar(s, m, t, pane));
     let focused = list.is_some() && s.is_message_focused(pane, &m.ts);
     // A toolbar follows its row, which reports where it is also while it is out of sight and
-    // has none. Below the row it lies over the next one: this row is raised for it, the hovered
+    // has none, where its place depends on that at all. Below the row it lies over the next one: this row is raised for it, the hovered
     // or focused one only, so that a fading one takes no pointer from the next.
-    let follows = list.is_some_and(|p| s.has_toolbar(p, &m.ts));
+    let follows = list.is_some_and(|p| s.has_toolbar(p, &m.ts) && s.toolbar_follows(p));
     let hovered = || {
         let h = s.hover_msg.as_ref();
         h.is_some_and(|(p, t)| *p == pane && *t == m.ts)

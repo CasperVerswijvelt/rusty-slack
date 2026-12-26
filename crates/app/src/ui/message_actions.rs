@@ -31,13 +31,13 @@ pub(super) fn more_key(pane: Pane, ts: &str) -> String {
 }
 
 /// Where the rows that build a toolbar, the two message lists and their stuck day chips are on
-/// screen, as their layout last reported. A row reports for as long as it builds one, so no
-/// reading here goes stale while it is used.
+/// screen, as their layout last reported. A row reports while its toolbar is placed by it
+/// ([`State::toolbar_follows`]), so no reading here goes stale while it is used.
 #[derive(Default)]
 pub(super) struct Room {
     rows: Vec<(Pane, String, Block)>,
     /// The channel's list, then the thread's.
-    lists: [Option<VSpan>; 2],
+    lists: [Option<Block>; 2],
     /// The pill last seen at the top of each list.
     chips: [Option<Block>; 2],
 }
@@ -67,22 +67,30 @@ fn block(r: [f32; 4]) -> Block {
 /// row that is out of sight. Where it would lie over the stuck day chip it drops below it.
 pub(super) fn toolbar_top(s: &State, m: &MessageRow, pane: Pane) -> Option<f32> {
     let top = layout_top(s, m, pane)?;
+    if !s.may_meet_chip(pane) {
+        return Some(top);
+    }
     let room = &s.toolbar_room;
     let Some((row, chip)) = room.row(pane, &m.ts).zip(room.chips[pane as usize]) else {
         return Some(top);
     };
-    // Its buttons: the quick reactions, React, Forward, Save, More, and Reply in the channel.
-    let buttons = s.view_state().quick_reactions.len() + 4 + usize::from(pane == Pane::Channel);
-    let right = row.x[1] - TOOLBAR_RIGHT;
-    let width = buttons as f32 * TOOLBAR_BUTTON + 2.0 * TOOLBAR_PAD;
     Some(slack_core::clear_of_chip(
         top,
         row.y,
-        [right - width, right],
+        bar_x(s, pane, row.x[1]),
         TOOLBAR_BUTTON + 2.0 * TOOLBAR_PAD,
         chip,
         COMPACT_FOLLOW_PAD_Y,
     ))
+}
+
+/// The left and right edge of the toolbar of a row that ends at `row_right`.
+fn bar_x(s: &State, pane: Pane, row_right: f32) -> [f32; 2] {
+    // Its buttons: the quick reactions, React, Forward, Save, More, and Reply in the channel.
+    let buttons = s.view_state().quick_reactions.len() + 4 + usize::from(pane == Pane::Channel);
+    let right = row_right - TOOLBAR_RIGHT;
+    let width = buttons as f32 * TOOLBAR_BUTTON + 2.0 * TOOLBAR_PAD;
+    [right - width, right]
 }
 
 /// Where the message layout puts the toolbar, the day chip aside.
@@ -106,14 +114,29 @@ fn layout_top(s: &State, m: &MessageRow, pane: Pane) -> Option<f32> {
         Pane::Thread => 0.0,
     };
     let area = VSpan {
-        top: list.top + cover,
-        bottom: list.bottom - COMPOSER_OVERLAP,
+        top: list.y.top + cover,
+        bottom: list.y.bottom - COMPOSER_OVERLAP,
     };
     let height = TOOLBAR_BUTTON + 2.0 * TOOLBAR_PAD;
     slack_core::toolbar_rise(row.y, area, height, TOOLBAR_RISE, COMPACT_FOLLOW_PAD_Y)
 }
 
 impl State {
+    /// Whether `pane` is so narrow that a toolbar and the stuck day chip can overlap across. A
+    /// row spans its list.
+    fn may_meet_chip(&self, pane: Pane) -> bool {
+        self.toolbar_room.lists[pane as usize].is_some_and(|l| {
+            slack_core::may_meet_chip(bar_x(self, pane, l.x[1]), l.x, day_chip::MAX_PILL_W)
+        })
+    }
+
+    /// Whether the toolbar of a row of `pane` is placed by where the row is, which the row then
+    /// reports. A row that reports runs the view once as scrolling unmounts it, so in a wide
+    /// pane of the clean layout none does.
+    pub(super) fn toolbar_follows(&self, pane: Pane) -> bool {
+        self.settings.layout != MessageLayout::Clean || self.may_meet_chip(pane)
+    }
+
     /// The pointer came onto a row, which now builds its toolbar. The toolbar is placed by where
     /// the row is, read here for the first frame and then told by the row.
     pub(super) fn hover_row(&mut self, pane: Pane, ts: String, tx: &mut Tx) {
@@ -189,7 +212,7 @@ impl State {
 
     /// The message list of `pane` is at `rect`.
     pub(super) fn list_moved(&mut self, pane: Pane, rect: [f32; 4]) {
-        self.toolbar_room.lists[pane as usize] = Some(span(rect));
+        self.toolbar_room.lists[pane as usize] = Some(block(rect));
     }
 
     /// A day chip's pill of `pane` is at `rect`. Only one at the list's top, stuck or being
@@ -200,7 +223,7 @@ impl State {
             Pane::Thread => 0.0,
         };
         let list = self.toolbar_room.lists[pane as usize];
-        if list.is_none_or(|l| rect[1] > l.top + cover + day_chip::STUCK_PILL_TOP + 0.5) {
+        if list.is_none_or(|l| rect[1] > l.y.top + cover + day_chip::STUCK_PILL_TOP + 0.5) {
             return tx.live_only();
         }
         let tops = |s: &State| -> Vec<Option<f32>> {
