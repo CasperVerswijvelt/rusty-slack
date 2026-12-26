@@ -81,6 +81,7 @@ impl State {
             self.reported = None;
             self.near_top = false;
             self.older_asked = None;
+            self.top_recheck = None;
             // Rune no longer draws the old composers, so none may keep the typing focus.
             for c in self.composers.values_mut() {
                 c.focused = false;
@@ -437,15 +438,24 @@ impl State {
 
     /// An older page that changed nothing the list measures (all of it merged into a run, or
     /// rows that still do not fill the window) brings no scroll report: the list is still
-    /// near its top, so the next page is asked for.
-    fn recheck_top(&mut self, tx: &mut Tx) {
+    /// near its top, so the next page is asked for. A list that is not drawn reports nothing:
+    /// the question waits until it is, for the next view or layout of the message area.
+    pub(super) fn recheck_top(&mut self, tx: &mut Tx) {
+        if !self.conversation_drawn() {
+            return;
+        }
         let Some(reports) = self.top_recheck.take() else {
             return;
         };
         tx.after_presented(move |s: &mut State, _, _| {
-            if s.top_reports == reports {
+            if s.top_reports != reports {
+                return;
+            }
+            if s.conversation_drawn() {
                 s.near_top = true;
                 s.load_older_if_needed();
+            } else {
+                s.top_recheck = Some(reports);
             }
         });
     }

@@ -3,7 +3,7 @@
 use crate::support;
 use rune::{Key, Mods, Runtime};
 use rusty_slack::ui::State;
-use slack_core::{Command, MessageRow, UnreadBar, ViewState};
+use slack_core::{ChannelTab, Command, MessageRow, SearchView, UnreadBar, ViewState};
 use std::sync::Arc;
 use support::{count, demo_runtime_keys, has_key, info, press, settle, wait};
 
@@ -202,4 +202,91 @@ fn page_up_counts_rows_not_the_messages_of_a_run() {
     let plain = landing(0);
     assert_ne!(plain, "0.000000", "a page does not reach the top");
     assert_eq!(landing(200), plain);
+}
+
+/// The oldest history page lands on `view`: it merges into the run.
+fn page(view: &mut ViewState) {
+    view.messages = vec![with_older(&view.messages[0], 100)];
+}
+
+fn older_asked(rt: &Runtime<State>) -> usize {
+    count(rt, |c| matches!(c, Command::LoadOlder))
+}
+
+/// Scrolled to the top with a page asked: `cover` hides the list, the page lands, and no
+/// further page is asked until `uncover` draws the list again.
+fn a_hidden_list_asks_no_more(
+    mut rt: Runtime<State>,
+    cover: impl FnOnce(&mut Runtime<State>, &mut ViewState),
+    uncover: impl FnOnce(&mut Runtime<State>, &mut ViewState),
+) {
+    rt.state.record_commands();
+    let mut view = one_run(&rt);
+    lands(&mut rt, view.clone());
+    let first = older_asked(&rt);
+    assert!(first >= 1, "the window is not filled");
+    cover(&mut rt, &mut view);
+    lands(&mut rt, view.clone());
+    page(&mut view);
+    lands(&mut rt, view.clone());
+    lands(&mut rt, view.clone());
+    assert_eq!(older_asked(&rt), first, "nothing while hidden");
+    uncover(&mut rt, &mut view);
+    lands(&mut rt, view.clone());
+    assert_eq!(older_asked(&rt), first + 1, "still short of a window");
+    lands(&mut rt, view);
+    assert_eq!(older_asked(&rt), first + 1, "no request loop");
+}
+
+#[test]
+fn older_history_waits_while_search_replaces_the_list() {
+    a_hidden_list_asks_no_more(
+        open(),
+        |_, v| v.search = Some(SearchView::default()),
+        |_, v| v.search = None,
+    );
+}
+
+#[test]
+fn older_history_waits_while_threads_replaces_the_list() {
+    let mut other = demo_runtime_keys();
+    press(&mut other, Key::Command('t'), Mods::CMD | Mods::SHIFT);
+    wait(&mut other, "threads", |s| s.view_state().view.is_some());
+    let threads = other.state.view_state().view.clone();
+    a_hidden_list_asks_no_more(open(), |_, v| v.view = threads, |_, v| v.view = None);
+}
+
+#[test]
+fn older_history_waits_under_the_files_tab() {
+    a_hidden_list_asks_no_more(
+        open(),
+        |_, v| v.channel_tab = ChannelTab::Files,
+        |_, v| v.channel_tab = ChannelTab::Messages,
+    );
+}
+
+#[test]
+fn older_history_waits_under_a_covering_thread() {
+    let mut rt = open();
+    rt.set_viewport((1400.0, 800.0), 1.0);
+    let ts = rows(&rt).last().expect("a row").ts.clone();
+    rt.state.send(Command::OpenThread {
+        channel: CH.into(),
+        ts,
+    });
+    wait(&mut rt, "the thread", |s| s.view_state().thread.is_some());
+    settle(&mut rt);
+    a_hidden_list_asks_no_more(
+        rt,
+        |rt, _| {
+            rt.set_viewport((1000.0, 800.0), 1.0);
+            settle(rt);
+            assert!(has_key(rt, "thread-main"), "the thread covers the list");
+        },
+        // Widening uncovers the list: no view lands for it.
+        |rt, _| {
+            rt.set_viewport((1400.0, 800.0), 1.0);
+            settle(rt);
+        },
+    );
 }

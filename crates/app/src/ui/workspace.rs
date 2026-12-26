@@ -180,7 +180,7 @@ pub struct WsUi {
     pub(super) top_recheck: Option<u64>,
     /// How far the message list is from its end, as it last reported it.
     pub(super) list_from_end: f64,
-    /// The row count an older page was last asked for: one request per page.
+    /// The oldest loaded ts an older page was last asked for: one request per page.
     pub(super) older_asked: Option<String>,
     /// Avatars and previews: key to decoded image. Per workspace, so keys of two teams never mix.
     pub(super) media: media::Media,
