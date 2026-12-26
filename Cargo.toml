@@ -17,7 +17,7 @@ rune-kit = { git = "https://github.com/anomalyco/rune", rev = "f3cee293cb21811a1
 # Rune's named memory gauges, read by the memory benchmark (`crates/app/tests/bench/memory_bench.rs`) only.
 procwatch = { git = "https://github.com/anomalyco/rune", rev = "f3cee293cb21811a1c86791a64a5d9657577ac18", features = ["release-gauges"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time"] }
-reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-manual-roots", "socks", "json"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 secrecy = "0.10"
@@ -34,10 +34,23 @@ tao = "0.34"
 wiremock = "0.6"
 # Test folders that remove themselves, also when a test panics. Dev-dependency only.
 tempfile = "3"
-# Realtime gateway. rustls on the ring provider with webpki roots, as reqwest: no aws-lc-rs, no native TLS.
+# TLS is rustls on the ring provider everywhere: no aws-lc-rs, no native TLS. Roots, for HTTP and the
+# realtime gateway alike, come from `slack_api::Network`; reqwest on its own trusts nothing.
 tokio-tungstenite = { version = "0.30", default-features = false, features = ["connect", "rustls-tls-webpki-roots"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 webpki-roots = "1"
+# Reads the system's certificates (only reads: rustls still does the checking).
+rustls-native-certs = "0.8"
+# The proxy side of the realtime gateway, with the parts reqwest uses.
+hyper-util = { version = "0.1.22", default-features = false, features = ["client-legacy", "client-proxy", "http1", "tokio"] }
+hyper-rustls = { version = "0.27", default-features = false, features = ["ring", "http1", "tls12"] }
+tower-service = "0.3"
+# The system's proxy setting.
+system-configuration = "0.8"
+windows-registry = "0.6"
+# Test certificates and a local TLS server. Dev-dependencies only.
+rcgen = { version = "0.14", default-features = false, features = ["ring"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
 # Media cache names and generated demo images.
 sha2 = "0.10"

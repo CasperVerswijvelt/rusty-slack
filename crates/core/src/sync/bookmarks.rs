@@ -229,7 +229,9 @@ fn refusal(job: &Job, e: &slack_api::Error) -> String {
             _ => "",
         },
         slack_api::Error::RateLimited { .. } => " Slack is busy. Try again in a moment.",
-        slack_api::Error::Http(_) => " Check your connection and try again.",
+        slack_api::Error::Http(_) | slack_api::Error::Proxy(_) => {
+            " Check your connection and try again."
+        }
         _ => "",
     };
     format!("Could not {verb} the {what}.{why}")

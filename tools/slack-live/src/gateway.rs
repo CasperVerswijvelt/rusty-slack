@@ -10,15 +10,14 @@ use crate::shape::error_code;
 use futures_util::{SinkExt, StreamExt};
 use secrecy::{ExposeSecret, SecretString};
 use serde_json::{Map, Value, json};
-use slack_api::Session;
+use slack_api::{Network, Session, SocketError};
 use std::collections::BTreeMap;
 use std::time::Duration;
 use tokio::time::Instant;
-use tokio_tungstenite::Connector;
+use tokio_tungstenite::tungstenite::Message as Frame;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+use tokio_tungstenite::tungstenite::http::HeaderValue;
 use tokio_tungstenite::tungstenite::http::header::{COOKIE, ORIGIN, USER_AGENT};
-use tokio_tungstenite::tungstenite::http::{HeaderValue, StatusCode};
-use tokio_tungstenite::tungstenite::{Error as WsError, Message as Frame};
 use url::Url;
 
 /// Events kept in full (redacted); the counts cover every event.
@@ -117,21 +116,20 @@ async fn record_while(
         headers.insert(USER_AGENT, ua);
     }
     headers.insert(ORIGIN, HeaderValue::from_static("https://app.slack.com"));
-    let connector = Connector::Rustls(slack_api::gateway_tls_config());
-    let handshake =
-        tokio_tungstenite::connect_async_tls_with_config(request, None, true, Some(connector));
+    let network = if loopback {
+        Network::direct()
+    } else {
+        Network::system()
+    };
+    let handshake = network.open_socket(request);
     let handshake_until = (Instant::now() + HANDSHAKE_TIMEOUT).min(deadline);
     let connected = tokio::time::timeout_at(handshake_until, handshake).await;
     drop(admitted);
     let mut ws = match connected {
-        Ok(Ok((ws, _))) => ws,
-        // The error may hold the URL: reduce it to a code.
-        Ok(Err(WsError::Http(r)))
-            if matches!(r.status(), StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN) =>
-        {
-            return json!({"ok": false, "error": "auth_failed"});
-        }
-        Ok(Err(_)) => return json!({"ok": false, "error": "connect_failed"}),
+        Ok(Ok(ws)) => ws,
+        Ok(Err(SocketError::Auth)) => return json!({"ok": false, "error": "auth_failed"}),
+        Ok(Err(SocketError::Proxy(_))) => return json!({"ok": false, "error": "proxy_failed"}),
+        Ok(Err(SocketError::Failed)) => return json!({"ok": false, "error": "connect_failed"}),
         Err(_) => return json!({"ok": false, "error": "connect_timeout"}),
     };
 

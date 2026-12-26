@@ -11,6 +11,7 @@ use serde::de::DeserializeOwned;
 use url::{Host, Url};
 
 use crate::error::{Error, MediaError, Result};
+use crate::network::{Http, Network};
 use crate::types::{
     AuthTest, Counts, EmojiList, FilePage, HistoryPage, Message, PeoplePage, SearchPage,
     SearchSort, User, UserBoot,
@@ -60,18 +61,23 @@ pub fn is_media_host(host: &str) -> bool {
     is_cookie_host(&host) || AVATAR_HOSTS.contains(&host.as_str()) || host == IMAGE_PROXY_HOST
 }
 
+/// Whether an API base is a local test server.
+pub(crate) fn is_loopback(base: &Url) -> bool {
+    matches!(base.host_str(), Some("127.0.0.1" | "[::1]" | "localhost"))
+}
+
 /// Slack web API client. Every call is a form POST to `<api_base><method>`
 /// with the token in the body and `Cookie: d=<d>`. Cheap to clone.
 #[derive(Clone)]
 pub struct Client {
-    http: reqwest::Client,
+    http: Http,
     /// For media: no default cookie (it is added per request for Slack hosts),
     /// redirects off (followed by hand within the allowlist).
-    media_http: reqwest::Client,
+    media_http: Http,
     media_cookie: HeaderValue,
     /// For upload POSTs: no cookie, redirects off, no total or read timeout (a large
     /// upload takes long; the upload code watches for a stall instead).
-    upload_http: reqwest::Client,
+    upload_http: Http,
     /// The API base is loopback: a local test server.
     pub(crate) loopback: bool,
     api_base: Url,
@@ -93,12 +99,19 @@ impl fmt::Debug for Client {
 
 impl Client {
     /// `api_base` is `<team url>/api/`; a missing trailing slash is added.
-    /// Requests are https only, except to 127.0.0.1, `[::1]` or localhost.
+    /// Requests are https only, except to 127.0.0.1, `[::1]` or localhost. The first client for
+    /// a real host reads the system's certificates ([`Network::system`]): not on the UI thread.
     ///
     /// # Panics
     /// If the HTTP client cannot be built (no TLS backend, or a user agent
     /// or cookie that is not a valid header value).
-    pub fn new(session: Session, mut api_base: Url, user_agent: &str) -> Self {
+    pub fn new(session: Session, api_base: Url, user_agent: &str) -> Self {
+        let network = Network::for_host(is_loopback(&api_base));
+        Self::on(&network, session, api_base, user_agent)
+    }
+
+    /// [`Self::new`] over `network`.
+    pub fn on(network: &Network, session: Session, mut api_base: Url, user_agent: &str) -> Self {
         if !api_base.path().ends_with('/') {
             let path = format!("{}/", api_base.path());
             api_base.set_path(&path);
@@ -110,23 +123,22 @@ impl Client {
         headers.insert(COOKIE, cookie.clone());
         // The form body carries the token: never follow a redirect, never send it
         // over plain http. Loopback http is allowed for local test servers.
-        let loopback = matches!(
-            api_base.host_str(),
-            Some("127.0.0.1" | "[::1]" | "localhost")
-        );
-        let http = reqwest::Client::builder()
-            .user_agent(user_agent)
-            .default_headers(headers)
-            .redirect(reqwest::redirect::Policy::none())
-            .https_only(!loopback)
-            .connect_timeout(Duration::from_secs(10))
-            .timeout(Duration::from_secs(30))
-            .build()
-            .expect("HTTP client");
+        let loopback = is_loopback(&api_base);
+        let http = network.http(user_agent, loopback, |b| {
+            b.default_headers(headers).timeout(Duration::from_secs(30))
+        });
+        // No total timeout: a large download may take long while it keeps progressing, so only
+        // connecting and each read are bounded.
+        let media_http = network.http(user_agent, loopback, |b| {
+            b.read_timeout(Duration::from_secs(30))
+        });
+        // Nor a read timeout for uploads: reqwest starts it once per request, so it would cap
+        // the whole upload.
+        let upload_http = network.http(user_agent, loopback, |b| b);
         Self {
             http,
-            media_http: media_http(user_agent, loopback),
-            upload_http: upload_http(user_agent, loopback),
+            media_http,
+            upload_http,
             media_cookie: cookie,
             loopback,
             api_base,
@@ -152,7 +164,7 @@ impl Client {
     #[doc(hidden)]
     pub fn with_media_http(mut self, http: reqwest::Client) -> Self {
         assert!(self.loopback, "media override needs a loopback API base");
-        self.media_http = http;
+        self.media_http = Http::plain(http);
         self
     }
 
@@ -164,7 +176,7 @@ impl Client {
     #[doc(hidden)]
     pub fn with_http(mut self, http: reqwest::Client) -> Self {
         assert!(self.loopback, "HTTP override needs a loopback API base");
-        self.http = http;
+        self.http = Http::plain(http);
         self
     }
 
@@ -178,12 +190,12 @@ impl Client {
     }
 
     /// The API client: carries the `d` cookie, follows no redirect.
-    pub(crate) fn http(&self) -> &reqwest::Client {
+    pub(crate) fn http(&self) -> &Http {
         &self.http
     }
 
     /// The cookie-less client for upload POSTs, and whether loopback http is allowed.
-    pub(crate) fn upload_http(&self) -> (&reqwest::Client, bool) {
+    pub(crate) fn upload_http(&self) -> (&Http, bool) {
         (&self.upload_http, self.loopback)
     }
 
@@ -624,31 +636,6 @@ impl Reply {
 pub struct Media {
     pub bytes: Vec<u8>,
     pub content_type: Option<String>,
-}
-
-/// The media HTTP client. No total timeout: a large download may take long
-/// while it keeps progressing, so only connecting and each read are bounded.
-fn media_http(user_agent: &str, loopback: bool) -> reqwest::Client {
-    reqwest::Client::builder()
-        .user_agent(user_agent)
-        .redirect(reqwest::redirect::Policy::none())
-        .https_only(!loopback)
-        .connect_timeout(Duration::from_secs(10))
-        .read_timeout(Duration::from_secs(30))
-        .build()
-        .expect("HTTP client")
-}
-
-/// The upload HTTP client: as the media one, without the read timeout (reqwest starts it
-/// once per request, so it would cap the whole upload).
-fn upload_http(user_agent: &str, loopback: bool) -> reqwest::Client {
-    reqwest::Client::builder()
-        .user_agent(user_agent)
-        .redirect(reqwest::redirect::Policy::none())
-        .https_only(!loopback)
-        .connect_timeout(Duration::from_secs(10))
-        .build()
-        .expect("HTTP client")
 }
 
 fn content_type_of(response: &reqwest::Response) -> Option<String> {

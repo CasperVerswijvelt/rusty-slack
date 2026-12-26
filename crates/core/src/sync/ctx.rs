@@ -49,9 +49,18 @@ impl SyncError {
 
 /// The status line text for an error: plain words, no URL or raw error.
 pub(super) fn user_message(e: &SyncError) -> String {
-    use slack_api::Error as Api;
+    use slack_api::{Error as Api, ProxyError};
     match e {
         SyncError::Api(Api::Http(_)) => "Cannot reach Slack.".into(),
+        SyncError::Api(Api::Proxy(ProxyError::AuthRequired)) => {
+            "Your network's proxy asks for a sign-in this app cannot give.".into()
+        }
+        SyncError::Api(Api::Proxy(ProxyError::Refused)) => {
+            "Your network's proxy does not let the app reach Slack.".into()
+        }
+        SyncError::Api(Api::Proxy(ProxyError::Unreachable)) => {
+            "Cannot reach your network's proxy.".into()
+        }
         SyncError::Api(Api::RateLimited { .. }) => {
             "Slack is rate limiting requests. Try again in a minute.".into()
         }
@@ -354,7 +363,9 @@ impl<S> Ctx<S> {
                     Status::SignedOut { by_user: false }
                 }
                 SyncError::Api(
-                    slack_api::Error::Http(_) | slack_api::Error::RateLimited { .. },
+                    slack_api::Error::Http(_)
+                    | slack_api::Error::Proxy(_)
+                    | slack_api::Error::RateLimited { .. },
                 ) if !m.convs.is_empty() => Status::Offline,
                 e => Status::Error(user_message(&e)),
             };
@@ -433,6 +444,11 @@ mod tests {
         assert_eq!(
             user_message(&odd),
             "Slack returned an error: badhttpsxexamplea1"
+        );
+        let proxy = SyncError::Api(slack_api::ProxyError::AuthRequired.into());
+        assert_eq!(
+            user_message(&proxy),
+            "Your network's proxy asks for a sign-in this app cannot give."
         );
         let cache = SyncError::Store(slack_store::Error::Corrupt("row"));
         assert_eq!(

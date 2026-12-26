@@ -266,7 +266,12 @@ async fn fetch<S: SlackSource>(
     let answer = ctx.source.download_media(url, max, false, guard.path());
     match answer.await {
         Ok(_) => {}
-        Err(MediaError::Http(_) | MediaError::Status(_) | MediaError::TooManyRedirects) => {
+        Err(
+            MediaError::Http(_)
+            | MediaError::Proxy(_)
+            | MediaError::Status(_)
+            | MediaError::TooManyRedirects,
+        ) => {
             return Err(NotLoaded);
         }
         Err(_) => return Ok(None),

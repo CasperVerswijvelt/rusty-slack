@@ -329,7 +329,9 @@ pub(crate) fn save_error(e: &Error) -> &'static str {
     let code = match e {
         Error::Slack { code } => code.as_str(),
         Error::RateLimited { .. } => "ratelimited",
-        Error::Http(_) => return "Cannot reach Slack. Your profile was not saved.",
+        Error::Http(_) | Error::Proxy(_) => {
+            return "Cannot reach Slack. Your profile was not saved.";
+        }
         _ => "",
     };
     match code {

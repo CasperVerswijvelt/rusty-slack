@@ -93,12 +93,12 @@ impl UpdateChecker {
     /// Checks GitHub's `releases/latest` (anonymous).
     pub fn github(current: &str) -> Self {
         let base = Url::parse("https://api.github.com").expect("GitHub URL");
-        let releases = Releases::new(base);
         Self::daily(
             current,
             Box::new(move || {
-                let r = releases.clone();
-                Box::pin(async move { r.latest().await })
+                // Built here, on the checker's thread: the first client reads the certificates.
+                let base = base.clone();
+                Box::pin(async move { Releases::new(base).latest().await })
             }),
         )
     }

@@ -716,6 +716,7 @@ pub fn api_failure(e: Error) -> Failure {
             Some(s) => (format!("http_status_{}", s.as_u16()), None),
             None => ("http_error".to_owned(), None),
         },
+        Error::Proxy(_) => ("proxy_failed".to_owned(), None),
         Error::Decode(_) => ("reply_not_json".to_owned(), None),
         Error::Status(s) => (format!("http_status_{s}"), None),
         Error::Stalled => ("stalled".to_owned(), None),

@@ -21,6 +21,7 @@ Status words:
 | Voice recording | built and tested with a fake microphone; the real microphone, the permission prompt and the signed build are unverified | not built: recording is macOS only for now. The record buttons are disabled ("Recording isn't available on this system yet") | not built, as on Windows |
 | Video recording | built and tested with a fake camera; the real camera, the permission prompts, sound and the signed build are unverified. Off on real accounts (`VIDEO_CLIPS_AVAILABLE`), works in the demo | not built: `slack-camera` is a stub. The record buttons are disabled, as for voice | not built, as on Windows |
 | Start at login | login item (System Settings, General, Login Items), starts with its window; unverified with a real login | `HKCU` `Run` key with `--background`; unverified with a real login | XDG autostart entry with `--background`, not in Flatpak; unverified with a real login |
+| Company proxy and certificates (HTTP and realtime, `slack_api::Network`) | tested with a local proxy; the secure web proxy, else the SOCKS proxy, of the network in use, with its exceptions; trusted roots of the user, admin and system trust settings. Real company network unverified | type-checked: the user's manual proxy with its exceptions (no `socks=`, no machine-wide policy); the user's Trusted Root store | type-checked: environment variables only, desktop proxy settings are not read; the distribution's CA bundle (`SSL_CERT_FILE` counts) |
 | Native file dialogs (upload, download folder) | built, tested with a fake dialog, never opened in a real window | built on CI, never opened there | built on CI, never opened there: needs an XDG desktop portal with a file chooser; without one the app says "Couldn't open the file dialog." |
 | Downloads quarantine | verified: `com.apple.quarantine` xattr | none: no-op (no Mark of the Web) | none: no-op (Linux has no equivalent) |
 | Open and show a downloaded file | `open` and `open -R`; tests use a recording opener, nothing launched in tests | verified (VM): Open launched the default app (Photos) and Show opened an Explorer window on the download folder. A raw `/select,"<path>"` with a space and a comma opens the right folder (#75); selection of the file was not captured | verified (VM): the buttons run `xdg-open <path>` and `xdg-open <folder>` and reach the registered handler; Show opens the folder, it does not select the file; with no handler nothing happens and nothing is shown |
@@ -37,6 +38,16 @@ Same session format everywhere: service `rusty-slack`, account = team id, secret
 With `--background` (Windows and Linux) the app starts without a window, behind the tray. The window opens when the tray icon is off, nobody is signed in, a saved session cannot be read (a locked keyring), or no tray icon came within 30 s.
 
 Any other OS fails to build `slack-auth` on purpose: keyring would fall back to an in-memory mock and lose every session on exit.
+
+## Proxy and certificates
+
+`crates/slack-api/src/network.rs` decides both for every HTTP client, the realtime socket and `slack-live`.
+
+- Order: `HTTPS_PROXY`, `ALL_PROXY` (either case), the system's setting, direct. `NO_PROXY` always counts, the system's exceptions only with the system's proxy. Loopback goes direct. Only https and wss use a proxy, through CONNECT or SOCKS, so it sees host and port and nothing of ours.
+- Not supported: PAC scripts and automatic detection (WPAD), a sign-in other than a name and password in the proxy's address (no NTLM or Kerberos, no password from the Keychain), a `*` inside an exception.
+- A changed setting applies to connections made 5 s later or more. Open ones stay. The certificates are read once per run, on a background thread (110 to 175 ms for 157 on an M2 Pro); a new one needs a restart.
+- The system's certificates come on top of the bundled Mozilla ones. One marked "Never Trust" on macOS is not added, but one that is also bundled stays trusted, as before. Windows' Untrusted store is not read.
+- The sign-in helper sets no proxy in wry, so its web view goes by the system itself: WKWebView and WebView2 by the system settings, PAC included, WebKitGTK by the desktop's. Signing in can so work where the app then cannot connect.
 
 ## CI
 

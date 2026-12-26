@@ -714,3 +714,9 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - 4000 characters or more in one paste. The offer goes when its pasted part is edited or deleted, on send, on dismissing and on leaving the conversation or thread. No offer in New message or the edit box.
 - The snippet takes the clipboard's text. A dialog holding text written in it keeps that text instead.
 - A message over Slack's limit (`msg_too_long`) stays as a "not sent" row with its text; no own wording for it.
+
+## Company networks
+
+- Automatic proxy scripts (PAC) are ignored: such a network connects directly or not at all · alt: ask the system per address · cost: separate code for macOS and Windows.
+- With channels already cached, a proxy that asks for a sign-in shows as offline; the reason shows only with nothing cached · alt: say it in the banner.
+- A SOCKS proxy is used too, with the host name resolved by the proxy.
