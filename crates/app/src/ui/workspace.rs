@@ -47,6 +47,8 @@ pub struct WsUi {
     /// The message with keyboard focus: `(pane, composer id of the pane's conversation, ts)`.
     /// See [`State::focused_message`].
     pub(super) msg_focus: Option<(Pane, String, String)>,
+    /// The pane and channel of a join or unarchive that took the focus from its button.
+    pub(super) bar_wait: Option<(Pane, String)>,
     /// The last message row the pointer entered: only it builds its hover toolbar, which the
     /// row's hover group shows and hides (`message_actions::toolbar`).
     pub(super) hover_msg: Option<(Pane, String)>,
@@ -280,6 +282,7 @@ impl WsUi {
             recording_seen: 0,
             edit_reveal: None,
             msg_focus: None,
+            bar_wait: None,
             hover_msg: None,
             hover_prev: None,
             toolbar_room: Default::default(),

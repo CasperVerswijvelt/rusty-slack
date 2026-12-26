@@ -11,6 +11,29 @@ fn button_key(pane: Pane) -> String {
     format!("{}join-button", pane.prefix())
 }
 
+fn pane_bar(view: &ViewState, pane: Pane) -> Option<&ComposerBar> {
+    match pane {
+        Pane::Channel => view.composer_bar.as_ref(),
+        Pane::Thread => view.thread.as_ref()?.composer_bar.as_ref(),
+    }
+}
+
+fn bar_channel(bar: &ComposerBar) -> &str {
+    match bar {
+        ComposerBar::Join(bar) => &bar.channel,
+        ComposerBar::Archived(bar) => &bar.channel,
+    }
+}
+
+/// Its button's action runs: the button is disabled.
+fn bar_busy(bar: Option<&ComposerBar>) -> bool {
+    match bar {
+        Some(ComposerBar::Join(bar)) => bar.joining,
+        Some(ComposerBar::Archived(bar)) => bar.unarchiving,
+        None => false,
+    }
+}
+
 /// The key of the bar's card, without the pane's prefix.
 pub(super) fn card_key(bar: &ComposerBar) -> &'static str {
     match bar {
@@ -174,7 +197,9 @@ impl State {
 
     /// A bar of the open conversation or thread came or went since `before`: the swap animates.
     /// When one went, its box takes the focus if the button or nothing had it: no element and
-    /// no message.
+    /// no message. A focused button that starts its wait lets go of the focus first: disabled,
+    /// it would hand it to a neighbour (an author's name). A wait that ends with its bar still
+    /// there gives the button the focus back, unless something else took it since.
     pub(super) fn composer_bar_changed(&mut self, before: &ViewState, tx: &mut Tx) -> bool {
         let same_channel = before.selected == self.view.selected;
         let root = |v: &ViewState| v.thread.as_ref().map(|t| t.root_ts.clone());
@@ -187,7 +212,29 @@ impl State {
             Pane::Channel => same_channel && matches!(channel, (Some(_), None)),
             Pane::Thread => same_thread && matches!(thread, (Some(_), None)),
         };
-        let held = tx.focused().map(str::to_string);
+        let mut held = tx.focused().map(str::to_string);
+        let started = |p: Pane| !bar_busy(pane_bar(before, p)) && bar_busy(self.composer_bar(p));
+        let waits = [Pane::Thread, Pane::Channel]
+            .into_iter()
+            .find(|p| started(*p) && held.as_deref() == Some(button_key(*p).as_str()));
+        if let Some(pane) = waits {
+            self.bar_wait = self
+                .composer_bar(pane)
+                .map(|b| (pane, bar_channel(b).to_string()));
+            tx.blur();
+            held = None;
+        }
+        if let Some((pane, channel)) = self.bar_wait.clone() {
+            let bar = self.composer_bar(pane);
+            let bar = bar.filter(|b| bar_channel(b) == channel);
+            if !bar_busy(bar) {
+                let failed = bar.is_some();
+                self.bar_wait = None;
+                if failed && held.is_none() && self.focused().is_none() {
+                    tx.focus(button_key(pane), true);
+                }
+            }
+        }
         let to = [Pane::Thread, Pane::Channel]
             .into_iter()
             .filter(|p| went(*p))
