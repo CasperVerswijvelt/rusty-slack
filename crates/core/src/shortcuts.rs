@@ -458,6 +458,14 @@ pub fn find(platform: Platform, scope: Scope, chord: Chord) -> Option<Action> {
         .map(|b| b.action)
 }
 
+/// A focused text field keeps `chord`, whatever the app binds it to: off macOS Alt+Left and
+/// Alt+Right are Back and Forward, but in a field they jump words.
+pub fn field_takes(platform: Platform, chord: Chord) -> bool {
+    platform == Platform::Other
+        && chord.alt == Held::Yes
+        && matches!(chord.key, Key::Left | Key::Right)
+}
+
 /// `pressed` as it came from the key of `digit` in the number row, which some layouts (French
 /// and Belgian AZERTY) type only with Shift; `base` is what the key types with no modifiers. The
 /// chord is the digit's, unless the typed character is a chord of its own (French "-" on the 6

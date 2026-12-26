@@ -199,14 +199,45 @@ fn option_arrows_move_the_focused_tile_and_stay_words_in_the_box() {
     });
     assert_eq!(titles(&rt, &key), ["plan.pdf", "notes.txt", "boat.png"]);
 
-    // In the box they jump words.
+    // In the box the word keys jump words: Option on macOS, Ctrl elsewhere (which the
+    // toolkit reports with `cmd`).
+    let word = if cfg!(target_os = "macos") {
+        Mods::ALT
+    } else {
+        Mods {
+            ctrl: true,
+            ..Mods::CMD
+        }
+    };
     rt.click("composer-input");
     press(&mut rt, Key::Command('a'), Mods::CMD);
     type_text(&mut rt, "two words");
-    press(&mut rt, Key::Left, Mods::ALT);
+    press(&mut rt, Key::Left, word);
     type_text(&mut rt, "X");
     assert_eq!(rt.state.composer_text(), "two Xwords");
     assert_eq!(moves(&rt), 2);
+}
+
+/// Alt+Left is Back off macOS, but not while someone types.
+#[test]
+fn alt_left_in_the_box_jumps_a_word_and_stays_in_the_conversation() {
+    let mut rt = demo_runtime_keys();
+    rt.click("CDEMORND");
+    wait(&mut rt, "another channel", |s| {
+        s.view_state().selected.as_deref() == Some("CDEMORND")
+    });
+    settle(&mut rt);
+    // Now Back has somewhere to go.
+    open_channel(&mut rt);
+    rt.click("composer-input");
+    // Over the demo's draft.
+    press(&mut rt, Key::Command('a'), Mods::CMD);
+    type_text(&mut rt, "two words");
+    press(&mut rt, Key::Left, Mods::ALT);
+    settle(&mut rt);
+    type_text(&mut rt, "X");
+    assert_eq!(rt.state.view_state().selected.as_deref(), Some("CDEMOGEN"));
+    assert_eq!(rt.state.composer_text(), "two Xwords");
 }
 
 #[test]

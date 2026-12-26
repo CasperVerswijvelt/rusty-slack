@@ -401,6 +401,9 @@ fn global_keys_inner(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     let Some(Action::Window(action)) = found else {
         return false;
     };
+    if tx.text_focused() && pressed.is_some_and(|c| shortcuts::field_takes(Platform::here(), c)) {
+        return false;
+    }
     match action {
         W::NextWorkspace => !s.modal_open() && s.rail_key(RailKey::Next, tx),
         W::PreviousWorkspace => !s.modal_open() && s.rail_key(RailKey::Prev, tx),

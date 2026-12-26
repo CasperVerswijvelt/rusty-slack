@@ -771,3 +771,15 @@ fn in_a_box_ctrl_shift_7_8_and_9_stay_the_boxs() {
         );
     }
 }
+
+#[test]
+fn off_macos_alt_arrows_are_a_text_fields_own() {
+    let alt = |key| Chord::pressed(false, false, true, false, false, key);
+    for key in [Key::Left, Key::Right] {
+        assert!(field_takes(Platform::Other, alt(key)));
+        assert!(!field_takes(Platform::Mac, alt(key)));
+    }
+    assert!(!field_takes(Platform::Other, alt(Key::Up)));
+    let back = Chord::pressed(true, true, false, false, false, Key::Char('['));
+    assert!(!field_takes(Platform::Other, back));
+}
