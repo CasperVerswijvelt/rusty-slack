@@ -8,7 +8,7 @@ use crate::ui::{
     State, avatar,
     clickable::{clickable, roomy, tall_below},
     details::person_row,
-    icons,
+    empty, icons,
     menu::{Anchor, Item, Menu},
     modal, side_pane,
     switcher::{fade_through, fade_through_pane},
@@ -344,18 +344,9 @@ fn body(s: &State, p: &FullProfileView, t: &Theme) -> El {
 
 fn failed(p: &FullProfileView, error: &str, t: &Theme) -> El {
     let user = p.user_id.clone();
-    col()
-        .w_full()
-        .gap(8.0)
-        .child(line("full-profile-error", error, t.danger))
-        .child(row().w_full().child(modal::button(
-            "full-profile-retry",
-            "Try again",
-            modal::Kind::Outline,
-            modal::MEDIUM,
-            t,
-            move |s: &mut State, tx: &mut Tx| s.open_full_profile(&user, tx),
-        )))
+    let again = move |s: &mut State, tx: &mut Tx| s.open_full_profile(&user, tx);
+    let (key, retry) = ("full-profile-error", "full-profile-retry");
+    empty::failed(key, retry, error, false, Some(again), t)
 }
 
 fn section(heading: &str, rows: Vec<El>, t: &Theme) -> El {

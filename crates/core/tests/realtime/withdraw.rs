@@ -102,8 +102,37 @@ async fn a_reply_also_sent_to_the_channel_goes_with_its_mark() {
     let r = run().await;
     let mut broadcast = reply(C, ROOT, "U1", "for all");
     broadcast.subtype = Some("thread_broadcast".into());
-    let ids = posted(&r, vec![new_message("D1", broadcast)]).await;
+    let ids = posted(&r, vec![new_message("D1", broadcast.clone())]).await;
     assert_eq!(gone(&r, vec![marked("D1", C)]).await, ids);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_reply_also_sent_to_the_channel_goes_with_its_threads_mark() {
+    let r = run().await;
+    let mut broadcast = reply(C, ROOT, "U1", "for all");
+    broadcast.subtype = Some("thread_broadcast".into());
+    let ids = posted(&r, vec![new_message("D1", broadcast)]).await;
+    assert_eq!(gone(&r, vec![thread_marked("D1", C)]).await, ids);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_mark_on_a_join_line_reads_what_came_before_it() {
+    let r = run().await;
+    let join = |ts| {
+        let mut line = msg(ts, "U2", "has joined the channel");
+        line.subtype = Some("channel_join".into());
+        new_message("C2", line)
+    };
+    // The mark is on the first of two lines that show as one row.
+    let sent = vec![
+        new_message("C2", msg(C, "U1", "<!here> one")),
+        join(D),
+        join(E),
+        new_message("C2", msg("1700000900.000100", "U1", "<!here> two")),
+    ];
+    let ids = posted(&r, sent).await;
+    assert_eq!(ids.len(), 2);
+    assert_eq!(gone(&r, vec![marked("C2", D)]).await, ids[..1]);
 }
 
 #[tokio::test(start_paused = true)]

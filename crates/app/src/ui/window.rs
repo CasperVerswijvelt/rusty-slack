@@ -303,6 +303,8 @@ fn main_window(
             if s.layout_swapped() {
                 tx.instant();
             }
+            // A thread that covered the list may have stopped: no view says so.
+            s.recheck_top(tx);
         })
         .w_full()
         .h_full()

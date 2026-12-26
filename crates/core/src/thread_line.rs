@@ -2,6 +2,7 @@
 
 use crate::model::{Model, insert_sorted};
 use crate::mrkdwn::NameLookup;
+use crate::stand_in::file_name;
 use crate::view::ts_num;
 use slack_store::{MessageRecord, RootRecord, Store};
 use std::sync::Mutex;
@@ -13,10 +14,7 @@ const PREVIEW_MAX: usize = 200;
 pub(crate) fn preview(root: &RootRecord, names: &impl NameLookup) -> Option<String> {
     let mut line = crate::notify::plain(&root.text, names);
     if line.is_empty() && !root.files.is_empty() {
-        let named: Vec<&str> = (root.files.iter())
-            .map(String::as_str)
-            .filter(|f| !f.is_empty())
-            .collect();
+        let named: Vec<String> = (root.files.iter()).filter_map(|f| file_name(f)).collect();
         line = if named.is_empty() {
             "a file".into()
         } else {

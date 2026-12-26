@@ -3,6 +3,7 @@
 //! menu (D11).
 
 use super::schedule::DndSchedule;
+use crate::day_chip::short_date;
 use crate::display::HourClock;
 use crate::model::Model;
 use chrono::{Datelike, Duration, Timelike, Weekday};
@@ -160,7 +161,7 @@ pub(crate) fn pause_end(until: i64, now: i64, tz: Tz, clock: HourClock) -> Strin
         0 => clock,
         1 => format!("tomorrow at {clock}"),
         2..7 => format!("{} at {clock}", end.format("%A")),
-        _ => format!("{} at {clock}", end.format("%b %-d")),
+        _ => format!("{} at {clock}", short_date(end.date_naive())),
     }
 }
 

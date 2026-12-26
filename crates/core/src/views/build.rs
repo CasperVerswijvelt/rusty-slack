@@ -532,7 +532,7 @@ impl Model {
 
 /// The DMs view's time of a message at `ts`, seen at `now` (unix seconds) in `tz`.
 pub(crate) fn dm_time_label(ts: &str, now: i64, tz: chrono_tz::Tz, clock: HourClock) -> String {
-    use chrono::{Datelike, TimeZone, Timelike};
+    use chrono::{TimeZone, Timelike};
     let at = |secs: i64| tz.timestamp_opt(secs, 0).single();
     let (Some(then), Some(today)) = (at(ts_num(ts).0), at(now)) else {
         return String::new();
@@ -541,8 +541,7 @@ pub(crate) fn dm_time_label(ts: &str, now: i64, tz: chrono_tz::Tz, clock: HourCl
         ..=0 => clock.padded(then.hour(), then.minute()),
         1 => "Yesterday".to_string(),
         2..=6 => then.format("%A").to_string(),
-        _ if then.year() == today.year() => then.format("%b %-d").to_string(),
-        _ => then.format("%b %-d, %Y").to_string(),
+        _ => crate::day_chip::short_date_from(then.date_naive(), today.date_naive()),
     }
 }
 

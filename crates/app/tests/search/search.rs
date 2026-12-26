@@ -114,13 +114,13 @@ fn no_results_and_error_states() {
     assert!(found(&rt, "No messages found"));
     rt.state.edit_view(|v| {
         let v = &mut v.search.as_mut().unwrap().tabs.messages.state;
-        v.status = SearchStatus::Error("Couldn't search. Try again.".into());
+        v.status = SearchStatus::Error("Couldn't search.".into());
         // A failed first page: nothing loaded.
         v.page = 0;
     });
     rt.invalidate();
     settle(&mut rt);
-    assert!(found(&rt, "Couldn't search. Try again."));
+    assert!(found(&rt, "Couldn't search."));
     // Try again asks for page 1 again (nothing loaded).
     rt.click("search-retry");
     assert!(matches!(

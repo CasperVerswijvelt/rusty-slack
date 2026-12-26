@@ -6,9 +6,7 @@ use rune_kit::Placement;
 use slack_core::menu_value_label;
 use slack_core::{HourClock, quarter_hours};
 
-const FIELD_H: f32 = 44.0;
 const FIELD_RADIUS: f32 = 8.0;
-const TEXT_SIZE: f32 = 15.0;
 /// The quarter-hour menu scrolls inside this height.
 const TIME_MENU_H: f32 = 264.0;
 
@@ -28,14 +26,14 @@ pub(super) fn select_field(
             .role("button")
             .has_popup(popup)
             .label(menu_value_label(&value, label))
-            .h(FIELD_H)
+            .h(MODAL_FIELD_H)
             .px(12.0)
             .radius(FIELD_RADIUS)
             .border(z(0.8), t.composer_border)
             .center_y()
             .child(
                 text(value)
-                    .font(TextStyle::new(TEXT_SIZE, 400.0))
+                    .font(TextStyle::new(MODAL_FIELD_FONT, 400.0))
                     .color(t.text_strong)
                     .truncate()
                     .min_w(0.0)

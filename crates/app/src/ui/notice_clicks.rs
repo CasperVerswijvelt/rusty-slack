@@ -1,9 +1,55 @@
-//! What a click on a notification opens.
+//! Posting notifications, taking them back, and what a click on one opens.
 
 use super::State;
-use slack_core::{Command, LaterTab, NoticeTarget, ViewKind};
+use slack_core::{Command, LaterTab, NoticeTarget, Status, ViewKind, signed_in_count};
 
 impl State {
+    /// Posts what every workspace's `Core` raised since the last wake.
+    pub(super) fn post_notifications(&self) {
+        let statuses: Vec<Status> = self
+            .workspaces
+            .iter()
+            .map(|w| w.view.status.clone())
+            .collect();
+        let count = signed_in_count(&statuses);
+        let mut notes = Vec::new();
+        for w in &self.workspaces {
+            let name = &w.view.workspace_name;
+            let new = w.core.take_notifications().into_iter();
+            notes.extend(new.map(|n| n.named_for(name, count)));
+        }
+        self.deliver_notifications(&notes);
+        // After the posts, so one taken back at once is there to take.
+        for w in &self.workspaces {
+            self.withdraw_notifications(&w.core);
+        }
+    }
+
+    /// Removes what `core` says was read, deleted or signed out.
+    pub(super) fn withdraw_notifications(&self, core: &slack_core::Core) {
+        let ids = core.take_withdrawn();
+        if !ids.is_empty() {
+            self.notifier.remove(&ids);
+        }
+    }
+
+    /// The ids an earlier run left in the system's list: their workspaces take them over.
+    pub fn adopt_notifications(&self, ids: &[String]) {
+        for w in &self.workspaces {
+            w.core.send(Command::AdoptNotices(ids.to_vec()));
+        }
+    }
+
+    /// Posts `notes`, taken together: they make one sound.
+    pub fn deliver_notifications(&self, notes: &[slack_core::Notification]) {
+        let mut notes = notes.to_vec();
+        let sound = slack_core::batch_sounds(&mut notes);
+        notes.iter().for_each(|n| self.notifier.post(n));
+        if let Some(sound) = sound {
+            self.sound_player.play(sound);
+        }
+    }
+
     /// A notification was clicked: open its conversation, and its thread when it has one. The
     /// caller brings the window forward.
     pub fn notification_clicked(&mut self, channel: &str, thread_ts: Option<&str>) {

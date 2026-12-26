@@ -446,6 +446,8 @@ mod tests {
             root_preview: None,
             thread_ts: None,
             new_divider: false,
+            membership: None,
+            run: None,
             send_state: crate::SendState::Sent,
             local_id: None,
             saved: false,
@@ -579,14 +581,14 @@ mod tests {
             assert_eq!(
                 rows(&format!("{m}:")),
                 [
-                    at("today", "24 Dec"),
-                    at("yesterday", "23 Dec"),
+                    at("today", "Dec 24"),
+                    at("yesterday", "Dec 23"),
                     at("2026-12-17", "A week ago"),
                     at("2026-11-24", "A month ago"),
                 ]
             );
         }
-        assert_eq!(rows("on:Tod"), [line("on:today", "24 Dec", "on:today ")]);
+        assert_eq!(rows("on:Tod"), [line("on:today", "Dec 24", "on:today ")]);
         // A day typed by hand is never offered another.
         for text in ["on:2", "on:2026-1", "on:2026-12-24", "before:2026-12"] {
             assert!(rows(text).is_empty(), "{text}");
@@ -602,7 +604,7 @@ mod tests {
         assert_eq!(
             rows("during:"),
             [
-                q("this week", "21 Dec to 27 Dec"),
+                q("this week", "Dec 21 to Dec 27"),
                 q("this month", "December 2026"),
                 q("last month", "November 2026"),
                 q("this year", "2026"),

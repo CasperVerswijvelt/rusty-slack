@@ -487,3 +487,71 @@ fn a_link_in_a_folder_opens_its_own_menu() {
         })]
     );
 }
+
+#[test]
+fn a_failed_pinned_list_asks_again() {
+    let mut rt = open_general();
+    rt.click("header-pins");
+    wait(&mut rt, "the pinned list", |s| {
+        s.view_state()
+            .pins
+            .as_ref()
+            .is_some_and(|p| p.status == slack_core::PinsStatus::Ready)
+    });
+    rt.state.edit_view(|v| {
+        let p = v.pins.as_mut().expect("the pinned list");
+        p.status = slack_core::PinsStatus::Failed;
+        p.rows.clear();
+    });
+    rt.invalidate();
+    settle(&mut rt);
+    assert!(has_text(&rt, "Couldn't load the pinned messages."));
+    let loads = |rt: &Runtime<State>| {
+        count(
+            rt,
+            |c| matches!(c, Command::LoadPins { channel } if channel == GENERAL),
+        )
+    };
+    let before = loads(&rt);
+    rt.click("pins-retry");
+    assert_eq!(loads(&rt), before + 1);
+    assert!(has_key(&rt, "pins-popover"), "the list stays open");
+}
+
+#[test]
+fn a_pinned_message_that_starts_with_a_quote_previews_on_one_line() {
+    let mut rt = open_general();
+    rt.click("header-pins");
+    wait(&mut rt, "the pinned list", |s| {
+        s.view_state()
+            .pins
+            .as_ref()
+            .is_some_and(|p| p.status == slack_core::PinsStatus::Ready)
+    });
+    let mut view = rt.state.view_state().clone();
+    let mut pins = view.pins.clone().unwrap();
+    let words = |t: &str| slack_core::Span::Text {
+        text: t.into(),
+        style: Default::default(),
+    };
+    pins.rows.truncate(1);
+    std::sync::Arc::make_mut(&mut pins.rows[0]).spans = vec![
+        slack_core::Span::QuoteStart,
+        words("a quoted line\nand its second"),
+        slack_core::Span::QuoteEnd,
+        words("the answer"),
+    ];
+    view.pins = Some(pins);
+    rt.update(|s, tx| s.wake_with(view, tx));
+    settle(&mut rt);
+    let card = info(&rt, "pins-popover").expect("the list").path;
+    let inside: Vec<_> = (rt.elements().into_iter())
+        .filter(|e| e.path.starts_with(&card))
+        .collect();
+    assert!(!inside.iter().any(|e| e.key.as_deref() == Some("quote-bar")));
+    let preview = (inside.iter())
+        .find(|e| e.text.as_deref().is_some_and(|t| t.contains("quoted")))
+        .expect("the preview");
+    assert!(preview.rect[3] < 30.0, "one line: {:?}", preview.rect);
+    assert!(preview.text.as_deref().unwrap().contains("answer"));
+}

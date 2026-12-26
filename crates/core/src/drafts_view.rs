@@ -1,6 +1,7 @@
 //! The "Drafts & sent" view: its rows, and what the model keeps for them beside the texts.
 
 use crate::compose::Outgoing;
+use crate::display::HourClock;
 use crate::drafts::{composer_key, split_composer_key};
 use crate::media::MediaKey;
 use crate::model::{Local, Model, Names};
@@ -8,10 +9,12 @@ use crate::mrkdwn::Span;
 use crate::notify::{plain, plain_lines, truncate};
 use crate::record::recorded_at;
 use crate::richtext::{Doc, DocBlock, Inline};
+use crate::search_state::full_stamp;
 use crate::search_state::rows::{SearchRow, SearchSpan, row as search_row};
 use crate::view::{ChannelKind, title, ts_num};
 use crate::view_sidebar::channel_row;
 use crate::views::{DraftsTab, ViewKind, dm_time_label};
+use chrono::DateTime;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
@@ -85,8 +88,16 @@ pub struct DraftRow {
     pub full: Option<String>,
     /// When it last changed: the time today, "Yesterday", the weekday, else the date.
     pub time: String,
+    /// The tooltip of `time`.
+    pub full_time: String,
     /// Its conversation has a message box to send from.
     pub can_send: bool,
+}
+
+/// The tooltip of a row's time, from milliseconds.
+fn full_time(at: i64, tz: chrono_tz::Tz, clock: HourClock) -> String {
+    let local = DateTime::from_timestamp_millis(at).unwrap_or_default();
+    full_stamp(&local.with_timezone(&tz), clock)
 }
 
 impl DraftRow {
@@ -380,6 +391,7 @@ impl Model {
                 text,
                 full,
                 time: dm_time_label(&(at / 1000).to_string(), now, tz, self.display.clock),
+                full_time: full_time(at, tz, self.display.clock),
                 can_send: dest.send,
             }
         };

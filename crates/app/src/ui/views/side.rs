@@ -3,9 +3,9 @@
 //! A swap between the channel sidebar and a list is instant, as opening a conversation is
 //! (docs/motion.md); loading to content fades through.
 
-use super::{State, activity, dms, later, retry_button, side_controls};
+use super::{State, activity, dms, later, side_controls};
 use crate::ui::empty;
-use crate::ui::{clickable::clickable, switcher, theme::*};
+use crate::ui::{clickable::clickable, switcher, theme::*, tooltip};
 use rune::{Color, El, ScrollSpec, TextStyle, col, el, row, spacer, text};
 use slack_core::{ViewKind, ViewStatus};
 
@@ -150,6 +150,8 @@ pub(super) struct Line {
     /// Kept whole after the title, which truncates: the person's status.
     pub mark: Option<El>,
     pub time: String,
+    /// The tooltip of `time`; empty for none.
+    pub full_time: String,
     /// A line between the title and the preview, its parts left to right; the last truncates.
     pub middle: Vec<El>,
     pub preview: String,
@@ -207,11 +209,19 @@ pub(super) fn line(l: Line, action: impl Fn(&mut State) + 'static, t: &Theme) ->
             .child(mark),
         None => l.title.w(0.0).grow(1.0).truncate(),
     };
-    let top = row().w_full().gap(z(6.0)).center_y().child(title).child(
-        text(l.time)
-            .font(TextStyle::new(TIMESTAMP_FONT, 400.0))
-            .color(soft),
-    );
+    let time = text(l.time)
+        .font(TextStyle::new(TIMESTAMP_FONT, 400.0))
+        .color(soft);
+    let time = match l.full_time.is_empty() {
+        true => time,
+        false => tooltip::tip(time, l.full_time, Vec::new()),
+    };
+    let top = row()
+        .w_full()
+        .gap(z(6.0))
+        .center_y()
+        .child(title)
+        .child(time);
     let bottom = row()
         .w_full()
         .gap(z(6.0))
@@ -315,9 +325,11 @@ fn failed(msg: &str, kind: ViewKind, t: &Theme) -> El {
         .px(SIDE_ROW_PAD_X)
         .gap(SEARCH_HEADER_GAP)
         .child(copy(msg, t))
-        .child(t.on_sidebar(
-            retry_button("side-retry", t, move |s| s.open_view(kind)).press_on_return(),
-        ))
+        .child(t.on_sidebar(empty::retry_button(
+            "side-retry",
+            t,
+            Some(move |s: &mut State| s.open_view(kind)),
+        )))
 }
 
 fn copy(line: &str, t: &Theme) -> El {

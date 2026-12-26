@@ -8,6 +8,7 @@ use super::{
     motion::Motion,
     profile, reactions, reply_bar,
     switcher::{fade_through, fade_through_slot},
+    system_row::system_row,
     theme::*,
     theme_offer, thread_line,
 };
@@ -17,6 +18,9 @@ use std::time::Duration;
 
 /// One message row of `pane`'s list.
 pub(super) fn message(s: &State, m: &MessageRow, t: &Theme, pane: Pane) -> El {
+    if let Some(run) = &m.run {
+        return system_row(s, m, run, t, pane);
+    }
     row_in(s, m, t, Some(pane))
 }
 
@@ -102,7 +106,7 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
     if broadcast {
         text_col = text_col.child(thread_line::line(m, t));
     }
-    let tint = list.and_then(|p| super::jump::tint(s, p, &m.ts, t));
+    let tint = list.and_then(|p| super::jump::tint(s, p, m, t));
     let hits = keyword_ranges(m);
     // The message menu, as on More: a sent row of a list, not the one being edited.
     let menu = list.filter(|_| m.send_state == SendState::Sent && editing.is_none());
@@ -337,7 +341,7 @@ fn lead_time(s: &State, m: &MessageRow, list: Option<Pane>, pane: Pane, t: &Them
     col().w(AVATAR).h(0.0).children(line)
 }
 
-/// "Sending..." at the row's lower right, over its padding: it takes no room. It fades in only
+/// "Sending…" at the row's lower right, over its padding: it takes no room. It fades in only
 /// once the send takes long. The row's sentence says "sending" at once.
 fn sending_mark(pane: Pane, ts: &str, t: &Theme) -> El {
     let fade_in = Motion::fade(Motion::MEDIUM, Motion::SENDING_AFTER);
@@ -353,14 +357,14 @@ fn sending_mark(pane: Pane, ts: &str, t: &Theme) -> El {
         .transition(Transition::opacity())
         .transition_opacity_motion(fade_in, fade_out)
         .child(
-            text("Sending...")
+            text("Sending…")
                 .font(TextStyle::new(TIMESTAMP_FONT, 400.0))
                 .color(t.text_tertiary),
         )
 }
 
 /// The mark of the keyboard's message: a bar at the row's leading edge, which moves nothing.
-fn focus_bar(t: &Theme) -> El {
+pub(super) fn focus_bar(t: &Theme) -> El {
     el().key("focus-bar")
         .pin(Some(0.0), Some(0.0), None, Some(0.0))
         .w(FOCUS_BAR_W)

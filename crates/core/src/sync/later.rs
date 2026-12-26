@@ -2,6 +2,7 @@
 //! writes (optimistic, put back with a toast on failure) and the rereads.
 
 use super::Command;
+use super::ctx::try_again;
 use super::reminders;
 use super::reread::{List, Outcome, trigger};
 use super::serve::{Ctx, SyncError, user_message};
@@ -405,7 +406,8 @@ fn send<S, F>(
             }
         }
         reminders::changed(&ctx);
-        ctx.write_failed(e, Some(text));
+        let text = try_again(&e, text);
+        ctx.write_failed(e, Some(&text));
         fill_bodies(&ctx);
     });
 }
@@ -431,7 +433,7 @@ fn save<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: String, ts: String
     let source = ctx.clone();
     let (c, t) = (channel.clone(), ts.clone());
     let call = async move { source.source.saved_add(&c, &t, None).await.map(drop) };
-    let text = "Could not save the message.";
+    let text = "Couldn't save the message.";
     send(ctx, channel, ts, moved, text, call);
 }
 
@@ -445,7 +447,7 @@ fn unsave<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: String, ts: Stri
     let source = ctx.clone();
     let (c, t) = (channel.clone(), ts.clone());
     let call = async move { source.source.saved_delete(&c, &t).await };
-    let text = "Could not remove the saved item.";
+    let text = "Couldn't remove the saved item.";
     send(ctx, channel, ts, moved, text, call);
 }
 
@@ -466,7 +468,7 @@ fn set_due<S: SlackSource + 'static>(
         .cloned();
     let source = ctx.clone();
     let (c, t) = (channel.clone(), ts.clone());
-    let text = "Could not set the reminder.";
+    let text = "Couldn't set the reminder.";
     match prev {
         Some(e) if e.due == due => {}
         Some(mut e) => {
@@ -526,8 +528,8 @@ fn complete<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: String, ts: St
     let source = ctx.clone();
     let (c, t) = (channel.clone(), ts.clone());
     let (update, text) = match done {
-        true => (SavedUpdate::Complete, "Could not complete the item."),
-        false => (SavedUpdate::Uncomplete, "Could not reopen the item."),
+        true => (SavedUpdate::Complete, "Couldn't complete the item."),
+        false => (SavedUpdate::Uncomplete, "Couldn't reopen the item."),
     };
     let call = async move { source.source.saved_update(&c, &t, update).await };
     send(ctx, channel, ts, moved, text, call);

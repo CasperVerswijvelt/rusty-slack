@@ -79,7 +79,7 @@ fn pane(s: &State, _: &Prefs, t: &Theme, _: bool) -> El {
         None,
         t,
     ));
-    let keys = section("When writing a message, press Enter to...", t)
+    let keys = section("When writing a message, press Enter to…", t)
         .child(enter(
             "prefs-enter-send",
             "Send the message",
@@ -94,7 +94,7 @@ fn pane(s: &State, _: &Prefs, t: &Theme, _: bool) -> El {
         let pick = move |s: &mut State| s.change_settings(|set| set.up_arrow = choice);
         radio_row(key, label, s.settings.up_arrow == choice, pick, t)
     };
-    let arrow = section("In an empty message box, press Up to...", t)
+    let arrow = section("In an empty message box, press Up to…", t)
         .child(up(
             "prefs-up-edit",
             "Edit your last message",

@@ -2,8 +2,8 @@
 //! row is its icon, bold name with an APP badge, and its tagline. Adding an app is not built, so
 //! the "Add an App" button renders disabled.
 
-use super::{SMALL_FONT, SMALL_LINE, TEXT_FONT, TEXT_LINE, link};
-use crate::ui::{State, avatar, clickable::clickable, fit, modal, theme::*};
+use super::{SMALL_FONT, SMALL_LINE, TEXT_FONT, TEXT_LINE};
+use crate::ui::{State, avatar, empty, fit, modal, theme::*};
 use rune::{El, TextStyle, col, el, row, text};
 use slack_core::{AppRow, Command, DetailsTab, DetailsView, Loadable, initial};
 
@@ -59,24 +59,9 @@ fn note(key: &str, label: &str, t: &Theme) -> El {
 }
 
 fn failed(error: &str, t: &Theme) -> El {
-    row()
-        .key("details-apps-error")
-        .w_full()
-        .gap(8.0)
-        .child(
-            text(error.to_string())
-                .font(TextStyle::new(SMALL_FONT, 400.0).lh(SMALL_LINE))
-                .color(t.danger)
-                .wrap(),
-        )
-        .child(clickable(
-            row()
-                .key("details-apps-retry")
-                .role("button")
-                .child(link("Try again", t)),
-            rune::Color::TRANSPARENT,
-            Some(|s: &mut State| s.command(Command::SetDetailsTab(DetailsTab::Integrations))),
-        ))
+    let again = |s: &mut State| s.command(Command::SetDetailsTab(DetailsTab::Integrations));
+    let (key, retry) = ("details-apps-error", "details-apps-retry");
+    empty::failed(key, retry, error, false, Some(again), t)
 }
 
 fn app(s: &State, at: usize, a: &AppRow, t: &Theme) -> El {

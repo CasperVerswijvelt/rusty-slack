@@ -84,6 +84,43 @@ pub fn starts_with_paragraph(spans: &[Span]) -> bool {
     }
 }
 
+/// `spans` for a one-line preview: no quote or code boxes, which `max_lines` cannot cut, and
+/// line breaks as spaces.
+pub fn one_line(spans: &[Span]) -> Vec<Span> {
+    let flat = |t: &str| t.trim_end_matches('\n').replace('\n', " ");
+    let mut out = Vec::with_capacity(spans.len());
+    let gap = |out: &mut Vec<Span>| {
+        if !out.is_empty() {
+            out.push(Span::Text {
+                text: " ".into(),
+                style: TextStyle::default(),
+            });
+        }
+    };
+    for span in spans {
+        match span {
+            Span::QuoteStart | Span::QuoteEnd => gap(&mut out),
+            Span::CodeBlock(code) => {
+                gap(&mut out);
+                out.push(Span::Text {
+                    text: flat(code),
+                    style: TextStyle {
+                        code: true,
+                        ..TextStyle::default()
+                    },
+                });
+                gap(&mut out);
+            }
+            Span::Text { text, style } => out.push(Span::Text {
+                text: text.replace('\n', " "),
+                style: *style,
+            }),
+            other => out.push(other.clone()),
+        }
+    }
+    out
+}
+
 /// The standard emoji for a Slack emoji name, such as a reaction's.
 pub fn emoji_ref(name: &str) -> EmojiRef {
     emoji_ref_with(name, |_| None)
@@ -680,5 +717,21 @@ mod tests {
         ] {
             assert!(!first(raw), "{raw:?}");
         }
+    }
+
+    #[test]
+    fn a_one_line_preview_has_no_boxes_or_breaks() {
+        let spans = parse_mrkdwn("&gt; quoted\nmore\n```a\nb```\nafter", &NoNames);
+        let line = one_line(&spans);
+        let words: String = line
+            .iter()
+            .map(|s| match s {
+                Span::Text { text, .. } => text.as_str(),
+                other => panic!("{other:?}"),
+            })
+            .collect();
+        assert!(!words.contains('\n'), "{words:?}");
+        let said: Vec<_> = words.split_whitespace().collect();
+        assert_eq!(said, ["quoted", "more", "a", "b", "after"]);
     }
 }

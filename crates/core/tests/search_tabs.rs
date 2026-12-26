@@ -29,7 +29,7 @@ async fn each_tab_keeps_its_own_page_and_error() {
     let people = &s2.tabs.people;
     assert_eq!(
         people.state.status,
-        SearchStatus::Error("Couldn't search. Try again.".into())
+        SearchStatus::Error("Couldn't search.".into())
     );
     assert_eq!(people.state.total, None);
     // Channels never opened.

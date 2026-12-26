@@ -3,7 +3,6 @@
 //! its error are `slack_core::SearchView`; this draws them and sends `Command::Search` or `SearchTab`. The title
 //! field is `search.rs`.
 
-use super::views::retry_button;
 use super::{
     State, avatar,
     channel_browser::{PARTIAL_NOTE, channel_info},
@@ -251,14 +250,14 @@ fn body(s: &State, v: &SearchView, t: &Theme) -> (String, El) {
             ),
             SearchStatus::Error(msg) => (
                 "error".into(),
-                empty::block("search-error")
-                    .gap(SEARCH_HEADER_GAP)
-                    .child(empty::line(
-                        msg.as_str(),
-                        TextStyle::new(BODY_FONT, 400.0),
-                        t.text_tertiary,
-                    ))
-                    .child(retry_button("search-retry", t, |s| s.search_next())),
+                empty::failed(
+                    "search-error",
+                    "search-retry",
+                    msg,
+                    true,
+                    Some(|s: &mut State| s.search_next()),
+                    t,
+                ),
             ),
         };
     }
@@ -417,14 +416,11 @@ fn footer(v: &TabState, t: &Theme) -> El {
                 .font(TextStyle::new(SECONDARY_FONT, 400.0))
                 .color(t.text_tertiary),
         ),
-        SearchStatus::Error(msg) => line
-            .gap(SEARCH_HEADER_GAP)
-            .child(
-                text(msg.clone())
-                    .font(TextStyle::new(SECONDARY_FONT, 400.0))
-                    .color(t.text_tertiary),
-            )
-            .child(retry_button("search-retry", t, |s| s.search_next())),
+        SearchStatus::Error(msg) => {
+            let again = |s: &mut State| s.search_next();
+            let failed = empty::failed("search-failed", "search-retry", msg, false, Some(again), t);
+            line.child(failed.center())
+        }
         SearchStatus::Idle | SearchStatus::Done => line,
     }
 }
@@ -456,11 +452,13 @@ pub(super) fn message_result(s: &State, r: &SearchRow, t: &Theme) -> El {
             TextStyle::new(SECONDARY_FONT, 700.0),
             t.text_secondary,
         ))
-        .child(
+        .child(super::tooltip::tip(
             text(r.stamp_label.clone())
                 .font(TextStyle::new(SECONDARY_FONT, 400.0))
                 .color(t.text_tertiary),
-        );
+            r.full_time.clone(),
+            Vec::new(),
+        ));
     let who = fit::fit(
         row()
             .w_full()

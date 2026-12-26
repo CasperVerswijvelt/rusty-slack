@@ -1,6 +1,7 @@
 //! Mark unread (D12), mark all read with its undo (D11), and back and forward (D15).
 
 use super::Command;
+use super::ctx::try_again;
 use super::serve::Ctx;
 use crate::read_state::Next;
 use crate::read_state::Wish;
@@ -151,11 +152,12 @@ async fn send_wish<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: &str) {
                     m.reads.settle(channel);
                 }
                 let text = if matches!(wish.1, Wish::Unread | Wish::Undo) {
-                    "Could not mark as unread."
+                    "Couldn't mark as unread."
                 } else {
-                    "Could not mark as read."
+                    "Couldn't mark as read."
                 };
-                return ctx.write_failed(e, Some(text));
+                let text = try_again(&e, text);
+                return ctx.write_failed(e, Some(&text));
             }
             // The wish changed during the call: send the new one.
             _ => tries = 1,

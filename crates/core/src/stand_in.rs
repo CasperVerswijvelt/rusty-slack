@@ -72,6 +72,12 @@ fn is_picture(f: &FileRecord) -> bool {
     (f.mimetype.as_deref()).is_some_and(|m| m.starts_with("image/"))
 }
 
+/// A file's name as a files-only line says it: on one line. `None` for an empty one.
+pub(crate) fn file_name(name: &str) -> Option<String> {
+    let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
+    (!name.is_empty()).then_some(name)
+}
+
 /// "sent a picture: name.png", "sent 3 files"; `files` is not empty.
 fn sent(files: &[&FileRecord]) -> String {
     let [f] = files else {
@@ -95,8 +101,7 @@ fn sent(files: &[&FileRecord]) -> String {
     let name = [&f.name, &f.title]
         .into_iter()
         .flatten()
-        .map(|n| n.split_whitespace().collect::<Vec<_>>().join(" "))
-        .find(|n| !n.is_empty());
+        .find_map(|n| file_name(n));
     match name {
         Some(name) => format!("sent a {what}: {name}"),
         None => format!("sent a {what}"),
@@ -205,6 +210,13 @@ mod tests {
         text.text = "look".into();
         assert_eq!(said(&text, &[]).0, "look");
         assert_eq!(said(&msg(), &[]), (String::new(), None));
+    }
+
+    #[test]
+    fn a_quote_reads_without_its_marks() {
+        let mut m = msg();
+        m.text = "&gt; quoted\nreply".into();
+        assert_eq!(said(&m, &[]).0, "quoted reply");
     }
 
     #[test]

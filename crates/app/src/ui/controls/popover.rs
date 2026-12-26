@@ -7,15 +7,15 @@ use super::{PendingOwner, PendingUse, close_menu as close};
 use crate::ui::{
     Pane, State, WsUi,
     attachments::spans,
-    bounds, icons, list_counts,
+    bounds, empty, icons, list_counts,
     menu::{self, heading},
-    modal, pick_list,
+    pick_list,
     switcher::{appear_now, fade_through},
     theme::*,
 };
 use rune::{
-    El, Key, KeyEvent, Mods, TextEdit, TextStyle, Tx, col, edit_access_opt, icon, row, spacer,
-    text, text_input,
+    El, Key, KeyEvent, Mods, TextEdit, TextStyle, Tx, col, edit_access_opt, icon, row, text,
+    text_input,
 };
 use rune_kit::{FloatingPlacement, Placement};
 use slack_core::interact::Stamp;
@@ -395,16 +395,12 @@ fn body(
             return line(format!("Type at least {n} character{s}"));
         }
         Some(MenuState::Failed) => {
-            return line("Could not load".into())
-                .child(spacer())
-                .child(modal::button(
-                    "control-pop-retry",
-                    "Try again",
-                    modal::Kind::Outline,
-                    modal::SMALL,
-                    t,
-                    |s: &mut State, _: &mut Tx| s.control_popover_search(),
-                ));
+            let again = |s: &mut State| s.control_popover_search();
+            let (key, retry) = ("control-pop-failed", "control-pop-retry");
+            let words = "Couldn't load options.";
+            return empty::failed(key, retry, words, false, Some(again), t)
+                .min_h(pick_list::ROW_H)
+                .px(MENU_ITEM_PAD_X);
         }
         Some(MenuState::Ready(groups)) => groups,
     };
@@ -438,7 +434,7 @@ fn option_row(
     t: &Theme,
 ) -> El {
     let one_line = |list: &[slack_core::Span], size: f32, weight: f32, color| {
-        let lines = spans(s, list, t).into_iter();
+        let lines = spans(s, &slack_core::one_line(list), t).into_iter();
         lines.map(move |e| {
             e.font(TextStyle::new(size, weight))
                 .color(color)

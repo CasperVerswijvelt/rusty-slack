@@ -1,8 +1,9 @@
 //! What a modifier with a fixed kind of value offers, and what each line says it means.
 
 use super::HAS_VALUES;
+use crate::day_chip::short_date_from;
 use crate::search::during;
-use crate::search_filters::{day, during_label};
+use crate::search_filters::during_label;
 use chrono::{Days, Months, NaiveDate};
 
 /// The periods offered after `during:`.
@@ -52,7 +53,7 @@ fn days(typed: &str, today: NaiveDate) -> Vec<(String, String)> {
     let mut out: Vec<(String, String)> = [("today", Some(today)), ("yesterday", yesterday)]
         .into_iter()
         .filter(|(word, _)| word.starts_with(typed))
-        .filter_map(|(word, d)| Some((word.to_string(), day(d?, today))))
+        .filter_map(|(word, d)| Some((word.to_string(), short_date_from(d?, today))))
         .collect();
     if typed.is_empty() {
         let ago = [

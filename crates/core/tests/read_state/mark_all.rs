@@ -39,7 +39,10 @@ async fn mark_all_read_failure_toasts_and_retries_rate_limit() {
     let v = r
         .until(|v| v.toast.as_ref().is_some_and(|t| t.undo.is_none()))
         .await;
-    assert_eq!(v.toast.as_ref().unwrap().text, "Could not mark as read.");
+    assert_eq!(
+        v.toast.as_ref().unwrap().text,
+        "Couldn't mark as read. Try again."
+    );
     tokio::time::sleep(Duration::from_secs(10)).await;
     // D1 was rate limited once: tried again after its Retry-After, then read.
     let marks = r.s.marks.lock().unwrap().clone();

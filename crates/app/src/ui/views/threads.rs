@@ -61,7 +61,7 @@ pub(super) fn body(s: &State, data: &ViewData, t: &Theme) -> (&'static str, El) 
                 };
                 match list.items.get(i) {
                     Some(item) => card(s, item, i, &t),
-                    None => footer_line("thread-more-line".into(), "Loading more", &t),
+                    None => footer_line("thread-more-line".into(), "Loading more…", &t),
                 }
             },
         );

@@ -170,12 +170,12 @@ pub(crate) const VIEWED_DELAY: std::time::Duration = std::time::Duration::from_s
 const FLUSH_WAIT: std::time::Duration = std::time::Duration::from_secs(1);
 /// Shown when the platform secret store would not give the saved session (denied or failed).
 #[cfg(target_os = "macos")]
-const KEYCHAIN_UNREADABLE: &str = "Could not read your saved Slack session from the Keychain.";
+const KEYCHAIN_UNREADABLE: &str = "Couldn't read your saved Slack session from the Keychain.";
 #[cfg(target_os = "windows")]
 const KEYCHAIN_UNREADABLE: &str =
-    "Could not read your saved Slack session from the credential store.";
+    "Couldn't read your saved Slack session from the credential store.";
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-const KEYCHAIN_UNREADABLE: &str = "Could not read your saved Slack session from the secret store.";
+const KEYCHAIN_UNREADABLE: &str = "Couldn't read your saved Slack session from the secret store.";
 /// Shown once, after the first sync, when the cache file could not be opened.
 const MEMORY_CACHE: &str = "Cache unavailable: drafts will not be kept.";
 

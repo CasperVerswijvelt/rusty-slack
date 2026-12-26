@@ -46,7 +46,7 @@ async fn each_state_opens_by_its_id() {
         ("dialog-second", Phase::Ready),
         (
             "dialog-no-load",
-            Phase::Failed("This form could not be loaded.".into()),
+            Phase::Failed("Couldn't load this form.".into()),
         ),
     ] {
         let core = open(id).await;

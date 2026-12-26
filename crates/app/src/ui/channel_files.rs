@@ -170,13 +170,14 @@ fn body(files: &ChannelFilesView, t: &Theme) -> (&'static str, El) {
             ViewStatus::Loading => ("tab-loading", messages::placeholders(t)),
             ViewStatus::Error(msg) => (
                 "tab-error",
-                empty::block("tab-failed").child(more_error(
-                    msg,
+                empty::failed(
                     "tab-error-line",
                     "tab-retry",
-                    Some(Command::RetryChannelFiles),
+                    msg,
+                    true,
+                    Some(|s: &mut State| s.command(Command::RetryChannelFiles)),
                     t,
-                )),
+                ),
             ),
             ViewStatus::Ready => {
                 let lost = files.files_error.is_some() || files.links_error.is_some();
@@ -197,7 +198,7 @@ fn body(files: &ChannelFilesView, t: &Theme) -> (&'static str, El) {
         };
     }
     let footer = files.loading_more.then(|| {
-        let line = secondary("Loading more", t).key("tab-loading-more");
+        let line = secondary("Loading more…", t).key("tab-loading-more");
         col()
             .w_full()
             .items_center()

@@ -44,6 +44,8 @@ pub(super) struct Sim {
     elsewhere: usize,
     /// Thread replies so far: every fourth is also sent to the channel.
     replies: usize,
+    /// People who joined #announcements so far.
+    arrived: usize,
     /// What the core sent over the "gateway"; drained at each tick.
     pub(super) frames: Option<UnboundedReceiver<OutFrame>>,
     /// Each user's presence, by index in [`Profile::users`].
@@ -84,6 +86,7 @@ impl DemoSource {
                 step: 0,
                 elsewhere: 0,
                 replies: 0,
+                arrived: 0,
                 frames: None,
                 presence: start_presence(data.profile),
                 planned: None,
@@ -265,6 +268,23 @@ impl DemoSource {
         let Some(open) = self.busy(&all, open) else {
             return;
         };
+        // In #announcements someone joins, and the sequence of the others stays as it was.
+        if open == super::channels::ANNOUNCEMENTS {
+            let who = super::channels::ARRIVING;
+            let user = who[sim.arrived % who.len()];
+            sim.arrived += 1;
+            let line = super::channels::membership_line(open, self.next_ts(), user, true);
+            if self
+                .write(|s| s.put_messages(open, std::slice::from_ref(&line)))
+                .is_ok()
+            {
+                let _ = tx.send(GatewayEvent::Event(Event::Message {
+                    channel: open.into(),
+                    message: api_message(line),
+                }));
+            }
+            return;
+        }
         // The channels `demo_channels` adds stay out of the pools: the sequence stays as it was.
         let convs: Vec<ConversationRecord> = all
             .iter()

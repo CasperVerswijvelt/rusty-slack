@@ -346,7 +346,7 @@ fn read_only(s: &State, f: &EditField, t: &Theme) -> El {
     });
     let words = shown.map_or("Not set", |v| v.text.as_str());
     let value = text(words.to_string())
-        .font(TextStyle::new(MODAL_BODY_FONT + z(1.0), 400.0))
+        .font(TextStyle::new(MODAL_FIELD_FONT, 400.0))
         .color(t.text_body)
         .wrap_anywhere()
         .w_full();
@@ -357,7 +357,7 @@ fn read_only(s: &State, f: &EditField, t: &Theme) -> El {
         .child(label(&f.label, t))
         .child(
             form_modal::field_box(false, t)
-                .min_h(z(34.0))
+                .min_h(MODAL_FIELD_H)
                 .py(z(7.0))
                 .child(value)
                 .opacity(CONTROL_DISABLED_OPACITY),
@@ -418,16 +418,13 @@ fn input_box(
     t: &Theme,
 ) -> El {
     let key = key_of(f);
-    let mut input = text_input(
-        &e.inputs[i],
-        TextStyle::new(MODAL_BODY_FONT + z(1.0), 400.0),
-    )
-    .key(key.clone())
-    .grow(1.0)
-    .min_w(0.0)
-    .color(t.text_body)
-    .no_focus_ring()
-    .label(f.label.clone());
+    let mut input = text_input(&e.inputs[i], TextStyle::new(MODAL_FIELD_FONT, 400.0))
+        .key(key.clone())
+        .grow(1.0)
+        .min_w(0.0)
+        .color(t.text_body)
+        .no_focus_ring()
+        .label(f.label.clone());
     if f.kind == InputKind::Date {
         input = input.placeholder("YYYY-MM-DD", t.text_tertiary);
     }
@@ -464,7 +461,7 @@ fn options_box(i: usize, f: &EditField, error: bool, saving: bool, t: &Theme) ->
         .label(slack_core::menu_value_label(shown, &f.label))
         .child(
             text(shown.to_string())
-                .font(TextStyle::new(MODAL_BODY_FONT + z(1.0), 400.0))
+                .font(TextStyle::new(MODAL_FIELD_FONT, 400.0))
                 .color(t.text_body)
                 .truncate()
                 .min_w(0.0)

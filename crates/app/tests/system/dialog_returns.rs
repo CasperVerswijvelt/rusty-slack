@@ -340,6 +340,34 @@ fn dialogs(rt: &Runtime<State>) -> usize {
         .count()
 }
 
+/// Draws what core publishes until `done`, for 20 s at most: core opens and closes some dialogs
+/// on its own thread. The caller checks what it then finds.
+fn draw_until(rt: &mut Runtime<State>, done: impl Fn(&Runtime<State>) -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while !done(rt) && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(10));
+        rt.state.refresh();
+        rt.invalidate();
+        settle(rt);
+    }
+}
+
+/// Whether the keyboard is where `c` puts it back.
+fn is_back(rt: &Runtime<State>, c: &Case) -> bool {
+    let key = focused_key(rt);
+    match c.back {
+        MESSAGE => {
+            let newest = rt.state.view_state().messages.last();
+            let focused = rt.state.focused_message();
+            key.is_none() && focused == newest.map(|m| m.ts.as_str())
+        }
+        back => match back.strip_suffix('*') {
+            Some(start) => key.as_deref().is_some_and(|k| k.starts_with(start)),
+            None => key.as_deref() == Some(back),
+        },
+    }
+}
+
 #[test]
 fn esc_closes_each_dialog_and_gives_focus_back() {
     let mut wrong = Vec::new();
@@ -347,6 +375,7 @@ fn esc_closes_each_dialog_and_gives_focus_back() {
         let mut rt = demo_runtime_keys();
         rt.poll = Some(ui::poll);
         (c.open)(&mut rt);
+        draw_until(&mut rt, |rt| dialogs(rt) > c.left);
         let open = dialogs(&rt);
         assert!(open > 0, "{}: no dialog opened", c.name);
         press(&mut rt, Key::Escape, Mods::NONE);
@@ -354,19 +383,9 @@ fn esc_closes_each_dialog_and_gives_focus_back() {
         rt.state.refresh();
         rt.invalidate();
         settle(&mut rt);
+        draw_until(&mut rt, |rt| dialogs(rt) == c.left && is_back(rt, c));
         let at = (dialogs(&rt), focused_key(&rt));
-        let back = match c.back {
-            MESSAGE => {
-                let newest = rt.state.view_state().messages.last();
-                let focused = rt.state.focused_message();
-                at.1.is_none() && focused == newest.map(|m| m.ts.as_str())
-            }
-            back => match back.strip_suffix('*') {
-                Some(start) => at.1.as_deref().is_some_and(|k| k.starts_with(start)),
-                None => at.1.as_deref() == Some(back),
-            },
-        };
-        if at.0 != c.left || !back {
+        if at.0 != c.left || !is_back(&rt, c) {
             wrong.push((c.name, open, at));
         }
     }

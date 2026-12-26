@@ -5,6 +5,7 @@
 use super::{
     State,
     clickable::clickable,
+    icons,
     motion::Motion,
     switcher::{dialog_panel, dialog_scrim},
     theme::*,
@@ -194,7 +195,7 @@ pub(super) fn sign_out_confirm(s: &State, t: &Theme) -> Option<El> {
             title: format!("Sign out of {name}?"),
             body: body_text(s.sign_out_note().text(), t),
             ok_key: SIGN_OUT_KEY,
-            ok_label: "Sign Out".into(),
+            ok_label: "Sign out".into(),
             cancel_label: "Cancel".into(),
             ok_kind: Kind::Danger,
         },
@@ -439,6 +440,21 @@ fn layer_tx(
     // A press on plain content or a disabled button leaves the focus in its field.
     let surface = surface.preserve_focus_on_press(true);
     dialog_scrim(l.child(dialog_panel(surface.modal_tx(click_outside, close))))
+}
+
+/// The frame of a list dialog's find field: the magnifier and `field`.
+pub(super) fn search_field(field: El, t: &Theme) -> El {
+    row()
+        .w_full()
+        .h(36.0)
+        .px(z(10.0))
+        .gap(z(8.0))
+        .radius(MODAL_BUTTON_RADIUS)
+        .border(z(0.8), t.composer_border)
+        .center_y()
+        .focus_visible_within_ring(z(0.8), 0.0, t.focus_ring)
+        .child(rune::icon(&icons::SEARCH_16, 15.0).color(t.text_tertiary))
+        .child(field)
 }
 
 /// The square glyph button of a modal's title line. A click on it does not take the focus.

@@ -226,13 +226,13 @@ fn refusal(job: &Job, e: &slack_api::Error) -> String {
             "parent_with_link" => " A folder can't have a link.",
             "invalid_parent_type" | "parent_bookmark_disabled" => " This folder can't hold links.",
             "folder_not_empty" => " It holds more than links. Empty it in Slack first.",
-            _ => "",
+            _ => " Try again.",
         },
         slack_api::Error::RateLimited { .. } => " Slack is busy. Try again in a moment.",
         slack_api::Error::Http(_) | slack_api::Error::Proxy(_) => {
             " Check your connection and try again."
         }
-        _ => "",
+        _ => " Try again.",
     };
-    format!("Could not {verb} the {what}.{why}")
+    format!("Couldn't {verb} the {what}.{why}")
 }

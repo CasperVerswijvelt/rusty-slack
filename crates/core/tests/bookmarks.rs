@@ -275,7 +275,7 @@ async fn add_bookmark_is_optimistic_and_reverts() {
         .await;
     assert_eq!(
         v.toast.as_ref().unwrap().text,
-        "Could not add the bookmark."
+        "Couldn't add the bookmark. Try again."
     );
 }
 
@@ -315,7 +315,7 @@ async fn each_refused_change_goes_back_with_the_reason() {
     gate.send(Err("permission_denied")).unwrap();
     refused(
         &r,
-        "Could not change the bookmark. You don't have permission to change this channel's bookmarks.",
+        "Couldn't change the bookmark. You don't have permission to change this channel's bookmarks.",
     )
     .await;
     assert_eq!(r.core.view().bookmarks[1].icon, None);
@@ -326,7 +326,7 @@ async fn each_refused_change_goes_back_with_the_reason() {
     gate.send(Err("not_in_channel")).unwrap();
     refused(
         &r,
-        "Could not remove the bookmark. You are not in this channel.",
+        "Couldn't remove the bookmark. You are not in this channel.",
     )
     .await;
 
@@ -337,7 +337,7 @@ async fn each_refused_change_goes_back_with_the_reason() {
     gate.send(Err("folder_not_empty")).unwrap();
     refused(
         &r,
-        "Could not remove the folder. It holds more than links. Empty it in Slack first.",
+        "Couldn't remove the folder. It holds more than links. Empty it in Slack first.",
     )
     .await;
 
@@ -345,7 +345,7 @@ async fn each_refused_change_goes_back_with_the_reason() {
     shift(&r, "Bk2", "BkD", Side::Before);
     r.until(|v| titles(v) == ["Two", "Dir", "One"]).await;
     gate.send(Err("internal_error")).unwrap();
-    refused(&r, "Could not move the bookmark.").await;
+    refused(&r, "Couldn't move the bookmark. Try again.").await;
 
     let gate = r.s.hold_bookmark_write();
     r.send(Command::Bookmark(BookmarkCommand::AddFolder {
@@ -358,7 +358,7 @@ async fn each_refused_change_goes_back_with_the_reason() {
     gate.send(Err("too_many_tabs")).unwrap();
     refused(
         &r,
-        "Could not add the folder. A channel can have at most 15 tabs, and each folder is one.",
+        "Couldn't add the folder. A channel can have at most 15 tabs, and each folder is one.",
     )
     .await;
 }
@@ -570,9 +570,9 @@ async fn a_refused_folder_takes_every_write_on_its_links_along() {
     remove(&r, &link);
     r.until(|v| v.bookmarks[3].children.is_empty()).await;
     gate.send(Err("internal_error")).unwrap();
-    refused(&r, "Could not add the folder.").await;
+    refused(&r, "Couldn't add the folder. Try again.").await;
     let toast = r.core.view().toast.clone();
-    assert!(toast.is_none_or(|t| t.text == "Could not add the folder."));
+    assert!(toast.is_none_or(|t| t.text == "Couldn't add the folder. Try again."));
     assert_eq!(log(&r), ["folder Specs"]);
     assert!(r.s.bookmark_writes.lock().unwrap().is_empty());
 }

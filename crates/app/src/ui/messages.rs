@@ -179,11 +179,11 @@ fn body_content(s: &State, v: &ViewState, t: &Theme) -> (&'static str, El) {
                         move |s: &State, i| match items.get(i) {
                             None => Cow::Owned(ephemeral::key(Pane::Channel)),
                             Some(&ListItem::Message(r)) => {
-                                Cow::Borrowed(s.view_state().messages[r].ts.as_str())
+                                Cow::Borrowed(s.view_state().messages[r].key())
                             }
                             Some(&ListItem::Day { row, .. }) => Cow::Owned(day_chip::key(
                                 Pane::Channel,
-                                &s.view_state().messages[row].ts,
+                                s.view_state().messages[row].key(),
                             )),
                         }
                     },
@@ -195,7 +195,7 @@ fn body_content(s: &State, v: &ViewState, t: &Theme) -> (&'static str, El) {
                                 message(s, &s.view_state().messages[r], &t, Pane::Channel)
                             }
                             Some(&ListItem::Day { day, row }) => day_chip::jump_row(
-                                day_chip::key(Pane::Channel, &s.view_state().messages[row].ts),
+                                day_chip::key(Pane::Channel, s.view_state().messages[row].key()),
                                 day,
                                 &items[i].chip_label(s.today).unwrap_or_default(),
                                 s.unread_bar_cover(),
@@ -225,9 +225,11 @@ pub(super) fn shown_rows(
     let items = items.get(range.start..end).unwrap_or(&[]).iter();
     items
         .filter_map(|i| match i {
-            ListItem::Message(r) => rows.get(*r).map(|m| m.ts.clone()),
+            ListItem::Message(r) => rows.get(*r),
             ListItem::Day { .. } => None,
         })
+        // A run's row shows each of its messages.
+        .flat_map(|m| m.all_ts().map(str::to_string))
         .collect()
 }
 

@@ -89,7 +89,7 @@ pub(super) fn body(s: &State, data: &ViewData, t: &Theme) -> (&'static str, El) 
                         s.side_fold(ACTIVITY, &item.key, item.out_of_sight, row)
                     }
                     None if list.offers_older() => side_controls::older_row(&t),
-                    None => footer_line("activity-more-line".into(), "Loading more", &t),
+                    None => footer_line("activity-more-line".into(), "Loading more…", &t),
                 }
             },
         );
@@ -176,6 +176,7 @@ fn line(s: &State, item: &ActivityItem, focused: bool, t: &Theme) -> El {
             title,
             mark: None,
             time: item.time_short.clone(),
+            full_time: item.full_time.clone(),
             middle,
             preview: item.preview.clone(),
             badge: None,

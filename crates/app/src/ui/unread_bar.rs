@@ -11,7 +11,7 @@ pub(super) const BAR_H: f32 = z(28.0);
 impl State {
     fn bar_sight(&self) -> Option<BarSight> {
         let v = self.view_state();
-        let loaded = |ts: &str| v.messages.iter().rev().any(|m| m.ts == ts);
+        let loaded = |ts: &str| v.messages.iter().rev().any(|m| m.holds(ts));
         Some(v.unread_bar.as_ref()?.sight(&self.shown_rows, loaded))
     }
 

@@ -173,7 +173,7 @@ async fn files_gone_or_changed_are_named_once_and_the_rest_come_back() {
     let said = v.toast.as_ref().unwrap();
     assert_eq!(
         (said.text.as_str(), said.seq),
-        ("Could not bring back pasted.png, gone.txt and 2 more", 1)
+        ("Couldn't bring back pasted.png, gone.txt and 2 more", 1)
     );
     drop(run);
 
@@ -286,10 +286,7 @@ async fn a_send_with_a_file_that_is_gone_gives_its_text_back() {
     run.until(|v| v.composer_restores.len() == 1 && v.toast.is_some())
         .await;
     run.settle().await;
-    assert_eq!(
-        toast(&run).as_deref(),
-        Some("Could not bring back gone.txt")
-    );
+    assert_eq!(toast(&run).as_deref(), Some("Couldn't bring back gone.txt"));
     assert!(completed.lock().unwrap().is_empty());
     assert_eq!(cache.draft(), Some(report()));
 }

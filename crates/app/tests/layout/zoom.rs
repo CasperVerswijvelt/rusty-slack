@@ -60,7 +60,7 @@ fn a_failed_save_shows_a_toast() {
     key(&mut rt, Key::Command('='), Mods::CMD);
     support::wait(&mut rt, "the toast", |s| s.view_state().toast.is_some());
     let toast = rt.state.view_state().toast.as_ref().unwrap();
-    assert_eq!(toast.text, "Couldn't save your settings.");
+    assert_eq!(toast.text, "Couldn't save your settings. Try again.");
     assert_eq!(
         rt.state.zoom_percent(),
         110,

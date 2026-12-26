@@ -162,7 +162,7 @@ fn say<S: SlackSource + 'static>(
     let keys: Vec<&str> = keys.iter().map(String::as_str).collect();
     keep(ctx, &keys, None);
     if let Some(names) = some_names(&names) {
-        ctx.toast(format!("Could not bring back {names}"), None);
+        ctx.toast(format!("Couldn't bring back {names}"), None);
     }
 }
 
@@ -288,7 +288,7 @@ mod tests {
         until(&|| state("same.txt") == Some(false) && state("gone.txt").is_none()).await;
         until(&|| core.view().toast.is_some()).await;
         let said = core.view().toast.as_ref().unwrap().text.clone();
-        assert_eq!(said, "Could not bring back gone.txt");
+        assert_eq!(said, "Couldn't bring back gone.txt");
         assert_eq!(state("hangs.txt"), Some(true));
         drop(hang);
         until(&|| state("hangs.txt") == Some(false)).await;

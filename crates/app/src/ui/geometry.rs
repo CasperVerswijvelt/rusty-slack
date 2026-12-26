@@ -329,12 +329,17 @@ pub const MODAL_TITLE_FONT: f32 = z(17.6);
 pub const MODAL_BODY_FONT: f32 = z(12.0);
 pub const MODAL_BODY_LINE_H: f32 = z(18.0);
 pub const MODAL_FOOTER_PAD_Y: f32 = z(19.2);
+/// A dialog's one-line text or select field and its text: 44 and 15 (slack-ui.md).
+pub const MODAL_FIELD_H: f32 = z(35.2);
+pub const MODAL_FIELD_FONT: f32 = z(12.0);
 pub const MODAL_BUTTON_H: f32 = z(28.8);
 pub const MODAL_BUTTON_MIN_W: f32 = z(64.0);
 pub const MODAL_BUTTON_PAD_X: f32 = z(9.6);
 pub const MODAL_BUTTON_FONT: f32 = z(12.0);
 pub const MODAL_BUTTON_RADIUS: f32 = z(6.4);
 pub const MODAL_BUTTON_GAP: f32 = z(9.6);
+/// Between the blocks of a form dialog, its title and footer too.
+pub const FORM_DIALOG_GAP: f32 = z(12.0);
 
 // Toast (derived: Slack's dark pill near the bottom of the message pane; unmeasured).
 pub const TOAST_H: f32 = z(36.0);

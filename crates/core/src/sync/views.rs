@@ -531,7 +531,7 @@ fn open_from_view<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: String, 
                 m.views.touch();
             }
         }
-        ctx.write_failed(e, Some("Could not mark the thread as read."));
+        ctx.write_failed(e, Some("Couldn't mark the thread as read. Try again."));
     });
 }
 

@@ -142,7 +142,25 @@ impl State {
         let (prev, next) = slack_core::message_neighbours(p.rows, ts);
         let (prev, next) = (prev.map(str::to_string), next.map(str::to_string));
         let channel = p.channel.to_string();
-        let own = self.message_in(pane, ts).is_some_and(|m| m.is_own);
+        let row = self.message_in(pane, ts);
+        let own = row.is_some_and(|m| m.is_own);
+        // A run of join lines is many messages: only the keys that move apply.
+        let moves = matches!(
+            action,
+            MessageAction::Previous
+                | MessageAction::Next
+                | MessageAction::Leave
+                | MessageAction::First
+                | MessageAction::Last
+                | MessageAction::PageUp
+                | MessageAction::PageDown
+                | MessageAction::PreviousDay
+                | MessageAction::NextDay
+                | MessageAction::LeaveThread
+        );
+        if !moves && row.is_some_and(|m| m.run.is_some()) {
+            return;
+        }
         let ts = ts.to_string();
         match action {
             MessageAction::Previous => {
@@ -225,13 +243,15 @@ impl State {
 impl State {
     /// Home, End and the page and day keys: the focus goes further than a neighbour.
     fn focus_far(&mut self, action: MessageAction, pane: Pane, ts: &str, tx: &mut Tx) {
-        let in_sight = match pane {
-            Pane::Channel => self.shown_rows.len(),
-            Pane::Thread => self.shown_replies.len(),
+        let shown = match pane {
+            Pane::Channel => &self.shown_rows,
+            Pane::Thread => &self.shown_replies,
         };
         let Some(rows) = pane_info(&self.view, pane).map(|p| p.rows) else {
             return;
         };
+        // Rows, not messages: a run's row is in sight once, with all of its ts.
+        let in_sight = rows.iter().filter(|m| shown.contains(&m.ts)).count();
         let to = match action {
             MessageAction::First => slack_core::oldest_message(rows),
             MessageAction::Last => slack_core::newest_message(rows),
@@ -301,7 +321,11 @@ impl State {
     }
 
     /// The newest message of `pane`'s list that is in sight and can take a reaction.
-    pub(super) fn newest_in_sight(&self, pane: Pane) -> Option<String> {
+    pub(super) fn newest_in_sight(
+        &self,
+        pane: Pane,
+        fits: impl Fn(&slack_core::MessageRow) -> bool,
+    ) -> Option<String> {
         let shown = match pane {
             Pane::Channel if !self.conversation_drawn() => return None,
             Pane::Channel => &self.shown_rows,
@@ -313,7 +337,7 @@ impl State {
         shown
             .iter()
             .rev()
-            .find(|ts| self.message_in(pane, ts).is_some() && !edited(ts))
+            .find(|ts| self.message_in(pane, ts).is_some_and(&fits) && !edited(ts))
             .cloned()
     }
 
@@ -341,8 +365,11 @@ impl State {
             } else {
                 Pane::Channel
             };
-            self.newest_in_sight(pane).map(|ts| (pane, ts))
+            self.newest_in_sight(pane, |m| m.run.is_none())
+                .map(|ts| (pane, ts))
         });
+        let single = |pane, ts: &str| self.message_in(pane, ts).is_some_and(|m| m.run.is_none());
+        let found = found.filter(|(pane, ts)| single(*pane, ts));
         let Some((pane, ts)) = found.filter(|(pane, _)| self.messages_change(*pane)) else {
             return false;
         };

@@ -191,9 +191,9 @@ impl State {
                 if kind == FilterKind::Date {
                     items.push(Item::separator());
                     let days: [(&str, &str, DayChoice); 3] = [
-                        ("on", "On...", DateChoice::On),
-                        ("before", "Before...", DateChoice::Before),
-                        ("after", "After...", DateChoice::After),
+                        ("on", "On…", DateChoice::On),
+                        ("before", "Before…", DateChoice::Before),
+                        ("after", "After…", DateChoice::After),
                     ];
                     items.extend(days.map(|(key, label, choice)| {
                         Item::new(format!("search-date-{key}"), label).on(

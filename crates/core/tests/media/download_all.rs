@@ -131,7 +131,7 @@ async fn a_failed_file_is_named_and_the_rest_are_saved() {
     download_all(&run.core);
     assert_eq!(
         toast_of(&run).await,
-        "2 files saved. Could not save plan.pdf"
+        "2 files saved. Couldn't save plan.pdf"
     );
     assert_eq!(names(&dir), ["a.pdf", "c.pdf"]);
     let v = run.core.view();

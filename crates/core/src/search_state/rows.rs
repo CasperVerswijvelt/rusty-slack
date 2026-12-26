@@ -4,6 +4,7 @@ use super::SearchState;
 use crate::channels::{
     BrowseChoices, BrowserRow, Channels, browser_rows, joined_names, person_row,
 };
+use crate::day_chip::long_date;
 use crate::display::HourClock;
 use crate::files::file_items;
 use crate::hidden_files::HiddenFiles;
@@ -14,7 +15,7 @@ use crate::search_filters::{Known, chips};
 use crate::search_tabs::{SearchStatus, SearchTabs, SearchView, TabView};
 use crate::status::StatusChip;
 use crate::view::{conversation_name, ts_num};
-use chrono::{TimeZone, Timelike};
+use chrono::{Datelike, TimeZone, Timelike};
 use slack_api::{ChannelInfo, Presence, SearchMatch};
 use slack_store::{ConversationKind, ConversationRecord, UserRecord};
 use std::collections::{HashMap, HashSet};
@@ -37,7 +38,6 @@ pub(crate) fn day_label<Tz: TimeZone>(t: &chrono::DateTime<Tz>, current_year: Op
 where
     Tz::Offset: std::fmt::Display,
 {
-    use chrono::Datelike;
     let d = t.day();
     let base = format!("{} {d}{}", t.format("%b"), ordinal(d));
     match current_year {
@@ -55,13 +55,14 @@ where
     format!("{} at {time}", day_label(t, None))
 }
 
-/// "Monday, December 14, 2026 at 16:28:05": the tooltip of a message's time.
+/// "Monday, 14 December 2026 at 16:28:05": the tooltip of a time.
 pub(crate) fn full_stamp<Tz: TimeZone>(t: &chrono::DateTime<Tz>, clock: HourClock) -> String
 where
     Tz::Offset: std::fmt::Display,
 {
     let time = clock.with_seconds(t.hour(), t.minute(), t.second());
-    format!("{} at {time}", t.format("%A, %B %-d, %Y"))
+    let day = t.date_naive();
+    format!("{} {} at {time}", long_date(day), day.year())
 }
 
 /// One result.
@@ -79,6 +80,8 @@ pub struct SearchRow {
     pub thread_ts: Option<String>,
     /// "Dec 14th at 16:28".
     pub stamp_label: String,
+    /// [`full_stamp`], the tooltip of `stamp_label`.
+    pub full_time: String,
     pub spans: Vec<SearchSpan>,
 }
 
@@ -269,6 +272,7 @@ pub(crate) fn row(
         ts: m.ts.clone(),
         thread_ts: m.thread_ts.clone().filter(|t| *t != m.ts),
         stamp_label: stamp(&local, names.clock()),
+        full_time: full_stamp(&local, names.clock()),
         spans: spans(&m.text, names),
     }
 }

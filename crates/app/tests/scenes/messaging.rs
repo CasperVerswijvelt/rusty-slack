@@ -451,7 +451,7 @@ pub fn search_error(rt: &mut Runtime<State>) {
     search_for(rt, "zzzqqqxxx");
     rt.state.edit_view(|v| {
         let s = &mut v.search.as_mut().expect("a search").tabs.messages.state;
-        s.status = slack_core::SearchStatus::Error("Couldn't search. Try again.".into());
+        s.status = slack_core::SearchStatus::Error("Couldn't search.".into());
         s.page = 0;
     });
 }
