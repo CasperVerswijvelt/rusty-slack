@@ -65,6 +65,12 @@ debug = "line-tables-only"
 [profile.dev.package."*"]
 opt-level = 3
 
+# The exception: every demo the tests start parses all its messages here, over and over. At 0 the
+# accessibility audit took 340 CPU seconds, at 2 it takes 130, and a rebuild after an edit is as
+# fast.
+[profile.dev.package.slack-core]
+opt-level = 2
+
 # Release builds (`scripts/package`).
 [profile.release]
 lto = "thin"
