@@ -569,3 +569,4 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - With file previews off an audio clip keeps its player, sound being no preview; a video clip becomes a card.
 - "Show pictures and previews" is now "Show pictures unfolded". It stays usable with file previews off, as pictures in app messages still fold.
 - The Files view and tab are file lists, not messages, and keep their thumbnails.
+- Since the search menu lists with:, is: and on:, it can reach a voice recorder in an 800 px high window, which stops the recording and keeps it (the recorder must stay in sight).

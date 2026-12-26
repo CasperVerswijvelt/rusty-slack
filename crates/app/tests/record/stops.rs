@@ -161,6 +161,9 @@ fn a_view_or_search_stops_and_keeps() {
     kept(&rt, &dir, "a view");
 
     let (_tmp, mut rt, dir) = recording();
+    // Tall enough that the search menu ends above the card: over it, the menu stops it too.
+    rt.set_viewport((1200.0, 1200.0), 1.0);
+    settle(&mut rt);
     cmd(&mut rt, 'g', Mods::CMD);
     type_text(&mut rt, "engine");
     settle(&mut rt);
