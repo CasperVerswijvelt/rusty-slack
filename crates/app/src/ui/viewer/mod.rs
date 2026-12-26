@@ -417,6 +417,10 @@ pub(super) fn view(s: &State, t: &Theme, size: (f32, f32)) -> Option<El> {
     // The arrows pan a zoomed picture or page. At fit Left and Right turn a PDF's page or step
     // through the list. Space plays a video. A focused control takes its keys first.
     let layer = layer.key_layer(move |s: &mut State, ev: &KeyEvent, tx: &mut Tx| {
+        // The keys are the confirm's while one lies over the view.
+        if s.confirm_file.is_some() {
+            return false;
+        }
         if s.pan_key(ev, room, tx) || (pdf && s.pdf_key(ev)) || s.step_key(ev, tx) {
             return true;
         }
@@ -480,8 +484,10 @@ fn text_layer(s: &State, v: &ImageViewer, t: &Theme) -> El {
         .role("document")
         .children(text_view::panel(s, v, t))
         .child(hairline());
-    let layer = backdrop(v, "Text file", panel)
-        .key_layer(|s: &mut State, ev: &KeyEvent, tx: &mut Tx| s.scroll_text(ev, tx));
+    let layer =
+        backdrop(v, "Text file", panel).key_layer(|s: &mut State, ev: &KeyEvent, tx: &mut Tx| {
+            s.confirm_file.is_none() && s.scroll_text(ev, tx)
+        });
     modal_layer(layer)
 }
 

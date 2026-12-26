@@ -103,8 +103,14 @@ impl State {
         }
     }
 
+    /// What to show in place of the shown file, about to be deleted; `None` when there is
+    /// nothing beside it.
+    pub(in crate::ui) fn step_off_viewer(&mut self) -> Option<ImageViewer> {
+        self.steps.as_mut()?.gallery.step_off()
+    }
+
     /// Puts `v` in the view in place of what it shows. It comes fitted and unturned.
-    fn show_step(&mut self, v: ImageViewer) {
+    pub(in crate::ui) fn show_step(&mut self, v: ImageViewer) {
         // A video stops; `stop_clip` would close the view with it.
         if self.viewer.as_ref().is_some_and(|v| v.is_video()) {
             self.free_clip();
@@ -221,7 +227,7 @@ impl State {
         });
     }
 
-    fn drop_viewer(&mut self) {
+    pub(in crate::ui) fn drop_viewer(&mut self) {
         self.viewer = None;
         self.viewer_return = None;
         self.steps = None;

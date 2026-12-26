@@ -571,3 +571,5 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - A lost connection counts as a refusal: the file comes back with a toast · alt: delete once connected · cost: a kept queue.
 - A message that arrives with no text, files or anything else to draw says "This file was deleted." too, since that is what Slack leaves · alt: read Slack's marks for deleted files · cost: a new field; other hidden files may read wrong until then.
 - The Sent tab still names a deleted file until it opens again · alt: strip it there too · cost: a second list to filter.
+- A file of yours in the search results, which had no row menu, gets a More button and a right-click with "Delete file..." alone · alt: the whole row menu of the Files view · cost: more wiring for search rows.
+- With no download folder a search row beside the deleted one takes no press, so the focus is not moved to it · alt: make every search row focusable · cost: a focus stop that does nothing.

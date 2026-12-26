@@ -6,11 +6,13 @@
 use super::{
     State,
     clickable::{clickable, hover_action},
+    file_delete::{self, AskedAt},
     files::REVEAL_LABEL,
     icons,
     menu::{Anchor, Item, Menu},
     motion::Motion,
     theme::*,
+    views::files::file_row_key,
 };
 use rune::{El, PointerPress, Tx, col, row};
 use rune_kit::Placement;
@@ -48,6 +50,8 @@ struct Actions {
     share: Option<Run>,
     copy: Option<Run>,
     jump: Option<Run>,
+    /// The file's id and name, when it is yours.
+    delete: Option<(String, String)>,
 }
 
 fn run(f: impl Fn(&mut State, &mut Tx) + 'static) -> Run {
@@ -138,6 +142,7 @@ fn file_actions(s: &State, f: &FileItem, channel: Option<&str>, row_key: &str) -
         share: (f.permalink.as_deref()).map(|url| share("Share this file", url, &f.name, row_key)),
         copy: f.permalink.as_deref().map(copy),
         jump,
+        delete: f.can_delete.then(|| (f.id.clone(), f.name.clone())),
     }
 }
 
@@ -159,6 +164,7 @@ fn link_actions(l: &LinkItem, row_key: &str) -> Actions {
             ts: l.ts.clone(),
             thread_ts: l.thread_ts.clone(),
         })),
+        delete: None,
     }
 }
 
@@ -181,7 +187,77 @@ fn menu(a: &Actions, anchor: Anchor, row_key: &str) -> Menu {
         item("copy", "Copy link", &a.copy),
         item("jump", "Jump to message", &a.jump),
     ]);
+    if let Some((id, name)) = &a.delete {
+        items.push(Item::separator());
+        items.push(delete_item(id, name, row_key));
+    }
     Menu::new(MENU_KEY, anchor, items).target(row_key)
+}
+
+fn delete_item(id: &str, name: &str, row_key: &str) -> Item {
+    let at = AskedAt::Row(row_key.to_string());
+    file_delete::item("row-action-delete", "Delete file...", id, name, at)
+}
+
+/// A file of the search results, whose look `content` has its own press. Yours gets a More
+/// button beside it, and a right-click, with "Delete file...".
+pub(in crate::ui) fn search_row(s: &State, f: &FileItem, content: El, t: &Theme) -> El {
+    let key = file_row_key(&f.id);
+    // The virtual list keys what this returns as its own row: the look keeps its key inside,
+    // where the focus goes after a delete beside it.
+    if !f.can_delete {
+        return row()
+            .key(item_key(&key))
+            .w_full()
+            .h(FILE_ROW_H)
+            .child(content);
+    }
+    let menu = {
+        let (id, name, key) = (f.id.clone(), f.name.clone(), key.clone());
+        Rc::new(move |anchor| {
+            Menu::new(MENU_KEY, anchor, vec![delete_item(&id, &name, &key)]).target(&key)
+        })
+    };
+    let actions = format!("{key}-actions");
+    let more = {
+        let (menu, anchor) = (menu.clone(), actions.clone());
+        move |s: &mut State, _: &mut Tx| {
+            s.open_menu(menu(Anchor::Element {
+                key: anchor.clone(),
+                placement: Placement::BottomEnd,
+                gap: MENU_GAP,
+            }));
+        }
+    };
+    let fade = Motion::fade(Motion::SHORT, Duration::ZERO);
+    let button = hover_action(
+        format!("{key}-more"),
+        "More actions",
+        &icons::MORE,
+        t,
+        Some(more),
+    );
+    let mut bar = row()
+        .key(actions)
+        .role("group")
+        .child(button.has_popup(rune::HasPopup::Menu))
+        .group_opacity(0.0, 1.0)
+        .group_motion(Motion::fade(Motion::INSTANT, Duration::ZERO), fade);
+    // Kept while its menu is open.
+    if s.menu_target() == Some(key.as_str()) {
+        bar = bar.group_opacity(1.0, 1.0);
+    }
+    row()
+        .key(item_key(&key))
+        .w_full()
+        .h(FILE_ROW_H)
+        .center_y()
+        .hover_group()
+        .on_secondary_press(move |s: &mut State, p: PointerPress, _: &mut Tx| {
+            s.open_menu(menu(Anchor::Point(p.x, p.y)));
+        })
+        .child(col().grow(1.0).min_w(0.0).child(content))
+        .child(col().pr(GUTTER).child(bar))
 }
 
 /// The key of the element [`row_with_actions`] returns: what a virtual list calls the row.

@@ -42,6 +42,7 @@ mod empty;
 mod enter_key;
 mod ephemeral;
 mod file_actions;
+mod file_delete;
 mod files;
 mod filter_chips;
 mod fit;

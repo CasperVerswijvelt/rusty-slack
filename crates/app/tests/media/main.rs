@@ -10,6 +10,7 @@ mod clips_position;
 mod content;
 mod download_all;
 mod file_actions;
+mod file_delete;
 mod files_large;
 mod files_view;
 mod fold_motion;

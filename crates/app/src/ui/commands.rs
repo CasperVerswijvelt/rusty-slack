@@ -6,7 +6,7 @@ use super::*;
 use slack_core::{Sending, ThemeChoice, VipCommand};
 
 /// How many modals `State::modal_kinds` has a bit for; the details are bit 0, their confirm the last.
-const MODAL_KINDS: usize = 32;
+const MODAL_KINDS: usize = 33;
 
 impl State {
     /// Sends `cmd` to `Core`.
@@ -416,11 +416,12 @@ impl State {
 
     /// Which modals are open, one bit each (the details included): a change means a modal
     /// appeared or went, even while another stays open.
-    pub(super) fn modal_kinds(&self) -> u32 {
+    pub(super) fn modal_kinds(&self) -> u64 {
         let kinds: [bool; MODAL_KINDS] = [
             self.view.details.is_some(),
             self.prefs.is_some(),
             self.confirm_delete.is_some(),
+            self.confirm_file.is_some(),
             self.confirm_section.is_some(),
             self.confirm_scheduled.is_some(),
             self.confirm_use.is_some(),
@@ -454,7 +455,7 @@ impl State {
         kinds
             .iter()
             .enumerate()
-            .fold(0, |bits, (i, on)| bits | (u32::from(*on) << i))
+            .fold(0, |bits, (i, on)| bits | (u64::from(*on) << i))
     }
 
     /// A modal other than the details is open: the details' own dialogs wait for it.

@@ -34,7 +34,7 @@ impl State {
     }
 
     /// The large view of a PDF closed: core frees its pictures, and so does this.
-    pub(super) fn drop_pdf(&mut self) {
+    pub(in crate::ui) fn drop_pdf(&mut self) {
         self.pdf_page = PdfPage::default();
         self.command(Command::Pdf(PdfCommand::Close));
     }

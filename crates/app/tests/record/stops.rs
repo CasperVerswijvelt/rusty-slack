@@ -571,6 +571,7 @@ fn every_layer_over_the_window_is_judged() {
         "profile::popover",
         "pins::popover",
         "modal::delete_confirm",
+        "super::file_delete::confirm",
         "modal::delete_section_confirm",
         "modal::delete_scheduled_confirm",
         "modal::sign_out_confirm",

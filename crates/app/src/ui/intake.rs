@@ -70,6 +70,7 @@ impl State {
             self.day_scroll_dropped();
             self.ac.clear();
             self.confirm_delete = None;
+            self.confirm_file = None;
             self.confirm_broadcast = None;
             self.confirm_absent = None;
             self.confirm_mark_all = None;
@@ -236,6 +237,8 @@ impl State {
         self.picker
             .take_if(|p| p.message().is_some_and(|(pane, ts)| gone(pane, ts)));
         self.confirm_delete.take_if(|c| gone(c.0, &c.2));
+        self.confirm_file
+            .take_if(|c| next.deleted_files.contains(&c.id));
         if self
             .confirm_use
             .as_ref()

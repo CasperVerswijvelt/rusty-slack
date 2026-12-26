@@ -94,6 +94,8 @@ pub struct WsUi {
     pub(super) browser: Option<channel_browser::BrowserUi>,
     /// The message the delete confirm asks about: `(list, channel, ts)`.
     pub(super) confirm_delete: Option<(Pane, String, String)>,
+    /// The "Delete file" confirm that is open.
+    pub(super) confirm_file: Option<super::file_delete::FileConfirm>,
     /// The section the delete-section confirm asks about.
     pub(super) confirm_section: Option<String>,
     /// The scheduled message the delete confirm asks about: `(channel, id)`.
@@ -300,6 +302,7 @@ impl WsUi {
             creating: None,
             browser: None,
             confirm_delete: None,
+            confirm_file: None,
             confirm_section: None,
             confirm_scheduled: None,
             drafts: Default::default(),

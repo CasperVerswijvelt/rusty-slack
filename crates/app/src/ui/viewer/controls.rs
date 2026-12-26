@@ -4,6 +4,7 @@
 use super::super::{
     State, avatar,
     clickable::clickable,
+    file_delete::{self, AskedAt},
     files::{download_parts, open_command},
     icons,
     menu::{Anchor, Item, Menu},
@@ -345,6 +346,16 @@ fn more_menu(s: &State, v: &ImageViewer, placement: Placement) -> Menu {
         });
     }
     items.push(copy);
+    if let Some(name) = s.own_file_name(&v.file_id) {
+        items.push(Item::separator());
+        items.push(file_delete::item(
+            "viewer-menu-delete",
+            "Delete file...",
+            &v.file_id,
+            &name,
+            AskedAt::Viewer,
+        ));
+    }
     Menu::new(
         MENU_KEY,
         Anchor::Element {

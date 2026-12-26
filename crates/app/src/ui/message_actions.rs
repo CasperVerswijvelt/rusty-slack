@@ -9,6 +9,7 @@ use super::{
     Pane, State,
     clickable::clickable,
     emoji_picker::Target,
+    file_delete::{self, AskedAt},
     files, icons,
     menu::{Anchor, Item, Menu},
     messages,
@@ -24,7 +25,7 @@ use slack_core::{Command, ComposerBar, MessageLayout, MessageRow, VSpan, emoji_b
 use std::time::Duration;
 
 /// Key of the More button of message `ts`.
-fn more_key(pane: Pane, ts: &str) -> String {
+pub(super) fn more_key(pane: Pane, ts: &str) -> String {
     format!("{}more-{ts}", pane.prefix())
 }
 
@@ -420,7 +421,32 @@ fn more_menu(s: &State, pane: Pane, ts: &str, anchor: Anchor, copy: Option<Strin
                 .on(move |s: &mut State, _: &mut Tx| s.mark_unread(&channel, &ts)),
         );
     }
-    if let Some(m) = s.message_in(pane, ts).filter(|m| m.is_own) {
+    let own: Vec<_> = s
+        .message_in(pane, ts)
+        .iter()
+        .flat_map(|m| &m.files)
+        .filter(|f| f.can_delete)
+        .collect();
+    let at = AskedAt::Message {
+        pane,
+        ts: ts.to_string(),
+    };
+    let delete_files: Vec<Item> = own
+        .iter()
+        .map(|f| {
+            let label = match own.len() {
+                1 => "Delete file...".to_string(),
+                _ => format!("Delete {}...", f.name),
+            };
+            let key = format!("menu-delete-file-{}", f.id);
+            file_delete::item(key, label, &f.id, &f.name, at.clone())
+        })
+        .collect();
+    let mine = s.message_in(pane, ts).filter(|m| m.is_own);
+    if mine.is_none() && !delete_files.is_empty() {
+        items.push(Item::separator());
+    }
+    if let Some(m) = mine {
         // A message with blocks the editor cannot hold stays whole: its Edit is disabled.
         let can_edit = m.edit_doc.is_some();
         let edit = {
@@ -437,11 +463,14 @@ fn more_menu(s: &State, pane: Pane, ts: &str, anchor: Anchor, copy: Option<Strin
         };
         items.push(Item::separator());
         items.push(Item::new("menu-edit", "Edit message").on_if(live && can_edit, edit));
+        items.extend(delete_files);
         items.push(
             Item::new("menu-delete", "Delete message")
                 .danger()
                 .on_if(live, delete),
         );
+    } else {
+        items.extend(delete_files);
     }
     Menu::new("message-menu", anchor, items).owned_by(pane, ts)
 }

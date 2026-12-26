@@ -51,7 +51,7 @@ Demo data for its cases (invented names, generated pictures), snaps light and da
 - [x] 4b, app: the Edit dialog, reorder by drag and keys, the ALT mark
 - [x] 4c
 - [x] 5a core
-- [ ] 5b app
+- [x] 5b app
 - [ ] review, fixes
 - [ ] land
 
