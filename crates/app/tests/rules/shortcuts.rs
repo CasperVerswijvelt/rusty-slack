@@ -7,7 +7,7 @@ use rusty_slack::ui::State;
 use slack_core::shortcuts::{self, Action, BINDINGS, By, Platform, ToolkitAction};
 use slack_core::{Command, Doc};
 use std::path::{Path, PathBuf};
-use support::{count, demo_runtime, focused_key, press, settle, type_text};
+use support::{count, demo_runtime, demo_runtime_keys, focused_key, press, settle, type_text};
 
 /// How code reads a chord off a key event itself.
 const OWN_MATCHING: &[&str] = &[
@@ -147,7 +147,10 @@ fn each_toolkit_chord_does_its_thing_in_a_box() {
             // The system menu's: no headless run has one.
             T::CloseWindow | T::Quit => {}
             T::NextRegion | T::PreviousRegion => {
-                let mut rt = typed();
+                // Shift+F6 from the box lands on a message with no real focus: only
+                // `on_key` hears the way back.
+                let mut rt = demo_runtime_keys();
+                type_text(&mut rt, "hello");
                 let before = focused_key(&rt);
                 chord(&mut rt, action);
                 assert_ne!(focused_key(&rt), before, "{action:?} moves the focus");

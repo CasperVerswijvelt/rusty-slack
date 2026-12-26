@@ -4,7 +4,7 @@
 use crate::support;
 use rune::{Key, Mods, Runtime};
 use rusty_slack::ui::State;
-use support::{demo_runtime_keys, focused_key, info, press, primary, settle, wait};
+use support::{demo_runtime_keys, focused_key, info, press, primary, settle, type_text, wait};
 
 /// The accessibility node named `label` with role text `role`.
 fn node(rt: &Runtime<State>, role: &str, label: &str) -> rune::a11y::Node {
@@ -34,6 +34,33 @@ fn a_confirmation_is_described_by_its_text_under_a_heading() {
         Some("Are you sure you want to delete this message? This cannot be undone.")
     );
     heading(&rt, "Delete message");
+}
+
+#[test]
+fn the_question_of_a_command_is_described_and_gives_focus_back() {
+    let mut rt = demo_runtime_keys();
+    rt.poll = Some(rusty_slack::ui::poll);
+    rt.click("CDEMORND");
+    wait(&mut rt, "the channel", |s| {
+        s.view_state().selected.as_deref() == Some("CDEMORND")
+    });
+    rt.click("composer-input");
+    type_text(&mut rt, "/msg #general @chan");
+    press(&mut rt, Key::Enter, Mods::NONE);
+    press(&mut rt, Key::Enter, Mods::NONE);
+    wait(&mut rt, "the question", |s| {
+        s.view_state().slash_open.is_some()
+    });
+    let asked = (rt.accessibility_tree().nodes.into_iter())
+        .map(|(_, n)| n)
+        .find(|n| format!("{:?}", n.role()) == "AlertDialog")
+        .expect("the question");
+    let title = asked.label().expect("a name").to_owned();
+    assert!(asked.description().is_some_and(|d| !d.is_empty()));
+    heading(&rt, &title);
+    press(&mut rt, Key::Escape, Mods::NONE);
+    settle(&mut rt);
+    assert_eq!(focused_key(&rt).as_deref(), Some("composer-input"));
 }
 
 #[test]
