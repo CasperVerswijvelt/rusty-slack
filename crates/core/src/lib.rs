@@ -31,6 +31,7 @@ mod emoji_add;
 mod emoji_names;
 pub mod emoticons;
 mod failed_edits;
+mod file_edit;
 mod files;
 mod files_filter;
 mod folds;
@@ -180,6 +181,7 @@ pub use emoji_add::{
 };
 pub use emoji_names::{in_tone, skin_tone_choices};
 pub use failed_edits::FailedEdit;
+pub use file_edit::{DESCRIPTION_MAX, PendingMove, description_left, description_problem};
 pub use files::{FileClass, FileItem, LargeView};
 pub use files_filter::{FileKind, FilesBar, FilesFilter, FilesPeople};
 pub use folds::Folds;

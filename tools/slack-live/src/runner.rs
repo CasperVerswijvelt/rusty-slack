@@ -636,7 +636,7 @@ impl Runner {
         let slot = self
             .retrying(move |c| {
                 let name = name.clone();
-                async move { c.get_upload_url(&name, len).await }
+                async move { c.get_upload_url(&name, len, None).await }
             })
             .await?;
         let file_id = slot.file_id.clone();

@@ -6,6 +6,7 @@ fn file(name: &str, image: bool) -> FileRow {
     FileRow {
         id: format!("F{name}"),
         name: name.into(),
+        alt: None,
         size_label: String::new(),
         kind_label: String::new(),
         info: String::new(),

@@ -635,8 +635,9 @@ impl SlackSource for DemoSource {
         &self,
         filename: &str,
         length: u64,
+        alt_txt: Option<&str>,
     ) -> slack_api::Result<slack_api::UploadSlot> {
-        Ok(self.upload_slot(filename, length, None))
+        Ok(self.upload_slot(filename, length, None, alt_txt))
     }
 
     async fn get_snippet_upload_url(
@@ -645,7 +646,7 @@ impl SlackSource for DemoSource {
         length: u64,
         snippet_type: Option<&str>,
     ) -> slack_api::Result<slack_api::UploadSlot> {
-        Ok(self.upload_slot(filename, length, snippet_type))
+        Ok(self.upload_slot(filename, length, snippet_type, None))
     }
 
     async fn upload_bytes<R: tokio::io::AsyncRead + Send + 'static>(

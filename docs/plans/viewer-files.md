@@ -47,7 +47,8 @@ Demo data for its cases (invented names, generated pictures), snaps light and da
 - [x] 2a
 - [x] 2b
 - [x] 3
-- [ ] 4
+- [x] 4a, core: name, description, order, received descriptions
+- [ ] 4b, app: the Edit dialog, reorder by drag and keys, the ALT mark
 - [ ] 5
 - [ ] review, fixes
 - [ ] land

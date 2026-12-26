@@ -275,7 +275,7 @@ impl Gallery {
     /// "cat.png, 3 of 7", for a screen reader after a step.
     pub fn announcement(&self) -> String {
         let (n, of) = self.place();
-        format!("{}, {n} of {of}", self.shown().name)
+        format!("{}, {n} of {of}", self.shown().spoken_name())
     }
 
     /// The images to load ahead: each neighbour's at display size (a video's still), never an

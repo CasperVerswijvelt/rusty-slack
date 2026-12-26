@@ -129,7 +129,14 @@ fn file_actions(s: &State, f: &FileItem, channel: Option<&str>, row_key: &str) -
     });
     Actions {
         label: joined(
-            &[&f.name, &f.kind_label, &f.sharer, &f.date_label, says],
+            &[
+                &f.name,
+                f.alt.as_deref().unwrap_or(""),
+                &f.kind_label,
+                &f.sharer,
+                &f.date_label,
+                says,
+            ],
             ", ",
         ),
         press,

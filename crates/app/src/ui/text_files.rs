@@ -283,6 +283,7 @@ mod tests {
         m.files = Vec::from_iter(lines.map(|n| FileRow {
             id: format!("F{ts}"),
             name: "notes.txt".into(),
+            alt: None,
             size_label: String::new(),
             kind_label: String::new(),
             info: String::new(),

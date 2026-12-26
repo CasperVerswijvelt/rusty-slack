@@ -134,6 +134,7 @@ fn big_image(id: &str) -> FileRow {
     FileRow {
         id: id.into(),
         name: format!("{id}.png"),
+        alt: None,
         size_label: String::new(),
         kind_label: "PNG".into(),
         info: "PNG".into(),

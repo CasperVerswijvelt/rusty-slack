@@ -160,7 +160,7 @@ fn preview(
         .mt(z(if after_image { 7.0 } else { 4.0 }))
         .child(super::picture::openable(
             b,
-            format!("Open {}", f.name),
+            format!("Open {}", f.spoken_name()),
             open,
         ))
         .child(

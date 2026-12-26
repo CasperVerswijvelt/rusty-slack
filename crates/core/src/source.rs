@@ -343,11 +343,13 @@ pub trait SlackSource: AppSource + PeopleSource + ChannelAdminSource {
     fn resume_conversation(&self, _channel: &str) -> impl Future<Output = Result<()>> + Send {
         async { Err(slack_api::Error::Unsupported) }
     }
-    /// `files.getUploadURLExternal`: where to POST a file of `length` bytes.
+    /// `files.getUploadURLExternal`: where to POST a file of `length` bytes, a picture's
+    /// description in `alt_txt`.
     fn get_upload_url(
         &self,
         _filename: &str,
         _length: u64,
+        _alt_txt: Option<&str>,
     ) -> impl Future<Output = Result<UploadSlot>> + Send {
         async { Err(slack_api::Error::Unsupported) }
     }

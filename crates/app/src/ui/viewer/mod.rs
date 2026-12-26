@@ -437,7 +437,7 @@ fn hairline() -> El {
 fn backdrop(v: &ImageViewer, kind: &str, panel: El) -> El {
     el().key("viewer")
         .role("dialog")
-        .label(format!("{kind} {}", v.name))
+        .label(format!("{kind} {}", v.spoken_name()))
         .absolute(0.0, 0.0)
         .w_full()
         .h_full()

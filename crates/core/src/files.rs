@@ -59,6 +59,8 @@ pub struct FileItem {
     /// [`crate::FilesCommand::DownloadViewFile`] names it by this.
     pub id: String,
     pub name: String,
+    /// The description a picture was given.
+    pub alt: Option<String>,
     /// "PDF", "PNG", "Zip".
     pub kind_label: String,
     pub class: FileClass,
@@ -283,6 +285,7 @@ pub(crate) fn file_item(
         large,
         id: e.file.id.clone(),
         name: row.name,
+        alt: row.alt,
         kind_label: row.kind_label,
         class: file_class(e.file.filetype.as_deref(), e.file.mimetype.as_deref()),
         size_label: row.size_label,

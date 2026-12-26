@@ -77,6 +77,9 @@ pub struct File {
     pub name: Option<String>,
     #[serde(default)]
     pub title: Option<String>,
+    /// The description a picture was given.
+    #[serde(default, deserialize_with = "lenient_str")]
+    pub alt_txt: Option<String>,
     #[serde(default)]
     pub mimetype: Option<String>,
     #[serde(default)]

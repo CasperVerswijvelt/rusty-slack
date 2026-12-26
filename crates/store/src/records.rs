@@ -123,6 +123,9 @@ pub struct FileRecord {
     pub name: Option<String>,
     #[serde(default)]
     pub title: Option<String>,
+    /// The description a picture was given.
+    #[serde(default)]
+    pub alt_txt: Option<String>,
     #[serde(default)]
     pub mimetype: Option<String>,
     #[serde(default)]

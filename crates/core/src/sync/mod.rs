@@ -22,6 +22,7 @@ mod display;
 mod dnd;
 mod element_records;
 mod emoji;
+mod file_edit;
 mod files;
 mod full;
 mod gifs;

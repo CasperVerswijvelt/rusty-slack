@@ -497,3 +497,11 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - The menu item and the button stay, disabled, once every file is saved · alt: hide them · cost: the menu changes by state.
 - A file saved and then removed from disk still counts as saved until a single Open notices, so with all saved the item stays disabled · alt: look at the disk when the menu opens · cost: disk reads in the view.
 
+## Name, description and order of files defaults
+
+- A picture with a description is called by it alone in messages and the large view; a file list says the name, then the description · alt: the name too everywhere · cost: longer names to listen to.
+- A picture takes a description when its type is one the app draws (PNG, JPEG, GIF, WebP), so not HEIC or SVG · alt: every picture type · cost: a wider type table, and what Slack takes is unchecked.
+- Name and description can still change while a Send waits for uploads; a changed description then makes it wait longer · alt: lock them at Send · cost: none.
+- After a refused share (a reply also sent to the channel) the files can be moved but not edited: Slack has their names · alt: upload them again · cost: the old private files need deleting.
+- A new description for a file whose upload failed starts the upload again at once · alt: wait for Retry · cost: one condition.
+- A file gone from disk since it was attached fails when its description changes, though its first upload was fine · alt: go back to that upload · cost: a second upload state.

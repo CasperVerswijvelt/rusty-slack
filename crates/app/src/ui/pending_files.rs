@@ -406,10 +406,10 @@ fn tile(s: &State, t: &Theme, pre: &str, id: &str, f: &PendingFileRow, sending: 
     }
     // While sending, Remove cancels the upload (core refuses once the post is on its way).
     // Hover-only, but always there on a failed file.
-    let named = (f.local_id, f.name.as_str());
+    let named = (f.local_id, f.title.as_str());
     face = face.child(remove(t, pre, id, named, failed, !f.completing));
     face.key(key)
-        .label(f.name.clone())
+        .label(f.title.clone())
         .hover_group()
         .opacity(if sending { PENDING_OPACITY } else { 1.0 })
 }
@@ -448,7 +448,7 @@ fn card_body(t: &Theme, pre: &str, id: &str, key: &str, f: &PendingFileRow) -> E
         ),
     };
     let mut lines = col().w(0.0).grow(1.0).min_w(0.0).gap(2.0).child(
-        text(f.name.clone())
+        text(f.title.clone())
             .key(format!("{key}-name"))
             .font(TextStyle::new(13.0, 700.0))
             .color(t.text_strong)
@@ -532,7 +532,7 @@ fn retry(t: &Theme, pre: &str, id: &str, f: &PendingFileRow) -> El {
     let button = row()
         .key(format!("{pre}pending-retry-{local_id}"))
         .role("button")
-        .label(format!("Retry {}", f.name))
+        .label(format!("Retry {}", f.title))
         .help(f.failed.clone().unwrap_or_default())
         .px(8.0)
         .h(20.0)

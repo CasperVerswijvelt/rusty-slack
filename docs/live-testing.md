@@ -1299,6 +1299,13 @@ In rusty-slack (`scripts/run`), about 2 minutes, nothing is posted. Open the new
 channel with many, press Left past the oldest one loaded: older messages load and the pictures go
 on, up to the channel's first. The demo only shows this with made-up pages.
 
+## Descriptions of pictures
+
+In your self-DM, about 2 minutes. Send two pictures, one with a name, a description and moved to
+second place. In Slack: the names, the order, and the description under the picture's menu. Back in
+rusty-slack after a restart, a screen reader says that description on the picture. Repeat as a
+thread reply also sent to the channel: `files.share` must keep the order.
+
 ## Download all
 
 In rusty-slack (`scripts/run`), about 1 minute, nothing is posted. On a message with several files

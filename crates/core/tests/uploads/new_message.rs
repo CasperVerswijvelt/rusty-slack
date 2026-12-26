@@ -354,6 +354,8 @@ fn can_send_needs_someone_and_something() {
             .map(|i| PendingFileRow {
                 local_id: i as u64,
                 name: "a".into(),
+                title: "a".into(),
+                alt: None,
                 size_label: "3 B".into(),
                 kind_label: "File".into(),
                 class: FileClass::Other,
@@ -361,6 +363,9 @@ fn can_send_needs_someone_and_something() {
                 progress: None,
                 failed: None,
                 completing: false,
+                can_edit: true,
+                can_describe: false,
+                can_move: false,
             })
             .collect(),
         sending: false,

@@ -148,16 +148,23 @@ fn attach<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, key: String, files: Vec<N
 
 /// Starts (or restarts) the upload of pending file `local_id`.
 pub(super) fn start<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, local_id: u64) {
-    let mut m = ctx.model.lock().unwrap();
-    let Some(f) = m.uploads.any_mut(local_id) else {
-        return;
-    };
+    if let Some(f) = ctx.model.lock().unwrap().uploads.any_mut(local_id) {
+        begin(ctx, f);
+    }
+}
+
+/// [`start`] with the model locked. An upload that still runs ends, its result is dropped.
+pub(super) fn begin<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, f: &mut PendingFile) {
+    if let Some(task) = f.task.take() {
+        task.abort();
+    }
     f.attempt += 1;
     f.state = UploadState::Queued;
     let job = Job {
-        local_id,
+        local_id: f.local_id,
         attempt: f.attempt,
         name: f.name.clone(),
+        alt: f.alt.clone(),
         size: f.size,
     };
     let source = f.source.clone();
@@ -171,6 +178,7 @@ struct Job {
     local_id: u64,
     attempt: u64,
     name: String,
+    alt: Option<String>,
     size: u64,
 }
 
@@ -205,7 +213,8 @@ async fn upload<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, job: Job, source: So
         if size != job.size {
             job.update(&ctx, |p| p.size = size);
         }
-        let slot = ctx.source.get_upload_url(&job.name, size).await?;
+        let alt = job.alt.as_deref();
+        let slot = ctx.source.get_upload_url(&job.name, size, alt).await?;
         let progress = progress(ctx.clone(), job.clone());
         match source {
             Source::Path(p) => {
@@ -232,16 +241,18 @@ async fn upload<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, job: Job, source: So
         Err(None) => UploadState::Failed("The file could not be read.".into()),
     };
     let failed = matches!(state, UploadState::Failed(_));
+    let mut title = String::new();
     if !job.update(&ctx, |p| {
         p.state = state;
         p.task = None;
+        title = p.title.clone();
     }) {
         return;
     }
     if auth {
         ctx.fail(Api::InvalidAuth.into());
     } else if failed && !ctx.model.lock().unwrap().uploads.is_recording(job.local_id) {
-        ctx.toast(format!("Couldn't upload {}", job.name), None);
+        ctx.toast(format!("Couldn't upload {title}"), None);
     } else {
         ctx.publish();
     }
@@ -442,7 +453,7 @@ pub(super) fn advance<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, key: &str) {
         .and_then(|id| up.recordings.get(id))
         .map(|r| &r.file);
     if job.recording.is_some() {
-        let other = c.failed().map(|f| f.name.clone());
+        let other = c.failed().map(|f| f.title.clone());
         let own = recorded.and_then(PendingFile::failure).map(String::from);
         if let Some(why) = own.or(other.is_some().then(|| recording::OTHER_FAILED.into())) {
             let job = c.send.take().expect("checked above");
@@ -455,7 +466,7 @@ pub(super) fn advance<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, key: &str) {
             };
         }
     } else if let Some(failed) = c.failed() {
-        let name = failed.name.clone();
+        let name = failed.title.clone();
         let job = c.send.take().expect("checked above");
         drop(m);
         outbox::give_back(ctx, key, job.out, job.stored);
@@ -500,7 +511,8 @@ pub(super) fn advance<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, key: &str) {
             UploadState::Uploaded { file_id } => Some(Ready {
                 local_id: f.local_id,
                 file_id: file_id.clone(),
-                name: f.name.clone(),
+                title: f.title.clone(),
+                alt: f.alt.clone(),
                 completed: f.completed.clone(),
             }),
             _ => None,
@@ -546,7 +558,8 @@ pub(super) struct Post {
 pub(super) struct Ready {
     pub local_id: u64,
     pub file_id: String,
-    pub name: String,
+    pub title: String,
+    pub alt: Option<String>,
     /// Already completed without a channel by an earlier send whose share failed.
     pub completed: Option<File>,
 }
@@ -609,19 +622,33 @@ pub(super) async fn post_files<S: SlackSource + 'static>(
     comment: Option<String>,
 ) -> Result<(Vec<File>, Option<String>), Api> {
     if post.broadcast || post.files.iter().any(|f| f.completed.is_some()) {
-        return share(ctx, post, comment).await;
+        let (files, ts) = share(ctx, post, comment).await?;
+        return Ok((as_sent(post, files), ts));
     }
     let ids: Vec<(String, String)> = post
         .files
         .iter()
-        .map(|f| (f.file_id.clone(), f.name.clone()))
+        .map(|f| (f.file_id.clone(), f.title.clone()))
         .collect();
     let thread = post.thread_ts.as_deref();
     let done = ctx
         .source
         .complete_upload(&ids, Some(&post.channel), thread, comment.as_deref())
         .await?;
-    Ok((done.files, done.message_ts))
+    Ok((as_sent(post, done.files), done.message_ts))
+}
+
+/// The files of Slack's answer in the order they were sent, with the descriptions they were
+/// uploaded with: the answer may leave those out.
+fn as_sent(post: &Post, mut files: Vec<File>) -> Vec<File> {
+    let at = |f: &File| post.files.iter().position(|r| r.file_id == f.id);
+    files.sort_by_key(|f| at(f).unwrap_or(usize::MAX));
+    for f in &mut files {
+        if f.alt_txt.is_none() {
+            f.alt_txt = at(f).and_then(|i| post.files[i].alt.clone());
+        }
+    }
+    files
 }
 
 /// The message `ts` that [`post_files`] made.
@@ -655,7 +682,7 @@ async fn share<S: SlackSource + 'static>(
         .files
         .iter()
         .filter(|f| f.completed.is_none())
-        .map(|f| (f.file_id.clone(), f.name.clone()))
+        .map(|f| (f.file_id.clone(), f.title.clone()))
         .collect();
     let mut fresh = Vec::new();
     if !todo.is_empty() {
@@ -676,8 +703,8 @@ async fn share<S: SlackSource + 'static>(
                     .cloned()
                     .unwrap_or_else(|| File {
                         id: r.file_id.clone(),
-                        name: Some(r.name.clone()),
-                        title: Some(r.name.clone()),
+                        name: Some(r.title.clone()),
+                        title: Some(r.title.clone()),
                         ..File::default()
                     })
             })

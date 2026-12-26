@@ -38,7 +38,12 @@ const PREVIEWABLE: [(&str, &str); 5] = [
 pub struct PendingFileRow {
     /// [`crate::Command::RemovePending`] and [`crate::Command::RetryPending`] name it by this.
     pub local_id: u64,
+    /// The file's own name.
     pub name: String,
+    /// The name it is sent under: `name` until edited.
+    pub title: String,
+    /// The description a picture was given.
+    pub alt: Option<String>,
     /// "1.2 MB".
     pub size_label: String,
     /// "PDF", "PNG", "File".
@@ -54,6 +59,12 @@ pub struct PendingFileRow {
     pub failed: Option<String>,
     /// The message is being posted with the files: Remove does nothing now.
     pub completing: bool,
+    /// [`crate::FilesCommand::EditPending`] works now.
+    pub can_edit: bool,
+    /// It takes a description: a picture.
+    pub can_describe: bool,
+    /// [`crate::FilesCommand::MovePending`] works now: there are others to move it between.
+    pub can_move: bool,
 }
 
 /// A GIF from the picker, waiting in a composer. Nothing uploads: Slack takes its URL.
@@ -169,7 +180,12 @@ pub(crate) enum UploadState {
 
 pub(crate) struct PendingFile {
     pub local_id: u64,
+    /// The file's own name, which it uploads under and which tells its type.
     pub name: String,
+    /// What the user calls it, on Slack too.
+    pub title: String,
+    /// The description it is (or was) uploaded with.
+    pub alt: Option<String>,
     pub size: u64,
     pub mime: Option<String>,
     pub source: Source,
@@ -202,7 +218,9 @@ impl PendingFile {
     ) -> Self {
         PendingFile {
             local_id,
+            title: name.clone(),
             name,
+            alt: None,
             size,
             mime,
             source,
@@ -215,6 +233,18 @@ impl PendingFile {
             share_msg_id: None,
             deleted: false,
         }
+    }
+
+    /// Slack takes a description for it.
+    pub(crate) fn describable(&self) -> bool {
+        let mime = self.mime.as_deref();
+        mime.is_some_and(|m| m.starts_with("image/"))
+    }
+
+    /// Whether its name and description may change; `fixed` is [`Uploads::fixed`]. A completed
+    /// file has both on Slack.
+    pub(crate) fn can_edit(&self, fixed: bool) -> bool {
+        !fixed && self.completed.is_none()
     }
 
     /// Why its upload failed.
@@ -315,10 +345,16 @@ impl Composer {
         self.files.len() + usize::from(recording)
     }
 
-    fn strip(&self) -> PendingStrip {
+    /// The files as rows; `fixed` is [`Uploads::fixed`].
+    fn strip(&self, fixed: bool) -> PendingStrip {
         let completing = self.send.as_ref().is_some_and(|j| j.completing);
+        let row = |f| PendingFileRow {
+            completing,
+            can_move: !fixed && self.files.len() > 1,
+            ..row(f, fixed)
+        };
         PendingStrip {
-            files: self.files.iter().map(|f| row(f, completing)).collect(),
+            files: self.files.iter().map(row).collect(),
             gifs: self.gifs.clone(),
             sending: self.send.is_some(),
             can_send_files: !(self.files.is_empty() && self.gifs.is_empty())
@@ -359,6 +395,19 @@ impl Uploads {
                 kept.find(|r| r.file.local_id == local_id)
                     .map(|r| r.key.clone())
             })
+    }
+
+    /// The composer whose strip shows file `local_id`.
+    pub fn strip_of(&self, local_id: u64) -> Option<String> {
+        self.key_of(local_id)
+            .filter(|_| !self.is_recording(local_id))
+    }
+
+    /// The files of composer `key` are as they will be sent: their message is being posted, or
+    /// its conversation opens.
+    pub fn fixed(&self, key: &str) -> bool {
+        let send = self.composers.get(key).and_then(|c| c.send.as_ref());
+        (self.opening && key == NEW_MESSAGE_KEY) || send.is_some_and(|j| j.completing)
     }
 
     /// Pending file or recording `local_id`, whichever composer holds it.
@@ -439,7 +488,7 @@ impl Uploads {
             .composers
             .iter()
             .map(|(k, c)| {
-                let mut strip = c.strip();
+                let mut strip = c.strip(self.fixed(k));
                 if self.opening && k == NEW_MESSAGE_KEY {
                     strip.sending = true;
                     strip.can_send_files = false;
@@ -517,7 +566,7 @@ pub(crate) fn is_stub(f: &FileRecord) -> bool {
     f.size.unwrap_or(0) == 0 && f.mimetype.as_deref().unwrap_or("").is_empty()
 }
 
-fn row(f: &PendingFile, completing: bool) -> PendingFileRow {
+fn row(f: &PendingFile, fixed: bool) -> PendingFileRow {
     let ext = extension(&f.name);
     let previewable = f
         .mime
@@ -532,6 +581,8 @@ fn row(f: &PendingFile, completing: bool) -> PendingFileRow {
     PendingFileRow {
         local_id: f.local_id,
         name: f.name.clone(),
+        title: f.title.clone(),
+        alt: f.alt.clone(),
         size_label: size_label(f.size),
         kind_label: kind_label(ext.as_deref(), f.mime.as_deref()).into(),
         class: file_class(ext.as_deref(), f.mime.as_deref()),
@@ -539,7 +590,10 @@ fn row(f: &PendingFile, completing: bool) -> PendingFileRow {
             .then(|| MediaKey(format!("{LOCAL}{}", f.local_id))),
         progress,
         failed,
-        completing,
+        can_edit: f.can_edit(fixed),
+        can_describe: f.describable(),
+        completing: false,
+        can_move: false,
     }
 }
 

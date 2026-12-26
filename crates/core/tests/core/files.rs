@@ -28,6 +28,26 @@ fn image_file_preview_box_fits_288_design_units() {
 }
 
 #[test]
+fn a_described_picture_is_called_by_its_description() {
+    let described = |mime: &str, alt: &str| FileRecord {
+        mimetype: Some(mime.into()),
+        alt_txt: Some(alt.into()),
+        ..image("cat", 600, 400, 720)
+    };
+    let rows = file_rows(vec![
+        described("image/png", " A cat asleep "),
+        described("image/png", "  "),
+        described("application/pdf", "A plan"),
+    ]);
+    let spoken: Vec<_> = rows.iter().map(|r| r.spoken_name()).collect();
+    assert_eq!(spoken, ["A cat asleep", "cat.png", "cat.png"]);
+    assert_eq!(rows[0].name, "cat.png", "what is drawn stays the name");
+    let viewer = ImageViewer::open(Some("C1"), "1.1", "Ada", true, &rows[0]).unwrap();
+    assert_eq!(viewer.spoken_name(), "A cat asleep");
+    assert!(viewer.subtitle(0).ends_with("cat.png"));
+}
+
+#[test]
 fn file_info_joins_what_is_known() {
     let file = |size: Option<u64>, filetype: Option<&str>| FileRecord {
         id: "F".into(),

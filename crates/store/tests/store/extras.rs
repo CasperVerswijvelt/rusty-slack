@@ -11,6 +11,7 @@ fn files_survive_store_roundtrip() {
             id: "F1".into(),
             name: Some("shot.png".into()),
             title: Some("Shot".into()),
+            alt_txt: Some("A login form".into()),
             mimetype: Some("image/png".into()),
             filetype: Some("png".into()),
             size: Some(1_234_567),
@@ -118,6 +119,25 @@ fn kept_tables_are_added_without_losing_the_cache() {
     assert_eq!(s.latest_messages("C1", 10).unwrap().len(), 1);
     assert_eq!(s.status_pause().unwrap(), None);
     assert_eq!(s.sidebar_local("order").unwrap(), None);
+    drop(s);
+}
+
+/// A message cached before files had descriptions still loads, its file without one.
+#[test]
+fn a_file_cached_without_a_description_loads() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("cache.sqlite");
+    let s = Store::open(&path).unwrap();
+    s.put_messages("C1", &[msg("1.000001", "hi")]).unwrap();
+    drop(s);
+    {
+        let c = rusqlite::Connection::open(&path).unwrap();
+        let old = r#"[{"id":"F1","name":"a.png","title":"a.png","mimetype":"image/png"}]"#;
+        c.execute("UPDATE messages SET files = ?1", [old]).unwrap();
+    }
+    let s = Store::open(&path).unwrap();
+    let files = s.latest_messages("C1", 10).unwrap().remove(0).files;
+    assert_eq!((files[0].id.as_str(), &files[0].alt_txt), ("F1", &None));
     drop(s);
 }
 

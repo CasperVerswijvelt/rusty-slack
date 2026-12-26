@@ -98,6 +98,8 @@ pub struct ImageViewer {
     pub file_id: String,
     pub sender: String,
     pub name: String,
+    /// The description a picture was given.
+    pub alt: Option<String>,
     /// The full-size image, through the one media cache.
     pub key: MediaKey,
     /// The size in px of `key`'s image.
@@ -146,6 +148,7 @@ impl ImageViewer {
             file_id: f.id.clone(),
             sender: sender.to_string(),
             name: f.name.clone(),
+            alt: f.alt.clone(),
             key: full.key.clone(),
             loaded: (full.w, full.h),
             original: full.original.clone(),
@@ -189,6 +192,7 @@ impl ImageViewer {
             file_id: item.id.clone(),
             sender: item.sharer.clone(),
             name: item.name.clone(),
+            alt: item.alt.clone(),
             key: full.key.clone(),
             loaded: (full.w, full.h),
             original: full.original.clone(),
@@ -258,6 +262,7 @@ impl ImageViewer {
             file_id: file_id.to_string(),
             sender: String::new(),
             name: name.to_string(),
+            alt: None,
             key: MediaKey(String::new()),
             loaded: (0, 0),
             original: None,
@@ -272,6 +277,11 @@ impl ImageViewer {
             kind: ViewerKind::Text,
             sized: true,
         }
+    }
+
+    /// What a screen reader calls it: the description, else the name.
+    pub fn spoken_name(&self) -> &str {
+        self.alt.as_deref().unwrap_or(&self.name)
     }
 
     pub fn is_video(&self) -> bool {
@@ -303,6 +313,7 @@ impl ImageViewer {
             file_id: f.id.clone(),
             sender: sender.to_string(),
             name: f.name.clone(),
+            alt: None,
             key: clip
                 .poster
                 .as_ref()
@@ -349,6 +360,8 @@ impl ImageViewer {
             file_id: id.to_string(),
             sender: sender.to_string(),
             name: p.title_text().unwrap_or_else(|| "Image".into()),
+            // As in the message: its title names it, else what describes it.
+            alt: p.alt.clone().filter(|_| p.title.is_none()),
             key: p.preview.key.clone(),
             loaded: natural,
             original: None,

@@ -37,6 +37,7 @@ pub(crate) fn api_file(f: FileRecord) -> slack_api::File {
         id: f.id,
         name: f.name,
         title: f.title,
+        alt_txt: f.alt_txt,
         mimetype: f.mimetype,
         filetype: f.filetype,
         size: f.size,

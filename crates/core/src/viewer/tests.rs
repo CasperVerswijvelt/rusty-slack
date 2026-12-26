@@ -283,6 +283,7 @@ fn file(full: Option<FullImage>) -> FileRow {
     FileRow {
         id: "F1".into(),
         name: "cat.png".into(),
+        alt: None,
         size_label: String::new(),
         kind_label: String::new(),
         info: String::new(),

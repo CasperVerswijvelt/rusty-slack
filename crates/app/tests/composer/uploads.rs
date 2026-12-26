@@ -98,6 +98,8 @@ fn row(local_id: u64, name: &str) -> PendingFileRow {
     PendingFileRow {
         local_id,
         name: name.into(),
+        title: name.into(),
+        alt: None,
         size_label: "12 KB".into(),
         kind_label: "PDF".into(),
         class: slack_core::FileClass::Pdf,
@@ -105,6 +107,9 @@ fn row(local_id: u64, name: &str) -> PendingFileRow {
         progress: None,
         failed: None,
         completing: false,
+        can_edit: true,
+        can_describe: false,
+        can_move: false,
     }
 }
 

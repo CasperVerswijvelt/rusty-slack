@@ -1,11 +1,11 @@
 //! The Files view's fetch (D17), filters, jumps and downloads. Nothing here is cached.
 
-use super::FilesCommand;
 use super::channels::load_known;
 use super::gifs::SEARCH_DELAY;
 use super::serve::{Ctx, SyncError, user_message};
 use super::users::fetch_users;
 use super::views::{after, jump_to};
+use super::{FilesCommand, file_edit};
 use crate::files::{Busy, Entry, FILES_PAGE};
 use crate::files_filter::{FilesFilter, FilesPeople};
 use crate::model::Model;
@@ -302,6 +302,16 @@ pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: FilesComm
         FilesCommand::LoadMore => load_more(ctx),
         FilesCommand::Jump { id, channel } => jump(ctx, id, channel),
         FilesCommand::People { text } => people(ctx, text),
+        FilesCommand::EditPending {
+            local_id,
+            title,
+            description,
+        } => file_edit::edit(ctx, local_id, &title, &description),
+        FilesCommand::MovePending {
+            local_id,
+            anchor,
+            side,
+        } => file_edit::shift(ctx, local_id, anchor, side),
     }
 }
 

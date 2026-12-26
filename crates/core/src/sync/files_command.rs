@@ -1,5 +1,6 @@
 //! The commands of files, [`crate::Command::Files`].
 
+use crate::arrange::Side;
 use crate::files_filter::FilesFilter;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -36,4 +37,22 @@ pub enum FilesCommand {
     /// The people of the Files view's person filter for `text`, in
     /// [`crate::FilesBar::people`].
     People { text: String },
+    /// The name and description of pending file `local_id`, as typed: a blank name is the
+    /// file's own, a left out extension comes back. A changed description uploads the file
+    /// again. Only while [`crate::PendingFileRow::can_edit`]; a toast says when it came too
+    /// late or the description is too long ([`crate::description_problem`]).
+    EditPending {
+        local_id: u64,
+        title: String,
+        /// Ignored without [`crate::PendingFileRow::can_describe`].
+        description: String,
+    },
+    /// Moves pending file `local_id` to `side` of file `anchor` of its strip, while
+    /// [`crate::PendingFileRow::can_move`]. [`crate::PendingStrip::step`] and
+    /// [`crate::PendingStrip::move_beside`] make it.
+    MovePending {
+        local_id: u64,
+        anchor: u64,
+        side: Side,
+    },
 }

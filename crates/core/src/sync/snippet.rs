@@ -183,7 +183,8 @@ async fn deliver<S: SlackSource + 'static>(
     post.files = vec![Ready {
         local_id: 0,
         file_id: file_id.clone(),
-        name,
+        title: name,
+        alt: None,
         completed: None,
     }];
     let since = since_now();
