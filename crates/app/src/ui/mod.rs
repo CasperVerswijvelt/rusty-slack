@@ -77,6 +77,7 @@ mod modal;
 pub mod motion;
 mod nav_bar;
 mod new_message;
+mod notice_clicks;
 mod notify_menu;
 mod pane_widths;
 mod pending_edit;
@@ -149,7 +150,7 @@ use slack_auth::{SessionStore, data_dir};
 use slack_core::{
     Command, Core, Doc, DownloadFolder, Folds, FullProfileView, MediaKey, MediaState, MessageRow,
     RailPolicy, SendState, Settings, Source, Status, ThreadView, UpdateChecker, ViewState,
-    bookmarks_bar_change, composer_key, rail_policy, signed_in_count,
+    bookmarks_bar_change, composer_key, rail_policy,
 };
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
