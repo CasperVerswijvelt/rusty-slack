@@ -27,6 +27,13 @@ Fifth beta of 0.2.0, with voice messages, a much larger Preferences, custom them
 - A channel you are viewing without being in it has a Join button.
 - Typed `www.` addresses are sent as links.
 
+**Pictures and files**
+- Go to the next or previous picture in the large view with the buttons or the arrow keys.
+- Download all files of a message at once.
+- Give a file a name and a description before sending, and change the order.
+- Delete your own files.
+- Files waiting to be sent are kept when you quit, except pasted pictures.
+
 **Keyboard**
 - Cmd+/ (Ctrl+/ on Windows and Linux) shows all shortcuts. New ones include reacting to a message and switching views.
 - Typed emoticons such as `:)` become emoji. Undo brings the text back, and Preferences has a switch.
