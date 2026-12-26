@@ -110,7 +110,7 @@ pub(super) fn body(s: &State, data: &ViewData, t: &Theme) -> (&'static str, El) 
 fn failed_line(msg: String, t: &Theme) -> El {
     let again = |s: &mut State| s.command(Command::Drafts(DraftsCommand::RetrySent));
     empty::failed("sent-failed", "sent-retry", &msg, false, Some(again), t)
-        .h(VIEW_MORE_H)
+        .min_h(VIEW_MORE_H)
         .center()
 }
 

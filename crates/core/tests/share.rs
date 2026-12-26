@@ -139,7 +139,7 @@ async fn forward_falls_back_to_permalink_post() {
     let t = r.core.view().toast.clone().unwrap();
     assert_eq!(
         t.text,
-        "Couldn't forward the message. Try again. Your note is in Drafts."
+        "Couldn't forward the message. Your note is in Drafts."
     );
     assert_eq!(t.undo, None);
     assert!(r.s.posts.lock().unwrap().is_empty());
@@ -375,17 +375,18 @@ async fn a_forward_to_an_archived_channel_keeps_the_note() {
 /// note is kept as typed, not as sent.
 #[tokio::test(start_paused = true)]
 async fn a_refused_forward_keeps_the_note_alone() {
-    for code in ["channel_not_found", "unknown_method"] {
+    // Without forwarding the link is posted, and that fails on Slack's side.
+    for (code, words) in [
+        ("channel_not_found", "Couldn't forward the message."),
+        ("unknown_method", "Couldn't forward the message. Try again."),
+    ] {
         let s = Shared::plain();
         *s.share_error.lock().unwrap() = Some(code);
         let r = start(s).await;
         r.open("C1").await;
         forward(&r, "a <b> & c").await;
         assert_eq!(kept(&r), [("D1".into(), "a <b> & c".into())], "{code}");
-        assert_eq!(
-            toast(&r),
-            "Couldn't forward the message. Try again. Your note is in Drafts."
-        );
+        assert_eq!(toast(&r), format!("{words} Your note is in Drafts."));
     }
 }
 
@@ -425,7 +426,7 @@ async fn an_empty_note_or_a_success_keeps_nothing() {
     let refused = Shared::plain();
     *refused.share_error.lock().unwrap() = Some("channel_not_found");
     for (s, note, words) in [
-        (refused, "  ", "Couldn't forward the message. Try again."),
+        (refused, "  ", "Couldn't forward the message."),
         (Shared::plain(), "fyi", "Message forwarded"),
     ] {
         let r = start(s).await;

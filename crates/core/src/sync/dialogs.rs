@@ -24,7 +24,7 @@ use crate::source::SlackSource;
 use slack_api::{BlockAction, ClientToken, Error, Result, ViewOpened, ViewUpdated};
 use std::sync::Arc;
 
-const NOT_LOADED: &str = "This form could not be loaded.";
+const NOT_LOADED: &str = "Couldn't load this form.";
 
 pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) {
     match cmd {

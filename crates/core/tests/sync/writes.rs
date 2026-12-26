@@ -676,10 +676,7 @@ fn mark_read_error_toasts() {
     gate.add_permits(1);
     // Shown as marked until the next server value; the failure is a toast.
     let v = wait_for(&core, &rx, |v| v.toast.is_some());
-    assert_eq!(
-        v.toast.as_ref().unwrap().text,
-        "Couldn't mark as read. Try again."
-    );
+    assert_eq!(v.toast.as_ref().unwrap().text, "Couldn't mark as read.");
     assert!(!c2_row(&v).unread);
     assert!(!matches!(v.status, Status::Error(_)), "{:?}", v.status);
 }

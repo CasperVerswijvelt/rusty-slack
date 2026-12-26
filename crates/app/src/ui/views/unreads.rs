@@ -306,7 +306,7 @@ fn error_row(channel: &str, msg: &str, t: &Theme) -> El {
         Some(|s: &mut State| s.open_view(ViewKind::Unreads)),
         t,
     )
-    .h(VIEW_MORE_H)
+    .min_h(VIEW_MORE_H)
     .px(GUTTER)
 }
 

@@ -31,7 +31,7 @@ Defaults taken while you were away, for you to judge: the choice, `alt:` the alt
 - Preferences > Navigation rows move at once · alt: glide them.
 - Hidden rail tabs are listed on top of More, and Activity's badge moves to More · alt: no badge while hidden.
 - "Create section" from bulk manage closes that dialog first · alt: name it inside.
-- A row menu has Mark as read, Star, Move to, Mute, Notifications, Copy, Leave or Close; a header menu has Rename, Delete, New section, Filter, Sort, Collapse all · alt: Slack's full menus.
+- A row menu has Mark as read, Star, Move to, Mute, Notifications, Copy, Leave or Close; a header menu has Rename, Delete, Create section, Filter, Sort, Collapse all · alt: Slack's full menus.
 - Section collapse animates its height; views swap at once · alt: no animation.
 - A draft pencil marks channel rows only, not threads; a mention badge wins · alt: thread drafts too.
 - "Add channels" is the last row of Channels and hides when it collapses · alt: always visible.
@@ -86,6 +86,7 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - The animation switch is in Messages, under Pictures · alt: Accessibility, as Slack.
 - One-click reactions start as your most used · alt: three of your own, or none.
 - Skin tone is your account's until picked here; it applies to picker, `:` and one-click inserts · alt: per emoji.
+- In a narrow pane the hover toolbar drops below the stuck day chip · alt: over the chip.
 
 ## Threads
 
@@ -279,7 +280,7 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - The forward lock icon is 0.8 of the tile · alt: bolder #.
 - Pins and bookmarks load once per channel per run, DMs too, failing quietly · alt: channels only.
 - File pins are ignored; a pin whose message is not loaded cannot be toggled; Later and Activity show plain "Pinned".
-- Pins popover: closes on Esc, outside press, jump or switch, reloads on open, fixed row heights; "Try again" after a failed load keeps the line while it asks · alt: show Loading · cost: core clears the failure.
+- Pins popover: closes on Esc, outside press, jump or switch, reloads on open, fixed row heights.
 - Popover rows show the first paragraph only; the two header rules stay separate drawings.
 - Add bookmark closes on success; a link must start with http:// or https:// · alt: add https://.
 - Folders show as chips without links, linkless chips stay disabled · alt: a folder menu.
@@ -294,7 +295,7 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - No "Recommended" sort, opens A to Z, archived only under Archived · alt: none known.
 - A browser row shows topic, else purpose · alt: purpose first.
 - A press on a browser or search row of a channel you are not in opens a preview; only Join joins · alt: the press joins.
-- A public channel missing from your list shows the Join bar until Slack says you are in it · alt: the message box until Slack says you are not. A jump to one whose name is not known yet shows an empty card until Slack names it, and the box if Slack cannot say.
+- A public channel missing from your list shows the Join bar until Slack says you are in it · alt: the message box until Slack says you are not. A jump to one whose name is not known yet shows an empty card until Slack names it, and the box if Slack cannot say · alt for that card: loading text.
 - The browser stays open until the channel a row opens shows, and closing it drops the lookup · alt: close at once, with no box focused meanwhile.
 - Back and Forward look a preview up again, so offline they toast and stay; a channel only reached by a jump from search is still skipped once left · alt: keep its record.
 - A search message hit in a channel you are not in shows the message box until Slack says you are not a member · alt: ask before the jump · cost: a failed or overtaken `conversations.info` then loses the jump.
@@ -655,3 +656,4 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 ## Wording
 
 - The Mac app menu says "Settings…", the rest "Preferences" · alt: one name.
+- Dialog titles stay "Create a channel" and "Create a section" while the menu items say "Create channel" and "Create section" · alt: one name.

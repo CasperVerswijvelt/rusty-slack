@@ -21,7 +21,7 @@ pub(super) fn forget_team(
         if let Err(e) = delete_cache(&path) {
             let next = match std::fs::write(mark_path(&path), []) {
                 Ok(()) => "trying at the next start",
-                Err(_) => "and that could not be noted for the next start",
+                Err(_) => "and noting that for the next start failed",
             };
             eprintln!(
                 "slack-core: a signed-out cache was not deleted ({}), {next}",

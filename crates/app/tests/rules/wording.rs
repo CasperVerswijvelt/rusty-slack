@@ -3,7 +3,8 @@
 use std::fs;
 use std::path::Path;
 
-const BANNED: [&str; 2] = ["Could not ", "..."];
+/// In any case.
+const BANNED: [&str; 2] = ["could not ", "..."];
 
 /// Labels as Slack writes them.
 const ALLOWED: [&str; 2] = ["Reply...", "Jump to..."];
@@ -45,6 +46,16 @@ fn literals(src: &str) -> Vec<(usize, String)> {
     out
 }
 
+/// `src` up to its inline test module; a `mod tests;` declaration ends nothing.
+fn without_tests(src: &str) -> &str {
+    const MARK: &str = "#[cfg(test)]\nmod ";
+    let inline = src.match_indices(MARK).find(|(at, _)| {
+        let name = src[at + MARK.len()..].lines().next();
+        name.is_some_and(|l| l.ends_with('{'))
+    });
+    inline.map_or(src, |(at, _)| &src[..at])
+}
+
 /// Every offending literal under `dir`, demo data, tests and log lines apart.
 fn scan(dir: &Path, found: &mut Vec<String>) {
     for entry in fs::read_dir(dir).unwrap() {
@@ -58,13 +69,14 @@ fn scan(dir: &Path, found: &mut Vec<String>) {
             continue;
         }
         let src = fs::read_to_string(&path).unwrap().replace("\r\n", "\n");
-        let code = src.split("#[cfg(test)]\nmod ").next().unwrap();
+        let code = without_tests(&src);
         let lines: Vec<&str> = code.lines().collect();
         for (line, text) in literals(code) {
             let log = ["eprintln!", "tracing::"]
                 .iter()
                 .any(|m| lines[line - 1].contains(m));
-            let banned = BANNED.iter().any(|b| text.contains(b));
+            let lower = text.to_lowercase();
+            let banned = BANNED.iter().any(|b| lower.contains(b));
             if banned && !log && !ALLOWED.contains(&text.as_str()) {
                 found.push(format!("{}:{line}: {text}", path.display()));
             }

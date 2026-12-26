@@ -178,8 +178,6 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
         .then_some(|s: &mut State, _: &mut Tx| s.save_link());
     let footer = row()
         .w_full()
-        // With the gap, the footer's 24 above the buttons.
-        .pt(MODAL_FOOTER_PAD_Y - z(12.0))
         .gap(MODAL_BUTTON_GAP)
         .child(spacer())
         .child(modal::button(
@@ -205,7 +203,7 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
             role: "dialog",
             label: title.into(),
             w: LINK_DIALOG_W,
-            gap: z(12.0),
+            gap: FORM_DIALOG_GAP,
             shadow: true,
         },
         t,

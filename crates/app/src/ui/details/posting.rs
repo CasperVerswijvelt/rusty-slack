@@ -123,7 +123,7 @@ pub(super) fn dialog(was: Posting, draft: Posting, t: &Theme) -> El {
             role: "dialog",
             label: title.into(),
             w: W,
-            gap: z(8.0),
+            gap: FORM_DIALOG_GAP,
             shadow: true,
         },
         t,

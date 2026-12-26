@@ -395,7 +395,7 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
             role: "dialog",
             label: f.spec.title.clone(),
             w: MODAL_W,
-            gap: z(12.0),
+            gap: FORM_DIALOG_GAP,
             shadow: true,
         },
         t,
