@@ -7,6 +7,7 @@ use super::full::sync_fresh;
 use super::new_message;
 use super::outgoing::send_outgoing;
 use super::serve::{open_recorded, user_message};
+use super::slash_write;
 use super::{Command, Ctx, SyncError, conv_record, fetch_users};
 use crate::channels::{
     ADD_PEOPLE_LIMIT, BrowseChoices, BrowseKind, CreateChannelState, NameError, match_people,
@@ -539,6 +540,17 @@ enum Then {
     Send(Outgoing),
     /// The New message pane's Send, with its files.
     Pane(Outgoing),
+    /// `/msg`.
+    Slash(Box<slash_write::Message>),
+}
+
+/// `/msg` to `user`: opens the DM, then delivers.
+pub(super) fn open_for_message<S: SlackSource + 'static>(
+    ctx: &Arc<Ctx<S>>,
+    user: String,
+    message: slash_write::Message,
+) {
+    open_dm(ctx, vec![user], Then::Slash(Box::new(message)));
 }
 
 /// Opens the conversation, then does `then` with it.
@@ -552,6 +564,7 @@ fn opened<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: String, then: Then) {
             send_outgoing(ctx, id, None, out, false);
         }
         Then::Pane(out) => new_message::deliver(ctx, id, out),
+        Then::Slash(message) => slash_write::arrived(ctx, id, *message),
     }
 }
 
@@ -619,6 +632,9 @@ fn open_dm<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, users: Vec<String>, then
                 if pane {
                     // Signed out, the pane is gone: the next start brings it back.
                     new_message::open_failed(&ctx, matches!(e, slack_api::Error::InvalidAuth));
+                }
+                if let Then::Slash(message) = &then {
+                    message.failed(&ctx);
                 }
                 return ctx.write_failed(e, Some("Couldn't open the conversation. Try again."));
             }

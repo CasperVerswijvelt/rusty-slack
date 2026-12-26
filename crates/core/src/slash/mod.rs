@@ -8,6 +8,7 @@ mod dnd_args;
 mod errors;
 mod open;
 mod table;
+mod write;
 
 use crate::autocomplete::{AcCommand, CommandSource};
 use crate::mrkdwn::NameLookup;
@@ -22,8 +23,17 @@ use tokio::time::{Duration, Instant};
 pub use dnd_args::{DndArg, dnd_minutes};
 pub(crate) use errors::command_error;
 pub(crate) use open::search_terms;
-pub use open::{FEEDBACK_URL, PaneCommand, SlashOpen, SlashOpened, is_open_command, pane_command};
+pub use open::{
+    FEEDBACK_URL, PaneCommand, SlashOpen, SlashOpened, pane_command, runs_beside_files,
+};
 pub(crate) use table::TABLE;
+pub(crate) use write::{Matched, To, match_names, only_mention, strip};
+
+/// The person typed after `/remove`: one line, without its `@`.
+pub(crate) fn plain_name(who: &Doc) -> String {
+    let line = builtins::line(who);
+    line.strip_prefix('@').unwrap_or(&line).to_string()
+}
 
 /// How long a command Slack called unknown fails locally in the same channel.
 const UNKNOWN_FOR: Duration = Duration::from_secs(30);
@@ -139,6 +149,28 @@ pub(crate) enum SlashAction {
         channel: String,
         text: String,
     },
+    /// `/archive` of this channel.
+    Archive(String),
+    /// `/remove`: who, as typed.
+    Remove {
+        channel: String,
+        who: Doc,
+    },
+    /// `/rename`; no name opens the edit.
+    Rename {
+        channel: String,
+        name: String,
+    },
+    /// `/description`; no text opens the edit.
+    Description {
+        channel: String,
+        text: String,
+    },
+    /// `/msg` and `/dm @someone`: an empty `message` only opens the conversation.
+    Msg {
+        to: To,
+        message: Doc,
+    },
     /// `chat.command`: `command` is the listed name (with its slash) or the typed word.
     Remote {
         command: String,
@@ -161,7 +193,12 @@ impl SlashAction {
             | SlashAction::Remote { .. } => Some(here),
             SlashAction::Leave(channel)
             | SlashAction::Invite { channel, .. }
-            | SlashAction::Topic { channel, .. } => Some(channel),
+            | SlashAction::Topic { channel, .. }
+            | SlashAction::Remove { channel, .. }
+            | SlashAction::Rename { channel, .. }
+            | SlashAction::Description { channel, .. } => Some(channel),
+            // Each says itself why: its target is not `here`.
+            SlashAction::Archive(_) | SlashAction::Msg { .. } => None,
             // Muting stays offered for an archived channel.
             SlashAction::Mute { .. }
             | SlashAction::Open(_)
@@ -394,6 +431,8 @@ pub(crate) struct State {
     pub open_status_seq: u64,
     /// The last command that opens something.
     pub opened: Option<SlashOpened>,
+    /// The command waiting for a yes or no, by the `seq` of its `opened`.
+    pub asked: Option<(u64, crate::sync::Asked)>,
     /// The last `/collapse` or `/expand`.
     pub fold_all: Option<crate::image_fold::FoldAll>,
     /// The last `/gif`.

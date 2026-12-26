@@ -501,9 +501,15 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 
 - `/downloads` opens the downloads folder · alt: Slack's list of downloaded files · cost: a view of its own.
 - `/feedback` opens our GitHub issues, not Slack's support · alt: Slack's help page · cost: one line.
-- `/browse`, `/create` and `/dm` take only Slack's listed words; anything else gives the text back with the usage. `/dm` to a person does so until it sends · alt: open the thing and drop the rest.
+- `/browse`, `/create` and `/dm` take only Slack's listed words; anything else gives the text back with the usage. · alt: open the thing and drop the rest.
 - `/darkmode` from "follow system" picks the opposite of what shows and stays there · alt: back to "follow system" on the second use.
 - A command that opens something also runs with files waiting, which stay · alt: send the text as their comment, as other commands do.
-- In the New message pane these run (`/snippet` and `/notifications` say they need a conversation) instead of going out as a message. Other commands typed there still go out as text · alt: run none there · cost: small.
+- In the New message pane these run (`/snippet` and `/notifications` say they need a conversation) instead of going out as a message. Those that need no conversation run there (`/status`, `/away`, `/dnd`); `/shrug` goes to the people; the rest, `/me` and unknown ones say why not and the text stays · alt: run none there · cost: small.
 - `/notifications` with a thread covering the conversation opens the menu at the thread's box.
+- A No to the question of `/archive`, `/remove` or a mention of everyone puts the command back in its box. So does a newer question, or leaving the conversation while one loads or waits.
+- `/msg` takes a pill, or `@` or `#` before a typed name. A name two people could mean, or a person search that fails or fills its page, sends nothing · alt: pick from a list · cost: a dialog.
+- `/msg` does not ask to invite a mentioned person who is not in the target · alt: ask, as the box does · cost: a second question.
+- `/msg` knows a channel only admins post in once its details were loaded; else the message is a failed row.
+- `/msg` leaves typed emoticons in its message as typed.
+- `/archive` with words after it shows its usage; bare `/rename` and `/description` open the channel details with the form over them.
 

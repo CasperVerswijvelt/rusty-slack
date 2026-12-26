@@ -1,6 +1,6 @@
 //! The commands this client runs itself with documented calls (decision D6).
 
-use super::open::Arg;
+use super::open::{Arg, SlashOpen};
 use super::table::{self, Run};
 use super::{DndArg, PlanCtx, PresenceChange, SlashAction, SlashInput, dnd_minutes, errors};
 use crate::richtext::{Doc, DocBlock, Inline};
@@ -52,6 +52,26 @@ pub(super) fn plan(input: &SlashInput, ctx: &PlanCtx) -> Option<SlashAction> {
         Run::Topic => SlashAction::Topic {
             channel: ctx.conversation.into(),
             text,
+        },
+        Run::Archive if text.is_empty() => SlashAction::Archive(ctx.conversation.into()),
+        Run::Archive => usage(),
+        Run::Remove if args.is_empty() => usage(),
+        Run::Remove => SlashAction::Remove {
+            channel: ctx.conversation.into(),
+            who: args.clone(),
+        },
+        Run::Rename => SlashAction::Rename {
+            channel: ctx.conversation.into(),
+            name: line(args),
+        },
+        Run::Description => SlashAction::Description {
+            channel: ctx.conversation.into(),
+            text,
+        },
+        Run::Msg(true) if args.is_empty() => SlashAction::Open(SlashOpen::Dms),
+        Run::Msg(_) => match super::write::target(args) {
+            Some((to, message)) => SlashAction::Msg { to, message },
+            None => usage(),
         },
         Run::Open(open) => match open(&line(args)) {
             Arg::Open(open) => SlashAction::Open(open),

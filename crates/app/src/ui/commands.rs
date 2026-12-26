@@ -215,9 +215,9 @@ impl State {
         }
         // A finished recording goes along as a file.
         let recording = self.ready_recording(&id);
-        // A command that opens something runs beside waiting files; another goes with them
-        // as their comment.
-        let slash = slack_core::is_open_command(&doc)
+        // A command that opens something or writes elsewhere runs beside waiting files; another
+        // goes with them as their comment.
+        let slash = slack_core::runs_beside_files(&doc)
             || !has_files && recording.is_none() && slack_core::is_slash_command(&doc);
         let how = Sending {
             thread: pane == Pane::Thread,

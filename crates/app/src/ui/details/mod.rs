@@ -79,6 +79,7 @@ impl State {
         }
         self.details_confirm = None;
         self.leave_pending = None;
+        self.slash_edit = None;
         // The focus goes back once core has closed them (`track_details`): the modal holds it
         // until then.
         self.details_closing = true;
@@ -88,6 +89,14 @@ impl State {
     /// Follows core's details: a confirm or a rename wait ends with the modal, a rename wait
     /// ends with the new name (closing the form) or shows core's refusal under the field.
     pub(super) fn track_details(&mut self) {
+        // A command's question whose confirm something else took away.
+        if self.details_confirm.is_none() {
+            self.answer_slash(false);
+        }
+        let selected = self.view.selected.as_deref();
+        if (self.slash_edit.as_ref()).is_some_and(|(c, _)| selected != Some(c.as_str())) {
+            self.slash_edit = None;
+        }
         let Some(d) = self.view.details.clone() else {
             match self.details_confirm_alone {
                 Some(_) => self.track_alone(),

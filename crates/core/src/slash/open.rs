@@ -35,6 +35,40 @@ pub enum SlashOpen {
     Shortcuts,
     /// [`FEEDBACK_URL`].
     Feedback,
+    /// The archive confirm of channel `name`. This and the next two are answered with
+    /// [`crate::Command::SlashAnswer`].
+    ConfirmArchive {
+        name: String,
+    },
+    /// The confirm to remove `user` (shown as `person`) from channel `name`.
+    ConfirmRemove {
+        user: String,
+        person: String,
+        name: String,
+    },
+    /// The question before a `/msg` that mentions everyone there.
+    ConfirmSend {
+        title: String,
+        body: String,
+    },
+    /// The details' rename form.
+    EditName,
+    /// The details' description form.
+    EditDescription,
+    /// A command from the New message pane opened its conversation: the pane closes.
+    LeavePane,
+}
+
+impl SlashOpen {
+    /// Waits for a [`crate::Command::SlashAnswer`].
+    pub fn asks(&self) -> bool {
+        matches!(
+            self,
+            SlashOpen::ConfirmArchive { .. }
+                | SlashOpen::ConfirmRemove { .. }
+                | SlashOpen::ConfirmSend { .. }
+        )
+    }
 }
 
 /// The last open command: the app carries it out once per new `seq`.
@@ -107,36 +141,64 @@ pub(crate) fn search_terms(args: &Doc, names: &impl NameLookup) -> String {
     super::builtins::line(&doc)
 }
 
-/// What Send in the New message pane does with a command that opens something. There is no
-/// conversation there yet, so it is never text to post.
+/// What Send in the New message pane does with a command. There is no conversation there yet,
+/// so a command is never posted as it was typed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PaneCommand {
     Open(SlashOpen),
+    /// Needs no conversation: [`crate::Command::RunPaneSlash`] with the text.
+    Run,
+    /// A message form: it goes to the people as this.
+    Send(Doc),
     /// Why it cannot run; the text stays.
     Refuse(String),
 }
 
-/// `None` when `doc` is not a command that opens something.
+/// `None` when `doc` is not a command.
 pub fn pane_command(doc: &Doc) -> Option<PaneCommand> {
     let input = parse(doc)?;
-    let row = table::lookup(&input.command)?;
-    let Run::Open(args) = row.run else {
-        return None;
+    let needs = || PaneCommand::Refuse(format!("{} needs a conversation.", input.disp));
+    let Some(row) = table::lookup(&input.command) else {
+        return Some(needs());
     };
-    Some(match args(&super::builtins::line(&input.args_doc)) {
-        Arg::Open(SlashOpen::Snippet | SlashOpen::Notifications) => {
-            PaneCommand::Refuse(format!("{} needs a conversation.", input.disp))
-        }
-        Arg::Open(open) => PaneCommand::Open(open),
-        Arg::Unusable => PaneCommand::Refuse(errors::usage(&input.disp, row.hint)),
-        Arg::Server => PaneCommand::Refuse(format!("{} needs a conversation.", input.disp)),
+    let text = super::builtins::line(&input.args_doc);
+    Some(match row.run {
+        Run::Open(args) => match args(&text) {
+            Arg::Open(SlashOpen::Snippet | SlashOpen::Notifications) => needs(),
+            Arg::Open(open) => PaneCommand::Open(open),
+            Arg::Unusable => PaneCommand::Refuse(errors::usage(&input.disp, row.hint)),
+            Arg::Server => needs(),
+        },
+        Run::Status | Run::Away => PaneCommand::Run,
+        Run::Dnd if super::dnd_minutes(&text).is_some() => PaneCommand::Run,
+        Run::Msg(true) if input.args_doc.is_empty() => PaneCommand::Open(SlashOpen::Dms),
+        Run::Msg(_) if super::write::target(&input.args_doc).is_some() => PaneCommand::Run,
+        Run::Msg(_) => PaneCommand::Refuse(errors::usage(&input.disp, row.hint)),
+        Run::Shrug => match super::builtins::posted(&input) {
+            Some(doc) => PaneCommand::Send(doc),
+            None => needs(),
+        },
+        _ => needs(),
     })
 }
 
-/// Whether `doc` is a command that opens something: it runs also when files wait to be sent,
-/// rather than going along as their comment.
-pub fn is_open_command(doc: &Doc) -> bool {
-    pane_command(doc).is_some()
+/// Whether `doc` is a command that runs also when files wait to be sent: they stay, rather
+/// than the command going along as their comment. Every command that opens something, and the
+/// ones that write elsewhere or change the channel.
+pub fn runs_beside_files(doc: &Doc) -> bool {
+    parse(doc)
+        .and_then(|input| table::lookup(&input.command))
+        .is_some_and(|row| {
+            matches!(
+                row.run,
+                Run::Open(_)
+                    | Run::Archive
+                    | Run::Remove
+                    | Run::Rename
+                    | Run::Description
+                    | Run::Msg(_)
+            )
+        })
 }
 
 #[cfg(test)]
@@ -158,13 +220,32 @@ mod tests {
             pane_command(&typed("/Browse  files")),
             Some(PaneCommand::Open(SlashOpen::Files))
         );
-        for no in ["/snippet", "/notifications", "/create workflow", "/dm bob"] {
+        for no in [
+            "/snippet",
+            "/notifications",
+            "/create workflow",
+            "/dm bob",
+            "/me waves",
+            "/topic x",
+            "/archive",
+            "/remove @bob",
+            "/mute",
+            "/poll",
+            "/remind me",
+        ] {
             assert!(
                 matches!(pane_command(&typed(no)), Some(PaneCommand::Refuse(_))),
                 "{no}"
             );
         }
-        for other in ["/shrug", "/poll", "/remind me", "hello", " /browse"] {
+        for run in ["/status in a meeting", "/away", "/dnd 1h", "/msg @bob hi"] {
+            assert_eq!(pane_command(&typed(run)), Some(PaneCommand::Run), "{run}");
+        }
+        assert!(matches!(
+            pane_command(&typed("/shrug")),
+            Some(PaneCommand::Send(_))
+        ));
+        for other in ["hello", " /browse", "/usr/bin"] {
             assert_eq!(pane_command(&typed(other)), None, "{other}");
         }
     }

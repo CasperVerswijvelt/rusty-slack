@@ -100,6 +100,8 @@ pub(super) async fn serve<S: SlackSource + 'static>(
             | Command::OpenSavedItem { .. } => later::handle(&ctx, cmd),
             Command::Availability(a) => availability::handle(&ctx, a),
             Command::RunSlash { .. }
+            | Command::RunPaneSlash(..)
+            | Command::SlashAnswer(..)
             | Command::DismissEphemeral(_)
             | Command::PressEphemeral { .. } => slash::handle(&ctx, cmd),
             Command::UseControl { id, stamp, choice } => {

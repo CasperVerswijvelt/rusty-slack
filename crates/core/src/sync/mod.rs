@@ -63,6 +63,8 @@ mod pdf;
 mod serve;
 mod share;
 pub(crate) mod slash;
+mod slash_write;
+pub(crate) use slash_write::Asked;
 mod snippet;
 mod status;
 pub(crate) mod take_back;

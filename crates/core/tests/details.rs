@@ -1,11 +1,12 @@
-//! Conversation details (phase 8 T8): facts, members, apps, permissions, edits and live updates.
-//! A fake source and a channel-fed gateway; paused tokio time, no network.
+//! Conversation details: facts, members, edits and live updates. Fake source, no network.
 
 #[path = "details/channel_admin.rs"]
 mod channel_admin;
 mod details_support;
 #[path = "details/header.rs"]
 mod header;
+#[path = "details/slash.rs"]
+mod slash;
 
 use details_support::*;
 use slack_api::{Event, Message};

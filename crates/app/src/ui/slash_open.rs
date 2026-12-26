@@ -1,30 +1,76 @@
-//! The commands that only open something (`slack_core::SlashOpen`): each does what its button
-//! or shortcut does.
+//! What a command asks the app to open (`slack_core::SlashOpen`): each does what its button or
+//! shortcut does. A command that archives, removes or notifies everyone asks first, and its
+//! yes or no goes back to core.
 
-use super::{Pane, State, edit_flow::Return, menu::Menu, notify_menu::HEADER_BELL, pane_info};
+use super::{
+    Pane, State, details::Confirm, edit_flow::Return, menu::Menu, notify_menu::HEADER_BELL,
+    pane_info,
+};
 use rune::Tx;
 use rune_kit::Placement;
 use slack_core::{
-    ActivityFilter, DraftsTab, FEEDBACK_URL, LaterTab, MenuOpen, SlashOpen, SlashOpened, ViewKind,
-    ViewState, composer_key,
+    ActivityFilter, Command, DetailsTab, DraftsTab, FEEDBACK_URL, LaterTab, MenuOpen, SlashOpen,
+    SlashOpened, ViewKind, ViewState, composer_key,
 };
 
 impl State {
     /// A hidden workspace's request is not carried out later, when it shows again.
     pub(super) fn slash_open_hidden(&mut self, view: &ViewState) {
-        if let Some(asked) = view.slash_open.as_ref().filter(|_| self.taking_hidden) {
+        if let Some(asked) = view.slash_open.as_ref().filter(|_| self.taking_hidden)
+            && asked.seq != self.slash_seq
+        {
             self.slash_seq = asked.seq;
+            if asked.open.asks() {
+                self.command(Command::SlashAnswer(asked.seq, false));
+            }
         }
+    }
+
+    /// Answers the question a command asked, if one waits. True when one did.
+    pub(super) fn answer_slash(&mut self, yes: bool) -> bool {
+        let Some((seq, _)) = self.slash_confirm.take() else {
+            return false;
+        };
+        self.command(Command::SlashAnswer(seq, yes));
+        true
+    }
+
+    /// The confirm for question `seq`; a no when something else is in the way.
+    fn ask_slash(&mut self, seq: u64, what: Confirm, channel: &str, name: &str, tx: &mut Tx) {
+        if self.shows_signin() || self.modal_open() {
+            self.command(Command::SlashAnswer(seq, false));
+            return;
+        }
+        self.ask_alone(what, channel, name, tx);
+        self.slash_confirm = Some((seq, self.view.selected.clone()));
+    }
+
+    /// The details form a command asked for, once its details are loaded.
+    fn poll_slash_edit(&mut self, tx: &mut Tx) -> bool {
+        let Some((conversation, description)) = self.slash_edit.clone() else {
+            return false;
+        };
+        let loaded = self.view.details.as_ref().filter(|d| d.loaded);
+        let Some(d) = loaded.filter(|d| d.conversation == conversation) else {
+            return false;
+        };
+        let (rename, note) = (d.can_rename, d.can_edit_topic);
+        self.slash_edit = None;
+        match description {
+            true if note => self.ask_note(true, tx),
+            false if rename => self.ask_rename(tx),
+            _ => return false,
+        }
+        true
     }
 
     /// Carries out the last open command, once. True when there was a new one.
     pub(super) fn poll_slash_open(&mut self, tx: &mut Tx) -> bool {
-        let Some(asked) = self.view.slash_open.as_ref() else {
-            return false;
+        let edit = self.poll_slash_edit(tx);
+        let asked = self.view.slash_open.as_ref();
+        let Some(asked) = asked.filter(|a| a.seq != self.slash_seq) else {
+            return edit;
         };
-        if asked.seq == self.slash_seq {
-            return false;
-        }
         let SlashOpened {
             seq,
             open,
@@ -39,8 +85,30 @@ impl State {
         } else {
             Pane::Channel
         };
-        self.open_from_slash(open, pane, tx);
+        match open {
+            SlashOpen::ConfirmArchive { name } => {
+                self.ask_slash(seq, Confirm::Archive, &conversation, &name, tx);
+            }
+            SlashOpen::ConfirmRemove { user, person, name } => {
+                let what = Confirm::Remove { user, name: person };
+                self.ask_slash(seq, what, &conversation, &name, tx);
+            }
+            SlashOpen::ConfirmSend { title, body } => {
+                let what = Confirm::Send { title, body };
+                self.ask_slash(seq, what, &conversation, "", tx);
+            }
+            SlashOpen::EditName => self.open_slash_edit(conversation, false),
+            SlashOpen::EditDescription => self.open_slash_edit(conversation, true),
+            open => self.open_from_slash(open, pane, tx),
+        }
         true
+    }
+
+    fn open_slash_edit(&mut self, conversation: String, description: bool) {
+        if self.view.selected.as_deref() == Some(&conversation) && !self.modal_open() {
+            self.slash_edit = Some((conversation, description));
+            self.open_details(DetailsTab::About);
+        }
     }
 
     /// Opens what a command from the box of `pane` asked for. Nothing over a dialog.
@@ -79,6 +147,13 @@ impl State {
             SlashOpen::Feedback => {
                 let _ = tx.open_url(FEEDBACK_URL);
             }
+            SlashOpen::LeavePane => self.close_new_message(),
+            // `poll_slash_open` carries these out: they need the question's `seq`.
+            SlashOpen::ConfirmArchive { .. }
+            | SlashOpen::ConfirmRemove { .. }
+            | SlashOpen::ConfirmSend { .. }
+            | SlashOpen::EditName
+            | SlashOpen::EditDescription => {}
         }
     }
 

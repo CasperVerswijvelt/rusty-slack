@@ -10,7 +10,7 @@ Slack's lists as plain text (scratchpad): `keys-commands-help-202395258.txt` (un
 - [x] 1B d) a search hit in a public channel not joined shows the Join bar from the first frame, never the box; e) closing a DM while Back still loads a preview keeps every history entry but the closed one.
 - [x] 2 Take back a message (Model: opus, can lose text or delete a wrong message).
 - [x] 3 Shortcuts.
-- [ ] 4 Slash commands. 4A done (the table and the commands that only open something).
+- [x] 4 Slash commands.
 - [ ] Close: docs, snaps, review, land, plan deleted.
 
 ## 2: take back

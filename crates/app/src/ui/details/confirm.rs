@@ -33,6 +33,11 @@ pub(crate) enum Confirm {
         user: String,
         name: String,
     },
+    /// Before `/msg` sends a mention of everyone to another channel.
+    Send {
+        title: String,
+        body: String,
+    },
 }
 
 /// What a confirm asked without the details needs of them.
@@ -54,6 +59,7 @@ const LEAVE_BODY: &str = "When you leave a private channel, you’ll no longer b
 
 impl State {
     pub(super) fn ask_details_confirm(&mut self, what: Confirm, tx: &mut Tx) {
+        self.answer_slash(false);
         self.menu = None;
         self.details_confirm_for = self.view.details.as_ref().map(|d| d.conversation.clone());
         self.details_confirm_alone = None;
@@ -87,6 +93,7 @@ impl State {
     /// The confirm goes. Asked alone, the browser below it or the field from before gets the
     /// focus back.
     fn cancel_details_confirm(&mut self) {
+        self.answer_slash(false);
         self.details_confirm = None;
         let Some(alone) = self.details_confirm_alone.take() else {
             return;
@@ -112,6 +119,12 @@ impl State {
                 let mut rows = list.iter().flat_map(|b| &b.rows);
                 rows.any(|r| r.id == channel && r.joined)
             }
+            // Asked by a command: over once you are elsewhere.
+            Some(Confirm::Archive | Confirm::Remove { .. } | Confirm::Send { .. }) => {
+                let held = self.slash_confirm.as_ref();
+                held.is_some_and(|(_, at)| *at == self.view.selected)
+                    && !self.view.is_archived(channel)
+            }
             _ => false,
         };
         if !holds {
@@ -121,7 +134,12 @@ impl State {
 
     fn details_confirmed(&mut self) {
         let what = self.details_confirm.clone();
+        // A command's confirm: core does it.
+        let command = self.answer_slash(true);
         self.cancel_details_confirm();
+        if command {
+            return;
+        }
         let (Some(what), Some(conversation)) = (what, self.details_confirm_for.take()) else {
             return;
         };
@@ -136,8 +154,8 @@ impl State {
             Confirm::MakePrivate => Command::ChannelAdmin(ChannelAdminCommand::MakePrivate {
                 channel: conversation,
             }),
-            // It has its own Save.
-            Confirm::Posting { .. } => return,
+            // It has its own Save; a command's question is core's.
+            Confirm::Posting { .. } | Confirm::Send { .. } => return,
             Confirm::Remove { user, .. } => Command::Remove { conversation, user },
         });
     }
@@ -157,6 +175,8 @@ struct Copy {
     ok: &'static str,
     kind: Kind,
     paragraphs: Vec<&'static str>,
+    /// A line that is not fixed copy.
+    said: Option<String>,
     bullets: Vec<&'static str>,
 }
 
@@ -167,6 +187,7 @@ fn copy(what: &Confirm, channel: &str) -> Copy {
             ok: "Unarchive Channel",
             kind: Kind::Primary,
             paragraphs: vec![UNARCHIVE_BODY],
+            said: None,
             bullets: vec![],
         },
         Confirm::MakePrivate => Copy {
@@ -174,6 +195,7 @@ fn copy(what: &Confirm, channel: &str) -> Copy {
             ok: "Change to Private",
             kind: Kind::Danger,
             paragraphs: vec![],
+            said: None,
             bullets: PRIVATE_BULLETS.to_vec(),
         },
         Confirm::Leave => Copy {
@@ -181,6 +203,7 @@ fn copy(what: &Confirm, channel: &str) -> Copy {
             ok: "Leave Channel",
             kind: Kind::Danger,
             paragraphs: vec![LEAVE_BODY],
+            said: None,
             bullets: vec![],
         },
         Confirm::Archive => Copy {
@@ -188,6 +211,7 @@ fn copy(what: &Confirm, channel: &str) -> Copy {
             ok: "Archive Channel",
             kind: Kind::Danger,
             paragraphs: vec![ARCHIVE_INTRO, ARCHIVE_OUTRO],
+            said: None,
             bullets: ARCHIVE_BULLETS.to_vec(),
         },
         Confirm::Remove { name, .. } => Copy {
@@ -195,6 +219,15 @@ fn copy(what: &Confirm, channel: &str) -> Copy {
             ok: "Remove",
             kind: Kind::Danger,
             paragraphs: vec![],
+            said: None,
+            bullets: vec![],
+        },
+        Confirm::Send { title, body } => Copy {
+            title: title.clone(),
+            ok: "Send",
+            kind: Kind::Primary,
+            paragraphs: vec![],
+            said: Some(body.clone()),
             bullets: vec![],
         },
         // Drawn by `posting::dialog`, not from words.
@@ -203,6 +236,7 @@ fn copy(what: &Confirm, channel: &str) -> Copy {
             ok: "",
             kind: Kind::Primary,
             paragraphs: vec![],
+            said: None,
             bullets: vec![],
         },
     }
@@ -237,6 +271,7 @@ pub(crate) fn confirm(s: &State, t: &Theme) -> Option<El> {
     let body = col()
         .w_full()
         .gap(10.0)
+        .children(c.said.as_deref().map(line))
         .children(paragraphs.next().map(|p| line(p)))
         .children(c.bullets.iter().map(bullet))
         .children(paragraphs.map(|p| line(p)));

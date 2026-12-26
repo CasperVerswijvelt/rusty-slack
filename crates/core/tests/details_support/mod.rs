@@ -66,6 +66,13 @@ pub struct Shared {
     /// What `usergroups.users.list` answers; `None` fails.
     pub group_members: Mutex<Option<Vec<String>>>,
     pub group_member_calls: AtomicUsize,
+    /// What `conversations.open` answers is `D2`; it waits for `release_open` while set.
+    pub hold_open: AtomicBool,
+    pub release_open: Notify,
+    /// The blocks of each message posted, as JSON, after its channel.
+    pub posted: Mutex<Vec<(String, String)>>,
+    /// What the edge people search of `/msg` answers; `None` is no such call here.
+    pub edge_found: Mutex<Option<Vec<User>>>,
     /// What the edge people search answers; `None` fails.
     pub found: Mutex<Option<Vec<User>>>,
     /// The people searches as `<query>|<page>`.
@@ -376,6 +383,36 @@ impl SlackSource for Fake {
             ims: vec![counts("D1")],
             threads: ThreadCounts::default(),
         })
+    }
+    async fn open_conversation(&self, users: &[String]) -> slack_api::Result<String> {
+        let call = format!("open {}", users.join(","));
+        self.s.writes.lock().unwrap().push(call);
+        if self.s.hold_open.load(Ordering::SeqCst) {
+            self.s.release_open.notified().await;
+        }
+        Ok("D2".into())
+    }
+    async fn post_blocks(
+        &self,
+        channel: &str,
+        blocks: &[slack_api::RichTextBlock],
+        _: &str,
+        _: Option<&str>,
+        _: bool,
+    ) -> slack_api::Result<slack_api::PostedMessage> {
+        let body = serde_json::to_string(blocks).unwrap();
+        self.s.posted.lock().unwrap().push((channel.into(), body));
+        Err(slack("internal_error"))
+    }
+    async fn edge_users_search(
+        &self,
+        _: &str,
+        _: &str,
+        _: u32,
+        _: Option<&str>,
+    ) -> slack_api::Result<Vec<User>> {
+        let found = self.s.edge_found.lock().unwrap().clone();
+        found.ok_or(slack_api::Error::Unsupported)
     }
     async fn conversation_history(
         &self,

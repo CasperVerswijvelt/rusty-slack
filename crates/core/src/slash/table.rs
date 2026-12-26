@@ -17,6 +17,12 @@ pub(super) enum Run {
     Leave,
     Invite,
     Topic,
+    Archive,
+    Remove,
+    Rename,
+    Description,
+    /// `/msg`, and `/dm` (true), which without arguments opens the DMs.
+    Msg(bool),
     /// Slack runs it; the row only describes it.
     Server,
     /// Opens something in the app, from the arguments as one line.
@@ -50,6 +56,7 @@ macro_rules! just {
 }
 
 pub(crate) const TABLE: &[Row] = &[
+    row("archive", "", "Archive this channel", Run::Archive),
     row("away", "", "Toggle your away status", Run::Away),
     row(
         "browse",
@@ -70,7 +77,18 @@ pub(crate) const TABLE: &[Row] = &[
         Run::Open(open::create),
     ),
     row("darkmode", "", "Turn dark mode on or off", just!(Theme)),
-    row("dm", "", "View your direct messages", just!(Dms)),
+    row(
+        "description",
+        "[text]",
+        "Edit the channel description",
+        Run::Description,
+    ),
+    row(
+        "dm",
+        "[@someone] [message]",
+        "Send a direct message, or view them",
+        Run::Msg(true),
+    ),
     row(
         "dnd",
         "[some time]",
@@ -106,6 +124,12 @@ pub(crate) const TABLE: &[Row] = &[
     row("leave", "", "Leave this channel", Run::Leave),
     row("me", "[your message]", "Display action text", Run::Me),
     row("mentions", "", "View your mentions", just!(Mentions)),
+    row(
+        "msg",
+        "[@someone or #channel] [message]",
+        "Send a message",
+        Run::Msg(false),
+    ),
     row("mute", "", "Mute this channel", Run::Mute),
     row(
         "notifications",
@@ -120,6 +144,14 @@ pub(crate) const TABLE: &[Row] = &[
         "Set a reminder",
         Run::Server,
     ),
+    Row {
+        name: "remove",
+        aliases: &["kick"],
+        hint: "@someone",
+        description: "Remove someone from this channel",
+        run: Run::Remove,
+    },
+    row("rename", "[new name]", "Rename this channel", Run::Rename),
     row("saved", "", "View your saved items", just!(Saved)),
     row(
         "search",

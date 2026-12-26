@@ -209,6 +209,12 @@ pub struct WsUi {
     pub(super) gif_seq: u64,
     /// The last `ViewState::slash_open` seen: a new one opens its target once.
     pub(super) slash_seq: u64,
+    /// The confirm a command asked: its `seq` and the conversation selected then. It ends
+    /// with a yes or no to core (`slash_open.rs`).
+    pub(super) slash_confirm: Option<(u64, Option<String>)>,
+    /// The details form `/rename` or `/description` (true) asked for, of this conversation,
+    /// once the details are loaded.
+    pub(super) slash_edit: Option<(String, bool)>,
     /// The custom date and time modal (schedule, Remind me), while open.
     pub(super) schedule_modal: Option<schedule_modal::ScheduleModal>,
     /// The `seq` of the last composer clear applied (`ViewState::composer_cleared`).
@@ -357,6 +363,8 @@ impl WsUi {
             status_seq: 0,
             gif_seq: 0,
             slash_seq: 0,
+            slash_confirm: None,
+            slash_edit: None,
             schedule_modal: None,
             cleared: None,
             profile_anchor: None,

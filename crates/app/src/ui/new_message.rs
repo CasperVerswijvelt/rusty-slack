@@ -398,9 +398,9 @@ impl State {
     /// and sends the text and files there. The field empties at once, as any composer's; the
     /// pane stays until core has the conversation.
     pub(super) fn new_message_send(&mut self, tx: &mut Tx) {
-        if self.new_message_command(tx) {
+        let Ok(replaced) = self.new_message_command(tx) else {
             return;
-        }
+        };
         let files = self.files_gate(NEW_MESSAGE_KEY);
         let emoticons = self.settings.emoticons;
         let Some(n) = &mut self.new_msg else {
@@ -410,7 +410,8 @@ impl State {
             return;
         }
         let users: Vec<String> = n.chips.iter().map(|c| c.id.clone()).collect();
-        let doc = super::emoticons::sent(emoticons, richtext_edit::doc_from_edit(&n.text));
+        let doc = replaced.unwrap_or_else(|| richtext_edit::doc_from_edit(&n.text));
+        let doc = super::emoticons::sent(emoticons, doc);
         // As the Send button: without files it takes text.
         if files.is_none() && doc.is_empty() {
             return;
@@ -426,23 +427,54 @@ impl State {
         self.command(Command::OpenDmAndSendDoc { users, doc });
     }
 
-    /// A command that opens something is never a message to the people: it runs, or says why
-    /// not. False when the text is none.
-    fn new_message_command(&mut self, tx: &mut Tx) -> bool {
-        let Some(n) = &mut self.new_msg else {
-            return false;
+    /// A command is never posted to the people as typed: it opens or runs, or says why not
+    /// (`Err`). `Ok` goes on with the Send, with the text it gives in place of the box's.
+    fn new_message_command(&mut self, tx: &mut Tx) -> Result<Option<Doc>, ()> {
+        let Some(n) = &self.new_msg else {
+            return Ok(None);
         };
-        match slack_core::pane_command(&richtext_edit::doc_from_edit(&n.text)) {
-            None => return false,
-            Some(PaneCommand::Refuse(why)) => self.command(Command::ShowToast { text: why }),
-            Some(PaneCommand::Open(open)) => {
-                let focused = n.text.focused;
-                n.text = richtext_edit::empty_edit();
-                n.text.focused = focused;
-                self.open_from_slash(open, Pane::Channel, tx);
+        let doc = richtext_edit::doc_from_edit(&n.text);
+        let run = match slack_core::pane_command(&doc) {
+            None => return Ok(None),
+            Some(PaneCommand::Send(doc)) => return Ok(Some(doc)),
+            Some(PaneCommand::Refuse(why)) => {
+                self.command(Command::ShowToast { text: why });
+                return Err(());
             }
+            Some(PaneCommand::Open(open)) => Ok(open),
+            Some(PaneCommand::Run) => Err(()),
+        };
+        // `/msg` leaves the pane, which would take its files along.
+        let waits =
+            (self.view.pending_files.get(NEW_MESSAGE_KEY)).is_some_and(|p| !p.files.is_empty());
+        if run.is_err() && waits && slack_core::runs_beside_files(&doc) {
+            let text = "Send or remove the files first.".into();
+            self.command(Command::ShowToast { text });
+            return Err(());
         }
-        true
+        if let Some(n) = &mut self.new_msg {
+            let focused = n.text.focused;
+            n.text = richtext_edit::empty_edit();
+            n.text.focused = focused;
+        }
+        match run {
+            Ok(open) => self.open_from_slash(open, Pane::Channel, tx),
+            Err(()) => self.command(Command::RunPaneSlash(doc)),
+        }
+        Err(())
+    }
+
+    /// Text core gave back to the New message pane: into its box, or into a pane set aside for
+    /// the next time it opens.
+    pub(super) fn merge_new_message(&mut self, restored: &Doc, view: &ViewState) {
+        let n = match &mut self.new_msg {
+            Some(n) => n,
+            None => self.new_msg_stash.get_or_insert_with(NewMessage::empty),
+        };
+        let own = richtext_edit::doc_from_edit(&n.text);
+        let focused = n.text.focused;
+        n.text = richtext_edit::edit_from_doc(&merge_restore_doc(&own, restored), &view.pill_names);
+        n.text.focused = focused;
     }
 
     /// The text in the New message composer, `None` while the pane is closed.

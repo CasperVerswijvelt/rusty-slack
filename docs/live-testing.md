@@ -32,6 +32,8 @@ By hand in the app (`scripts/run`), writing only in a test channel or the self-D
 - Pins, bookmarks bar (also its More), forward, quick reactions.
 - Rich text and @, # and : popovers, compared in Slack's own client.
 - Slash commands, including /remind and a workspace command.
+- `/archive`, `/remove`, `/rename` and `/description` with and without the right to them, on a test channel: what Slack refuses and what the line says then.
+- `/msg` to a person not loaded yet, found by the server's search.
 - Channel details: edits and members; browse, join, leave, create a private channel.
 - A public channel you are not in, opened from the browser or search: its messages load, and no join notice appears for anyone else.
 - Bell levels, pause, schedule and keywords, checked on the phone.

@@ -727,6 +727,10 @@ pub enum Command {
         thread: Option<String>,
         doc: Doc,
     },
+    /// A New message pane command that needs no conversation ([`crate::PaneCommand::Run`]).
+    RunPaneSlash(Doc),
+    /// `(seq, yes)` to a command's question ([`crate::SlashOpen::asks`]). No gives it back.
+    SlashAnswer(u64, bool),
     /// Removes ephemeral row `id` ([`crate::EphemeralRow::id`]).
     DismissEphemeral(u64),
     /// Presses the button of ephemeral row `id` that carries this [`crate::ControlPress`], as it
