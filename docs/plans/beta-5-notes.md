@@ -31,6 +31,8 @@ Fifth beta of 0.2.0, with voice messages, a much larger Preferences, custom them
 - Cmd+/ (Ctrl+/ on Windows and Linux) shows all shortcuts. New ones include reacting to a message and switching views.
 - Typed emoticons such as `:)` become emoji. Undo brings the text back, and Preferences has a switch.
 - Three backticks at the start of a line start a code block.
+- Cmd+Z (Ctrl+Z on Windows and Linux) in an empty message box takes back the message you just sent, within 15 seconds.
+- Many slash commands now work inside the app, such as `/msg`, `/search`, `/people`, `/snippet` and `/shortcuts`.
 
 **Search**
 - Sort messages and files by most relevant, newest or oldest.
@@ -136,6 +138,7 @@ Fifth beta of 0.2.0, with voice messages, a much larger Preferences, custom them
 - A settings file that cannot be read is copied aside before it is overwritten, and a failed save now says so.
 - Emoji codes right after Chinese, Japanese or Korean text, and addresses typed without `https://`, are now handled correctly.
 - Enter on an empty New message no longer does anything.
+- The text of a recording, chosen GIFs and a new message to someone are kept when you quit.
 
 ## Not finished yet
 
