@@ -414,6 +414,12 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - A message is read as author, time, text (cut at 300 with "message continues"), then file names, "sending" or "not sent", "edited", "pinned", "saved for later", reactions with counts and the reply count · alt: states before the text.
 - The message list and a thread are feeds named after their conversation, with each message an article; the sidebar is a list · alt: lists everywhere.
 - A rail item's tile and caption are one button and one Tab stop · alt: the caption as a second target for a reader.
+- The sidebar and the rail are one Tab stop each, the arrows move in them · alt: a stop per row · cost: many Tabs to get past.
+- A notice with Undo stays 20 s · alt: 5 s as any other notice.
+- With an accessibility client on (also a window manager or password tool) a notice with a button stays 60 s, longer while hovered or focused · alt: until it is replaced · cost: it never leaves for people without a reader.
+- A dialog opened by keyboard gives the focus back to its control, one opened by mouse to the message box · alt: always the box.
+- A window too low for its chrome folds the formatting strip, then the tabs and bookmarks · alt: keep them and shrink the messages.
+- `slack-core` is built at opt-level 2 in dev, to keep the accessibility audit fast · alt: 0 · cost: more CPU in every test run.
 - The arrows pan a zoomed picture or PDF page; at fit, Left and Right go to the previous or next file or page; the side buttons always step · alt: pan with a modifier, so the arrows always step.
 - The accessibility audit test keeps a list of accepted findings. Lasting ones: a text field is smaller than the box drawn round it, Rune's 6 pt pane grips (the keys step them too), an option the arrows reach while the field keeps the keys, and a custom emoji's picture reading :name: while its control says the name · alt: patch Rune or grow the fields · cost: every field, or a Rune change.
 - On a PDF, Page Up and Page Down turn the page also while the zoom slider has the focus · alt: a larger zoom step there, as on a picture.
