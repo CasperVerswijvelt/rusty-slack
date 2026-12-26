@@ -151,6 +151,8 @@ Fifth beta of 0.2.0, with voice messages, a much larger Preferences, custom them
 - Emoji codes right after Chinese, Japanese or Korean text, and addresses typed without `https://`, are now handled correctly.
 - Enter on an empty New message no longer does anything.
 - The text of a recording, chosen GIFs and a new message to someone are kept when you quit.
+- On Windows and Linux, Alt+Left and Alt+Right move by word while you type instead of leaving the conversation.
+- After you join a channel from a thread or preview, the cursor is in the message box.
 
 ## Not finished yet
 

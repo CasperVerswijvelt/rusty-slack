@@ -127,9 +127,10 @@ fixed, outdated or a duplicate. Issues that need the live account wait in one pl
 | Second comparison with the official client | - | done 12-25 on main 798116bf, see "Second comparison" below |
 | Viewer and files (piece 24) and #136 | on main (3853bee0) | done, grade A, full gate 4518, CI red (51917469634): word jump key off macOS and a Windows sign-out test, fixed on branch ci-fix. #136 closed. Left: after a start in the background, restored New message files can upload before the window opens (nothing is sent) |
 | UX and motion pass | ux-pass | started 08:55 on 12-26, with the small leftovers listed here |
-| Sidebar, search and preference leftovers (pieces 25 to 27) | on main (6913c07e) | done, grade A, full gate 4606, CI run 51934823108 to confirm |
-| Red main | ci-fix | Alt+Left stays in a text field off macOS; a cache that sign-out cannot delete goes at the next start |
-| Next to start | - | what a third comparison finds (scout, 12-26), a third speed and memory pass, then multi-window. external-people (21) needs a probe |
+| Sidebar, search and preference leftovers (pieces 25 to 27) | on main (6913c07e) | done, grade A, full gate 4606, CI red only on the two tests ci-fix repaired |
+| Red main | on main (9077e611) | done, grade A-, full gate 4617, CI run 51945710626 to confirm. Alt+Left stays in a text field off macOS; a cache that sign-out cannot delete goes at the next start; focus after Join |
+| Everyday details (third comparison) | everyday | started on 12-26, two landings: reading, then notices, writing and window |
+| Next to start | - | a third speed and memory pass, then multi-window. external-people (21) needs a probe |
 | Message box checks (piece 2) | on main (9efd857) | done |
 
 ## Order
@@ -326,6 +327,15 @@ state), follow or unfollow a thread, adding people to a DM, naming or converting
 To-dos (replaced Later in Slack in October 2026, 55757634348435: large, look at it when he is back).
 Rare or large, later: split view and own windows, shared sections, simplified layout, external file links.
 
+## Third comparison (2026-12-26, main 6913c07e)
+
+By small daily behaviours. All in piece **everyday** (28): time on hover of a grouped message, repliers and last reply under a
+message, quote bar, underline and strike, collapsed join lines, full date on hover, parent line of a broadcast reply, date tokens,
+bot grouping; then notification text for files, notices cleared when read, due reminders, window place and size, lists while
+typing, copy image, `+:emoji:`, long paste as snippet, system proxy and certificates.
+Not built: opening slack:// links (would compete with the official app, his choice), taskbar flash on Windows, sound for the focused
+conversation (Slack has it as an option, small, for a later batch).
+
 ## Defaults taken
 
 | Date | Question | Default | How to change it |
@@ -335,6 +345,8 @@ Rare or large, later: split view and own windows, shared sections, simplified la
 | 12-25 | Hide conversations without activity for 30 days, as Slack does | Offered, off by default | piece 25 |
 | 12-25 | Conversation in its own window: now or later | Later, high cost | docs/plans/multi-window.md |
 | 12-23 | New settings synced with Slack or on this computer | This computer only | add sync later |
+| 12-26 | Trust the system's certificates and proxy, as browsers and Slack do | Yes, besides the bundled ones | piece everyday, task 18 |
+| 12-26 | Open slack:// links in our app | No, the official app keeps them | register the scheme in Info.plist |
 
 ## Issue batches (sorted 2026-12-23)
 
