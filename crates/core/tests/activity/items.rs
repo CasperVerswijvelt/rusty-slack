@@ -111,11 +111,6 @@ async fn activity_mark_failure_restores_and_toasts() {
     assert_eq!(v.activity_unread, 2);
 }
 
-/// A transport error without a request: the URL cannot be parsed.
-fn no_connection() -> slack_api::Error {
-    slack_api::Error::Http(reqwest::Client::new().get("no url").build().unwrap_err())
-}
-
 /// The toast after `KEY_M` was marked read, or `KEY_R` unread, and Slack answered `e`.
 async fn mark_toast(e: slack_api::Error, read: bool) -> String {
     let r = start().await;
@@ -160,11 +155,15 @@ async fn a_mark_without_access_says_so() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_rate_limited_or_unreached_mark_offers_a_retry() {
+async fn a_rate_limited_or_failed_mark_offers_a_retry() {
     let rate = slack_api::Error::RateLimited {
         retry_after: Duration::from_secs(5),
     };
-    for e in [rate, no_connection(), refused("internal_error")] {
+    for e in [
+        rate,
+        slack_api::Error::Status(503),
+        refused("internal_error"),
+    ] {
         assert_eq!(
             mark_toast(e, true).await,
             "Couldn't mark as read. Try again."

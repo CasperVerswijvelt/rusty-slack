@@ -49,6 +49,8 @@ struct Shared {
     thread_pages: Mutex<Vec<Option<String>>>,
     /// (channel, thread_ts, ts, read) of `thread_mark` calls.
     thread_marks: Mutex<Vec<(String, String, String, bool)>>,
+    /// The next `thread_mark` fails with this.
+    thread_mark_error: Mutex<Option<slack_api::Error>>,
     /// Threads marked read: their next `getView` shows no unread reply.
     read_threads: Mutex<HashSet<String>>,
     /// `conversations.mark` fails.
@@ -375,6 +377,9 @@ impl SlackSource for Fake {
             ts.into(),
             read,
         ));
+        if let Some(e) = self.s.thread_mark_error.lock().unwrap().take() {
+            return Err(e);
+        }
         self.s.read_threads.lock().unwrap().insert(thread_ts.into());
         Ok(())
     }

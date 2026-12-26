@@ -4400,7 +4400,6 @@ dependencies = [
  "hex",
  "libc",
  "png",
- "reqwest",
  "rusqlite",
  "secrecy",
  "serde",

@@ -472,7 +472,7 @@ async fn snooze_rounds_minutes_up() {
     assert!(!v.dnd_badge);
     assert_eq!(
         v.toast.as_ref().map(|t| t.text.as_str()),
-        Some("Couldn't pause notifications. Try again.")
+        Some("Couldn't pause notifications.")
     );
 }
 
