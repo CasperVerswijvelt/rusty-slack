@@ -245,10 +245,12 @@ fn item(s: &State, i: &SavedItem, tab: LaterTab, t: &Theme) -> El {
         lines = lines.child(row().w_full().gap(z(6.0)).child(face).child(words));
     }
     let (channel, ts) = (i.channel.clone(), i.ts.clone());
+    let key = item_key(i);
     let line = row()
-        .key(item_key(i))
+        .key(key.clone())
         .role("button")
         .label(i.a11y_label())
+        .a11y_selected(s.is_opened(&key, &i.channel))
         .w_full()
         .px(SIDE_ROW_PAD_X)
         .py(z(7.0))
@@ -258,6 +260,7 @@ fn item(s: &State, i: &SavedItem, tab: LaterTab, t: &Theme) -> El {
         t.sidebar_row(line, false),
         t.hover_sidebar,
         Some(move |s: &mut State| {
+            s.row_opened(&key);
             s.command(Command::OpenSavedItem {
                 channel: channel.clone(),
                 ts: ts.clone(),

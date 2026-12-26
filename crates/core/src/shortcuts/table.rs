@@ -431,6 +431,32 @@ pub static BINDINGS: &[Binding] = &[
         &[option(Key::Click)],
         &[option(Key::Click)]
     ),
+    toolkit!(
+        MoveList,
+        List,
+        Conversations,
+        "Move through the sidebar or the rail",
+        &[
+            C::bare(Key::Up),
+            C::bare(Key::Down),
+            C::bare(Key::Home),
+            C::bare(Key::End)
+        ],
+        &[
+            C::bare(Key::Up),
+            C::bare(Key::Down),
+            C::bare(Key::Home),
+            C::bare(Key::End)
+        ]
+    ),
+    toolkit!(
+        FoldSection,
+        List,
+        Conversations,
+        "Fold or open a sidebar section",
+        &[C::bare(Key::Left), C::bare(Key::Right)],
+        &[C::bare(Key::Left), C::bare(Key::Right)]
+    ),
     window!(
         Upload,
         Messages,

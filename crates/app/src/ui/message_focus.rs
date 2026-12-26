@@ -11,6 +11,10 @@ impl State {
         let changed = self.real_focus != within;
         self.real_focus = within;
         if self.msg_focus.is_none() {
+            // A list's arrow cursor gives the reader up to the real focus.
+            if changed && (self.view_ui.keyed || self.side_ui.keyed) {
+                return;
+            }
             return tx.live_only();
         }
         // Landed outside the message's row (F6 too): the message is let go.
@@ -30,6 +34,45 @@ impl State {
         } else {
             tx.live_only();
         }
+    }
+
+    /// F6 (`back` with Shift) into the message list and out of it: a focused message is no
+    /// element, so the toolkit cannot. It lands on the last one focused, else the newest in
+    /// sight, so nothing scrolls. False: the toolkit's F6 does.
+    pub(super) fn region_key(&mut self, back: bool, tx: &mut Tx) -> bool {
+        if self.overlay_open() {
+            return false;
+        }
+        let pane = Pane::Channel;
+        if tx.focused().is_none() && self.focused().is_some_and(|(p, _)| p == pane) {
+            if !back {
+                self.focus_composer(pane);
+            } else if self.side_kind().is_none() && self.sidebar.is_open() {
+                tx.focus_next_in("sidebar-rows", true);
+            } else {
+                return false;
+            }
+            return true;
+        }
+        let enters = tx.focused_path().is_some_and(|p| {
+            if back {
+                p.contains("/main-pane/") && p.contains("/composer-")
+            } else {
+                p.contains("/sidebar-pane/") || (!self.sidebar.is_open() && p.contains("/rail/"))
+            }
+        });
+        if !enters || !self.conversation_drawn() || self.files_tab() {
+            return false;
+        }
+        let last = (self.last_message.as_ref())
+            .filter(|(channel, _)| self.view.selected.as_ref() == Some(channel))
+            .filter(|(_, ts)| self.message_in(pane, ts).is_some())
+            .map(|(_, ts)| ts.clone());
+        let Some(ts) = last.or_else(|| self.newest_in_sight(pane)) else {
+            return false;
+        };
+        self.focus_message(pane, &ts, tx);
+        true
     }
 
     /// Tab and Shift+Tab from a focused message, while no element has the real focus: into the

@@ -181,10 +181,13 @@ fn line(s: &State, item: &ActivityItem, focused: bool, t: &Theme) -> El {
             badge: None,
             unread: item.unread,
             selected: false,
+            open: s.is_opened(&item.key, &item.channel),
             focused,
+            reader: focused && !s.real_focus,
         },
         move |s: &mut State| {
             s.side_hold.by_keys = false;
+            s.row_opened(&key);
             s.focus_activity(&key);
             s.command(Command::OpenActivityItem { key: key.clone() });
         },
@@ -312,10 +315,12 @@ impl State {
                 // The row it left may go, which moves the places.
                 self.release_side_hold(tx);
                 self.focus_activity(&target);
+                tx.blur();
                 tx.scroll_into_view(fold_key(ACTIVITY, &target));
             }
             (Key::Enter, _) => {
                 self.move_cursor(&key);
+                self.row_opened(&key);
                 self.command(Command::OpenActivityItem { key });
             }
             (_, "r") => {

@@ -59,7 +59,9 @@ pub(super) struct ViewUi {
     /// The item count the next Threads or Activity page was last asked for: one request per page.
     asked: Option<usize>,
     /// A key was pressed in the view: only then the focused group or item shows its fill.
-    keyed: bool,
+    pub(super) keyed: bool,
+    /// Activity and Later: the key of the row last opened.
+    opened: Option<String>,
 }
 
 impl State {
@@ -140,13 +142,20 @@ impl State {
             }
             return false;
         }
+        // The keyboard's focus in the sidebar or the rail moves and presses there. A row left
+        // focused by a click gives its keys to the view.
+        let space = matches!(&ev.key, Key::Text(t) if t == " ");
+        let own = space || matches!(ev.key, Key::Up | Key::Down | Key::Enter);
+        if own && tx.focus_visible() && (tx.focus_within("sidebar-rows") || tx.focus_within("rail"))
+        {
+            return false;
+        }
         let Some(data) = self.view.view.clone() else {
             let activity = matches!(self.side_kind(), Some(ViewKind::Activity(_)));
             if !activity || self.composer_busy() || self.focused().is_some() {
                 return false;
             }
             // Enter and Space act on the control the keyboard is on, if any.
-            let space = matches!(&ev.key, Key::Text(t) if t == " ");
             if (space || ev.key == Key::Enter) && tx.focus_visible() && tx.focused().is_some() {
                 return false;
             }
@@ -551,6 +560,16 @@ fn not_ready(data: &ViewData) -> Option<&ViewStatus> {
 }
 
 impl State {
+    /// Whether the row keyed `key` is the one opened, its conversation `channel` still shown.
+    pub(in crate::ui) fn is_opened(&self, key: &str, channel: &str) -> bool {
+        self.side_ui.opened.as_deref() == Some(key)
+            && self.view.selected.as_deref() == Some(channel)
+    }
+
+    pub(in crate::ui) fn row_opened(&mut self, key: &str) {
+        self.side_ui.opened = Some(key.to_string());
+    }
+
     /// The focused row: its id while it is there, else the one now at its index.
     pub(in crate::ui) fn focused_row(&self, ids: &[String]) -> Option<usize> {
         let at = (self.view_ui.focus_id.as_ref())
@@ -570,6 +589,8 @@ impl State {
             (true, true) => (at + 1).min(ids.len() - 1),
             (true, false) => at.saturating_sub(1),
         };
+        // A control left focused would be read instead of the row, and take the next Enter.
+        tx.blur();
         tx.scroll_into_view(format!("{prefix}{}", ids[to]));
         self.view_ui.focus_id = Some(ids[to].clone());
         self.view_ui.focus_idx = to;

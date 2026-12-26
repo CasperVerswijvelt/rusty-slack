@@ -39,6 +39,8 @@ pub enum Key {
     Down,
     Left,
     Right,
+    Home,
+    End,
     Enter,
     Esc,
     Tab,
@@ -198,6 +200,8 @@ impl Chord {
             Key::Down => pick("\u{2193}", "Down"),
             Key::Left => pick("\u{2190}", "Left"),
             Key::Right => pick("\u{2192}", "Right"),
+            Key::Home => "Home".to_string(),
+            Key::End => "End".to_string(),
             Key::Enter => pick("\u{21b5}", "Enter"),
             Key::Esc => "Esc".to_string(),
             Key::Tab => pick("\u{21e5}", "Tab"),
@@ -230,6 +234,8 @@ pub enum Scope {
     Message,
     /// A message box has the focus.
     MessageBox,
+    /// A row of the sidebar or the rail has the focus.
+    List,
 }
 
 /// What a key does. One enum per place that runs them, so each matches all of its own.
@@ -347,6 +353,10 @@ pub enum ToolkitAction {
     MarkUnreadClick,
     /// A click on a sidebar section's heading.
     FoldAllClick,
+    /// The arrows, Home and End on a row of the sidebar or the rail.
+    MoveList,
+    /// Left and Right on a sidebar section's heading.
+    FoldSection,
 }
 
 /// The list's sections, in its order.

@@ -556,6 +556,9 @@ impl State {
         tx.blur();
         (self.real_focus, self.focus_in_row) = (false, false);
         tx.scroll_center_unless_visible_in_instant(scope, key);
+        if pane == Pane::Channel {
+            self.last_message = Some((id.clone(), ts.to_string()));
+        }
         self.msg_focus = Some((pane, id, ts.to_string()));
     }
 

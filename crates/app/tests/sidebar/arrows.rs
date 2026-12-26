@@ -1,0 +1,184 @@
+//! The sidebar and the rail are one Tab stop each: arrows move the focus in them, and only Enter
+//! or Space opens.
+
+use crate::support;
+use rune::{Key, Mods, Runtime};
+use rusty_slack::ui::State;
+use support::{demo_runtime_keys, focused_key, press, settle, wait_synced};
+
+fn ready() -> Runtime<State> {
+    let mut rt = demo_runtime_keys();
+    wait_synced(&mut rt);
+    rt
+}
+
+fn key(rt: &mut Runtime<State>, key: Key) {
+    press(rt, key, Mods::NONE);
+    settle(rt);
+}
+
+/// The focused element's path, empty with none.
+fn path(rt: &Runtime<State>) -> String {
+    let found = rt.elements().into_iter().find(|e| e.focused);
+    found.map_or_else(String::new, |e| e.path)
+}
+
+fn in_rows(rt: &Runtime<State>) -> bool {
+    path(rt).contains("/sidebar-rows/")
+}
+
+fn selected(rt: &Runtime<State>) -> String {
+    rt.state
+        .view_state()
+        .selected
+        .clone()
+        .expect("a conversation")
+}
+
+/// Shift+Tab or Tab until the focus is in the sidebar's rows.
+fn enter_rows(rt: &mut Runtime<State>) {
+    rt.update(|_, tx| tx.focus("sidebar-compose", true));
+    key(rt, Key::Tab);
+    assert!(in_rows(rt), "{}", path(rt));
+}
+
+#[test]
+fn the_rows_are_one_tab_stop_entered_on_the_open_conversation_then_on_the_last_row() {
+    let mut rt = ready();
+    let open = selected(&rt);
+    enter_rows(&mut rt);
+    assert_eq!(focused_key(&rt), Some(open.clone()));
+    key(&mut rt, Key::Down);
+    let next = focused_key(&rt).expect("a row");
+    assert_ne!(next, open);
+    key(&mut rt, Key::Tab);
+    assert!(!in_rows(&rt), "Tab leaves: {}", path(&rt));
+    press(&mut rt, Key::Tab, Mods::SHIFT);
+    settle(&mut rt);
+    assert_eq!(focused_key(&rt), Some(next), "back on the last row");
+}
+
+#[test]
+fn arrows_move_over_rows_and_headers_and_only_enter_or_space_opens() {
+    let mut rt = ready();
+    let open = selected(&rt);
+    enter_rows(&mut rt);
+    let mut seen = Vec::new();
+    key(&mut rt, Key::Home);
+    loop {
+        let at = focused_key(&rt).expect("a row");
+        if seen.last() == Some(&at) {
+            break;
+        }
+        assert!(in_rows(&rt));
+        seen.push(at);
+        key(&mut rt, Key::Down);
+    }
+    assert_eq!(selected(&rt), open, "arrows open nothing");
+    assert!(seen.iter().any(|k| k.starts_with("top-")), "{seen:?}");
+    assert!(
+        seen.iter().any(|k| k.starts_with("section-header-")),
+        "{seen:?}"
+    );
+    assert!(seen.iter().any(|k| k == "add-channels"), "{seen:?}");
+    key(&mut rt, Key::Home);
+    assert_eq!(focused_key(&rt).as_ref(), seen.first());
+    key(&mut rt, Key::End);
+    assert_eq!(focused_key(&rt).as_ref(), seen.last());
+    key(&mut rt, Key::Up);
+    assert_eq!(focused_key(&rt).as_ref(), seen.get(seen.len() - 2));
+
+    for press_it in [Key::Enter, Key::Text(" ".into())] {
+        let mut rt = ready();
+        enter_rows(&mut rt);
+        key(&mut rt, Key::Down);
+        let row = focused_key(&rt).expect("a row");
+        key(&mut rt, press_it.clone());
+        support::wait(&mut rt, "the conversation", |s| {
+            s.view_state().selected.as_ref() == Some(&row)
+        });
+        assert_eq!(selected(&rt), row, "{press_it:?}");
+    }
+}
+
+#[test]
+fn left_folds_a_section_header_and_right_unfolds_it() {
+    let mut rt = ready();
+    let section = rt.state.view_state().sections[0].id.clone();
+    let header = format!("section-header-{section}");
+    let collapsed = |rt: &Runtime<State>| {
+        let all = &rt.state.view_state().sections;
+        all.iter().find(|s| s.id == section).unwrap().collapsed
+    };
+    rt.update(|_, tx| tx.focus(header.clone(), true));
+    for (arrow, folded) in [
+        (Key::Left, true),
+        (Key::Left, true),
+        (Key::Right, false),
+        (Key::Right, false),
+    ] {
+        key(&mut rt, arrow.clone());
+        support::wait(&mut rt, "the fold", |s| {
+            let all = &s.view_state().sections;
+            all.iter().any(|x| x.id == section && x.collapsed == folded)
+        });
+        assert_eq!(collapsed(&rt), folded, "{arrow:?}");
+        assert_eq!(focused_key(&rt), Some(header.clone()));
+    }
+}
+
+#[test]
+fn a_focused_row_that_folds_away_leaves_the_focus_in_the_sidebar() {
+    let mut rt = ready();
+    let open = selected(&rt);
+    let (section, row) = (rt.state.view_state().sections.iter())
+        .find_map(|s| {
+            let free = |r: &&slack_core::ChannelRow| r.id != open && !r.out_of_sight && !r.unread;
+            let row = s.rows.iter().find(free)?;
+            Some((s.id.clone(), row.id.clone()))
+        })
+        .expect("a row");
+    rt.update(|_, tx| tx.focus(row.clone(), true));
+    settle(&mut rt);
+    assert_eq!(focused_key(&rt), Some(row.clone()));
+    rt.click(&format!("section-header-{section}"));
+    support::wait(&mut rt, "the fold", |s| {
+        let all = &s.view_state().sections;
+        all.iter().any(|x| x.id == section && x.collapsed)
+    });
+    for _ in 0..3 {
+        settle(&mut rt);
+    }
+    assert!(!support::has_key(&rt, &row), "the row is gone");
+    assert!(in_rows(&rt), "the focus is at {:?}", path(&rt));
+}
+
+#[test]
+fn arrows_on_a_row_beside_a_view_move_the_focus_not_the_views_cursor() {
+    let mut rt = ready();
+    let scheduled = slack_core::ViewKind::Scheduled;
+    rt.state.send(slack_core::Command::OpenView(scheduled));
+    support::wait(&mut rt, "the view", |s| s.view_state().view.is_some());
+    enter_rows(&mut rt);
+    let at = focused_key(&rt);
+    key(&mut rt, Key::Down);
+    assert!(in_rows(&rt), "{}", path(&rt));
+    assert_ne!(focused_key(&rt), at);
+    key(&mut rt, Key::Enter);
+    assert!(!support::has_key(&rt, "scheduled-menu"));
+}
+
+#[test]
+fn the_rail_is_one_tab_stop_that_presses_on_enter() {
+    let mut rt = ready();
+    rt.update(|_, tx| tx.focus("rail-tile-Home", true));
+    settle(&mut rt);
+    key(&mut rt, Key::Down);
+    assert_eq!(focused_key(&rt).as_deref(), Some("rail-tile-DMs"));
+    assert!(!support::has_key(&rt, "side-list"), "arrows open nothing");
+    key(&mut rt, Key::Enter);
+    support::wait(&mut rt, "Enter presses", |s| s.view_state().side.is_some());
+    settle(&mut rt);
+    key(&mut rt, Key::Tab);
+    assert!(!path(&rt).contains("/rail/"), "{}", path(&rt));
+}

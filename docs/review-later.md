@@ -395,6 +395,11 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - The arrows pan a zoomed picture or PDF page; at fit, Left and Right go to the previous or next file or page · alt: pan with a modifier, so the arrows always step.
 - The accessibility audit test keeps a list of accepted findings. Lasting ones: a text field is smaller than the box drawn round it, Rune's 6 pt pane grips (the keys step them too), an option the arrows reach while the field keeps the keys, and a custom emoji's picture reading :name: while its control says the name · alt: patch Rune or grow the fields · cost: every field, or a Rune change.
 - On a PDF, Page Up and Page Down turn the page also while the zoom slider has the focus · alt: a larger zoom step there, as on a picture.
+- F6 from the sidebar, and Shift+F6 from the message box, land on a message, not the header (Tab reaches it after the sidebar) · alt: the header · cost: one line.
+- In the sidebar and the rail a letter on a focused row jumps to the next row starting with it · alt: letters do nothing.
+- A sidebar row or rail item left focused by a click gives Up, Down, Enter and Space to the view beside it, as before; one reached by keyboard keeps them · alt: the clicked row keeps them too.
+- The DMs, Activity, Later and Files lists keep a Tab stop per row: Activity's arrows already belong to its cursor · alt: one Tab stop per list · cost: moving that cursor onto the real focus.
+- A dialog that opens with nothing to use yet (a group still loading) starts on its title, not on its X · alt: on the X, where Enter closes it.
 
 ## Sign-in and workspaces
 

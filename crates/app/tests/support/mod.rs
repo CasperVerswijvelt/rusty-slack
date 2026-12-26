@@ -100,6 +100,29 @@ pub fn focused_key(rt: &Runtime<State>) -> Option<String> {
         .and_then(|e| e.key)
 }
 
+/// Tab into the list whose path holds `list` ("/rail/" or "/sidebar-rows/"), then arrows to
+/// the item `key`.
+pub fn arrow_to(rt: &mut Runtime<State>, list: &str, key: &str) {
+    let inside = |rt: &Runtime<State>| {
+        let all = rt.elements();
+        all.iter().any(|e| e.focused && e.path.contains(list))
+    };
+    for _ in 0..200 {
+        if inside(rt) {
+            break;
+        }
+        press(rt, Key::Tab, Mods::NONE);
+    }
+    press(rt, Key::Home, Mods::NONE);
+    for _ in 0..200 {
+        if focused_key(rt).as_deref() == Some(key) {
+            return;
+        }
+        press(rt, Key::Down, Mods::NONE);
+    }
+    panic!("{key} never focused");
+}
+
 /// Polls `state` (the core's updates) until `done`, failing after 20 s.
 pub fn wait_state(state: &mut State, what: &str, done: impl Fn(&State) -> bool) {
     let deadline = Instant::now() + WAIT;

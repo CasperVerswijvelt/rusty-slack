@@ -485,7 +485,14 @@ fn alternates_are_listed_and_layout_forms_are_not() {
             .collect()
     };
     assert_eq!(found("alt+left"), ["Back in history"]);
-    assert_eq!(found("right"), ["Forward in history", "Open the thread"]);
+    assert_eq!(
+        found("right"),
+        [
+            "Forward in history",
+            "Fold or open a sidebar section",
+            "Open the thread"
+        ]
+    );
     for hidden in ["|", "`", "#", "~", "&", "*", "("] {
         let hits = found(hidden);
         assert!(

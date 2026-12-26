@@ -3,7 +3,7 @@
 use super::edit_flow::Return;
 use super::workspace_menu::WhichMenu;
 use super::{Pane, State, emoji_picker, pane_info, saving, window};
-use rune::{Key, KeyEvent, PhysicalKeyCode, Tx};
+use rune::{Key, KeyEvent, Mods, PhysicalKeyCode, Tx};
 use slack_core::shortcuts::{
     self, Action, BoxAction, Chord, MessageAction, Platform, Scope, WindowAction,
 };
@@ -232,7 +232,7 @@ impl State {
     }
 
     /// The newest message of `pane`'s list that is in sight and can take a reaction.
-    fn newest_in_sight(&self, pane: Pane) -> Option<String> {
+    pub(super) fn newest_in_sight(&self, pane: Pane) -> Option<String> {
         let shown = match pane {
             Pane::Channel if !self.conversation_drawn() => return None,
             Pane::Channel => &self.shown_rows,
@@ -329,6 +329,9 @@ fn global_keys_inner(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     use WindowAction as W;
     if s.menu_key(ev, tx) {
         return true;
+    }
+    if ev.key == Key::Function(6) && (ev.mods == Mods::NONE || ev.mods == Mods::SHIFT) {
+        return s.region_key(ev.mods.shift, tx);
     }
     let pressed = placed(ev, tx.physical_key(), tx.key_base(), s.writing());
     let found = pressed.and_then(|c| shortcuts::find(Platform::here(), Scope::Window, c));
@@ -442,7 +445,6 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rune::Mods;
 
     const WIN_CTRL: Mods = Mods {
         cmd: true,

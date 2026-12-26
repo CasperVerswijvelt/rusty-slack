@@ -1419,3 +1419,11 @@ Narrator and Orca later, with Ctrl for Cmd and their own action menus.
     The row says "sending", then "Message not sent" is heard once. Retry and Remove name the
     conversation. Turn Wi-Fi on and Retry: it sends, and a slow send shows "Sending..." after a
     second.
+15. Back on demo data. Tab to the sidebar: it is one stop, entered on the open conversation. Up,
+    Down, Home and End move over rows, section headers and "Add" rows, each read; nothing opens
+    until Enter or Space. On a header, Left folds and Right unfolds, and "collapsed" or "expanded"
+    is heard. Tab leaves, and Shift+Tab comes back to the same row. The rail works the same.
+16. From the sidebar press F6: the newest message in sight is read, also with a draft in the box.
+    F6 again goes to the box, and Shift+F6 back to that message.
+17. In Activity, "Drafts & sent" and Scheduled press Down and Up: each row is read as the fill
+    moves. Open a row in Activity and in Later: it is then said as selected.

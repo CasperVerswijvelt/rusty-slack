@@ -5,7 +5,9 @@ use super::{
     State, arrange_drag, avatar, channel_browser::ADD_CHANNELS_KEY, clickable::clickable, fit,
     folds::row_fold, icons, profile, sidebar_hold::section_fold, theme::*,
 };
-use rune::{Color, El, Mods, ScrollSpec, TextStyle, Tx, col, el, icon, row, spacer, text};
+use rune::{
+    Color, El, Key, KeyEvent, Mods, ScrollSpec, TextStyle, Tx, col, el, icon, row, spacer, text,
+};
 use slack_core::shortcuts::{self, Action, Platform, WindowAction};
 use slack_core::{
     ChannelKind, ChannelRow, SectionKind, Show, SidebarSection, Status, TopItem, ViewKind,
@@ -146,6 +148,9 @@ fn rows(s: &State, t: &Theme) -> El {
         .label("Conversations")
         .w_full()
         .grow(1.0)
+        // One Tab stop: the arrows move in it, from the last row or else the open one.
+        .focus_group()
+        .focus_group_memory(true)
         .scroll(ScrollSpec::default());
     if v.sections.is_empty() && v.status == Status::Loading {
         return list.children((0..PLACEHOLDER_ROWS).map(|i| placeholder(i, t)));
@@ -292,10 +297,11 @@ fn top_item(item: &TopItem, selected: bool, t: &Theme) -> El {
             ViewKind::People => s.open_people(tx),
             _ => s.open_view(kind),
         }),
-    );
-    // F6 enters the sidebar on the selected row.
+    )
+    .press_on_return();
+    // F6 and Tab enter the sidebar on the selected row.
     if selected {
-        item.landmark_entry()
+        item.landmark_entry().focus_selected(true)
     } else {
         item
     }
@@ -443,6 +449,7 @@ fn add_channels_row(s: &State, t: &Theme) -> El {
         t.hover_sidebar,
         Some(|s: &mut State| s.open_add_channels_menu()),
     )
+    .press_on_return()
 }
 
 /// Chevron and title. Click collapses or expands, Option-click does it for every section,
@@ -523,16 +530,33 @@ pub(super) fn section_header(s: &State, sec: &SidebarSection, t: &Theme) -> El {
     }
     let press_id = id.clone();
     let menu_id = id.clone();
+    let arrow_id = id.clone();
     clickable(
         t.sidebar_row(line, false),
         t.hover_sidebar,
         Some(move |s: &mut State| s.toggle_section(&press_id, collapsed)),
     )
+    .press_on_return()
     .on_press_with(Mods::ALT, move |s: &mut State| {
         s.set_all_collapsed(!collapsed)
     })
     .on_secondary_press(move |s: &mut State, p, _: &mut Tx| {
         s.open_header_menu(&menu_id, (p.x, p.y))
+    })
+    // Left folds and Right unfolds, as in a tree.
+    .on_key(move |s: &mut State, ev: &KeyEvent, _: &mut Tx| {
+        let fold = match ev.key {
+            Key::Left => true,
+            Key::Right => false,
+            _ => return false,
+        };
+        if ev.mods != Mods::NONE {
+            return false;
+        }
+        if fold != collapsed {
+            s.toggle_section(&arrow_id, collapsed);
+        }
+        true
     })
 }
 
@@ -670,12 +694,13 @@ pub(super) fn channel_row(s: &State, r: &ChannelRow, selected: bool, t: &Theme) 
     let menu_id = id.clone();
     let line = t.sidebar_row(line, selected);
     let mut line = clickable(line, hover, Some(move |s: &mut State| s.sidebar_open(&id)))
+        .press_on_return()
         .on_secondary_press(move |s: &mut State, p, _: &mut Tx| {
             s.open_row_menu(&menu_id, (p.x, p.y))
         });
-    // F6 enters the sidebar on the selected row.
+    // F6 and Tab enter the sidebar on the selected row.
     if selected {
-        line = line.landmark_entry();
+        line = line.landmark_entry().focus_selected(true);
     }
     // Slack's pencil at the right of the row, or the microphone.
     let marker = composer_marker(r.mentions, r.has_draft, recording).map(|m| match m {

@@ -31,6 +31,10 @@ fn inside(node: &ElementInfo, outer: &ElementInfo) -> bool {
 
 fn f6(rt: &mut Runtime<State>, mods: Mods) -> Option<String> {
     press(rt, Key::Function(6), mods);
+    // A focused message is the main pane, with no element focused.
+    if rt.state.focused_message().is_some() {
+        return Some(format!("main: {}", rt.state.view_state().channel_title));
+    }
     landmark_at_focus(rt)
 }
 
