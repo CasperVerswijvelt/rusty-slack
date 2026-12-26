@@ -485,8 +485,8 @@ impl SlackSource for Fake {
     }
 }
 
-fn store() -> Store {
-    let store = Store::open_in_memory().unwrap();
+/// `store` with the workspace in it.
+fn named(store: Store) -> Store {
     store
         .put_workspace(&WorkspaceRecord {
             team_id: "T1".into(),
@@ -583,6 +583,10 @@ fn later_ts(v: &ViewState) -> Vec<String> {
 }
 
 async fn start_with(s: Shared, media: MediaOptions) -> Run {
+    start_in(s, media, Store::open_in_memory().unwrap()).await
+}
+
+async fn start_in(s: Shared, media: MediaOptions, store: Store) -> Run {
     let (tx, rx) = unbounded_channel();
     let s = Arc::new(s);
     let f = Fake {
@@ -591,7 +595,7 @@ async fn start_with(s: Shared, media: MediaOptions) -> Run {
     };
     let n = Arc::new(Notify::new());
     let notify = n.clone();
-    let core = Core::start_in_runtime(store(), f, chrono_tz::UTC, media, move || {
+    let core = Core::start_in_runtime(named(store), f, chrono_tz::UTC, media, move || {
         notify.notify_one()
     });
     let run = Run { core, n, gw: tx, s };
@@ -608,6 +612,7 @@ async fn start(items: Vec<Api>) -> Run {
 }
 
 mod files;
+mod reminders;
 mod rereads;
 mod saved;
 mod tabs;

@@ -15,17 +15,22 @@ fn plural(n: u32, one: &str, many: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { many })
 }
 
-/// A rail tile: "Acme", "Acme, has unread messages", "Acme, 3 mentions" (a count wins over
-/// the dot), "Acme, signed out".
-pub fn rail_tile_label(name: &str, unread: bool, mentions: u32, signed_out: bool) -> String {
+/// A rail tile: "Acme", "Acme, has unread messages", "Acme, 3 mentions, 1 reminder due" (a count
+/// wins over the dot), "Acme, signed out".
+pub fn rail_tile_label(name: &str, badge: crate::RailBadge, signed_out: bool) -> String {
     let mut s = name.to_owned();
     if signed_out {
         s.push_str(", signed out");
     }
-    if mentions > 0 {
+    if badge.mentions > 0 {
         s.push_str(", ");
-        s.push_str(&plural(mentions, "mention", "mentions"));
-    } else if unread {
+        s.push_str(&plural(badge.mentions, "mention", "mentions"));
+    }
+    if badge.reminders > 0 {
+        s.push_str(", ");
+        s.push_str(&plural(badge.reminders, "reminder due", "reminders due"));
+    }
+    if badge.count() == 0 && badge.unread {
         s.push_str(", has unread messages");
     }
     s
@@ -92,6 +97,14 @@ pub fn rail_item_label(label: &str, count: u32) -> String {
     match count {
         0 => label.to_owned(),
         n => format!("{label}, {n} unread"),
+    }
+}
+
+/// The rail's Later item with its red count: "Later, 2 reminders due".
+pub fn later_item_label(label: &str, due: u32) -> String {
+    match due {
+        0 => label.to_owned(),
+        n => format!("{label}, {}", plural(n, "reminder due", "reminders due")),
     }
 }
 
@@ -519,6 +532,13 @@ mod tests {
             bell(Some("Muted until 5 PM")),
             "Notifications, Just mentions, Muted until 5 PM"
         );
+    }
+
+    #[test]
+    fn the_later_item_says_how_many_are_due() {
+        assert_eq!(later_item_label("Later", 0), "Later");
+        assert_eq!(later_item_label("Later", 1), "Later, 1 reminder due");
+        assert_eq!(later_item_label("Later", 3), "Later, 3 reminders due");
     }
 
     #[test]

@@ -8,6 +8,7 @@ use serde::Deserialize;
 use url::Url;
 
 use crate::Result;
+use crate::network::{Http, Network};
 
 const USER_AGENT: &str = concat!("rusty-slack/", env!("CARGO_PKG_VERSION"));
 const LATEST_PATH: &str = "repos/CasperVerswijvelt/rusty-slack/releases/latest";
@@ -22,14 +23,15 @@ pub struct Release {
 }
 
 /// GitHub releases client.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct Releases {
-    http: reqwest::Client,
+    http: Http,
     base: Url,
 }
 
 impl Releases {
-    /// `base` is `https://api.github.com`; a loopback base is allowed under `test-support`.
+    /// `base` is `https://api.github.com`; a loopback base is allowed under `test-support`. Not on the UI
+    /// thread ([`Network::system`]).
     pub fn new(mut base: Url) -> Self {
         if !base.path().ends_with('/') {
             let path = format!("{}/", base.path());
@@ -37,14 +39,8 @@ impl Releases {
         }
         let loopback = cfg!(feature = "test-support")
             && matches!(base.host_str(), Some("127.0.0.1" | "[::1]" | "localhost"));
-        let http = reqwest::Client::builder()
-            .user_agent(USER_AGENT)
-            .redirect(reqwest::redirect::Policy::none())
-            .https_only(!loopback)
-            .connect_timeout(Duration::from_secs(10))
-            .timeout(Duration::from_secs(10))
-            .build()
-            .expect("HTTP client");
+        let network = Network::for_host(loopback);
+        let http = network.http(USER_AGENT, loopback, |b| b.timeout(Duration::from_secs(10)));
         Self { http, base }
     }
 

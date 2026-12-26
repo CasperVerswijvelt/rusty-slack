@@ -3,7 +3,9 @@
 
 use crate::model::{Names, Thread, written};
 use crate::notify::{author, plain, truncate};
+use crate::stand_in::{StandIn, stand_in};
 use slack_store::MessageRecord;
+use std::collections::HashSet;
 
 /// What [`announcement`] needs to know besides the message.
 pub(crate) struct AnnounceCtx<'a> {
@@ -37,7 +39,11 @@ pub(crate) fn announcement(msg: &MessageRecord, ctx: &AnnounceCtx) -> Option<Str
     if !text.is_empty() {
         return Some(truncate(&format!("{author}: {text}")));
     }
-    (!msg.files.is_empty()).then(|| format!("{author} sent a file"))
+    let said = match stand_in(msg, ctx.names, &HashSet::new())? {
+        StandIn::Did(did) => format!("{author} {did}"),
+        StandIn::Title(title) => format!("{author}: {title}"),
+    };
+    Some(truncate(&said))
 }
 
 /// What waits to be said: the last message and how many came, however many do.

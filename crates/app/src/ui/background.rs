@@ -21,6 +21,7 @@ pub fn on_close_request(s: &mut State, tx: &mut Tx) -> CloseResponse {
 pub fn on_close(s: &mut State, tx: &mut Tx) {
     s.flush_drafts();
     s.window_closed();
+    s.save_window();
     s.record_away(ScreenFlags::default(), tx);
     tx.set_animated_images_paused(true);
 }
@@ -45,6 +46,7 @@ pub fn on_quit(s: &mut State, tx: &mut Tx) {
     s.record_away(quitting, tx);
     s.finish_capture(slack_camera::FINISH_DEADLINE, tx);
     s.clear_badge();
+    s.save_window();
     s.remove_demo_media();
 }
 

@@ -126,6 +126,7 @@ pub struct WsUi {
     /// What the list under the focused field last said (`list_counts`).
     pub(super) list_count: slack_core::ListCount,
     pub(super) dm_told: super::dm_notice::Told,
+    pub(super) long_paste: super::long_paste::LongPaste,
     #[cfg(feature = "test-support")]
     pub(super) list_said: Option<String>,
     /// An app's open dialog.
@@ -307,6 +308,7 @@ impl WsUi {
             menu: None,
             form: None,
             snippet: Default::default(),
+            long_paste: Default::default(),
             viewer: None,
             viewer_pane: Pane::Channel,
             viewer_return: None,

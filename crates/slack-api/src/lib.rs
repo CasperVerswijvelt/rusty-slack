@@ -7,7 +7,8 @@
 //! - web-only sidebar sections, prefs, threads view and activity feed,
 //! - the web-only edge API: people search and a channel's members,
 //! - media downloads from Slack and avatar hosts,
-//! - realtime events over the web client gateway.
+//! - realtime events over the web client gateway,
+//! - the proxy and the certificates all of these use ([`Network`]).
 //!
 //! Never calls `users.list` (edge `users/list` is a different, channel-scoped endpoint).
 
@@ -15,18 +16,21 @@ mod client;
 mod error;
 mod gateway;
 mod methods;
+mod network;
 mod releases;
 mod types;
 
 pub use client::{Client, Media, Session, is_cookie_host, is_html, is_media_host};
 pub use error::{Error, MediaError, Result};
-#[doc(hidden)]
-pub use gateway::tls_config as gateway_tls_config;
 pub use gateway::{
     EmojiChange, Event, Gateway, GatewayConfig, GatewayEvent, GatewaySender, OutFrame, Presence,
-    connect,
+    connect, connect_on,
 };
 pub use methods::{EDGE_SEARCH_COUNT, EdgeFilter};
+#[cfg(feature = "test-support")]
+#[doc(hidden)]
+pub use network::FixedNetwork;
+pub use network::{Network, ProxyError, Socket, SocketError};
 pub use releases::{Release, Releases};
 pub use types::{
     ActivityEntry, ActivityItem, ActivityKind, ActivityPage, AppRef, Attachment, AttachmentAction,

@@ -143,7 +143,7 @@ impl Client {
             .body(body.to_vec())
             .send()
             .await
-            .map_err(|e| Error::Http(e.without_url()))?;
+            .map_err(|e| Error::from(e.without_url()))?;
         let retry_after = response
             .headers()
             .get(RETRY_AFTER)
@@ -159,10 +159,10 @@ impl Client {
         }
         let bytes = response
             .error_for_status()
-            .map_err(|e| Error::Http(e.without_url()))?
+            .map_err(|e| Error::from(e.without_url()))?
             .bytes()
             .await
-            .map_err(|e| Error::Http(e.without_url()))?;
+            .map_err(|e| Error::from(e.without_url()))?;
         // Never serde's own message: it may quote the reply.
         let reply: Value = serde_json::from_slice(&bytes).map_err(|_| unreadable())?;
         if !reply.is_object() {

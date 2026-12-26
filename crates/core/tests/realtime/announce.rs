@@ -79,6 +79,20 @@ async fn a_long_text_is_shortened_and_no_text_names_the_file() {
     file.files = Some(vec![slack_api::File::default()]);
     r.event(new_message("C1", file));
     assert_eq!(said(&r).await.as_deref(), Some("Peer U1 sent a file"));
+    // The notification of a picture alone names it.
+    let mut picture = msg("1700000600.000100", "U1", "");
+    picture.files = Some(vec![slack_api::File {
+        name: Some("cat.png".into()),
+        mimetype: Some("image/png".into()),
+        ..Default::default()
+    }]);
+    r.core.take_notifications();
+    r.event(new_message("D1", picture));
+    r.settle().await;
+    let bodies: Vec<String> = (r.core.take_notifications().into_iter())
+        .map(|n| n.body)
+        .collect();
+    assert_eq!(bodies, ["Peer U1: Sent a picture: cat.png"]);
     r.event(new_message("C1", msg(E, "U1", "")));
     assert_eq!(said(&r).await, None);
 }

@@ -107,7 +107,8 @@ fn rail_badge_counts_unread_and_mentions() {
         muted.rail_badge(),
         RailBadge {
             unread: false,
-            mentions: 2
+            mentions: 2,
+            reminders: 0,
         },
         "a muted unread leaves the dot off, its mentions count"
     );
@@ -116,7 +117,8 @@ fn rail_badge_counts_unread_and_mentions() {
         both.rail_badge(),
         RailBadge {
             unread: true,
-            mentions: 5
+            mentions: 5,
+            reminders: 0,
         }
     );
 }

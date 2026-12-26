@@ -1,4 +1,4 @@
-use super::last_own;
+use super::{last_own, newest_said};
 use slack_store::MessageRecord;
 
 fn rec(ts: &str, user: &str, text: &str) -> MessageRecord {
@@ -72,4 +72,15 @@ fn broadcast_replies_and_shared_files_qualify() {
         with_subtype(rec("2.1", "me", "also here"), "thread_broadcast"),
     ];
     assert_eq!(last_own(&msgs, Some("me")).as_deref(), Some("2.1"));
+}
+
+#[test]
+fn the_latest_message_is_anyones_but_not_a_system_line() {
+    let msgs = [
+        with_subtype(rec("1.1", "bot", "built"), "bot_message"),
+        with_subtype(rec("2.1", "you", "joined"), "channel_join"),
+        with_subtype(rec("3.1", "you", "This message was deleted."), "tombstone"),
+    ];
+    assert_eq!(newest_said(&msgs).as_deref(), Some("1.1"));
+    assert_eq!(newest_said(&msgs[1..]), None);
 }

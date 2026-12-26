@@ -2,8 +2,8 @@
 
 use super::*;
 use rune::ColorScheme;
-use slack_core::Appearance;
 use slack_core::record::ScreenFlags;
+use slack_core::{Appearance, SavedWindow};
 
 /// Whether a status change fades. One that lands within `Motion::MEDIUM` of the window's start
 /// (its logical clock, which is 0 until the first frame) comes in with the window instead.
@@ -35,6 +35,7 @@ pub fn on_visibility(s: &mut State, visible: bool, tx: &mut Tx) {
             ..ScreenFlags::default()
         };
         s.record_away(hidden, tx);
+        s.save_window();
     }
 }
 
@@ -48,7 +49,66 @@ pub fn on_placement(s: &mut State, p: rune::WindowPlacement, tx: &mut Tx) -> boo
     if s.min_screen != Some(screen) {
         sync_min_size(s, tx);
     }
+    s.window_placed(&p, tx);
     false
+}
+
+/// The saved window as Rune reopens it.
+pub fn placement_of(w: SavedWindow) -> rune::WindowPlacement {
+    rune::WindowPlacement {
+        position: (w.x, w.y),
+        content_size: (w.width, w.height),
+        scale: w.scale(),
+        maximized: w.maximized,
+        full_screen: w.full_screen,
+        ..Default::default()
+    }
+}
+
+impl State {
+    /// The real app keeps its window's place; `restored` is what this run opened with.
+    pub fn remember_window(&mut self, restored: Option<SavedWindow>) {
+        self.keeps_window = true;
+        self.fit_window = restored.is_some();
+    }
+
+    /// Notes where the window is. Written when it is hidden or closed, and at quit: a drag
+    /// reports many places. A window restored larger than its screen is brought inside, once.
+    fn window_placed(&mut self, p: &rune::WindowPlacement, tx: &mut Tx) {
+        if !self.keeps_window {
+            return;
+        }
+        let now = SavedWindow {
+            x: p.position.0,
+            y: p.position.1,
+            width: p.content_size.0,
+            height: p.content_size.1,
+            scale_percent: (p.scale * 100.0).round() as u32,
+            maximized: p.maximized,
+            full_screen: p.full_screen,
+        };
+        self.settings.window = SavedWindow::remember(self.settings.window, now, p.minimized);
+        let fit = std::mem::take(&mut self.fit_window);
+        if let Some((_, screen)) = p
+            .work_area
+            .filter(|_| fit && !p.full_screen && !p.maximized && !p.minimized)
+        {
+            let screen = slack_core::screen_points(screen, p.scale);
+            let min = slack_core::min_window(self.zoom_factor(), Some(screen));
+            let size = slack_core::screen_points(p.content_size, p.scale);
+            if let Some(to) = slack_core::fitted_to_screen(size, screen, min) {
+                tx.resize_window_instant(to);
+            }
+        }
+    }
+
+    /// Writes the window's place when it moved since the last write.
+    pub fn save_window(&mut self) {
+        if self.keeps_window && self.settings.window != self.saved_window {
+            self.saved_window = self.settings.window;
+            self.change_settings(|_| {});
+        }
+    }
 }
 
 /// The visible area (width, height in points) of the screen the window is on; the primary
@@ -130,6 +190,7 @@ pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     s.keep_restored_new_message();
     s.keep_open_edit();
     let jumped = super::day_jump::poll(s, clock, tx);
+    s.poll_copy(tx);
     jumped || clip_moved || refit || record_moved || invited || drafted || opened
 }
 

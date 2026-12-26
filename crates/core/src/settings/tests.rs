@@ -97,6 +97,15 @@ fn settings_roundtrip() {
     let (_tmp, d) = scratch();
     assert_eq!(Settings::load(&d), Settings::default());
     let s = Settings {
+        window: Some(crate::SavedWindow {
+            x: -200,
+            y: 40,
+            width: 2400,
+            height: 1600,
+            scale_percent: 200,
+            maximized: true,
+            full_screen: false,
+        }),
         zoom_percent: 125,
         shared_theme: ThemeChoice {
             theme: ThemeId::MoodIndigo,

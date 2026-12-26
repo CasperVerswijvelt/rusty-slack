@@ -4,8 +4,10 @@ use crate::model::{Names, mentions, mentions_user};
 use crate::mrkdwn::{EmojiRef, NameLookup, Span, parse_mrkdwn};
 use crate::notify_prefs::{Level, NotifyPrefs, keyword_ranges};
 use crate::notify_sound::{NotifyChoices, Sound};
+use crate::stand_in::line;
 use crate::view::conversation_name;
 use slack_store::{ConversationKind, ConversationRecord, MessageRecord};
+use std::collections::HashSet;
 
 /// The longest body, in chars, ellipsis included.
 const BODY_MAX: usize = 150;
@@ -13,7 +15,7 @@ const BODY_MAX: usize = 150;
 /// Why a message notifies, which picks its sound. The order is the one that matters most first.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum NotifyKind {
-    /// A direct or group message, whatever it says.
+    /// A direct or group message, whatever it says, or a due reminder.
     Direct,
     /// A channel message naming you, your group, a broadcast or a keyword.
     Mention,
@@ -42,6 +44,9 @@ pub struct Notification {
     /// `Author: text` in plain text, or only who wrote when the text is hidden.
     pub body: String,
     pub channel: String,
+    pub ts: String,
+    /// It shows in the channel: not a reply only in its thread.
+    pub in_channel: bool,
     /// The thread's root when the message is a reply: a click opens it.
     pub thread_ts: Option<String>,
     /// The workspace: a click switches to it first.
@@ -52,6 +57,26 @@ pub struct Notification {
     pub kind: NotifyKind,
     /// [`Sound::None`] with "Mute all sounds from Slack" (D12).
     pub sound: Sound,
+    /// It is a reminder of the saved message falling due, not a new message.
+    pub reminder: Option<crate::Reminder>,
+}
+
+/// What a click on a notification opens.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NoticeTarget {
+    /// The conversation at its newest, and the thread of a reply.
+    Conversation {
+        channel: String,
+        thread_ts: Option<String>,
+    },
+    /// This message, wherever it is.
+    Message {
+        channel: String,
+        ts: String,
+        thread_ts: Option<String>,
+    },
+    /// The Later list.
+    Later,
 }
 
 impl Notification {
@@ -59,6 +84,34 @@ impl Notification {
     pub fn named_for(mut self, workspace: &str, workspaces: usize) -> Self {
         self.subtitle = (workspaces > 1 && !workspace.is_empty()).then(|| workspace.to_string());
         self
+    }
+
+    /// The system's id of it: the same for one message in every run, and no text of it.
+    pub fn id(&self) -> String {
+        crate::notices::id(&self.team_id, &self.notice())
+    }
+
+    pub fn target(&self) -> NoticeTarget {
+        let (channel, thread_ts) = (self.channel.clone(), self.thread_ts.clone());
+        match self.reminder {
+            None => NoticeTarget::Conversation { channel, thread_ts },
+            Some(r) if r.gone => NoticeTarget::Later,
+            Some(_) => NoticeTarget::Message {
+                channel,
+                ts: self.ts.clone(),
+                thread_ts,
+            },
+        }
+    }
+
+    pub(crate) fn notice(&self) -> crate::notices::Notice {
+        crate::notices::Notice {
+            channel: self.channel.clone(),
+            ts: self.ts.clone(),
+            root: self.thread_ts.clone().filter(|_| self.reminder.is_none()),
+            in_channel: self.in_channel,
+            due: self.reminder.map(|r| r.due),
+        }
     }
 
     /// Whether the system plays its own sound with it.
@@ -201,7 +254,8 @@ pub(crate) fn should_notify(msg: &MessageRecord, ctx: &NotifyCtx) -> Option<Noti
     };
     let author = author(msg, ctx.names);
     let body = if ctx.local.show_text {
-        truncate(&format!("{author}: {text}"))
+        let shown = line(msg, ctx.names, &HashSet::new());
+        truncate(&format!("{author}: {shown}"))
     } else {
         let new = if root.is_some() {
             "New reply"
@@ -218,6 +272,8 @@ pub(crate) fn should_notify(msg: &MessageRecord, ctx: &NotifyCtx) -> Option<Noti
         title: title(ctx.conv, ctx.names),
         body,
         channel: msg.channel.clone(),
+        ts: msg.ts.clone(),
+        in_channel: !reply,
         thread_ts: root.map(str::to_string),
         team_id: ctx.team_id.to_string(),
         subtitle: None,
@@ -227,6 +283,7 @@ pub(crate) fn should_notify(msg: &MessageRecord, ctx: &NotifyCtx) -> Option<Noti
         } else {
             Sound::None
         },
+        reminder: None,
     })
 }
 

@@ -85,7 +85,7 @@ impl Client {
             .body(body)
             .send();
         let response = tokio::select! {
-            r = send => r.map_err(|e| Error::Http(e.without_url()))?,
+            r = send => r.map_err(|e| Error::from(e.without_url()))?,
             () = tracker.stalled() => return Err(Error::Stalled),
         };
         if response.status() != reqwest::StatusCode::OK {

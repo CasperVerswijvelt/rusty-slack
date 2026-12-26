@@ -224,6 +224,7 @@ impl State {
     pub(super) fn remove_workspace(&mut self, i: usize) {
         self.forget_clips(&self.workspaces[i].view.team_id.clone());
         let gone = self.workspaces.remove(i);
+        self.withdraw_notifications(&gone.core);
         self.release_sends(&gone.view.team_id);
         self.rail_menu = None;
         self.recent_open = false;

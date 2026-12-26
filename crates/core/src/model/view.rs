@@ -182,6 +182,7 @@ impl Model {
                 broadcast_label: label.0,
                 broadcast_target: label.1,
                 last_own_ts: last_own(&t.messages, ctx.self_id),
+                latest_ts: newest_said(&t.messages),
             }
         });
         let pins = self
@@ -342,6 +343,7 @@ impl Model {
                 answered: self.older.answered,
             },
             last_own_ts,
+            latest_ts: newest_said(&self.messages),
             composer_placeholder,
             pane_label,
             thread,
@@ -405,6 +407,7 @@ impl Model {
             side,
             top_items,
             activity_unread: self.views.activity.unread(),
+            later_due: self.views.saved.due_count(crate::saved::now_secs()),
             browser,
             create_channel: self.channels.create.clone(),
             people,

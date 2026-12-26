@@ -5,10 +5,14 @@
 
 use super::{Pane, State, menu::Anchor};
 use rune::Tx;
+use slack_core::CopyImage;
 use std::{cell::RefCell, ops::Range, rc::Rc};
 
 /// The words of a selectable text of a message, for picking one of them.
 pub(super) struct Words(pub String);
+
+/// On a picture of a message: what "Copy image" takes of it.
+pub(super) struct ClickedPicture(pub CopyImage);
 
 /// Key of the row of message `ts`: a selection under it is the message's.
 pub(super) fn line_key(pane: Pane, ts: &str) -> String {
@@ -25,6 +29,10 @@ pub(super) fn selected(tx: &Tx, pane: Pane, ts: &str) -> Option<String> {
         .then(|| selection.text().to_string())
 }
 
+fn picture_of(picked: Option<&rune::Picked>) -> Option<CopyImage> {
+    Some(picked?.data::<ClickedPicture>()?.0.clone())
+}
+
 impl State {
     /// A right-click at window point `(x, y)` on the row of message `ts`.
     pub(super) fn right_click_message(
@@ -35,8 +43,13 @@ impl State {
         tx: &mut Tx,
     ) {
         let copy = selected(tx, pane, ts);
+        let row = line_key(pane, ts);
+        let ts = ts.to_string();
         if !self.right_click_picks_word {
-            return self.open_message_menu(pane, ts, Anchor::Point(x, y), copy);
+            return tx.element_at_in(row, x, y, move |s: &mut State, picked, _| {
+                let picture = picture_of(picked.as_ref());
+                s.open_message_menu_on(pane, &ts, Anchor::Point(x, y), copy, picture);
+            });
         }
         let marked: Vec<(String, Range<usize>)> = tx
             .text_selection()
@@ -44,13 +57,14 @@ impl State {
             .flat_map(|s| s.texts())
             .map(|t| (t.path().to_string(), t.range()))
             .collect();
-        let row = line_key(pane, ts);
-        let ts = ts.to_string();
         // Both queries go out from the press itself: a query made inside another's callback
         // runs where Rune drops its `select_text`.
         let under = Rc::new(RefCell::new(None));
         let found = under.clone();
+        let picture = Rc::new(RefCell::new(None));
+        let pictured = picture.clone();
         tx.element_at_in(row.clone(), x, y, move |_: &mut State, picked, _| {
+            *pictured.borrow_mut() = picture_of(picked.as_ref());
             *found.borrow_mut() =
                 picked.and_then(|p| Some((p.path().to_string(), p.data::<Words>()?.0.clone())));
         });
@@ -69,7 +83,8 @@ impl State {
                 (!selected && !word.is_empty()).then(|| (path, words[word.clone()].into(), word))
             });
             let Some((path, picked, range)) = word else {
-                return s.open_message_menu(pane, &ts, Anchor::Point(x, y), copy);
+                let picture = picture.borrow_mut().take();
+                return s.open_message_menu_on(pane, &ts, Anchor::Point(x, y), copy, picture);
             };
             tx.select_text(path, range);
             // The menu is modal, and Rune selects nothing outside an open one: it opens a frame

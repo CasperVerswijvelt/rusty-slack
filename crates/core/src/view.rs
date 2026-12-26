@@ -302,6 +302,8 @@ pub struct ThreadView {
     pub broadcast_target: Option<String>,
     /// The newest reply (or parent) of the signed-in user.
     pub last_own_ts: Option<String>,
+    /// The thread's newest message, the root when it has no reply.
+    pub latest_ts: Option<String>,
     /// Stands in for the reply composer in a channel you are not in, or an archived one.
     pub composer_bar: Option<crate::ComposerBar>,
 }

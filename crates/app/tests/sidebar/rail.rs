@@ -129,6 +129,7 @@ fn other_workspace_unread_shows_dot() {
     // The hidden workspace has an unread channel and no mention left: the dot.
     rt.update(|s, _| {
         s.edit_view_in("TDEMO2", |v| {
+            v.later_due = 0;
             for row in v.sections.iter_mut().flat_map(|s| &mut s.rows) {
                 row.mentions = 0;
             }

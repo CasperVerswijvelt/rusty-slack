@@ -14,7 +14,7 @@ use super::{
     theme::*,
 };
 use rune::{Color, El, IntoPressHandler, SurfaceFit, TextStyle, Tx, col, el, icon, row};
-use slack_core::{ImageViewer, MessageRow, Picture, SendState, Span, picture_name};
+use slack_core::{CopyImage, ImageViewer, MessageRow, Picture, SendState, Span, picture_name};
 
 const CARET_BOX: f32 = z(16.0);
 /// Grows the caret's press area to 24 px.
@@ -238,6 +238,9 @@ fn image(
     let open = viewer.map(|v| move |s: &mut State, tx: &mut Tx| s.open_viewer(v.clone(), pane, tx));
     super::attachments::fitted(s.plays_on_hover(el(), &p.preview.key), &p.preview)
         .key(format!("preview-{key}"))
+        .data(super::right_click::ClickedPicture(CopyImage::for_preview(
+            &p.preview,
+        )))
         .hover_group()
         .mt(z(4.0))
         .child(openable(b, format!("Open {name}"), open))

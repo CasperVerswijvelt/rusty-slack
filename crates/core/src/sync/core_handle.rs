@@ -18,8 +18,8 @@ pub(super) struct Shared {
     /// The last [`Command::FlushDrafts`] ticket issued, and the last one done.
     pub(super) flush_ticket: AtomicU64,
     pub(super) flushed: (Mutex<u64>, Condvar),
-    /// Notifications waiting for [`Core::take_notifications`].
-    pub(super) notifications: Mutex<Vec<Notification>>,
+    /// Behind [`Core::take_notifications`] and [`Core::take_withdrawn`]. A leaf lock.
+    pub(super) notices: Mutex<crate::notices::Notices>,
     /// Behind [`Core::take_announcement`]. A leaf lock.
     pub(super) announcements: Mutex<crate::announce::Announcements>,
     /// Drafts and messages sent to the core and not on disk yet, for [`Core::flush_drafts`].
@@ -43,6 +43,7 @@ impl Shared {
         let _disk = self.unsaved.lock_disk();
         self.signed_out.store(true, Ordering::SeqCst);
         self.media.close();
+        self.notices.lock().unwrap().all();
     }
 
     /// Writes the unsaved drafts through a connection of its own (the core thread did not
@@ -113,7 +114,7 @@ impl Core {
             media: MediaCache::new(media),
             flush_ticket: AtomicU64::new(0),
             flushed: (Mutex::new(0), Condvar::new()),
-            notifications: Mutex::default(),
+            notices: Default::default(),
             announcements: Mutex::default(),
             unsaved: Unsaved::default(),
             signed_out: AtomicBool::new(false),
@@ -174,7 +175,13 @@ impl Core {
 
     /// The notifications raised since the last call, oldest first. Call it on every wake.
     pub fn take_notifications(&self) -> Vec<Notification> {
-        std::mem::take(&mut *self.shared.notifications.lock().unwrap())
+        self.shared.notices.lock().unwrap().take()
+    }
+
+    /// The ids ([`Notification::id`]) of posted notifications to take back: read, deleted or
+    /// signed out. Call it on every wake, after posting.
+    pub fn take_withdrawn(&self) -> Vec<String> {
+        self.shared.notices.lock().unwrap().take_withdrawn()
     }
 
     /// What arrived on screen since the last call, to say aloud: the message, or how many.

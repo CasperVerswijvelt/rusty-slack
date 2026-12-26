@@ -21,9 +21,21 @@ thiserror.workspace = true
 tokio-tungstenite.workspace = true
 rustls.workspace = true
 webpki-roots.workspace = true
+rustls-native-certs.workspace = true
+hyper-util.workspace = true
+hyper-rustls.workspace = true
+tower-service.workspace = true
 futures-util.workspace = true
 
+[target.'cfg(target_os = "macos")'.dependencies]
+system-configuration.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-registry.workspace = true
+
 [dev-dependencies]
+rcgen.workspace = true
+tokio-rustls.workspace = true
 tempfile.workspace = true
 slack-api = { path = ".", features = ["test-support"] }
 wiremock.workspace = true

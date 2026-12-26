@@ -11,8 +11,8 @@ pub enum DockBadge {
     None,
     /// Something not muted is unread, but nothing mentions you.
     Dot,
-    /// Mentions and unread direct messages over every workspace, muted conversations included
-    /// (the rail's rule).
+    /// Mentions, unread direct messages and due reminders over every workspace, muted
+    /// conversations included (the rail's rule).
     Count(u32),
 }
 
@@ -31,9 +31,9 @@ impl DockBadge {
         match self {
             DockBadge::None => String::new(),
             DockBadge::Dot => "Unread messages".into(),
-            DockBadge::Count(1) => "1 unread mention or direct message".into(),
+            DockBadge::Count(1) => "1 mention, direct message or reminder".into(),
             DockBadge::Count(n) => {
-                format!("{} unread mentions and direct messages", count_label(n))
+                format!("{} mentions, direct messages and reminders", count_label(n))
             }
         }
     }
@@ -42,15 +42,15 @@ impl DockBadge {
 /// The app badge over each workspace's rail badge and status. A workspace Slack signed out of, or
 /// that has no session, counts nothing; a count wins over the dot.
 pub fn dock_badge<'a>(workspaces: impl IntoIterator<Item = (RailBadge, &'a Status)>) -> DockBadge {
-    let (mut unread, mut mentions) = (false, 0u32);
+    let (mut unread, mut count) = (false, 0u32);
     for (badge, status) in workspaces {
         if matches!(status, Status::SignedOut { .. } | Status::NoSession) {
             continue;
         }
         unread |= badge.unread;
-        mentions = mentions.saturating_add(badge.mentions);
+        count = count.saturating_add(badge.count());
     }
-    match (mentions, unread) {
+    match (count, unread) {
         (0, false) => DockBadge::None,
         (0, true) => DockBadge::Dot,
         (n, _) => DockBadge::Count(n),
@@ -84,13 +84,27 @@ mod tests {
     const ENDED: Status = Status::SignedOut { by_user: false };
 
     fn b(unread: bool, mentions: u32) -> RailBadge {
-        RailBadge { unread, mentions }
+        RailBadge {
+            unread,
+            mentions,
+            reminders: 0,
+        }
     }
 
     #[test]
     fn total_sums_every_workspace() {
         let got = dock_badge([(b(false, 3), &READY), (b(true, 4), &Status::Offline)]);
         assert_eq!(got, DockBadge::Count(7));
+    }
+
+    #[test]
+    fn due_reminders_count_with_the_mentions() {
+        let due = RailBadge {
+            reminders: 2,
+            ..RailBadge::default()
+        };
+        let got = dock_badge([(due, &READY), (b(false, 3), &READY), (due, &ENDED)]);
+        assert_eq!(got, DockBadge::Count(5));
     }
 
     #[test]

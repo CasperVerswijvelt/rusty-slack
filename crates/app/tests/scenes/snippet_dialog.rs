@@ -72,3 +72,13 @@ pub fn too_large(rt: &mut Runtime<State>) {
 pub fn plus_menu(rt: &mut Runtime<State>) {
     rt.click("composer-plus");
 }
+
+/// The offer above the box after a very long paste.
+pub fn offer(rt: &mut Runtime<State>) {
+    rt.state.set_composer_doc(&Doc::default());
+    rt.invalidate();
+    settle(rt);
+    rt.click("composer-input");
+    rt.paste("GET /status 200 12ms\n".repeat(200));
+    settle(rt);
+}
