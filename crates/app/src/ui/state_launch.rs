@@ -46,10 +46,26 @@ impl State {
         let (downloads, mut prefs) = (s.downloads.clone(), s.settings.prefs());
         // Restored files wait until their workspace is on screen (`workspace_shown`).
         prefs.no_window = true;
+        #[cfg(feature = "test-support")]
+        {
+            s.launched_no_window = prefs.no_window;
+        }
         let cores = Core::launch_all(data_dir, sessions, tz, downloads, prefs, s.wake());
         let active = s.settings.active_team.clone();
         s.add_cores(cores, active.as_deref(), !background);
         s
+    }
+
+    /// Whether [`State::launch`] started its cores as having no window yet. For tests.
+    #[cfg(feature = "test-support")]
+    pub fn launched_no_window(&self) -> bool {
+        self.launched_no_window
+    }
+
+    /// The active workspace's view as its core has it, taken or not. For tests.
+    #[cfg(feature = "test-support")]
+    pub fn core_view(&self) -> Option<Arc<ViewState>> {
+        self.ws().map(|w| w.core.view())
     }
 
     /// Starts `Core`, which wakes the UI after each publish. The workspace is appended, or

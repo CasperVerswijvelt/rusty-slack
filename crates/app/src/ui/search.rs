@@ -122,8 +122,8 @@ impl State {
     }
 
     /// A menu starts: with `text` in the field, a new list for the panel, the focus on the input.
-    /// The other half is [`State::menu_closed`]; the menu is open exactly while the field has the
-    /// focus, so a click on the bar's input opens it too and needs no call here.
+    /// The other half is [`State::menu_closed`]; the menu is open while the field has the focus,
+    /// unless `resting`, so a click on the bar's input opens it too and needs no call here.
     fn menu_opened(&mut self, open: MenuOpen, text: String) {
         self.search.open = open;
         self.set_search_text(text);

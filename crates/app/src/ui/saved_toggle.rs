@@ -48,11 +48,19 @@ pub(super) fn saved_toggled(
     found
 }
 
-/// How much taller a row of the channel list with rows below it got with the toggle.
-pub(super) fn saved_line_change(toggled: &Option<(String, Vec<String>)>, after: &ViewState) -> f64 {
+/// How much taller a row of the channel list with rows below it got with the toggle. Nothing
+/// for a row under all of `shown`: it moves none of the rows on screen.
+pub(super) fn saved_line_change(
+    toggled: &Option<(String, Vec<String>)>,
+    after: &ViewState,
+    shown: &[String],
+) -> f64 {
     let Some((ts, below)) = toggled else {
         return 0.0;
     };
+    if shown.last().is_some_and(|last| ts > last) {
+        return 0.0;
+    }
     let in_list = |ts: &String| after.messages.iter().find(|m| m.ts == *ts);
     match in_list(ts) {
         Some(row) if below.iter().any(|k| in_list(k).is_some()) => {

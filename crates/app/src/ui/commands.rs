@@ -32,7 +32,6 @@ impl State {
         let seen = matches!(cmd, Command::ConversationSeen(_));
         #[cfg(feature = "test-support")]
         if let Command::Files(files) = &cmd
-            && self.sent.is_some()
             && let Some(team) = self.ws().map(|w| w.core.view().team_id.clone())
         {
             match files {
@@ -703,7 +702,7 @@ impl State {
         &self.pane_shown_teams
     }
 
-    /// The teams told their boxes came on screen, since [`State::record_commands`].
+    /// The teams told their boxes came on screen, from the start.
     #[cfg(feature = "test-support")]
     pub fn opened_teams(&self) -> &[String] {
         &self.opened_teams

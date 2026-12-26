@@ -364,6 +364,37 @@ fn a_save_forgets_the_box_parked_in_the_other_pane() {
     assert_eq!(rt.state.edit_field_text(), Some("root new"));
 }
 
+/// The box open in the thread cancelled, or put back to how it opened: the text parked for the
+/// channel's row is what core keeps.
+#[test]
+fn a_cancel_keeps_the_box_parked_in_the_other_pane() {
+    let mut rt = start();
+    let ts = send(&mut rt, "root");
+    edit_from_menu(&mut rt, &ts);
+    type_text(&mut rt, " old");
+    let parked = rt.state.edit_field_doc().unwrap();
+    rt.state.notification_clicked(HOME, Some(&ts));
+    wait(&mut rt, "the thread", |s| {
+        (s.view_state().thread.as_ref()).is_some_and(|t| !t.rows.is_empty())
+    });
+    let row = format!("thread-{ts}");
+    hover(&mut rt, &row);
+    rt.click(&format!("thread-more-{ts}"));
+    settle(&mut rt);
+    rt.click("menu-edit");
+    settle(&mut rt);
+    type_text(&mut rt, "x");
+    assert_eq!(kept(&rt, &ts), Some(rt.state.edit_field_doc()));
+    press(&mut rt, Key::Backspace, Mods::NONE);
+    assert_eq!(kept(&rt, &ts), Some(Some(parked.clone())), "put back");
+    type_text(&mut rt, " new");
+    assert_eq!(kept(&rt, &ts), Some(rt.state.edit_field_doc()));
+    rt.click("edit-cancel");
+    settle(&mut rt);
+    assert_eq!(kept(&rt, &ts), Some(Some(parked)), "cancelled");
+    nothing_sent(&rt);
+}
+
 /// The link dialog belongs to the box it was opened for.
 #[test]
 fn the_link_dialog_goes_with_its_edit() {

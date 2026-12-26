@@ -5,9 +5,9 @@
 use crate::support;
 use rune::{Runtime, Tx};
 use rusty_slack::ui::State;
-use slack_core::Command;
+use slack_core::{Command, ViewState};
 use std::time::{Duration, Instant};
-use support::{demo_runtime, hover, info, settle, step};
+use support::{demo_runtime, hover, info, message_rows, settle, step};
 
 const LIST: &str = "message-list";
 const CHANNEL: &str = "CDEMOGEN";
@@ -16,6 +16,8 @@ const CHANNEL: &str = "CDEMOGEN";
 enum Change {
     SaveNewest,
     SaveOlder,
+    /// A message under the visible part of the list, saved from elsewhere.
+    SaveBelow,
     Edit,
 }
 
@@ -51,6 +53,14 @@ fn open(from_end: f64) -> Runtime<State> {
     rt
 }
 
+/// A message wholly inside the list, well clear of the bar to come and of the composer.
+fn shown_row(rt: &Runtime<State>) -> String {
+    let l = info(rt, LIST).unwrap().rect;
+    let inside = |r: [f32; 4]| r[1] >= l[1] + 100.0 && r[1] + r[3] <= l[1] + l[3] - 150.0;
+    let mut rows = message_rows(rt).into_iter();
+    rows.find(|(_, r)| inside(*r)).expect("a row on screen").0
+}
+
 fn run(change: Change, from_end: f64) -> Vec<String> {
     let mut rt = open(from_end);
     let v = rt.state.view_state();
@@ -59,15 +69,25 @@ fn run(change: Change, from_end: f64) -> Vec<String> {
     let own = v.last_own_ts.clone().unwrap();
     let target = match change {
         Change::SaveNewest => newest.clone(),
-        Change::SaveOlder => older,
+        // Not the newest: only a row with rows under it changes the step.
+        Change::SaveOlder | Change::SaveBelow => older,
         Change::Edit => own,
     };
-    let before = info(&rt, &newest).unwrap().rect[1];
+    // The row watched: the newest, or one on screen while the newest is under the list.
+    let watched = match change {
+        Change::SaveBelow => shown_row(&rt),
+        _ => newest.clone(),
+    };
+    let before = info(&rt, &watched).unwrap().rect[1];
     match change {
         Change::Edit => rt.state.send(Command::Edit {
             channel: CHANNEL.into(),
             ts: target.clone(),
             text: "Changed".into(),
+        }),
+        Change::SaveBelow => rt.state.send(Command::SaveMessage {
+            channel: CHANNEL.into(),
+            ts: target.clone(),
         }),
         _ => {
             hover(&mut rt, &target);
@@ -80,8 +100,20 @@ fn run(change: Change, from_end: f64) -> Vec<String> {
         }
     }
     slack_core::set_demo_hold(false);
-    // The UI wakes once, with both answers in.
-    std::thread::sleep(Duration::from_secs(1));
+    // The UI wakes once, with both answers in: core has them before the UI takes any.
+    let deadline = Instant::now() + Duration::from_secs(20);
+    let answered = |v: &ViewState| {
+        let row = v.messages.iter().find(|m| m.ts == target);
+        !v.bookmarks.is_empty()
+            && row.is_some_and(|m| match change {
+                Change::Edit => m.edited,
+                _ => m.saved,
+            })
+    };
+    while !rt.state.core_view().is_some_and(|v| answered(&v)) {
+        assert!(Instant::now() < deadline, "the answers never came");
+        std::thread::sleep(Duration::from_millis(10));
+    }
     wake(&mut rt);
     let v = rt.state.view_state();
     assert!(!v.bookmarks.is_empty(), "the bar never landed");
@@ -93,7 +125,7 @@ fn run(change: Change, from_end: f64) -> Vec<String> {
     let ys: Vec<f32> = (0..30)
         .map(|_| {
             step(&mut rt, 1.0 / 60.0);
-            info(&rt, &newest).map_or(f32::NAN, |e| e.rect[1])
+            info(&rt, &watched).map_or(f32::NAN, |e| e.rect[1])
         })
         .collect();
     let moved = ys.iter().any(|y| (y - before).abs() >= 0.5);
@@ -109,5 +141,6 @@ fn a_save_or_edit_with_the_late_bar_keeps_the_newest_message_in_place() {
             moved.extend(run(change, from_end));
         }
     }
+    moved.extend(run(Change::SaveBelow, 600.0));
     assert!(moved.is_empty(), "{moved:#?}");
 }

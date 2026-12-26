@@ -286,14 +286,7 @@ impl State {
                 self.composer_with(&channel, next).focused = false;
                 self.composer_with(&composer_key(&channel, Some(&root)), next)
                     .focused = true;
-            } else if let Some(channel) = next
-                .selected
-                .as_ref()
-                .filter(|c| Some(*c) == self.view.selected.as_ref())
-                // A pane that opened over the closing thread has the focus, not the channel.
-                .filter(|_| next.view.is_none() && next.side.is_none() && self.new_msg.is_none())
-                .filter(|_| next.channel_tab == ChannelTab::Messages)
-            {
+            } else if let Some(channel) = self.behind_right_pane(next) {
                 self.composer_with(channel, next).focused = true;
             }
         }
@@ -312,14 +305,23 @@ impl State {
             self.profile_closing = None;
         } else if let Some(p) = &self.view.full_profile {
             self.profile_closing = Some(p.clone());
-            let channel = next.selected.as_ref();
-            if let Some(channel) = channel
-                .filter(|c| Some(*c) == self.view.selected.as_ref())
-                .filter(|_| next.view.is_none() && next.side.is_none() && self.new_msg.is_none())
-            {
+            if let Some(channel) = self.behind_right_pane(next) {
                 self.composer_with(channel, next).focused = true;
             }
         }
+    }
+
+    /// The conversation whose composer a closing right pane gives the focus to: the one that
+    /// stays, unless something opened over the pane in this view (that has the focus) or hides
+    /// the composer. A side list that was there already (DMs) does neither.
+    fn behind_right_pane<'a>(&self, next: &'a ViewState) -> Option<&'a String> {
+        let side = next.side.as_ref().map(|d| d.kind);
+        next.selected
+            .as_ref()
+            .filter(|c| Some(*c) == self.view.selected.as_ref())
+            .filter(|_| next.view.is_none() && self.new_msg.is_none())
+            .filter(|_| side.is_none() || side == self.side_kind())
+            .filter(|_| next.channel_tab == ChannelTab::Messages)
     }
 
     /// The list came within, or left, one screen of its top.
@@ -544,7 +546,7 @@ impl State {
             } else if came {
                 // This step replaces a saved toggle's hold of the rows below, so it takes the
                 // saved line's height too.
-                let line = saved_line_change(&saved, &self.view);
+                let line = saved_line_change(&saved, &self.view, &self.shown_rows);
                 tx.scroll_by_f64(messages::LIST_KEY, None, Some(by + line));
             } else if self.at_bottom == Some(false) {
                 // The bar going gives its room back. A list at its end stays there by itself (a

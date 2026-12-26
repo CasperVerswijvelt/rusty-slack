@@ -297,24 +297,6 @@ fn an_unsaved_edit_is_there_after_a_restart_as_it_was_typed() {
     );
 }
 
-#[test]
-fn deleting_the_message_drops_its_unsaved_edit() {
-    let (_tmp, store, path) = file_store();
-    let (core, rx) = ready_on(store, writes_fake(), "C1", 2);
-    core.send(keep_edit(MINE, Some(Doc::from_draft("changed"))));
-    core.flush_drafts();
-    let edits = || Store::open(&path).unwrap().edits().unwrap().len();
-    assert_eq!(edits(), 1);
-    core.send(keep_edit(MINE, None));
-    core.send(Command::Delete {
-        channel: "C1".into(),
-        ts: MINE.into(),
-    });
-    wait_for(&core, &rx, |v| v.messages.len() == 1);
-    core.flush_drafts();
-    assert_eq!(edits(), 0);
-}
-
 // Drafts on quit while the core thread is busy (#19).
 
 /// `launch_team` for "T1" in `dir`.

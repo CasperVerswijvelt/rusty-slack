@@ -107,6 +107,9 @@ pub struct State {
     /// The teams told their message boxes are on screen, likewise.
     #[cfg(feature = "test-support")]
     pub(super) opened_teams: Vec<String>,
+    /// [`State::launch`] told its cores no window is up yet. For tests.
+    #[cfg(feature = "test-support")]
+    pub(super) launched_no_window: bool,
     /// The Cmd+, Preferences, while open.
     pub(super) prefs: Option<prefs::Prefs>,
     /// The Preferences section shown last in this run.
@@ -248,6 +251,8 @@ impl State {
             pane_shown_teams: Vec::new(),
             #[cfg(feature = "test-support")]
             opened_teams: Vec::new(),
+            #[cfg(feature = "test-support")]
+            launched_no_window: false,
             prefs: None,
             prefs_last: None,
             settings: Settings::default(),

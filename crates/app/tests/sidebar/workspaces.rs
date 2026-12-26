@@ -350,7 +350,9 @@ fn only_the_saved_active_workspace_says_its_restored_pane_is_shown() {
 fn a_background_start_opens_only_the_active_workspace() {
     let (_tmp, dir) = support::scratch();
     let mut s = State::launch(None, dir.clone(), LockedPair, chrono_tz::Tz::UTC, true);
-    s.record_commands();
+    // Restored files wait for a window, and none was told of one.
+    assert!(s.launched_no_window());
+    assert_eq!(s.opened_teams(), [""; 0]);
     s.start_in_background();
     s.window_reopened();
     assert_eq!(s.opened_teams(), ["TA"]);

@@ -126,13 +126,34 @@ impl State {
             return;
         }
         e.kept = doc.clone();
-        let keep = Command::KeepEdit {
-            channel: e.channel.clone(),
-            ts: e.ts.clone(),
-            in_thread: e.pane == Pane::Thread,
-            doc,
+        let (channel, ts, pane) = (e.channel.clone(), e.ts.clone(), e.pane);
+        let keep = match doc {
+            Some(doc) => Command::KeepEdit {
+                channel,
+                ts,
+                in_thread: pane == Pane::Thread,
+                doc: Some(doc),
+            },
+            None => self.keep_without(channel, ts, pane),
         };
         self.command(keep);
+    }
+
+    /// What core keeps of message `ts` once the box of `pane` has nothing to keep: the edit
+    /// parked for the other pane's row, else nothing.
+    fn keep_without(&self, channel: String, ts: String, pane: Pane) -> Command {
+        let other = match pane {
+            Pane::Channel => Pane::Thread,
+            Pane::Thread => Pane::Channel,
+        };
+        let parked = self.parked_edits.get(&(channel.clone(), other, ts.clone()));
+        let pane = if parked.is_some() { other } else { pane };
+        Command::KeepEdit {
+            channel,
+            ts,
+            in_thread: pane == Pane::Thread,
+            doc: parked.map(|e| doc_from_edit(&e.edit)),
+        }
     }
 
     /// The user is done with edits of message `ts`: no box of it comes back, now or at the next
@@ -352,12 +373,8 @@ impl State {
             (self.editing.as_ref()).map(|e| (e.channel.clone(), e.ts.clone()))
         {
             self.drop_kept_edit(&ts);
-            self.command(Command::KeepEdit {
-                channel,
-                ts,
-                in_thread: pane == Pane::Thread,
-                doc: None,
-            });
+            let keep = self.keep_without(channel, ts, pane);
+            self.command(keep);
         }
         self.close_edit();
         self.focus_composer(pane);
