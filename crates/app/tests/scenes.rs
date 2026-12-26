@@ -10,6 +10,7 @@ use settings::*;
 use shell::*;
 use slack_core::{DemoWorkspace, Doc, DocBlock, Inline, SendState, Source, Style};
 use support::step;
+use unreads::*;
 
 #[path = "scenes/a11y.rs"]
 mod a11y;
@@ -70,6 +71,8 @@ mod snippet_dialog;
 #[path = "scenes/snippets.rs"]
 mod snippets;
 mod support;
+#[path = "scenes/unreads.rs"]
+mod unreads;
 #[cfg(target_os = "macos")]
 #[path = "scenes/viewer_pdf.rs"]
 mod viewer_pdf;
@@ -145,6 +148,10 @@ const SCENES: &[(&str, Scene)] = &[
     ("search-hints", search_hints),
     ("search-hints-people", search_hints_people),
     ("search-hints-empty", search_hints_empty),
+    ("search-hints-with", search_hints_with),
+    ("search-hints-is", search_hints_is),
+    ("search-hints-on", search_hints_on),
+    ("search-hints-during", search_hints_during),
     ("search-results", |rt| search_for(rt, "deploy")),
     ("search-none", |rt| search_for(rt, "zzzqqqxxx")),
     ("search-error", search_error),
@@ -191,6 +198,7 @@ const SCENES: &[(&str, Scene)] = &[
     ("shortcuts", shortcut_list),
     ("settings-12h-full", twelve_hour_full_names),
     ("settings-folded", pictures_folded),
+    ("files-as-cards", files_as_cards),
     ("theme-aubergine", |rt| theme(rt, "aubergine")),
     ("theme-clementine", |rt| theme(rt, "clementine")),
     ("theme-banana", |rt| theme(rt, "banana")),
@@ -215,6 +223,8 @@ const SCENES: &[(&str, Scene)] = &[
     ("sidebar-manage-menu", sidebar_manage_menu),
     ("sidebar-unreads", sidebar_unreads),
     ("sidebar-mentions", sidebar_mentions),
+    ("sidebar-quiet", sidebar_quiet),
+    ("sidebar-active", sidebar_active),
     ("sidebar-section-filter", sidebar_section_filter),
     ("sidebar-narrow", sidebar_narrow),
     ("sidebar-row-menu", sidebar_row_menu),
@@ -232,6 +242,8 @@ const SCENES: &[(&str, Scene)] = &[
     ("navigation-drag-row", sidebar_drag::tab),
     ("view-unreads", view_unreads),
     ("view-unreads-empty", view_unreads_empty),
+    ("view-unreads-filtered", view_unreads_filtered),
+    ("view-unreads-filtered-empty", view_unreads_filtered_empty),
     ("view-threads", view_threads),
     ("view-loading", view_loading),
     ("view-dms", view_dms),
@@ -358,6 +370,7 @@ const SCENES: &[(&str, Scene)] = &[
     ("archive_confirm", details::archive_confirm),
     ("remove_confirm", details::remove_confirm),
     ("details_members", details::members_tab),
+    ("details_members_menu", details::members_menu),
     ("add_people", details::add_people),
     ("details_integrations", details::integrations_tab),
     ("bell_menu", notify::bell_menu),
@@ -505,6 +518,10 @@ const WHOLE_WINDOW: &[&str] = &[
     "search-hints",
     "search-hints-people",
     "search-hints-empty",
+    "search-hints-with",
+    "search-hints-is",
+    "search-hints-on",
+    "search-hints-during",
     "search-results",
     "search-none",
     "search-error",
@@ -569,6 +586,8 @@ const WHOLE_WINDOW: &[&str] = &[
     "bulk-menu",
     "sidebar-unreads",
     "sidebar-mentions",
+    "sidebar-quiet",
+    "sidebar-active",
     "sidebar-section-filter",
     "sidebar-narrow",
     "sidebar-row-menu",
@@ -578,6 +597,8 @@ const WHOLE_WINDOW: &[&str] = &[
     "create-section-modal",
     "view-unreads",
     "view-unreads-empty",
+    "view-unreads-filtered",
+    "view-unreads-filtered-empty",
     "view-threads",
     "view-loading",
     "view-dms",
@@ -643,6 +664,7 @@ const WHOLE_WINDOW: &[&str] = &[
     "archive_confirm",
     "remove_confirm",
     "details_members",
+    "details_members_menu",
     "add_people",
     "details_integrations",
     "bell_menu",

@@ -139,12 +139,12 @@ fn a_recording_merges_with_a_draft_and_makes_its_own_row() {
 }
 
 #[test]
-fn the_demo_has_three_drafts_and_lists_what_you_sent() {
+fn the_demo_has_four_drafts_and_lists_what_you_sent() {
     let (core, rx) = start_demo();
     core.send(Command::OpenView(DRAFTS));
-    let v = wait_for(&core, &rx, |v| rows(v).len() == 3);
+    let v = wait_for(&core, &rx, |v| rows(v).len() == 4);
     let threads = rows(&v).iter().filter(|r| r.thread_ts.is_some()).count();
-    assert_eq!((threads, count(&v)), (1, 3));
+    assert_eq!((threads, count(&v)), (1, 4));
     assert!(rows(&v).iter().all(|r| r.can_send));
     core.send(Command::OpenView(SENT));
     let v = wait_for(&core, &rx, |v| {

@@ -363,6 +363,14 @@ impl State {
         }
     }
 
+    /// A playing video of a message pauses when file previews are off: its card has no picture.
+    pub(super) fn pause_undrawn_clip(&mut self) {
+        let video = |p: &Playing| p.kind == ClipKind::Video && p.at.source.message().is_some();
+        if !self.settings.file_previews && self.clips.playing.as_ref().is_some_and(video) {
+            self.pause_clip();
+        }
+    }
+
     /// A playing video that `/collapse` or the setting just folded away pauses.
     pub(super) fn pause_collapsed_clip(&mut self) {
         let playing = self.clips.playing.as_ref();

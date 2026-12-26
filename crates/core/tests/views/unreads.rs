@@ -131,3 +131,189 @@ async fn unreads_messages_not_cached() {
         assert!(cached.is_empty(), "{id} cached {cached:?}");
     }
 }
+
+fn varied() -> Shared {
+    Shared {
+        varied: true,
+        ..Shared::default()
+    }
+}
+
+async fn choose(r: &Run, choice: SideChoice, ids: &[&str]) -> Arc<ViewState> {
+    r.send(Command::SetSideChoice(choice));
+    r.until(|v| loaded(v) && group_ids(v) == ids).await
+}
+
+fn empty(v: &ViewState) -> Option<UnreadEmpty> {
+    v.view.as_ref()?.unread_list()?.empty
+}
+
+#[tokio::test(start_paused = true)]
+async fn unreads_each_sort_order() {
+    let r = start_with(varied(), store_at(None)).await;
+    r.show(ViewKind::Unreads).await;
+    let v = r.until(loaded).await;
+    // Recommended: mentions first, then sidebar order.
+    assert_eq!(group_ids(&v), ["C2", "D1", "C1", "G1"]);
+    let sidebar: Vec<&str> = v
+        .sections
+        .iter()
+        .flat_map(|s| &s.rows)
+        .map(|c| c.id.as_str())
+        .filter(|id| ["C1", "C2", "D1", "G1"].contains(id))
+        .collect();
+    let sort = SideChoice::UnreadSort;
+    choose(&r, sort(UnreadSort::Sidebar), &sidebar).await;
+    choose(&r, sort(UnreadSort::Newest), &["G1", "C1", "C2", "D1"]).await;
+    choose(&r, sort(UnreadSort::Oldest), &["D1", "C2", "C1", "G1"]).await;
+    choose(
+        &r,
+        sort(UnreadSort::Alphabetical),
+        &["C1", "C2", "D1", "G1"],
+    )
+    .await;
+    // Sorting fetches nothing again.
+    assert_eq!(r.s.ranges.lock().unwrap().len(), 4);
+}
+
+#[tokio::test(start_paused = true)]
+async fn unreads_each_filter() {
+    let r = start_with(varied(), store_at(None)).await;
+    r.show(ViewKind::Unreads).await;
+    r.until(loaded).await;
+    let filter = SideChoice::UnreadFilter;
+    let v = choose(&r, filter(UnreadFilter::Channels), &["C2", "C1"]).await;
+    let view = v.view.clone().unwrap();
+    assert_eq!(view.unread_list().unwrap().filter, UnreadFilter::Channels);
+    choose(&r, filter(UnreadFilter::DirectMessages), &["D1", "G1"]).await;
+    choose(&r, filter(UnreadFilter::Mentions), &["C2", "D1"]).await;
+    choose(&r, filter(UnreadFilter::All), &["C2", "D1", "C1", "G1"]).await;
+}
+
+/// The cap counts what the filter leaves, in the chosen order.
+#[tokio::test(start_paused = true)]
+async fn unreads_cap_comes_after_sort_and_filter() {
+    let s = Shared {
+        extra: 30,
+        ..Shared::default()
+    };
+    let r = start_with(s, store_at(None)).await;
+    r.show(ViewKind::Unreads).await;
+    r.until(loaded).await;
+    let filter = SideChoice::UnreadFilter(UnreadFilter::DirectMessages);
+    choose(&r, filter, &["D1"]).await;
+    r.send(Command::SetSideChoice(SideChoice::UnreadFilter(
+        UnreadFilter::All,
+    )));
+    r.send(Command::SetSideChoice(SideChoice::UnreadSort(
+        UnreadSort::Oldest,
+    )));
+    // All again, oldest first: D1 leads the 25.
+    r.until(|v| groups(v).len() == 25 && loaded(v) && group_ids(v)[0] == "D1")
+        .await;
+}
+
+/// Quick changes, with answers for older choices still on the way, end in the last one.
+#[tokio::test(start_paused = true)]
+async fn unreads_quick_changes_do_not_mix_groups() {
+    let r = start_with(varied(), store_at(None)).await;
+    r.show(ViewKind::Unreads).await;
+    for f in [
+        UnreadFilter::Channels,
+        UnreadFilter::DirectMessages,
+        UnreadFilter::Mentions,
+    ] {
+        r.send(Command::SetSideChoice(SideChoice::UnreadFilter(f)));
+    }
+    let v = r.until(|v| loaded(v) && group_ids(v) == ["C2", "D1"]).await;
+    assert!(groups(&v).iter().all(|g| !g.rows.is_empty()));
+    r.settle().await;
+    let after = r.core.view();
+    assert_eq!(group_ids(&after), ["C2", "D1"]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn unreads_filtered_mark_read_covers_every_match_and_undoes() {
+    let s = Shared {
+        extra: 30,
+        ..Shared::default()
+    };
+    let r = start_with(s, store_at(None)).await;
+    r.show(ViewKind::Unreads).await;
+    r.until(loaded).await;
+    r.send(Command::SetSideChoice(SideChoice::UnreadFilter(
+        UnreadFilter::Channels,
+    )));
+    r.until(|v| loaded(v) && !group_ids(v).iter().any(|id| id == "D1"))
+        .await;
+    r.send(Command::MarkShownRead(UnreadFilter::Channels));
+    let v = r.until(|v| empty(v) == Some(UnreadEmpty::Filtered)).await;
+    let t = v.toast.as_ref().unwrap();
+    assert_eq!(t.text, "Marked channels as read");
+    assert_eq!(t.undo, Some(Command::UndoMarkAllRead));
+    assert!(!row(&v, "X29").unread, "past the 25 too");
+    assert!(row(&v, "D1").unread);
+    r.send(Command::UndoMarkAllRead);
+    let v = r.until(|v| groups(v).len() == 25).await;
+    assert!(row(&v, "X29").unread);
+}
+
+#[tokio::test(start_paused = true)]
+async fn unreads_says_why_it_is_empty() {
+    let r = start().await;
+    r.show(ViewKind::Unreads).await;
+    r.until(loaded).await;
+    r.send(Command::SetSideChoice(SideChoice::UnreadFilter(
+        UnreadFilter::DirectMessages,
+    )));
+    r.until(|v| group_ids(v) == ["D1"]).await;
+    r.send(Command::MarkGroupRead {
+        channel: "D1".into(),
+    });
+    r.until(|v| empty(v) == Some(UnreadEmpty::Filtered)).await;
+    r.send(Command::MarkAllRead);
+    r.until(|v| empty(v) == Some(UnreadEmpty::CaughtUp)).await;
+}
+
+/// Past the 25 there is still unread: the view does not call it caught up.
+#[tokio::test(start_paused = true)]
+async fn unreads_says_when_more_are_left() {
+    let s = Shared {
+        extra: 30,
+        ..Shared::default()
+    };
+    let r = start_with(s, store_at(None)).await;
+    r.show(ViewKind::Unreads).await;
+    let v = r.until(loaded).await;
+    for g in groups(&v) {
+        r.send(Command::MarkGroupRead {
+            channel: g.channel.clone(),
+        });
+    }
+    r.until(|v| empty(v) == Some(UnreadEmpty::More)).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn unreads_choices_are_remembered() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("cache.sqlite");
+    let r = start_with(varied(), store_at(Some(&path))).await;
+    r.send(Command::SetSideChoice(SideChoice::UnreadSort(
+        UnreadSort::Alphabetical,
+    )));
+    r.send(Command::SetSideChoice(SideChoice::UnreadFilter(
+        UnreadFilter::Channels,
+    )));
+    r.settle().await;
+    drop(r);
+    let r = start_with(varied(), Store::open(&path).unwrap()).await;
+    r.show(ViewKind::Unreads).await;
+    let v = r.until(loaded).await;
+    let view = v.view.clone().unwrap();
+    let list = view.unread_list().unwrap();
+    assert_eq!(
+        (list.sort, list.filter),
+        (UnreadSort::Alphabetical, UnreadFilter::Channels)
+    );
+    assert_eq!(group_ids(&v), ["C1", "C2"]);
+}

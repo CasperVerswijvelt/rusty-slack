@@ -22,13 +22,6 @@ const PAD_Y: f32 = z(8.0);
 /// Grows the press area of the words under a preview to 24 px high.
 const GROW: f32 = 3.0;
 
-/// The text of `f` when its message shows lines: without them the file is a plain card.
-pub(super) fn preview(f: &FileRow) -> Option<&TextPreview> {
-    f.text
-        .as_ref()
-        .filter(|p| p.expanded || !p.lines.is_empty())
-}
-
 pub(super) fn card(
     s: &State,
     m: &MessageRow,

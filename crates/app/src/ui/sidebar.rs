@@ -473,6 +473,7 @@ pub(super) fn section_header(s: &State, sec: &SidebarSection, t: &Theme) -> El {
     let filter = match sec.show {
         Some(Show::Unreads) => Some("unreads only"),
         Some(Show::Mentions) => Some("mentions only"),
+        Some(Show::Active) => Some("active only"),
         Some(Show::All) | None => None,
     };
     let label = match filter {

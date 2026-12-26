@@ -9,7 +9,7 @@ use crate::view::ts_num;
 use chrono_tz::Tz;
 use slack_api::{FilePage, SearchMatch, SearchPage, SearchSort};
 use slack_store::{ConversationKind, ConversationRecord, MessageRecord, Store};
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 /// The ts of the top-level message `back` messages from the newest of `channel` (1 is the
 /// newest).
@@ -39,6 +39,9 @@ pub(crate) struct Index {
     /// Each conversation with its messages, thread replies included.
     pub(crate) convs: Vec<(ConversationRecord, Vec<MessageRecord>)>,
     users: Users,
+    /// The people of each thread, by conversation and thread ts, and of each direct message
+    /// (empty ts): their ids and names.
+    with: HashMap<(String, String), Vec<String>>,
     /// Deleted files, also those no message carries.
     pub(crate) gone: HashSet<String>,
 }
@@ -64,12 +67,50 @@ impl Index {
             }
             convs.push((c, all));
         }
+        let mut people: HashMap<(String, String), BTreeSet<&str>> = HashMap::new();
+        for (c, all) in &convs {
+            let dm = c
+                .dm_peer
+                .as_deref()
+                .filter(|_| c.kind == ConversationKind::Im);
+            if let Some(peer) = dm {
+                let both = [peer, p.self_id()];
+                people
+                    .entry((c.id.clone(), String::new()))
+                    .or_default()
+                    .extend(both);
+            }
+            for m in all {
+                let (Some(thread), Some(user)) = (&m.thread_ts, &m.user) else {
+                    continue;
+                };
+                let set = people.entry((c.id.clone(), thread.clone())).or_default();
+                set.insert(user);
+                set.extend(dm.into_iter().flat_map(|peer| [peer, p.self_id()]));
+            }
+        }
+        let with = people
+            .into_iter()
+            .map(|(key, ids)| {
+                let names = ids.iter().filter_map(|id| users.get(id));
+                let all = ids.iter().copied().chain(names.map(|u| u.name.as_str()));
+                (key, all.map(String::from).collect())
+            })
+            .collect();
         Ok(Index {
             convs,
             users,
+            with,
             gone: HashSet::new(),
         })
     }
+}
+
+/// What demo search knows of messages besides their record, as (conversation, ts).
+#[derive(Default)]
+pub(crate) struct Marks {
+    pub(crate) pins: HashSet<(String, String)>,
+    pub(crate) saved: HashSet<(String, String)>,
 }
 
 /// Page `page` of every message in `index` matching `api_query` in order `sort` (relevance is
@@ -77,13 +118,13 @@ impl Index {
 /// markers. Days are read in `tz`.
 pub(crate) fn search(
     index: &Index,
-    pins: &HashSet<(String, String)>,
+    marks: &Marks,
     api_query: &str,
     page: u32,
     tz: Tz,
     sort: SearchSort,
 ) -> SearchPage {
-    let mut found = matching(index, pins, api_query, tz);
+    let mut found = matching(index, marks, api_query, tz);
     match sort {
         SearchSort::Newest => {}
         SearchSort::Oldest => found.reverse(),
@@ -113,7 +154,7 @@ pub(crate) fn search(
 /// read in `tz`.
 pub(crate) fn files(
     index: &Index,
-    pins: &HashSet<(String, String)>,
+    marks: &Marks,
     query: &str,
     page: u32,
     tz: Tz,
@@ -128,7 +169,7 @@ pub(crate) fn files(
             let name = p.file.name.as_deref().unwrap_or("");
             let msg = LocalMsg {
                 has_file: true,
-                ..local(index, pins, p.conv, p.message, name)
+                ..local(index, marks, p.conv, p.message, name)
             };
             matches_local(&q, &msg, tz)
         })
@@ -157,12 +198,13 @@ pub(crate) fn files(
 /// `m` of `c` as the matcher sees it, with `text` as its words.
 fn local<'a>(
     index: &'a Index,
-    pins: &HashSet<(String, String)>,
+    marks: &Marks,
     c: &'a ConversationRecord,
     m: &'a MessageRecord,
     text: &'a str,
 ) -> LocalMsg<'a> {
     let author = m.user.as_deref().and_then(|u| index.users.get(u));
+    let key = (c.id.clone(), m.ts.clone());
     LocalMsg {
         text,
         channel_name: &c.name,
@@ -177,17 +219,18 @@ fn local<'a>(
         has_reaction: !m.reactions.is_empty(),
         has_file: !m.files.is_empty(),
         has_link: m.text.contains("<http"),
-        pinned: pins.contains(&(c.id.clone(), m.ts.clone())),
+        pinned: marks.pins.contains(&key),
+        saved: marks.saved.contains(&key),
+        with: index
+            .with
+            .get(&(c.id.clone(), m.thread_ts.clone().unwrap_or_default()))
+            .or_else(|| index.with.get(&(c.id.clone(), String::new())))
+            .map_or(&[], Vec::as_slice),
     }
 }
 
 /// Every match of `api_query`, newest first.
-fn matching(
-    index: &Index,
-    pins: &HashSet<(String, String)>,
-    api_query: &str,
-    tz: Tz,
-) -> Vec<SearchMatch> {
+fn matching(index: &Index, marks: &Marks, api_query: &str, tz: Tz) -> Vec<SearchMatch> {
     let q = by_id(parse(api_query), &index.users);
     let words: Vec<&str> = q
         .terms
@@ -211,7 +254,7 @@ fn matching(
             .flatten();
         for m in all {
             let shown = visible_text(&m.text);
-            if !matches_local(&q, &local(index, pins, c, m, &shown), tz) {
+            if !matches_local(&q, &local(index, marks, c, m, &shown), tz) {
                 continue;
             }
             found.push(SearchMatch {
@@ -244,7 +287,7 @@ fn by_id(mut q: SearchQuery, users: &Users) -> SearchQuery {
     };
     for f in &mut q.filters {
         match f {
-            Filter::From { name, .. } => {
+            Filter::From { name, .. } | Filter::With { name } => {
                 if let Some(id) = id(name) {
                     *name = id;
                 }
@@ -361,13 +404,20 @@ mod tests {
         (store, index, pins): &(Store, Index, HashSet<(String, String)>),
         q: &str,
     ) -> Vec<(SearchMatch, MessageRecord)> {
-        matching(index, pins, q, chrono_tz::UTC)
+        matching(index, &marks(pins), q, chrono_tz::UTC)
             .into_iter()
             .map(|m| {
                 let rec = store.message(&m.channel_id, &m.ts).unwrap().unwrap();
                 (m, rec)
             })
             .collect()
+    }
+
+    fn marks(pins: &HashSet<(String, String)>) -> Marks {
+        Marks {
+            pins: pins.clone(),
+            ..Marks::default()
+        }
     }
 
     fn day(ts: &str) -> String {
@@ -469,11 +519,31 @@ mod tests {
     }
 
     #[test]
+    fn demo_search_applies_with_and_saved() {
+        let d = demo();
+        // Grace, in her DM and in the threads she wrote in.
+        let r = all(&d, "with:<@UDEMO2>");
+        assert!(r.iter().any(|(m, _)| m.is_im), "her DM");
+        assert!(r.iter().any(|(_, rec)| rec.thread_ts.is_some()), "a thread");
+        assert!(r.iter().all(|(m, rec)| m.is_im || rec.thread_ts.is_some()));
+        assert_eq!(all(&d, "with:@grace").len(), r.len());
+
+        let (m, rec) = &all(&d, "deploy")[0];
+        let marks = Marks {
+            saved: [(m.channel_id.clone(), rec.ts.clone())].into(),
+            ..Marks::default()
+        };
+        let found = matching(&d.1, &marks, "is:saved", chrono_tz::UTC);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].ts, rec.ts);
+    }
+
+    #[test]
     fn pages_hold_twenty_and_count_all() {
         let (_, index, pins) = demo();
         let p1 = search(
             &index,
-            &pins,
+            &marks(&pins),
             "in:#general",
             1,
             chrono_tz::UTC,
@@ -484,7 +554,7 @@ mod tests {
         assert_eq!(p1.pages, p1.total.div_ceil(20));
         let p2 = search(
             &index,
-            &pins,
+            &marks(&pins),
             "in:#general",
             2,
             chrono_tz::UTC,

@@ -43,6 +43,9 @@ pub(crate) struct Views {
     pub drafts_tab: Option<ViewKind>,
 }
 
+/// A conversation's read cursor and latest message: what a group's messages were fetched for.
+pub(crate) type FetchedFor = (Option<String>, Option<String>);
+
 pub(crate) struct Group {
     pub channel: String,
     pub kind: ChannelKind,
@@ -51,6 +54,8 @@ pub(crate) struct Group {
     pub msgs: Messages,
     /// More unread messages than the ones shown.
     pub more: bool,
+    /// `None` until an answer.
+    pub fetched: Option<FetchedFor>,
 }
 
 #[derive(Default)]
@@ -148,6 +153,7 @@ pub(super) struct BuildKey {
     /// Unreads only: its groups still unread. Read state changes in many places (marks here
     /// and elsewhere, leave, mute), so it is read here rather than counted.
     pub(super) unread: Vec<String>,
+    pub(super) unread_empty: Option<super::UnreadEmpty>,
 }
 
 pub(super) type DmKey = (String, bool, u32, Option<String>, Option<Presence>);

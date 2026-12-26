@@ -51,13 +51,9 @@ pub(super) fn chip_key(kind: FilterKind) -> &'static str {
         FilterKind::In => "search-chip-in",
         FilterKind::Date => "search-chip-date",
         FilterKind::Has => "search-chip-has",
+        FilterKind::With => "search-chip-with",
         FilterKind::OnlyMine => "search-chip-mine",
     }
-}
-
-/// A filter narrows the shown tab.
-pub(super) fn filtered(v: &SearchView) -> bool {
-    v.chips.iter().any(|c| c.active)
 }
 
 /// The Channels tab's toggle is on.
@@ -174,6 +170,8 @@ impl State {
         match kind {
             FilterKind::From | FilterKind::In => self.open_search_pick(kind, tx),
             FilterKind::OnlyMine => self.command(Command::SearchOnlyMine(!chip.active)),
+            // No chip shows it.
+            FilterKind::With => {}
             FilterKind::Date | FilterKind::Has => {
                 let prefix = if kind == FilterKind::Date {
                     "date"
@@ -225,7 +223,7 @@ pub(super) fn row_of(v: &SearchView, t: &Theme) -> Option<El> {
     // One wrapping line: a narrow window takes the sort, still at the right, to its own.
     let mut line =
         filter_chips::chip_row("search-controls").children(v.chips.iter().map(|c| chip(c, t)));
-    if filtered(v) {
+    if v.filtered() {
         line = line.child(clear_button("search-clear", t));
     }
     if sorted {

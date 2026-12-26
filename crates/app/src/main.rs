@@ -8,7 +8,7 @@ use rusty_slack::{
     badge, lifecycle, login, microphone, notify, sound, startup, system_tz, tray, ui,
 };
 use slack_auth::KeychainStore;
-use slack_core::UpdateChecker;
+use slack_core::{Settings, UiFont, UpdateChecker};
 use std::cell::Cell;
 
 fn main() {
@@ -45,15 +45,20 @@ fn main() {
     let budget = Cell::new(startup::SettleBudget::new(ui::motion::Motion::SNAP_SETTLE));
     // Started at login on Windows or Linux: no window until the tray or the person asks.
     let background = startup::background_start(std::env::consts::OS, &args, mode);
+    // Read here so the first frame is in the chosen font; the demo keeps the app's.
+    let font = match slack_auth::data_dir() {
+        Ok(dir) if !demo => Settings::load(&dir).font,
+        _ => UiFont::default(),
+    };
     // Closing the window keeps the app running (`ui::on_close_request` quits when it must) and
     // frees the graphics memory until it is brought back.
     let app = App::new(AppSpec {
         on_key: Some(ui::on_key),
         poll: Some(ui::poll),
-        // Lato (OFL, `assets/fonts/OFL.txt`) is the UI font; glyphs it lacks (emoji, CJK) fall
-        // back to Rune's bundled Inter and the system fonts.
+        // Lato (OFL, `assets/fonts/OFL.txt`) is the UI font unless the system's was chosen;
+        // glyphs it lacks (emoji, CJK) fall back to Rune's bundled Inter and the system fonts.
         fonts: rusty_slack::FONTS,
-        families: ("Lato, Inter", "ui-monospace"),
+        families: ui::font_families(font),
         setup: Some(|s: &mut ui::State, waker| s.setup(waker)),
         min_size: Some(ui::theme::MIN_WINDOW),
         ..AppSpec::without_init(slack_core::APP_NAME, (1200.0, 800.0), ui::view)

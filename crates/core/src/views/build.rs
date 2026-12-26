@@ -2,17 +2,17 @@
 
 use super::state::{BuildKey, DmKey};
 use super::{
-    DmList, DmRow, DraftsTab, Group, LaterTab, ThreadItem, ThreadList, TopItem, UNREAD_GROUPS,
-    UnreadGroup, ViewBody, ViewData, ViewKind, ViewStatus,
+    DmList, DmRow, DraftsTab, LaterTab, ThreadItem, ThreadList, TopItem, UnreadGroup, UnreadList,
+    ViewBody, ViewData, ViewKind, ViewStatus,
 };
 use crate::display::HourClock;
 use crate::model::{Model, Names};
 use crate::mrkdwn::NameLookup;
 use crate::nav::{NavTarget, Place};
 use crate::notify::{plain, truncate};
-use crate::rows::{Messages, RowKey};
+use crate::rows::RowKey;
 use crate::view::{ChannelKind, RowContext, title, ts_num};
-use crate::view_sidebar::{channel_row, sidebar};
+use crate::view_sidebar::channel_row;
 use slack_api::Presence;
 use slack_store::{ConversationKind, MessageRecord};
 use std::sync::Arc;
@@ -125,7 +125,7 @@ impl Model {
     }
 
     /// Unread for the sidebar: unread and not muted, or mentioned. A closed DM never is.
-    fn draws_unread(&self, c: &slack_store::ConversationRecord) -> bool {
+    pub(crate) fn draws_unread(&self, c: &slack_store::ConversationRecord) -> bool {
         crate::view_sidebar::draws_unread(c.unread, self.is_muted(&c.id), c.mentions)
             && !self.closed_away(&c.id)
     }
@@ -175,41 +175,6 @@ impl Model {
         items
     }
 
-    /// The conversations for the Unreads view: mentions first, then sidebar order; at most
-    /// [`UNREAD_GROUPS`].
-    pub(crate) fn unread_groups(&self) -> Vec<Group> {
-        let names = Names::new(
-            &self.users,
-            &self.convs,
-            &self.groups,
-            &self.emoji,
-            self.self_id.as_deref(),
-            self.display,
-        );
-        let selected = self.selected.as_deref();
-        let closed = self.closed.ids();
-        let order: Vec<String> = sidebar(&self.convs, &self.layout, selected, &closed, &names)
-            .into_iter()
-            .flat_map(|s| s.rows)
-            .map(|r| r.id)
-            .collect();
-        let at = |id: &str| order.iter().position(|o| o == id).unwrap_or(usize::MAX);
-        let mut convs: Vec<_> = self.convs.iter().filter(|c| self.draws_unread(c)).collect();
-        convs.sort_by_key(|c| (c.mentions == 0, at(&c.id)));
-        convs
-            .into_iter()
-            .take(UNREAD_GROUPS)
-            .map(|c| Group {
-                channel: c.id.clone(),
-                kind: channel_row(c, &names).kind,
-                mentions: c.mentions,
-                state: ViewStatus::Loading,
-                msgs: Messages::default(),
-                more: false,
-            })
-            .collect()
-    }
-
     /// The shown pane view, built again only when its inputs changed.
     pub(crate) fn view_data(&mut self, tz: chrono_tz::Tz) -> Option<Arc<ViewData>> {
         self.cached_view(0, self.views.shown, tz)
@@ -236,6 +201,14 @@ impl Model {
             Vec::new()
         };
         let now = crate::saved::now_secs();
+        let unread = if kind == ViewKind::Unreads {
+            self.unread_group_ids()
+        } else {
+            Vec::new()
+        };
+        let unread_empty = (kind == ViewKind::Unreads)
+            .then(|| self.unread_empty(&unread))
+            .flatten();
         let key = BuildKey {
             generation: self.views.generation,
             kind,
@@ -267,11 +240,8 @@ impl Model {
             } else {
                 0
             },
-            unread: if kind == ViewKind::Unreads {
-                self.unread_group_ids()
-            } else {
-                Vec::new()
-            },
+            unread,
+            unread_empty,
         };
         if let Some((k, data)) = &self.views.built[slot]
             && *k == key
@@ -319,7 +289,17 @@ impl Model {
 
     fn build_view(&mut self, kind: ViewKind, now: i64, tz: chrono_tz::Tz) -> ViewData {
         let (state, body) = match kind {
-            ViewKind::Unreads => (ViewStatus::Ready, ViewBody::Unreads(self.unread_rows(tz))),
+            ViewKind::Unreads => {
+                let groups = self.unread_rows(tz);
+                let shown: Vec<String> = groups.iter().map(|g| g.channel.clone()).collect();
+                let list = UnreadList {
+                    empty: self.unread_empty(&shown),
+                    sort: self.side_choices.unread_sort,
+                    filter: self.side_choices.unread_filter,
+                    groups,
+                };
+                (ViewStatus::Ready, ViewBody::Unreads(list))
+            }
             ViewKind::Threads => (
                 self.views.threads.state.clone(),
                 ViewBody::Threads(self.thread_rows(tz)),

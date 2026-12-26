@@ -11,7 +11,15 @@ fn demo_answers_every_chip_filter() {
     let store = Store::open_in_memory().unwrap();
     fill(&store, &data).unwrap();
     let index = Index::build(&store, &MAIN).unwrap();
-    let pins = pinned(&data);
+    let first = index
+        .convs
+        .iter()
+        .find_map(|(c, all)| Some((c.id.clone(), all.first()?.ts.clone())))
+        .unwrap();
+    let marks = Marks {
+        pins: pinned(&data),
+        saved: [first].into(),
+    };
     // The demo's own day.
     let today = NaiveDate::from_ymd_opt(2026, 12, 14).unwrap();
     let has = [
@@ -20,6 +28,7 @@ fn demo_answers_every_chip_filter() {
         HasKind::Reaction,
         HasKind::Pin,
         HasKind::Thread,
+        HasKind::Saved,
     ]
     .map(|k| FilterEdit::SetHas(k, true));
     let dates = [
@@ -36,7 +45,7 @@ fn demo_answers_every_chip_filter() {
     for edit in has.into_iter().chain(dates) {
         let query = set_filter("", edit, today);
         assert!(
-            !matching(&index, &pins, &query, chrono_tz::UTC).is_empty(),
+            !matching(&index, &marks, &query, chrono_tz::UTC).is_empty(),
             "{query}"
         );
     }

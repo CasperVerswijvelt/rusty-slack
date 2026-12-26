@@ -234,7 +234,7 @@ async fn private_and_archived_rows_stay_in_the_browser() {
         !found.contains(&"G9") && !found.contains(&"A9"),
         "{found:?}"
     );
-    let menu = v.search_menu("hidden", 6, MenuOpen::Shortcut);
+    let menu = v.search_menu("hidden", 6, MenuOpen::Shortcut, Default::default());
     let labels: Vec<&str> = menu.rows().map(|r| &*r.label).collect();
     assert!(
         !labels.contains(&"hidden-private") && !labels.contains(&"hidden-archived"),

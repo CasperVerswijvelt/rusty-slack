@@ -120,9 +120,10 @@ fn long_unreads(n: usize) -> Runtime<State> {
     });
     rt.state.edit_view(|v| {
         let data = Arc::make_mut(v.view.as_mut().unwrap());
-        let ViewBody::Unreads(groups) = &mut data.body else {
+        let ViewBody::Unreads(list) = &mut data.body else {
             panic!("not the unreads");
         };
+        let groups = &mut list.groups;
         let base = groups[0].clone();
         *groups = (0..5)
             .map(|g| {
