@@ -108,7 +108,6 @@ The main actions have shortcuts, listed with a find field under Cmd+/ (also in t
 - Recording video clips ([#106](https://github.com/CasperVerswijvelt/rusty-slack/issues/106)): works in the demo, off on real accounts until checked on a real camera
 - Changing the order of bookmarks, changing a public channel to private and setting who may post: they work in the demo, off on real accounts until Slack's requests are known
 - Recording voice messages on Windows and Linux ([#128](https://github.com/CasperVerswijvelt/rusty-slack/issues/128))
-- Previews of text, snippet and PDF files, and creating a snippet
 - Filtering search results by file type, limiting message results to your channels or excluding automations, and picking more than one person or place in a filter
 - Auto-update ([#59](https://github.com/CasperVerswijvelt/rusty-slack/issues/59)). The app tells you when there is a new stable release.
 

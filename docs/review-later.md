@@ -538,11 +538,17 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - Closing a file list on a picture whose row is out of sight focuses the row that opened the view · alt: scroll to the shown row · cost: the list moves by itself.
 - The side buttons read "Previous" and "Next", on a dark disc so they hold their contrast over any picture · alt: no disc · cost: low contrast on light pictures.
 
+- File lists step through pictures only, not videos · alt: videos too · cost: the lists hold no clips.
+- One press loads at most 5 pages looking for a picture, then stays put · alt: load until one is found · cost: many requests in a long channel.
+- A video you step to does not start by itself · alt: play it.
+
 ## Download all defaults
 
 - The button's row keeps its height under the files while hidden, so nothing moves when it shows · alt: overlay the last file · cost: covers its buttons.
 - The menu item and the button stay, disabled, once every file is saved · alt: hide them · cost: the menu changes by state.
 - A file saved and then removed from disk still counts as saved until a single Open notices, so with all saved the item stays disabled · alt: look at the disk when the menu opens · cost: disk reads in the view.
+
+- Files kept outside Slack (Drive and the like) are left out, and the toast counts only newly saved files · alt: count all · cost: small.
 
 ## Files after a quit defaults
 
@@ -568,6 +574,9 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - A move by drag is not announced; a move by keys is · alt: announce both · cost: small.
 - With a file focused, Alt+Left and Right on Windows and Linux move it instead of going back in history · alt: other keys · cost: a second chord to learn.
 
+- A new name is the title Slack shows, the file's own name stays, and an extension left out is added back · alt: rename the file too · cost: a second upload.
+- A description changed later in another client is not picked up · alt: fetch it again · cost: more requests.
+
 ## Deleting your own file defaults
 
 - A file whose uploader is unknown offers no delete, such as in a message cached before this until it loads again · alt: guess from the message's author · cost: a Delete that Slack refuses.
@@ -577,3 +586,4 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - With no download folder a search row beside the deleted one takes no press, so the focus is not moved to it · alt: make every search row focusable · cost: a focus stop that does nothing.
 - With no row beside a deleted file, or none mounted, the focus goes to the Files view's filter field, the search's Files tab or the channel's "Files and links" tab · alt: the search field itself · cost: focusing it opens its suggestions.
 - On a failed picture tile Retry sits half way down, so the pencil and ALT keep their places · alt: move the pencil · cost: it jumps when an upload fails.
+- A message left with nothing to show keeps a row, "This file was deleted.", until Slack removes it · alt: drop the row at once · cost: a row that may come back.

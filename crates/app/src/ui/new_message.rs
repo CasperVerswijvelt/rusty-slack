@@ -160,9 +160,20 @@ impl State {
         tx.focus(TO_KEY, true);
     }
 
-    /// The files an earlier run left in the pane go up now.
+    /// The files an earlier run left in the pane go up now. A hidden workspace's pane is
+    /// not on screen: it says so once switched to.
     fn new_message_shown(&mut self) {
+        if self.taking_hidden {
+            return;
+        }
         self.command(Command::Files(FilesCommand::NewMessageShown));
+    }
+
+    /// The workspace came on screen: so did the pane it has open.
+    pub(super) fn new_message_back(&mut self) {
+        if self.new_msg.is_some() {
+            self.new_message_shown();
+        }
     }
 
     /// The conversation whose sidebar row looks selected: none while a view or the New message
