@@ -93,7 +93,8 @@ pub struct Fake {
     pub history_asked: Arc<Mutex<Vec<String>>>,
     /// Write calls as "method args", recorded before `write_gate`.
     pub writes: Arc<Mutex<Vec<String>>>,
-    /// Write methods that fail with a Slack error.
+    /// Write methods that fail with a Slack error. Also: "delete lost" (no clear answer), "delete
+    /// offline" (never sent), and for a look for one message "look" (fails) and "look gone".
     pub write_errors: Arc<Mutex<HashSet<&'static str>>>,
     /// When set, every write waits for a permit after it is recorded.
     pub write_gate: Option<Arc<Semaphore>>,
@@ -168,6 +169,10 @@ pub fn range_of(
 }
 
 impl Fake {
+    fn set(&self, error: &'static str) -> bool {
+        self.write_errors.lock().unwrap().contains(error)
+    }
+
     /// Whether the call fails is decided when it is recorded.
     pub async fn write(&self, method: &'static str, args: String) -> slack_api::Result<()> {
         let fail = self.write_errors.lock().unwrap().contains(method);
@@ -193,6 +198,12 @@ impl Fake {
 /// The ts the fake gives the `n`th posted message (from 0).
 pub fn posted_ts(n: usize) -> String {
     format!("{}.000100", 1_800_000_000 + n)
+}
+
+pub fn internal_error() -> slack_api::Error {
+    slack_api::Error::Slack {
+        code: "internal_error".into(),
+    }
 }
 
 /// A real transport error: a connection to a closed local port.
@@ -349,6 +360,20 @@ impl SlackSource for Fake {
             }
             return Ok(range_of(all, oldest, latest, inclusive, limit));
         }
+        if inclusive && limit == 1 {
+            if self.set("look") {
+                return Err(internal_error());
+            }
+            let there = (!self.set("look gone")).then(|| Message {
+                ts: latest.unwrap().into(),
+                ..Default::default()
+            });
+            return Ok(HistoryPage {
+                messages: there.into_iter().collect(),
+                has_more: true,
+                next_cursor: None,
+            });
+        }
         assert!(oldest.is_none() && !inclusive, "older pages only");
         let latest = latest.unwrap();
         self.older_calls
@@ -464,7 +489,14 @@ impl SlackSource for Fake {
         self.write("update", format!("{channel} {ts} {text}")).await
     }
     async fn delete_message(&self, channel: &str, ts: &str) -> slack_api::Result<()> {
-        self.write("delete", format!("{channel} {ts}")).await
+        self.write("delete", format!("{channel} {ts}")).await?;
+        if self.set("delete offline") {
+            return Err(http_error().await);
+        }
+        match self.set("delete lost") {
+            true => Err(internal_error()),
+            false => Ok(()),
+        }
     }
     async fn mark(&self, channel: &str, ts: &str) -> slack_api::Result<()> {
         self.write("mark", format!("{channel} {ts}")).await

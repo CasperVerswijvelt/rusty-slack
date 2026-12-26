@@ -6,12 +6,48 @@ use crate::compose::{Outgoing, edit_doc_of, edit_text};
 use crate::drafts::{self, composer_key};
 use crate::model::{Local, Model, RichSend};
 use crate::sync::{Ctx, now_ts};
+use crate::unsent;
 use slack_store::{OutboxRecord, Store};
 
-/// Stores local message `id`, sent from the composer whose draft has generation `draft`; the
-/// outbox holds the text then, so that draft goes. When a write fails the draft stays, until
-/// the post succeeds.
-pub(crate) fn keep<S>(ctx: &Ctx<S>, id: u64, draft: Option<u64>) {
+/// What held a message's text before the outbox does.
+#[derive(Clone, Copy)]
+pub(crate) enum Held {
+    /// The draft of this generation, or nothing.
+    Draft(Option<u64>),
+    /// The kept New message ([`crate::unsent`]).
+    NewMessage,
+    /// The composer's kept GIFs, beside the draft of this generation.
+    Gifs(u64),
+}
+
+impl From<Option<u64>> for Held {
+    fn from(draft: Option<u64>) -> Held {
+        Held::Draft(draft)
+    }
+}
+
+impl Held {
+    pub(crate) fn draft(self) -> Option<u64> {
+        match self {
+            Held::Draft(draft) => draft,
+            Held::NewMessage => None,
+            Held::Gifs(draft) => Some(draft),
+        }
+    }
+
+    /// What of `unsent` goes with it, for composer `key`.
+    fn kept(self, key: &str) -> Option<String> {
+        match self {
+            Held::Draft(_) => None,
+            Held::NewMessage => Some(unsent::NEW_MESSAGE.into()),
+            Held::Gifs(_) => Some(unsent::gifs_name(key)),
+        }
+    }
+}
+
+/// Stores local message `id`; the outbox holds the text then, so what `held` it goes. When a
+/// write fails that stays, until the post succeeds.
+pub(crate) fn keep<S>(ctx: &Ctx<S>, id: u64, held: Held) {
     let rec = ctx
         .model
         .lock()
@@ -19,10 +55,11 @@ pub(crate) fn keep<S>(ctx: &Ctx<S>, id: u64, draft: Option<u64>) {
         .local_mut(id)
         .and_then(|l| record(l));
     let Some(rec) = rec else { return };
-    let Ok(row) = ctx.store.lock().unwrap().put_outbox(&rec) else {
+    let key = composer_key(&rec.channel, rec.thread_ts.as_deref());
+    let Ok(row) = put(ctx, &rec, held.kept(&key).as_deref()) else {
         return;
     };
-    let key = composer_key(&rec.channel, rec.thread_ts.as_deref());
+    let draft = held.draft();
     let gone = draft.is_some_and(|draft| drafts::sent(ctx, &key, draft).is_ok());
     if let Some(l) = ctx.model.lock().unwrap().local_mut(id) {
         l.stored = Some(row);
@@ -30,6 +67,11 @@ pub(crate) fn keep<S>(ctx: &Ctx<S>, id: u64, draft: Option<u64>) {
             l.draft = None;
         }
     }
+}
+
+fn put<S>(ctx: &Ctx<S>, rec: &OutboxRecord, kept: Option<&str>) -> slack_store::Result<i64> {
+    let store = ctx.store.lock().unwrap();
+    unsent::moving(&store, kept, || store.put_outbox(rec))
 }
 
 /// `None` when its document cannot be written.
@@ -50,8 +92,9 @@ fn record(l: &Local) -> Option<OutboxRecord> {
     })
 }
 
-/// [`keep`] for the text of the Send that composer `key` just began with its files.
-pub(crate) fn keep_files<S>(ctx: &Ctx<S>, key: &str) {
+/// [`keep`] for the text of the Send that composer `key` just began with its files; `kept`:
+/// the text is the kept New message's.
+pub(crate) fn keep_files<S>(ctx: &Ctx<S>, key: &str, kept: bool) {
     let found = {
         let m = ctx.model.lock().unwrap();
         let job = m.uploads.composers.get(key).and_then(|c| c.send.as_ref());
@@ -72,7 +115,7 @@ pub(crate) fn keep_files<S>(ctx: &Ctx<S>, key: &str) {
     let Some((rec, draft)) = found.filter(|(rec, _)| !rec.text.trim().is_empty()) else {
         return;
     };
-    let Ok(row) = ctx.store.lock().unwrap().put_outbox(&rec) else {
+    let Ok(row) = put(ctx, &rec, kept.then_some(unsent::NEW_MESSAGE)) else {
         return;
     };
     let gone = draft.is_some_and(|draft| drafts::sent(ctx, key, draft).is_ok());
@@ -90,12 +133,46 @@ pub(crate) fn keep_files<S>(ctx: &Ctx<S>, key: &str) {
     }
 }
 
+/// Stores the text of `sent`, whose message is about to be deleted: after a quit it joins the
+/// draft at the next start.
+pub(crate) fn keep_text<S>(
+    ctx: &Ctx<S>,
+    sent: &crate::take_back::Sent,
+) -> slack_store::Result<i64> {
+    let rec = OutboxRecord {
+        channel: sent.channel.clone(),
+        thread_ts: sent.thread.clone(),
+        user: None,
+        ts: now_ts(),
+        text: sent.out.typed(),
+        broadcast: false,
+        files: true,
+        rich: None,
+    };
+    put(ctx, &rec, None)
+}
+
 /// Composer `key` gets back `out`, a Send with files that did not go; `stored` is its row.
 pub(crate) fn give_back<S>(ctx: &Ctx<S>, key: &str, out: Outgoing, stored: Option<i64>) {
     let gone = in_draft(ctx, key, &out, stored);
     let mut m = ctx.model.lock().unwrap();
     m.uploads.restore(key, out);
     m.outbox_gone.extend(gone);
+}
+
+/// The text of composer `key`'s running send joins the draft, and its row goes: for a send
+/// that ends without that text.
+pub(crate) fn keep_sent_text<S>(ctx: &Ctx<S>, key: &str) {
+    let found = {
+        let mut m = ctx.model.lock().unwrap();
+        let composer = m.uploads.composers.get_mut(key);
+        let job = composer.and_then(|c| c.send.as_mut());
+        job.and_then(|j| j.stored.take().map(|row| (j.out.clone(), row)))
+    };
+    if let Some((out, row)) = found {
+        let gone = in_draft(ctx, key, &out, Some(row));
+        ctx.model.lock().unwrap().outbox_gone.extend(gone);
+    }
 }
 
 /// [`Model::hand_back`] of local message `id`.
@@ -116,11 +193,18 @@ pub(crate) fn hand_back<S>(ctx: &Ctx<S>, id: u64) {
         l.stored = gone;
     }
     m.hand_back(id);
+    drop(m);
+    unsent::keep_gifs(ctx, &key);
 }
 
 /// The text a box gets back is in memory until the app saves the box, so it joins the stored
 /// draft first. The row that may go then: none when that write failed.
-fn in_draft<S>(ctx: &Ctx<S>, key: &str, out: &Outgoing, stored: Option<i64>) -> Option<i64> {
+pub(crate) fn in_draft<S>(
+    ctx: &Ctx<S>,
+    key: &str,
+    out: &Outgoing,
+    stored: Option<i64>,
+) -> Option<i64> {
     let text = out.typed();
     stored.filter(|_| text.trim().is_empty() || drafts::restored(ctx, key, &text).is_ok())
 }

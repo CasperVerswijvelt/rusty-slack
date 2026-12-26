@@ -6,6 +6,8 @@
 //! Files wait under `NEW_MESSAGE_KEY`; they go when the pane closes, as its text does, unless
 //! its Send waits or was refused.
 
+mod handover;
+
 use super::{
     Pane, State, avatar,
     clickable::{clickable, roomy},
@@ -21,8 +23,8 @@ use rune::{
 };
 use rune_kit::{FloatingPlacement, Placement};
 use slack_core::{
-    Command, Doc, MPIM_MAX, MediaKey, NEW_MESSAGE_KEY, PersonRow, ViewState, initial,
-    merge_restore_doc, new_message_can_send,
+    Command, Doc, MPIM_MAX, MediaKey, NEW_MESSAGE_KEY, PaneCommand, PersonRow, Status, ViewState,
+    initial, new_message_can_send,
 };
 
 /// Key of the To field's text input: focused on open.
@@ -65,9 +67,24 @@ pub(super) struct NewMessage {
     held: bool,
     /// The To field's width in window points, as laid out: the dropdown is as wide.
     field_w: f32,
+    /// An earlier run's pane: the people and text core was last told to keep.
+    kept: Option<(Vec<String>, Doc)>,
 }
 
 impl NewMessage {
+    fn empty() -> NewMessage {
+        NewMessage {
+            to: TextEdit::default(),
+            chips: Vec::new(),
+            selected: 0,
+            text: richtext_edit::empty_edit(),
+            sent: None,
+            held: false,
+            field_w: 0.0,
+            kept: None,
+        }
+    }
+
     /// One of the pane's fields is marked focused.
     pub(super) fn focused(&self) -> bool {
         self.to.focused || self.text.focused
@@ -141,15 +158,7 @@ impl State {
             }
             // A pane closed while its Send waited comes back as it was.
             let stashed = self.new_msg_stash.take();
-            self.new_msg = Some(stashed.unwrap_or_else(|| NewMessage {
-                to: TextEdit::default(),
-                chips: Vec::new(),
-                selected: 0,
-                text: richtext_edit::empty_edit(),
-                sent: None,
-                held: false,
-                field_w: 0.0,
-            }));
+            self.new_msg = Some(stashed.unwrap_or_else(NewMessage::empty));
             self.report_seen();
         }
         tx.focus(TO_KEY, true);
@@ -201,49 +210,56 @@ impl State {
         true
     }
 
-    /// Core ended the pane's Send. Sent: the pane goes; returns the conversation and what was
-    /// typed since, for its composer ([`State::append_typed`]). Not sent: the pane stays, what
-    /// was sent back before what was typed since.
-    pub(super) fn new_message_taken(&mut self, view: &ViewState) -> Option<(String, Doc)> {
-        let o = view.new_message.as_ref()?;
-        if o.seq <= self.new_msg_seq {
-            return None;
-        }
-        self.new_msg_seq = o.seq;
-        let Some(id) = &o.opened else {
-            let ws = &mut **self;
-            for n in ws.new_msg.iter_mut().chain(&mut ws.new_msg_stash) {
-                if let Some(sent) = n.sent.take() {
-                    n.held |= o.refused;
-                    let typed = richtext_edit::doc_from_edit(&n.text);
-                    let all = merge_restore_doc(&sent, &typed);
-                    let focused = n.text.focused;
-                    n.text = richtext_edit::edit_from_doc(&all, &view.pill_names);
-                    n.text.focused = focused;
-                }
-            }
-            return None;
+    /// An earlier run's Send never reached its conversation: the pane opens with its people
+    /// and text, once. Nothing is sent.
+    pub(super) fn restore_new_message(&mut self, view: &ViewState) {
+        let Some(kept) = &view.new_message_kept else {
+            return;
         };
-        let open = self.new_msg.take_if(|n| n.sent.is_some());
-        let was_open = open.is_some();
-        let n = open.or_else(|| self.new_msg_stash.take())?;
-        // A conversation that was open already gets the focus back here.
-        if was_open && view.selected == self.view.selected {
-            self.composer_with(id, view).focused = true;
+        let signed_out = matches!(view.status, Status::SignedOut { .. } | Status::NoSession);
+        if signed_out || self.new_msg_restored {
+            return;
         }
-        let typed = richtext_edit::doc_from_edit(&n.text);
-        (!typed.is_empty()).then(|| (id.clone(), typed))
+        self.new_msg_restored = true;
+        if self.new_msg.is_some() || self.new_msg_stash.is_some() {
+            return;
+        }
+        let ids = kept.people.iter().map(|p| p.id.clone()).collect();
+        let chips = kept.people.iter().map(|p| Chip {
+            id: p.id.clone(),
+            name: p.name.clone(),
+            avatar: p.avatar.clone(),
+        });
+        let mut text = richtext_edit::edit_from_doc(&kept.doc, &view.pill_names);
+        text.focused = true;
+        self.new_msg = Some(NewMessage {
+            kept: Some((ids, richtext_edit::doc_from_edit(&text))),
+            chips: chips.collect(),
+            text,
+            ..NewMessage::empty()
+        });
+        for c in self.composers.values_mut() {
+            c.focused = false;
+        }
     }
 
-    /// What was typed in the pane while its Send waited goes after what composer `id` holds,
-    /// what core handed back to it included.
-    pub(super) fn append_typed(&mut self, id: &str, typed: &Doc, view: &ViewState) {
-        let e = self.composer_with(id, view);
-        let all = merge_restore_doc(&richtext_edit::doc_from_edit(e), typed);
-        let focused = e.focused;
-        *e = richtext_edit::edit_from_doc(&all, &view.pill_names);
-        e.focused = focused;
-        self.draft_edited(id);
+    /// Tells core what a restored pane holds now, so the next start brings that back and not
+    /// the older text. Nothing while its Send waits.
+    pub(super) fn keep_restored_new_message(&mut self) {
+        let ws = &mut **self;
+        let Some(n) = ws.new_msg.as_mut().or(ws.new_msg_stash.as_mut()) else {
+            return;
+        };
+        let Some(kept) = n.kept.as_mut().filter(|_| n.sent.is_none()) else {
+            return;
+        };
+        let users: Vec<String> = n.chips.iter().map(|c| c.id.clone()).collect();
+        let doc = richtext_edit::doc_from_edit(&n.text);
+        if kept.0 == users && kept.1 == doc {
+            return;
+        }
+        *kept = (users.clone(), doc.clone());
+        self.command(Command::KeepNewMessage { users, doc });
     }
 
     /// The people the dropdown lists: core's matches for the typed query, minus the chips.
@@ -343,7 +359,10 @@ impl State {
     /// Send, or Enter on the chips alone: core opens the DM (a group DM for several people)
     /// and sends the text and files there. The field empties at once, as any composer's; the
     /// pane stays until core has the conversation.
-    pub(super) fn new_message_send(&mut self, _tx: &mut Tx) {
+    pub(super) fn new_message_send(&mut self, tx: &mut Tx) {
+        let Ok(replaced) = self.new_message_command(tx) else {
+            return;
+        };
         let files = self.files_gate(NEW_MESSAGE_KEY);
         let emoticons = self.settings.emoticons;
         let Some(n) = &mut self.new_msg else {
@@ -353,16 +372,58 @@ impl State {
             return;
         }
         let users: Vec<String> = n.chips.iter().map(|c| c.id.clone()).collect();
-        let doc = super::emoticons::sent(emoticons, richtext_edit::doc_from_edit(&n.text));
+        let doc = replaced.unwrap_or_else(|| richtext_edit::doc_from_edit(&n.text));
+        let doc = super::emoticons::sent(emoticons, doc);
         // As the Send button: without files it takes text.
         if files.is_none() && doc.is_empty() {
             return;
         }
         n.sent = Some(doc.clone());
+        // Core drops its copy: a pane that gets the Send back is told anew.
+        if let Some(kept) = &mut n.kept {
+            *kept = Default::default();
+        }
         let focused = n.text.focused;
         n.text = richtext_edit::empty_edit();
         n.text.focused = focused;
         self.command(Command::OpenDmAndSendDoc { users, doc });
+    }
+
+    /// A command is never posted to the people as typed: it opens or runs, or says why not
+    /// (`Err`). `Ok` goes on with the Send, with the text it gives in place of the box's.
+    fn new_message_command(&mut self, tx: &mut Tx) -> Result<Option<Doc>, ()> {
+        let Some(n) = &self.new_msg else {
+            return Ok(None);
+        };
+        let doc = richtext_edit::doc_from_edit(&n.text);
+        let run = match slack_core::pane_command(&doc) {
+            None => return Ok(None),
+            Some(PaneCommand::Send(doc)) => return Ok(Some(doc)),
+            Some(PaneCommand::Refuse(why)) => {
+                self.command(Command::ShowToast { text: why });
+                return Err(());
+            }
+            Some(PaneCommand::Open(open)) => Ok(open),
+            Some(PaneCommand::Run) => Err(()),
+        };
+        // `/msg` leaves the pane, which would take its files along.
+        let waits =
+            (self.view.pending_files.get(NEW_MESSAGE_KEY)).is_some_and(|p| !p.files.is_empty());
+        if run.is_err() && waits && slack_core::runs_beside_files(&doc) {
+            let text = "Send or remove the files first.".into();
+            self.command(Command::ShowToast { text });
+            return Err(());
+        }
+        if let Some(n) = &mut self.new_msg {
+            let focused = n.text.focused;
+            n.text = richtext_edit::empty_edit();
+            n.text.focused = focused;
+        }
+        match run {
+            Ok(open) => self.open_from_slash(open, Pane::Channel, tx),
+            Err(()) => self.command(Command::RunPaneSlash(doc)),
+        }
+        Err(())
     }
 
     /// The text in the New message composer, `None` while the pane is closed.

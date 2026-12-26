@@ -391,6 +391,14 @@ fn card_face(body: El, t: &Theme) -> El {
         )
 }
 
+impl State {
+    /// Shows the folder downloads are saved in, in the system's file manager; a toast when it
+    /// cannot.
+    pub(super) fn open_downloads_folder(&mut self) {
+        self.command(Command::Files(FilesCommand::OpenDownloadsFolder));
+    }
+}
+
 /// Download and Open side by side, under a clip that cannot play: the card's buttons, with Open
 /// disabled until there is a file to open, and Show in the file manager once there is.
 pub(super) fn fallback_buttons(

@@ -11,7 +11,9 @@ use std::sync::Arc;
 pub(crate) use crate::view_rows::{
     build_row, clock_label, divider_index, ts_key, ts_num, unread_of,
 };
-pub use crate::view_rows::{message_neighbours, message_rows, newest_message};
+pub use crate::view_rows::{
+    day_neighbour, message_neighbours, message_rows, newest_message, oldest_message, page_neighbour,
+};
 
 mod files;
 pub use files::{FileRow, ImagePreview, size_label};

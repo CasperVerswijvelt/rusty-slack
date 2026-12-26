@@ -176,6 +176,8 @@ pub struct WsUi {
     pub(super) new_msg_stash: Option<new_message::NewMessage>,
     /// The `seq` of the last Send of that pane core ended (`ViewState::new_message`).
     pub(super) new_msg_seq: u64,
+    /// The pane an earlier run's Send left was opened (`ViewState::new_message_kept`).
+    pub(super) new_msg_restored: bool,
     /// The title bar search field and the paging of its results.
     pub(super) search: search::SearchUi,
     /// The jump to a message: its flash and the newer page asked.
@@ -207,6 +209,14 @@ pub struct WsUi {
     pub(super) status_seq: u64,
     /// The last `ViewState::gif_open` seen: a new one opens the GIF picker once.
     pub(super) gif_seq: u64,
+    /// The last `ViewState::slash_open` seen: a new one opens its target once.
+    pub(super) slash_seq: u64,
+    /// The confirm a command asked: its `seq` and the conversation selected then. It ends
+    /// with a yes or no to core (`slash_open.rs`).
+    pub(super) slash_confirm: Option<(u64, Option<String>)>,
+    /// The details form `/rename` or `/description` (true) asked for, of this conversation,
+    /// once the details are loaded.
+    pub(super) slash_edit: Option<(String, bool)>,
     /// The custom date and time modal (schedule, Remind me), while open.
     pub(super) schedule_modal: Option<schedule_modal::ScheduleModal>,
     /// The `seq` of the last composer clear applied (`ViewState::composer_cleared`).
@@ -338,6 +348,7 @@ impl WsUi {
             new_msg: None,
             new_msg_stash: None,
             new_msg_seq: 0,
+            new_msg_restored: false,
             search: search::SearchUi::new(),
             flash: jump::Flash::default(),
             day_jump: day_jump::DayJump::default(),
@@ -354,6 +365,9 @@ impl WsUi {
             status_calendar: Default::default(),
             status_seq: 0,
             gif_seq: 0,
+            slash_seq: 0,
+            slash_confirm: None,
+            slash_edit: None,
             schedule_modal: None,
             cleared: None,
             profile_anchor: None,

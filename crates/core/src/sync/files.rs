@@ -294,6 +294,7 @@ pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: FilesComm
         FilesCommand::OpenDownload { file_id, reveal } => {
             crate::media::open_download(ctx, file_id, reveal)
         }
+        FilesCommand::OpenDownloadsFolder => crate::media::open_downloads_folder(ctx),
         FilesCommand::DownloadViewFile { id } => download(ctx, id),
         FilesCommand::Filter(f) => filter(ctx, f, false),
         FilesCommand::FilterNow(f) => filter(ctx, f, true),

@@ -96,6 +96,7 @@ mod spelling;
 pub mod status;
 mod status_dialog;
 mod sync;
+mod take_back;
 mod text_files;
 mod theme;
 mod toolbar_place;
@@ -103,6 +104,7 @@ mod tray;
 mod typing;
 mod tz;
 mod unread_bar;
+mod unsent;
 mod update;
 mod uploads;
 mod user_refresh;
@@ -285,7 +287,8 @@ pub use slack_api::SearchSort;
 pub use slack_api::{BookmarkChange, FieldKind, Gif, Presence, ProfileChange};
 pub use slack_pdf::{PdfError, Rgba, child_entry as pdf_child_entry, set_child_program};
 pub use slash::{
-    DndArg, EphemeralRow, SlashInput, dnd_minutes, is_slash_command, parse as parse_slash,
+    DndArg, EphemeralRow, FEEDBACK_URL, PaneCommand, SlashInput, SlashOpen, SlashOpened,
+    dnd_minutes, is_slash_command, pane_command, parse as parse_slash, runs_beside_files,
 };
 pub use snippet::{
     SNIPPET_MAX_BYTES, SNIPPET_TYPES, SnippetDraft, SnippetPhase, SnippetProblem, SnippetSend,
@@ -302,8 +305,8 @@ pub use sync::SCHEDULING_AVAILABLE;
 pub use sync::team_media_dir;
 pub use sync::{
     Availability, BookmarkCommand, ChannelAdminCommand, Command, Core, EmojiAddCommand,
-    FilesCommand, ForwardTarget, PdfCommand, RailBadge, ScheduledCommand, SnippetCommand, Status,
-    TextFilesCommand, Toast, ViewState, VipCommand,
+    FilesCommand, ForwardTarget, PdfCommand, RailBadge, ScheduledCommand, ShareCommand,
+    SnippetCommand, Status, TextFilesCommand, Toast, ViewState, VipCommand,
 };
 pub use text_files::{TextDoc, TextLine, TextLoad, TextPreview, TextView};
 pub use theme::{
@@ -319,6 +322,7 @@ pub use tray::{
 pub use typing::TypingEntry;
 pub use tz::{system_tz, tz_from};
 pub use unread_bar::{BarSight, UnreadBar};
+pub use unsent::KeptNewMessage;
 #[cfg(feature = "test-support")]
 pub use update::{Clock, Fetch, Timing};
 pub use update::{UpdateChecker, UpdateNotice, newer};
@@ -329,8 +333,8 @@ pub use uploads::{
 };
 pub use view::{
     ChannelKind, ChannelRow, FileRow, ImagePreview, MessageRow, ReactionRow, RowContext, SendState,
-    SidebarSection, ThreadView, badge_text, initial, message_neighbours, message_rows,
-    newest_message, reply_label, size_label,
+    SidebarSection, ThreadView, badge_text, day_neighbour, initial, message_neighbours,
+    message_rows, newest_message, oldest_message, page_neighbour, reply_label, size_label,
 };
 pub use view_sidebar::{SectionKind, Show, SidebarLayout, Sort, out_of_sight, sidebar};
 pub use viewer::{FullImage, ImageViewer, ViewerKind, pinch_factor, wheel_factor};

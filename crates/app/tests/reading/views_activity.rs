@@ -169,6 +169,15 @@ fn activity_c_clears() {
 }
 
 #[test]
+fn activity_x_clears_as_c_does() {
+    let mut rt = open_activity();
+    let key = focus_item(&mut rt, false);
+    rt.state.record_commands();
+    press(&mut rt, Key::Text("x".into()), Mods::NONE);
+    assert_eq!(rt.state.sent_commands(), [Command::ActivityClear { key }]);
+}
+
+#[test]
 fn activity_enter_opens_item() {
     let mut rt = open_activity();
     let key = focus_item(&mut rt, true);

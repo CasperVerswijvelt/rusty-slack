@@ -591,6 +591,7 @@ fn commands_come_from_builtins_and_the_loaded_list() {
     impl CommandSource for Loaded {
         fn loaded(&self) -> Vec<AcCommand> {
             vec![AcCommand {
+                aliases: vec!["vote".into()],
                 name: "poll".into(),
                 description: "Create a poll".into(),
                 usage: "[question]".into(),
@@ -606,7 +607,10 @@ fn commands_come_from_builtins_and_the_loaded_list() {
     let ac = opened("/po", &d);
     assert_eq!(keys(&ac), ["command:poll"]);
     assert_eq!(ac.rows()[0].context.as_deref(), Some("Pollster"));
-    assert!(keys(&opened("/", &d)).contains(&"command:shrug".to_string()));
+    assert_eq!(keys(&opened("/vot", &d)), ["command:poll"], "by an alias");
+    // All of them, past the other lists' row limit.
+    assert_eq!(keys(&opened("/", &d)).len(), d.commands.len());
+    assert!(d.commands.len() > MAX_ROWS);
 }
 
 fn edge_user(id: &str, name: &str) -> User {

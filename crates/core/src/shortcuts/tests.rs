@@ -55,7 +55,11 @@ fn keys() -> Vec<Key> {
         Key::Backspace,
         Key::PageUp,
         Key::PageDown,
+        Key::F(1),
         Key::F(6),
+        Key::F(11),
+        Key::Home,
+        Key::End,
     ]);
     keys
 }
@@ -110,6 +114,13 @@ fn old_window(p: Platform, m: M, key: Key) -> Option<WindowAction> {
             NextTab
         });
     }
+    let bare = !(m.cmd || m.ctrl || m.alt || m.shift);
+    if key == Key::F(1) && m.none() {
+        return Some(Shortcuts);
+    }
+    if key == Key::F(11) && !mac && bare && !m.logo {
+        return Some(FullScreen);
+    }
     if key == Key::Esc && m.shift && !m.cmd && !m.alt && !m.ctrl {
         return Some(MarkAllRead);
     }
@@ -129,10 +140,17 @@ fn old_window(p: Platform, m: M, key: Key) -> Option<WindowAction> {
     let Key::Char(c) = key else {
         return None;
     };
+    if mac && c == 'f' && m.cmd && m.ctrl && !m.alt && !m.shift {
+        return Some(FullScreen);
+    }
     if !m.primary(p) {
         return None;
     }
     Some(match (c, m.shift) {
+        ('j', true) => Downloads,
+        ('t', false) if !mac => SearchMenu,
+        ('w', false) if !mac => CloseWindow,
+        ('q', false) if !mac => Quit,
         ('[', false) => Back,
         (']', false) => Forward,
         ('j', false) => NewMessages,
@@ -167,6 +185,13 @@ fn old_window(p: Platform, m: M, key: Key) -> Option<WindowAction> {
 
 fn old_message(m: M, key: Key) -> Option<MessageAction> {
     use MessageAction::*;
+    let shift_only = m.shift && !m.cmd && !m.ctrl && !m.alt && !m.logo;
+    if shift_only && key == Key::PageUp {
+        return Some(PreviousDay);
+    }
+    if shift_only && key == Key::PageDown {
+        return Some(NextDay);
+    }
     if !m.none() {
         return None;
     }
@@ -174,6 +199,11 @@ fn old_message(m: M, key: Key) -> Option<MessageAction> {
         Key::Up => Previous,
         Key::Down => Next,
         Key::Esc => Leave,
+        Key::Home => First,
+        Key::End => Last,
+        Key::PageUp => PageUp,
+        Key::PageDown => PageDown,
+        Key::Left => LeaveThread,
         Key::Delete | Key::Backspace => MessageAction::Delete,
         Key::Char('e') => Edit,
         Key::Char('r') => React,
@@ -188,7 +218,7 @@ fn old_message(m: M, key: Key) -> Option<MessageAction> {
 }
 
 fn old_box(p: Platform, m: M, key: Key) -> Option<BoxAction> {
-    use BoxAction::{EditLast, FocusNewest, MarkRead, Send, Snippet};
+    use BoxAction::{EditLast, FocusNewest, MarkRead, Send, Snippet, TakeBack};
     use FormatKey::*;
     if key == Key::Esc {
         return m.none().then_some(MarkRead);
@@ -206,6 +236,9 @@ fn old_box(p: Platform, m: M, key: Key) -> Option<BoxAction> {
     let Key::Char(c) = key else {
         return None;
     };
+    if c == 'z' && m.primary(p) && !m.shift {
+        return Some(TakeBack);
+    }
     if !m.cmd || !m.shift {
         return None;
     }
@@ -279,6 +312,8 @@ fn no_chord_twice_in_a_scope() {
             .iter()
             .flat_map(|b| b.chords(p).iter().map(|c| (b.scope, b.action, *c)))
             .filter(|(_, _, c)| c.key != Key::Click)
+            // One key with Undo: the box takes a message back only with nothing to undo.
+            .filter(|(_, a, _)| *a != Action::Box(BoxAction::TakeBack))
             .collect();
         for (i, (scope, action, chord)) in all.iter().enumerate() {
             for (other_scope, other, c) in &all[i + 1..] {
@@ -297,7 +332,8 @@ fn every_binding_has_a_label_and_a_chord_on_both_platforms() {
         assert!(!b.label.is_empty(), "{:?}", b.action);
         assert!(!b.group.title().is_empty());
         for p in PLATFORMS {
-            assert!(!b.chords(p).is_empty(), "{:?} on {p:?}", b.action);
+            let has = |o: &Binding| o.label == b.label && !o.chords(p).is_empty();
+            assert!(BINDINGS.iter().any(has), "{:?} on {p:?}", b.action);
         }
         assert_eq!(
             b.by == By::Toolkit,
@@ -355,6 +391,12 @@ fn the_new_keys_are_listed_with_their_names() {
     assert_eq!(on(WindowAction::React), "Ctrl+Shift+\\");
     assert_eq!(on(WindowAction::WorkspaceMenu), "Ctrl+Shift+S");
     assert_eq!(on(WindowAction::Tab(RailTab::Files)), "Alt+5");
+    assert_eq!(on(WindowAction::Downloads), "Ctrl+Shift+J");
+    assert_eq!(on(WindowAction::FullScreen), "F11");
+    assert_eq!(
+        label(Platform::Mac, Action::Window(WindowAction::FullScreen)),
+        "\u{2303}\u{2318}F"
+    );
     assert_eq!(on(WindowAction::NextTab), "Ctrl+Page Down");
     assert_eq!(
         label(Platform::Mac, Action::Window(WindowAction::PreviousTab)),
@@ -393,9 +435,10 @@ fn every_binding_is_listed_once() {
             .iter()
             .map(|s| s.rows.len())
             .sum();
-        // The two Return bindings share the send row with Cmd+Return, and the rail's DMs and
-        // Activity share their rows with the chords of the same views.
-        assert_eq!(rows, BINDINGS.len() - 3);
+        // The two Return bindings share the send row with Cmd+Return, the rail's DMs and
+        // Activity share their rows with the chords of the same views, and Close and Quit are
+        // one row each for the app's key and the toolkit's.
+        assert_eq!(rows, BINDINGS.len() - 5);
     }
 }
 
@@ -468,7 +511,7 @@ fn alternates_are_listed_and_layout_forms_are_not() {
     for p in PLATFORMS {
         for (label, keys) in [
             ("React to the focused or newest message", 1),
-            ("Keyboard shortcuts", 1),
+            ("Keyboard shortcuts", 2),
             ("Zoom in", 1),
             ("Numbered list", 1),
             ("Bulleted list", 1),
@@ -485,14 +528,7 @@ fn alternates_are_listed_and_layout_forms_are_not() {
             .collect()
     };
     assert_eq!(found("alt+left"), ["Back in history"]);
-    assert_eq!(
-        found("right"),
-        [
-            "Forward in history",
-            "Fold or open a sidebar section",
-            "Open the thread"
-        ]
-    );
+    assert_eq!(found("alt+right"), ["Forward in history"]);
     for hidden in ["|", "`", "#", "~", "&", "*", "("] {
         let hits = found(hidden);
         assert!(
@@ -505,10 +541,20 @@ fn alternates_are_listed_and_layout_forms_are_not() {
 #[test]
 fn one_row_per_view_with_both_chords() {
     let on = |label| row(Platform::Other, EnterKey::Sends, label);
-    assert_eq!(on("Direct messages"), ["Ctrl+Shift+K", "Alt+2"]);
-    assert_eq!(on("Activity"), ["Ctrl+Shift+M", "Alt+3"]);
-    assert_eq!(on("Open Home"), ["Alt+1"]);
-    assert_eq!(on("Open the More menu"), ["Alt+0"]);
+    assert_eq!(
+        on("Direct messages"),
+        ["Ctrl+Shift+K", "Alt+2", "Ctrl+Shift+2"]
+    );
+    assert_eq!(on("Activity"), ["Ctrl+Shift+M", "Alt+3", "Ctrl+Shift+3"]);
+    assert_eq!(on("Open Home"), ["Alt+1", "Ctrl+Shift+1"]);
+    assert_eq!(on("Open the More menu"), ["Alt+0", "Ctrl+Shift+0"]);
+    assert_eq!(on("Jump to a conversation or search"), ["Ctrl+K", "Ctrl+T"]);
+    assert_eq!(on("Keyboard shortcuts"), ["Ctrl+/", "F1"]);
+    assert_eq!(on("Close the window"), ["Ctrl+W"]);
+    assert_eq!(on("Quit"), ["Ctrl+Q"]);
+    let mac = |label| row(Platform::Mac, EnterKey::Sends, label);
+    assert_eq!(mac("Close the window"), ["\u{2318}W"]);
+    assert_eq!(mac("Quit"), ["\u{2318}Q"]);
     assert_eq!(on("Close the thread"), ["Ctrl+."]);
 }
 
@@ -600,7 +646,9 @@ fn a_number_row_key_is_its_digit_unless_it_types_a_shortcut() {
             );
         }
         assert_eq!(is(shifted, '6', 6, '-'), window(Workspace));
-        assert_eq!(is(shifted, '5', 5, '('), None);
+        // Off macOS Shift and the keys of 1 to 5 and 0 are the views of the rail.
+        let files = (p == Platform::Other).then_some(Action::Window(Tab(RailTab::Files)));
+        assert_eq!(is(shifted, '5', 5, '('), files, "{p:?}");
         // QWERTY: Shift+6 types "^", or "6" where the toolkit reports the unshifted key.
         assert_eq!(is(shifted, '^', 6, '6'), None);
         assert_eq!(is(shifted, '6', 6, '6'), None);
@@ -626,5 +674,100 @@ fn a_number_row_key_is_its_digit_unless_it_types_a_shortcut() {
         };
         assert_eq!(is(alt_gr, '{', 4, '\''), None);
         assert_eq!(is(NONE, '&', 1, '&'), None);
+    }
+}
+
+#[test]
+fn ctrl_shift_and_a_number_key_is_a_view_of_the_rail_off_macos_on_every_layout() {
+    use WindowAction::{Home, More, Tab, Workspace, ZoomReset};
+    let p = Platform::Other;
+    let primary = primary_of(p);
+    let shifted = M {
+        shift: true,
+        ..primary
+    };
+    let tab = |t| Some(Action::Window(Tab(t)));
+    let window = |a| Some(Action::Window(a));
+    let want = [
+        window(Home),
+        tab(RailTab::Dms),
+        tab(RailTab::Activity),
+        tab(RailTab::Later),
+        tab(RailTab::Files),
+    ];
+    // What Shift types on the keys of 1 to 5 and 0: US, then French AZERTY.
+    let us = (
+        ['!', '@', '#', '$', '%'],
+        ['1', '2', '3', '4', '5'],
+        ')',
+        '0',
+    );
+    let french = (
+        ['1', '2', '3', '4', '5'],
+        ['&', 'é', '"', '\'', '('],
+        '0',
+        'à',
+    );
+    for (typed, bases, zero, zero_base) in [us, french] {
+        for (i, digit) in (1..=5u8).enumerate() {
+            let got = on_digit_key(p, shifted, typed[i], digit, bases[i]);
+            assert_eq!(got, want[i], "{digit} {}", typed[i]);
+            // Without Shift the key stays the workspace.
+            let plain = on_digit_key(p, primary, bases[i], digit, bases[i]);
+            assert_eq!(plain, window(Workspace), "{digit}");
+        }
+        assert_eq!(on_digit_key(p, shifted, zero, 0, zero_base), window(More));
+        assert_eq!(
+            on_digit_key(p, primary, zero_base, 0, zero_base),
+            window(ZoomReset)
+        );
+    }
+    // Swiss German types "+" and "=" there, which zoom; its other symbols are no shortcut.
+    for (typed, digit) in [('+', 1), ('=', 0)] {
+        let got = on_digit_key(p, shifted, typed, digit, char::from(b'0' + digit));
+        assert_eq!(got, window(WindowAction::ZoomIn), "{typed}");
+    }
+    assert_eq!(on_digit_key(p, shifted, '"', 2, '2'), tab(RailTab::Dms));
+    // macOS digits are as they were.
+    let mac = M {
+        shift: true,
+        ..primary_of(Platform::Mac)
+    };
+    assert_eq!(on_digit_key(Platform::Mac, mac, '@', 2, '2'), None);
+    assert_eq!(
+        on_digit_key(Platform::Mac, mac, '0', 0, 'à'),
+        window(ZoomReset)
+    );
+    // A key whose place is unknown keeps its meaning (AZERTY types a digit with Shift).
+    let unplaced = |c| {
+        let chord = Chord::pressed(true, true, false, true, false, Key::Char(c));
+        find(p, Scope::Window, chord)
+    };
+    assert_eq!(unplaced('0'), window(ZoomReset));
+    assert_eq!(unplaced('2'), None);
+}
+
+/// The box's list and quote chords are never a view of the rail.
+#[test]
+fn in_a_box_ctrl_shift_7_8_and_9_stay_the_boxs() {
+    let p = Platform::Other;
+    let shifted = M {
+        shift: true,
+        ..primary_of(p)
+    };
+    for (digit, typed, format) in [
+        (7u8, '&', FormatKey::Ordered),
+        (8, '*', FormatKey::Bullet),
+        (9, '(', FormatKey::Quote),
+    ] {
+        let base = char::from(b'0' + digit);
+        let pressed = Chord::pressed(true, true, false, true, false, Key::Char(typed));
+        let chord = by_digit_key(p, pressed, digit, Some(base));
+        assert_eq!(chord, pressed);
+        assert_eq!(find(p, Scope::Window, chord), None, "{digit}");
+        assert_eq!(
+            on_digit_key(p, shifted, typed, digit, base),
+            Some(Action::Box(BoxAction::Format(format)))
+        );
     }
 }

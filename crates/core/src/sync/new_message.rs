@@ -7,8 +7,10 @@ use super::recording::NO_CONVERSATION;
 use super::serve::open_recorded;
 use super::uploads::{advance, too_many_files};
 use crate::compose::Outgoing;
-use crate::drafts::composer_key;
+use crate::drafts::{self, composer_key};
+use crate::outbox::Held;
 use crate::source::SlackSource;
+use crate::unsent;
 use crate::uploads::{Composer, MAX_FILES, NEW_MESSAGE_KEY, SendJob, Uploads};
 use std::sync::Arc;
 
@@ -19,7 +21,11 @@ pub(super) fn start_opening<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) -> bool
 }
 
 /// The New message pane's Send did not open a conversation: it all stays in the pane.
-pub(super) fn open_failed<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
+/// `keep`: its stored copy stays too.
+pub(super) fn open_failed<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, keep: bool) {
+    if !keep {
+        unsent::drop_new_message(ctx);
+    }
     ctx.model.lock().unwrap().uploads.end_opening(None, false);
     ctx.publish();
 }
@@ -54,26 +60,96 @@ pub(super) fn deliver<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: String, o
         delivery
     };
     if let Delivery::Refused(why) = delivery {
+        unsent::drop_new_message(ctx);
         return ctx.toast(why, None);
     }
+    // The text handed over is in that draft before any view carries it.
+    if matches!(delivery, Delivery::HandedOver) {
+        let text = out.typed();
+        if !text.trim().is_empty()
+            && let Err(e) = drafts::take_over(ctx, &key, &text, true)
+        {
+            return ctx.fail(e.into());
+        }
+    }
+    unsent::keep_gifs(ctx, NEW_MESSAGE_KEY);
+    unsent::keep_gifs(ctx, &key);
     open_recorded(ctx, id.clone());
     ctx.publish();
+    // The stored copy goes in the write that puts the text in the outbox or the draft; this
+    // takes the rest of it, when there was no text.
     match delivery {
         Delivery::Files => {
-            crate::outbox::keep_files(ctx, &key);
+            crate::outbox::keep_files(ctx, &key, true);
+            unsent::drop_new_message(ctx);
             advance(ctx, &key)
         }
-        Delivery::HandedOver => ctx.toast("Check the files waiting here, then send.", None),
+        Delivery::HandedOver => {
+            unsent::drop_new_message(ctx);
+            ctx.toast("Check the files waiting here, then send.", None)
+        }
         // The conversation's own draft was not typed in the pane: it stays.
-        Delivery::Text => send_local(ctx, id, None, out, false, None, Vec::new()),
+        Delivery::Text => {
+            send_local(ctx, id, None, out, false, Held::NewMessage, Vec::new());
+            unsent::drop_new_message(ctx);
+        }
         Delivery::Refused(_) => {}
     }
 }
 
+/// [`super::Command::LeaveNewMessage`]. Files that cannot join there stay in the pane.
+pub(super) fn left<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, to: &str) {
+    let why = {
+        let mut m = ctx.model.lock().unwrap();
+        // They are of the Send that waits.
+        if m.uploads.opening {
+            return;
+        }
+        let closed = m.refuses_sends(to).then(|| NO_CONVERSATION.to_string());
+        let key = composer_key(to, None);
+        let why = closed.or_else(|| m.uploads.pane_unfit(&key));
+        match (why, m.uploads.composers.remove(NEW_MESSAGE_KEY)) {
+            (_, None) => None,
+            (Some(why), Some(pane)) => {
+                m.uploads.composers.insert(NEW_MESSAGE_KEY.into(), pane);
+                Some(why)
+            }
+            (None, Some(pane)) => {
+                let there = m.uploads.composers.entry(key).or_default();
+                there.files.extend(pane.files);
+                None
+            }
+        }
+    };
+    unsent::drop_new_message(ctx);
+    match why {
+        Some(why) => ctx.toast(format!("{why} The files are still in New message."), None),
+        None => ctx.publish(),
+    }
+}
+
 impl Uploads {
+    /// Why composer `key` cannot take the pane's files now.
+    pub(super) fn pane_unfit(&self, key: &str) -> Option<String> {
+        let pane = self.composers.get(NEW_MESSAGE_KEY)?;
+        let there = self.composers.get(key)?;
+        if there.send.is_some() {
+            Some("That conversation is still sending. Try again in a moment.".into())
+        } else if !there.gifs.is_empty() {
+            Some("That conversation has a GIF waiting. Send or remove it first.".into())
+        } else if there.files.len() + pane.files.len() > MAX_FILES {
+            Some(too_many_files())
+        } else {
+            None
+        }
+    }
+
     /// Moves the pane's files to composer `key` of conversation `id`, under the limits of an
     /// attach ([`MAX_FILES`]; each file's size was checked when it was attached).
     fn move_pane(&mut self, key: &str, id: &str, out: &Outgoing) -> Delivery {
+        if let Some(why) = self.pane_unfit(key) {
+            return Delivery::Refused(why);
+        }
         let Some(pane) = self.composers.remove(NEW_MESSAGE_KEY) else {
             return Delivery::Text;
         };
@@ -93,20 +169,10 @@ impl Uploads {
                 .insert(key.to_string(), Composer { send, ..pane });
             return Delivery::Files;
         };
-        let why = if there.send.is_some() {
-            "That conversation is still sending. Try again in a moment.".to_string()
-        } else if !there.gifs.is_empty() {
-            "That conversation has a GIF waiting. Send or remove it first.".to_string()
-        } else if there.files.len() + pane.files.len() > MAX_FILES {
-            too_many_files()
-        } else {
-            there.files.extend(pane.files);
-            if out.wire_text(&Default::default()).is_some() {
-                self.restore(key, out.clone());
-            }
-            return Delivery::HandedOver;
-        };
-        self.composers.insert(NEW_MESSAGE_KEY.into(), pane);
-        Delivery::Refused(why)
+        there.files.extend(pane.files);
+        if out.wire_text(&Default::default()).is_some() {
+            self.restore(key, out.clone());
+        }
+        Delivery::HandedOver
     }
 }

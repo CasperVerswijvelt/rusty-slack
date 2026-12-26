@@ -162,7 +162,6 @@ fn no_bar_for_a_member_or_a_dm() {
     for edit in [
         (|i: &mut slack_api::ConversationInfo| i.is_member = Some(true)) as fn(&mut _),
         |i| i.is_im = true,
-        |i| i.is_member = None,
     ] {
         let (core, _rx) = visit(elsewhere(edit));
         assert_eq!(core.view().composer_bar, None);
@@ -485,4 +484,46 @@ fn a_dropped_back_to_a_preview_keeps_the_place_shown() {
 fn open_and_wait(core: &Core, rx: &Receiver<()>, channel: &str) {
     core.send(Command::OpenChannel(channel.into()));
     wait_for(core, rx, |v| v.selected.as_deref() == Some(channel));
+}
+
+/// A search hit knows the channel's name: the bar is there before Slack says whether you are in
+/// it, so no view offers a message box. A channel of yours never offers the bar.
+#[test]
+fn a_search_hit_shows_the_bar_from_the_first_view() {
+    let mut f = elsewhere(|_| {});
+    let gate = Arc::new(Semaphore::new(0));
+    f.info_gate = Some(gate.clone());
+    let mut hit = search_match("C9", TS, "U1", "far");
+    hit.channel_name = Some("elsewhere".into());
+    let mine = search_match("C2", TS, "U1", "far");
+    f.search_pages
+        .insert(("far".into(), 1), search_page(vec![hit, mine], 2, 1));
+    let (core, rx, views) = recorded(f);
+    search(&core, "far", 1);
+    wait_for(&core, &rx, |v| {
+        v.search
+            .as_ref()
+            .is_some_and(|s| !s.tabs.messages.rows.is_empty())
+    });
+    views.lock().unwrap().clear();
+    jump_far(&core);
+    wait_for(&core, &rx, |v| {
+        v.selected.as_deref() == Some("C9") && !v.messages.is_empty()
+    });
+    settle_quiet(&core, &rx);
+    gate.add_permits(10);
+    wait_for(&core, &rx, |v| v.channel_title.contains("elsewhere"));
+    settle_quiet(&core, &rx);
+    core.send(Command::JumpToMessage {
+        channel: "C2".into(),
+        ts: TS.into(),
+        thread_ts: None,
+    });
+    wait_for(&core, &rx, |v| v.selected.as_deref() == Some("C2"));
+    for v in views.lock().unwrap().iter() {
+        match v.selected.as_deref() {
+            Some("C9") => assert!(bar(v).is_some(), "a box for C9"),
+            _ => assert_eq!(v.composer_bar, None),
+        }
+    }
 }

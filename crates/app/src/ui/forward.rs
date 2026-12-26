@@ -1,8 +1,8 @@
 //! The forward modal (F, the toolbar's Forward, More > Forward message; slack-ui.md "Forward
-//! modal"): one destination picked from the conversations core lists (`Command::ForwardQuery`
+//! modal"): one destination picked from the conversations core lists (`ShareCommand::Query`
 //! answers in `ViewState::forward_targets`), an optional note and a preview card of the message.
-//! Forward sends `Command::ForwardMessage` and closes. The same dialog shares a listed file or
-//! link ([`Subject::Link`], `Command::ShareLink`). It shows at once and fades out over
+//! Forward sends `ShareCommand::Message` and closes. The same dialog shares a listed file or
+//! link ([`Subject::Link`], `ShareCommand::Link`). It shows at once and fades out over
 //! `Motion::SHORT`, like every modal.
 
 use super::edit_flow::Return;
@@ -15,7 +15,7 @@ use rune::{
     El, Key, KeyEvent, Mods, TextEdit, TextStyle, Tx, auto_grow, col, edit_access_opt, el, icon,
     row, spacer, text, text_input,
 };
-use slack_core::{Command, ForwardTarget, MessageRow};
+use slack_core::{Command, ForwardTarget, MessageRow, ShareCommand};
 
 /// Key of the destination field: focused on open.
 pub(super) const DEST_KEY: &str = "forward-to";
@@ -127,7 +127,7 @@ impl State {
             from,
             row,
         });
-        self.command(Command::OpenForward);
+        self.command(Command::Share(ShareCommand::Open));
         tx.focus(DEST_KEY, true);
     }
 
@@ -163,7 +163,7 @@ impl State {
         };
         f.selected = 0;
         let text = f.dest.text.clone();
-        self.command(Command::ForwardQuery { text });
+        self.command(Command::Share(ShareCommand::Query { text }));
     }
 
     fn forward_move(&mut self, down: bool) {
@@ -193,9 +193,9 @@ impl State {
             f.chosen = None;
             f.selected = 0;
         }
-        self.command(Command::ForwardQuery {
+        self.command(Command::Share(ShareCommand::Query {
             text: String::new(),
-        });
+        }));
         tx.focus(DEST_KEY, true);
     }
 
@@ -221,17 +221,17 @@ impl State {
         };
         let note = super::emoticons::note(self.settings.emoticons, f.note.text.trim());
         let cmd = match &f.subject {
-            Subject::Message { channel, ts, .. } => Command::ForwardMessage {
+            Subject::Message { channel, ts, .. } => Command::Share(ShareCommand::Message {
                 channel: channel.clone(),
                 ts: ts.clone(),
                 to,
                 note,
-            },
-            Subject::Link { url, .. } => Command::ShareLink {
+            }),
+            Subject::Link { url, .. } => Command::Share(ShareCommand::Link {
                 to,
                 url: url.clone(),
                 note,
-            },
+            }),
         };
         self.command(cmd);
         self.close_forward(tx);

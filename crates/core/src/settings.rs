@@ -61,6 +61,14 @@ impl Appearance {
             Appearance::Dark => true,
         }
     }
+
+    /// The fixed choice that shows the other way: `/darkmode`.
+    pub fn toggled(self, system_dark: bool) -> Appearance {
+        match self.is_dark(system_dark) {
+            true => Appearance::Light,
+            false => Appearance::Dark,
+        }
+    }
 }
 
 /// What plain Enter does in a message box.

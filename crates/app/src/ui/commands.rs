@@ -126,6 +126,12 @@ impl State {
         }
     }
 
+    /// The light or dark choice.
+    #[cfg(feature = "test-support")]
+    pub fn appearance(&self) -> slack_core::Appearance {
+        self.settings.appearance
+    }
+
     /// The zoom in percent.
     pub fn zoom_percent(&self) -> u16 {
         self.settings.zoom_percent
@@ -209,7 +215,10 @@ impl State {
         }
         // A finished recording goes along as a file.
         let recording = self.ready_recording(&id);
-        let slash = !has_files && recording.is_none() && slack_core::is_slash_command(&doc);
+        // A command that opens something or writes elsewhere runs beside waiting files; another
+        // goes with them as their comment.
+        let slash = slack_core::runs_beside_files(&doc)
+            || !has_files && recording.is_none() && slack_core::is_slash_command(&doc);
         let how = Sending {
             thread: pane == Pane::Thread,
             also_to_channel: self.thread_broadcast,

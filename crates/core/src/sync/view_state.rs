@@ -214,11 +214,17 @@ pub struct ViewState {
     /// The sends with files and slash commands that failed, oldest first: put each one's
     /// text back into its composer once, by `seq`.
     pub composer_restores: Arc<Vec<crate::uploads::ComposerRestore>>,
+    /// How many messages [`Command::TakeBack`] deleted: one more says so, its text is in
+    /// [`ViewState::composer_restores`].
+    pub taken_back: u64,
     /// How the sends of recordings ended, oldest first, the last one of each recording: handle
     /// each once, by `seq`, then say so with [`Core::recordings_seen`].
     pub recordings_sent: Arc<Vec<crate::uploads::RecordingOutcome>>,
     /// How the New message pane's last Send ended ([`Command::OpenDmAndSendDoc`]).
     pub new_message: Option<crate::uploads::NewMessageOutcome>,
+    /// A New message Send an earlier run left before its conversation opened: the pane opens
+    /// with it, once.
+    pub new_message_kept: Option<Arc<crate::unsent::KeptNewMessage>>,
     /// The edits Slack refused, with what was typed: an edit of such a message starts from it.
     pub failed_edits: Arc<Vec<crate::failed_edits::FailedEdit>>,
     /// (channel, ts) of the messages with an edit Slack has not answered: their rows may
@@ -247,7 +253,7 @@ pub struct ViewState {
     pub bookmark_add: Option<crate::bookmarks::BookmarkAdd>,
     /// The bookmark and channel settings Slack takes from this app.
     pub switches: crate::ChannelSwitches,
-    /// The forward modal's destinations for the last [`Command::ForwardQuery`], best first;
+    /// The forward modal's destinations for the last [`ShareCommand::Query`], best first;
     /// empty before one.
     pub forward_targets: Vec<ForwardTarget>,
     /// The quick reaction chips (D19): three, or none when they are not shown.
@@ -288,6 +294,8 @@ pub struct ViewState {
     pub dialog: Option<Arc<crate::dialogs::view_data::DialogView>>,
     /// Counts `/status` without text: the app opens the Set status modal once per new value.
     pub open_status_seq: u64,
+    /// The last command that opens something ([`crate::SlashOpen`]).
+    pub slash_open: Option<crate::slash::SlashOpened>,
     /// The open conversation's topic for the header; empty until its facts were read.
     pub channel_topic: String,
     /// The open conversation's kind, from the conversation itself (a closed DM opened from

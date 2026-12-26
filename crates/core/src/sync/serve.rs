@@ -11,7 +11,7 @@ use super::{
     closed_dms, details, dialogs, dnd, emoji, files, gifs, groups, interact, later, link_open,
     notify, options, outgoing, pdf, people, pins, profile, profile_full, read_marks, recording,
     scheduled, section_layout, section_writes, sections, sent, share, side_choices, sidebar_filter,
-    slash, snippet, status, text_files, unfurl, uploads, views, vip,
+    slash, snippet, status, take_back, text_files, unfurl, uploads, views, vip,
 };
 use crate::compose::Outgoing;
 use crate::demo;
@@ -64,6 +64,7 @@ pub(super) async fn serve<S: SlackSource + 'static>(
                 m.history.settle(false);
             }
         }
+        take_back::before(&ctx, &cmd);
         match cmd {
             Command::OpenLinked {
                 channel,
@@ -78,6 +79,10 @@ pub(super) async fn serve<S: SlackSource + 'static>(
                 if !demo::open_dialog(&ctx, &id) {
                     open_recorded(&ctx, id);
                 }
+            }
+            Command::LeaveNewMessage { to } => super::new_message::left(&ctx, &to),
+            Command::KeepNewMessage { users, doc } => {
+                crate::unsent::edited(&ctx, users.is_empty() && doc.is_empty())
             }
             Command::Back | Command::Forward => back::step(&ctx, cmd == Command::Forward),
             Command::OpenView(_)
@@ -96,6 +101,8 @@ pub(super) async fn serve<S: SlackSource + 'static>(
             | Command::OpenSavedItem { .. } => later::handle(&ctx, cmd),
             Command::Availability(a) => availability::handle(&ctx, a),
             Command::RunSlash { .. }
+            | Command::RunPaneSlash(..)
+            | Command::SlashAnswer(..)
             | Command::DismissEphemeral(_)
             | Command::PressEphemeral { .. } => slash::handle(&ctx, cmd),
             Command::UseControl { id, stamp, choice } => {
@@ -161,10 +168,7 @@ pub(super) async fn serve<S: SlackSource + 'static>(
             Command::SetChannelTab(_)
             | Command::LoadMoreChannelFiles
             | Command::RetryChannelFiles => channel_files::handle(&ctx, cmd),
-            Command::ForwardMessage { .. }
-            | Command::ShareLink { .. }
-            | Command::ForwardQuery { .. }
-            | Command::OpenForward => share::handle(&ctx, cmd),
+            Command::Share(cmd) => share::handle(&ctx, cmd),
             Command::Files(cmd) => files::handle(&ctx, cmd),
             Command::AttachFiles { .. }
             | Command::AttachBytes { .. }
@@ -244,6 +248,7 @@ pub(super) async fn serve<S: SlackSource + 'static>(
                 ctx.publish();
             }
             Command::Delete { channel, ts } => delete(&ctx, channel, ts),
+            Command::TakeBack(key) => take_back::press(&ctx, &key),
             Command::HideUnfurl {
                 channel,
                 ts,
@@ -290,6 +295,7 @@ pub(super) async fn serve<S: SlackSource + 'static>(
             Command::SaveDraft { key, text } => drafts::save(&ctx, key, text),
             Command::FlushDrafts(FlushTicket(ticket)) => {
                 drafts::flush(&ctx);
+                crate::unsent::write_waiting(&ctx);
                 uploads::delete_orphans(&ctx, super::FLUSH_WAIT / 2).await;
                 ctx.shared.flushed(ticket);
             }

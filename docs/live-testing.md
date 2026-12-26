@@ -32,6 +32,8 @@ By hand in the app (`scripts/run`), writing only in a test channel or the self-D
 - Pins, bookmarks bar (also its More), forward, quick reactions.
 - Rich text and @, # and : popovers, compared in Slack's own client.
 - Slash commands, including /remind and a workspace command.
+- `/archive`, `/remove`, `/rename` and `/description` with and without the right to them, on a test channel: what Slack refuses and what the line says then. `/remove` also with someone who is not in the channel.
+- `/msg` to a person not loaded yet, found by the server's search.
 - Channel details: edits and members; browse, join, leave, create a private channel.
 - A public channel you are not in, opened from the browser or search: its messages load, and no join notice appears for anyone else.
 - Bell levels, pause, schedule and keywords, checked on the phone.
@@ -1187,6 +1189,9 @@ what a real keyboard layout sends.
    does not start a numbered list.
 3. Press Cmd+Shift+\ (the backslash key, or the key that types it): the emoji picker opens for
    the newest message. Close it: the focus is back in the message box.
+4. In the self-DM send `[rusty-slack test] take back` and press Cmd+Z at once: the message goes,
+   here and in the official client, and its text is in the box. Send it again and choose Edit >
+   Undo in the menu bar: the same.
 
 ## Reading and layout
 

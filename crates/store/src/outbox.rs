@@ -47,6 +47,37 @@ impl Store {
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
 
+    /// Keeps `value` under `name` in the `unsent` table; `None` deletes it.
+    pub fn set_unsent(&self, name: &str, value: Option<&str>) -> Result<()> {
+        match value {
+            Some(value) => self.conn.execute(
+                "INSERT OR REPLACE INTO unsent (name, value) VALUES (?1, ?2)",
+                params![name, value],
+            )?,
+            None => self
+                .conn
+                .execute("DELETE FROM unsent WHERE name = ?1", params![name])?,
+        };
+        Ok(())
+    }
+
+    /// Runs `write` and deletes `name` of the `unsent` table in one transaction: a quit leaves
+    /// what `name` held in one place, never in both.
+    pub fn moving_unsent<T>(&self, name: &str, write: impl FnOnce() -> Result<T>) -> Result<T> {
+        let tx = self.conn.unchecked_transaction()?;
+        let out = write()?;
+        self.set_unsent(name, None)?;
+        tx.commit()?;
+        Ok(out)
+    }
+
+    /// Every `(name, value)` of [`Store::set_unsent`].
+    pub fn unsent(&self) -> Result<Vec<(String, String)>> {
+        let mut st = self.conn.prepare("SELECT name, value FROM unsent")?;
+        let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
     pub fn delete_outbox(&self, id: i64) -> Result<()> {
         self.conn
             .execute("DELETE FROM outbox WHERE id = ?1", params![id])?;

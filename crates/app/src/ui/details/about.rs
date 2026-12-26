@@ -282,7 +282,7 @@ const PREFIX: &str = "Let people know what ";
 
 impl State {
     /// Edit topic (`purpose` false) or Edit description: a stacked form with the current text.
-    fn ask_note(&mut self, purpose: bool, tx: &mut Tx) {
+    pub(in crate::ui) fn ask_note(&mut self, purpose: bool, tx: &mut Tx) {
         let Some(d) = self.view.details.clone() else {
             return;
         };
@@ -339,7 +339,7 @@ impl State {
 
     /// "Rename this channel": `#` before the field, the name normalised as it is typed, Save
     /// Changes once it differs. Core checks it and shows its refusal under the field.
-    pub(super) fn ask_rename(&mut self, tx: &mut Tx) {
+    pub(in crate::ui) fn ask_rename(&mut self, tx: &mut Tx) {
         let Some(d) = self.view.details.clone() else {
             return;
         };

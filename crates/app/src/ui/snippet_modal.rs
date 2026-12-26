@@ -134,7 +134,7 @@ impl State {
         item.on(move |s: &mut State, tx: &mut Tx| s.open_snippet(pane, tx))
     }
 
-    fn open_snippet(&mut self, pane: Pane, tx: &mut Tx) {
+    pub(super) fn open_snippet(&mut self, pane: Pane, tx: &mut Tx) {
         let Some(key) = self.snippet_key(pane) else {
             return;
         };

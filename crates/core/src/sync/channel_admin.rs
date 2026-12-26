@@ -17,6 +17,7 @@ use crate::views::ViewKind;
 use slack_api::{ChannelInfo, ConversationInfo, Error};
 use slack_store::ConversationKind;
 use std::sync::Arc;
+use tokio::task::JoinHandle;
 
 pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: ChannelAdminCommand) {
     match cmd {
@@ -52,22 +53,30 @@ pub(super) fn refusal(e: &Error, what: &str, else_: &str) -> String {
     }
 }
 
-/// [`super::Command::Archive`]: archived once Slack accepts.
-pub(super) fn archive<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: String) {
+/// [`super::Command::Archive`]: archived once Slack accepts. Answers whether it did; `None`
+/// when nothing was sent.
+pub(super) fn archive<S: SlackSource + 'static>(
+    ctx: &Arc<Ctx<S>>,
+    channel: String,
+) -> Option<JoinHandle<bool>> {
     if !ctx.has_conversation(&channel) {
-        return;
+        return None;
     }
     let ctx = ctx.clone();
-    tokio::spawn(async move {
+    Some(tokio::spawn(async move {
         match ctx.source.archive(&channel).await {
             Err(e) if code(&e) != "already_archived" => {
                 let other = "Couldn't archive the channel. Try again.";
                 let words = refusal(&e, "archive this channel", other);
                 ctx.write_failed(e, Some(&words));
+                false
             }
-            _ => archived(&ctx, &channel),
+            _ => {
+                archived(&ctx, &channel);
+                true
+            }
         }
-    });
+    }))
 }
 
 /// `channel` is archived now, by us or by someone else.

@@ -411,7 +411,10 @@ impl Autocomplete {
             TriggerKind::Emoji => emoji::entries(&t.query, data),
             TriggerKind::Command => commands::entries(&t.query, data),
         };
-        entries.truncate(MAX_ROWS);
+        // Every command is listed: the list scrolls.
+        if t.kind != TriggerKind::Command {
+            entries.truncate(MAX_ROWS);
+        }
         self.rows = entries.iter().map(|e| e.row.clone()).collect();
         self.entries = entries;
         if !self

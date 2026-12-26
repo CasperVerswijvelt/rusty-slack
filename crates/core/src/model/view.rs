@@ -396,9 +396,11 @@ impl Model {
             // Set when published, as `can_download`.
             can_view_pdf: false,
             composer_restores: self.uploads.restores.list(),
+            taken_back: self.take_back.count,
             // Set when published: the core keeps it outside the model.
             recordings_sent: Default::default(),
             new_message: self.uploads.outcome.clone(),
+            new_message_kept: self.kept_new_message.clone(),
             failed_edits: self.failed_edits.list(),
             unconfirmed_edits: self.pending_edits.list(),
             self_status: me.and_then(|me| self.users.get(me)).and_then(|u| {
@@ -435,6 +437,7 @@ impl Model {
             control_menu,
             dialog,
             open_status_seq: self.slash.open_status_seq,
+            slash_open: self.slash.opened.clone(),
             channel_topic: self.channel_topic(),
             selected_kind: self.selected_kind(),
             header_people: self.header_people(),

@@ -14,18 +14,19 @@ pub enum OpenAction {
     Reveal,
 }
 
-type OpenFn = dyn Fn(OpenAction, &Path) + Send + Sync;
+/// False when the system's tool did not start.
+type OpenFn = dyn Fn(OpenAction, &Path) -> bool + Send + Sync;
 
 /// What runs an [`OpenAction`]; tests swap it so nothing launches.
 #[derive(Clone)]
 pub struct Opener(Arc<OpenFn>);
 
 impl Opener {
-    pub fn new(f: impl Fn(OpenAction, &Path) + Send + Sync + 'static) -> Self {
+    pub fn new(f: impl Fn(OpenAction, &Path) -> bool + Send + Sync + 'static) -> Self {
         Opener(Arc::new(f))
     }
 
-    pub(crate) fn run(&self, action: OpenAction, path: &Path) {
+    pub(crate) fn run(&self, action: OpenAction, path: &Path) -> bool {
         (self.0)(action, path)
     }
 }
@@ -43,15 +44,17 @@ impl Default for Opener {
 }
 
 /// Starts the platform tool and does not wait for it.
-fn system(action: OpenAction, path: &Path) {
+fn system(action: OpenAction, path: &Path) -> bool {
     let mut cmd = command(action, path);
     cmd.stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
-    if let Ok(mut child) = cmd.spawn() {
-        // Reap it off the core thread.
-        std::thread::spawn(move || _ = child.wait());
-    }
+    let Ok(mut child) = cmd.spawn() else {
+        return false;
+    };
+    // Reap it off the core thread.
+    std::thread::spawn(move || _ = child.wait());
+    true
 }
 
 #[cfg(target_os = "macos")]

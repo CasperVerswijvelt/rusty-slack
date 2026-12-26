@@ -2,7 +2,7 @@
 //! a shared link; the forward modal's destination list; and the quick reactions read once per sync (D19).
 
 use super::serve::Ctx;
-use super::{Command, jump_items_of};
+use super::{Command, ShareCommand, jump_items_of};
 use crate::autocomplete::parse_skin_tone;
 use crate::compose::{Outgoing, encode_outgoing};
 use crate::emoji_names::text_names;
@@ -47,23 +47,23 @@ pub(crate) fn targets(
         .collect()
 }
 
-pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) {
+pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: ShareCommand) {
     match cmd {
-        Command::ForwardQuery { text } => {
+        ShareCommand::Query { text } => {
             ctx.model.lock().unwrap().forward_query = Some(text);
             ctx.publish();
         }
-        Command::OpenForward => {
+        ShareCommand::Open => {
             ctx.model.lock().unwrap().forward_query = Some(String::new());
             ctx.publish();
         }
-        Command::ForwardMessage { to, note, .. } | Command::ShareLink { to, note, .. }
+        ShareCommand::Message { to, note, .. } | ShareCommand::Link { to, note, .. }
             if ctx.model.lock().unwrap().refuses_sends(&to) =>
         {
             let words = keep_note(ctx, &to, note, super::recording::NO_CONVERSATION);
             ctx.toast(words, None);
         }
-        Command::ForwardMessage {
+        ShareCommand::Message {
             channel,
             ts,
             to,
@@ -71,7 +71,7 @@ pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) 
         } => {
             tokio::spawn(forward(ctx.clone(), channel, ts, to, note));
         }
-        Command::ShareLink { to, url, note } => {
+        ShareCommand::Link { to, url, note } => {
             let ctx = ctx.clone();
             tokio::spawn(async move {
                 let Some(link) = encode_outgoing(&url) else {
@@ -86,7 +86,6 @@ pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) 
                 }
             });
         }
-        _ => {}
     }
 }
 

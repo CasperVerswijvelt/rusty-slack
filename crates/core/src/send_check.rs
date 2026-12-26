@@ -63,7 +63,7 @@ fn mentions(doc: &Doc) -> Vec<Broadcast> {
 /// The mention to ask about before `doc` goes out. A thread reply notifies nobody, so it only
 /// asks when it goes to the channel too. A command's message stays in its thread, except
 /// `/me`, which always posts to the channel.
-fn ask(to: &Audience, doc: &Doc, how: Sending) -> Option<Broadcast> {
+pub(crate) fn ask(to: &Audience, doc: &Doc, how: Sending) -> Option<Broadcast> {
     // 0 is an unknown count.
     if (1..ASK_FROM).contains(&to.members) {
         return None;
@@ -88,7 +88,7 @@ fn ask(to: &Audience, doc: &Doc, how: Sending) -> Option<Broadcast> {
         .copied()
 }
 
-fn words(to: &Audience, mention: Broadcast) -> BroadcastAsk {
+pub(crate) fn words(to: &Audience, mention: Broadcast) -> BroadcastAsk {
     let name = &to.name;
     let body = match mention {
         Broadcast::Here => format!("@here notifies the people in #{name} who are active now."),

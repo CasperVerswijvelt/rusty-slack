@@ -136,6 +136,8 @@ pub struct State {
     pub(super) recordings: super::recorder::Recordings,
     /// The primary pointer cannot hover, as the last build of the window saw.
     pub(super) hoverless: std::cell::Cell<bool>,
+    /// The system's appearance as last drawn, for `/darkmode`.
+    pub(super) system_dark: std::cell::Cell<bool>,
     /// A screen reader listens, as the last build of the window saw.
     pub(super) reader_on: std::cell::Cell<bool>,
     /// Draws as if a screen reader listened. Tests set it.
@@ -266,6 +268,7 @@ impl State {
             clips: Default::default(),
             recordings: Default::default(),
             hoverless: Default::default(),
+            system_dark: Default::default(),
             reader_on: Default::default(),
             reader_listening: false,
             toast_hold: Default::default(),

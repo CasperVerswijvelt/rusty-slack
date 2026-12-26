@@ -144,11 +144,19 @@ fn each_toolkit_chord_does_its_thing_in_a_box() {
                 let sent = count(&rt, |c| matches!(c, Command::SendDoc { .. }));
                 assert_eq!(sent, 1, "Return sends");
             }
-            T::NextRegion => {
+            // The system menu's: no headless run has one.
+            T::CloseWindow | T::Quit => {}
+            T::NextRegion | T::PreviousRegion => {
                 let mut rt = typed();
                 let before = focused_key(&rt);
                 chord(&mut rt, action);
-                assert_ne!(focused_key(&rt), before, "F6 moves the focus");
+                assert_ne!(focused_key(&rt), before, "{action:?} moves the focus");
+                let back = match action {
+                    T::NextRegion => T::PreviousRegion,
+                    _ => T::NextRegion,
+                };
+                chord(&mut rt, back);
+                assert_eq!(focused_key(&rt), before, "{back:?} moves it back");
             }
             // Clicks, not chords: `read_keys.rs` and `sections.rs` test them.
             T::MarkUnreadClick | T::FoldAllClick => {}

@@ -4,7 +4,7 @@
 use crate::support;
 use rune::{Key, KeyEvent, Mods, PhysicalInput, PhysicalKeyCode, Runtime};
 use rusty_slack::ui::State;
-use slack_core::{ActivityFilter, LaterTab, ViewKind};
+use slack_core::{ActivityFilter, Command, FilesCommand, LaterTab, ViewKind};
 use support::{
     demo_runtime_keys, focused_key, has_key, launch, press, primary, settle, type_text, wait,
 };
@@ -336,4 +336,40 @@ fn azerty_zooms_reset_on_its_0_key_and_out_on_its_6_key() {
     assert_eq!(rt.state.zoom_percent(), 100);
     assert_eq!(team(&rt), "TDEMO");
     assert_eq!(rt.state.composer_text(), "one");
+}
+
+#[test]
+fn cmd_shift_j_opens_the_downloads_folder_from_the_box_and_a_message() {
+    let mut rt = demo_runtime_keys();
+    rt.state.record_commands();
+    let opened = |rt: &Runtime<State>| {
+        support::count(rt, |c| {
+            matches!(c, Command::Files(FilesCommand::OpenDownloadsFolder))
+        })
+    };
+    type_text(&mut rt, "draft");
+    press(&mut rt, Key::Command('j'), CMD_SHIFT);
+    settle(&mut rt);
+    assert_eq!(opened(&rt), 1);
+    assert_eq!(rt.state.composer_text(), "draft");
+    press(&mut rt, Key::Up, Mods::SHIFT);
+    press(&mut rt, Key::Command('j'), CMD_SHIFT);
+    settle(&mut rt);
+    assert_eq!(opened(&rt), 2);
+    // Behind a dialog it does nothing.
+    press(&mut rt, Key::Command(','), Mods::CMD);
+    settle(&mut rt);
+    press(&mut rt, Key::Command('j'), CMD_SHIFT);
+    settle(&mut rt);
+    assert_eq!(opened(&rt), 2);
+}
+
+/// Ctrl+T is jump off macOS only; the table's tests cover that platform everywhere.
+#[cfg(not(target_os = "macos"))]
+#[test]
+fn ctrl_t_jumps() {
+    let mut rt = demo_runtime_keys();
+    press(&mut rt, Key::Command('t'), primary());
+    settle(&mut rt);
+    assert!(has_key(&rt, "search-menu"));
 }

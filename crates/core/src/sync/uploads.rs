@@ -18,6 +18,7 @@ use crate::compose::Outgoing;
 use crate::drafts::{self, composer_key};
 use crate::outbox;
 use crate::source::SlackSource;
+use crate::unsent;
 use crate::uploads::{
     Composer, MAX_FILE_BYTES, MAX_FILES, MIXED, NEW_MESSAGE_KEY, PREVIEW_MAX, PendingFile, SendJob,
     Source, UploadState, image_mime, pasted_name,
@@ -294,6 +295,7 @@ fn remove<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, key: &str, local_id: u64)
         m.uploads.tidy(key);
         file
     };
+    unsent::keep_gifs(ctx, key);
     if let Some(file) = file {
         drop_file(ctx, file);
     }
@@ -319,11 +321,14 @@ fn drop_file<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, file: PendingFile) {
 /// Drops composer `key` with all its files, unless it is the New message pane's and its Send
 /// waits for the conversation, or a recording is being posted from it.
 fn discard<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, key: &str) {
-    let files = {
-        let mut m = ctx.model.lock().unwrap();
-        if m.uploads.opening && key == NEW_MESSAGE_KEY {
+    if key == NEW_MESSAGE_KEY {
+        if ctx.model.lock().unwrap().uploads.opening {
             return;
         }
+        unsent::drop_new_message(ctx);
+    }
+    let (files, recorded) = {
+        let mut m = ctx.model.lock().unwrap();
         let posting = |c: &Composer| {
             let job = c.send.as_ref();
             job.is_some_and(|j| j.recording.is_some() && j.completing)
@@ -334,12 +339,14 @@ fn discard<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, key: &str) {
         let Some(mut c) = m.uploads.composers.remove(key) else {
             return;
         };
-        if let Some(job) = c.send.take_if(|j| j.recording.is_some()) {
-            recording::report(ctx, key, job, Err(recording::DROPPED.into()));
-        }
+        let recorded = c.send.take_if(|j| j.recording.is_some());
         m.outbox_gone.extend(c.send.and_then(|job| job.stored));
-        c.files
+        (c.files, recorded)
     };
+    unsent::keep_gifs(ctx, key);
+    if let Some(job) = recorded {
+        recording::report(ctx, key, job, Err(recording::DROPPED.into()));
+    }
     for file in files {
         drop_file(ctx, file);
     }
@@ -416,7 +423,7 @@ pub(super) fn send<S: SlackSource + 'static>(
         });
         m.draft_submitted(&key);
     }
-    outbox::keep_files(ctx, &key);
+    outbox::keep_files(ctx, &key, false);
     ctx.publish();
     advance(ctx, &key);
     true
@@ -446,9 +453,9 @@ pub(super) fn advance<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, key: &str) {
         let own = recorded.and_then(PendingFile::failure).map(String::from);
         if let Some(why) = own.or(other.is_some().then(|| recording::OTHER_FAILED.into())) {
             let job = c.send.take().expect("checked above");
-            recording::report(ctx, key, job, Err(why));
             up.tidy(key);
             drop(m);
+            recording::report(ctx, key, job, Err(why));
             return match other {
                 Some(name) => ctx.toast(format!("Couldn't upload {name}"), None),
                 None => ctx.publish(),
@@ -466,9 +473,9 @@ pub(super) fn advance<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, key: &str) {
         let recorded = job.recording.is_some();
         let job = c.send.take().expect("checked above");
         if recorded {
-            recording::report(ctx, key, job, Err(recording::NO_CONVERSATION.into()));
             up.tidy(key);
             drop(m);
+            recording::report(ctx, key, job, Err(recording::NO_CONVERSATION.into()));
         } else {
             drop(m);
             outbox::give_back(ctx, key, job.out, job.stored);
