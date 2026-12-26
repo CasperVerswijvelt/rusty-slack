@@ -134,7 +134,7 @@ Fifth beta of 0.2.0, with voice messages, a much larger Preferences, custom them
 - Custom emoji added or removed elsewhere show up right away, and names in any script are drawn.
 - Switching back to a channel no longer makes rows glide.
 - A channel you leave or join while the app is syncing no longer comes back or disappears.
-- An edit is no longer lost when you switch channels or close the thread before saving. It is kept until you quit.
+- An edit is no longer lost when you switch channels or close the thread before saving, or quit the app.
 - The message list stays at the bottom when a message is saved while its channel loads.
 - Sidebar rows no longer jump while a section is folding.
 - Scrolling past pictures is smoother.
@@ -145,6 +145,8 @@ Fifth beta of 0.2.0, with voice messages, a much larger Preferences, custom them
 - Switching workspace with Cmd or Ctrl+1 to 9 works on French and Belgian keyboards.
 - Jumping to a message puts it exactly in the middle.
 - A new section no longer shows twice for a moment.
+- A page that fails to load says so and has a Try again button everywhere.
+- In a narrow window the message toolbar no longer covers the date at the top.
 - Thin lines in menus no longer disappear on screens without Retina.
 - Selected message text is now visible in light mode.
 - The file picker for uploads now opens.
