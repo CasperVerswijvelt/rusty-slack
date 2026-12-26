@@ -39,26 +39,7 @@ const Q5: &[Known] = &[
 ];
 
 #[rustfmt::skip]
-const Q6: &[Known] = &[
-    known(SmallTarget, "form-toggle", "create-channel"),
-    known(SmallTarget, "posting-mentions", "channel-admin-posting"),
-    known(SmallTarget, "status-pause", "status-custom"),
-    known(SmallTarget, "full-profile-link-*", "full-profile"),
-    known(SmallTarget, "forward-chip-remove", "files-share"),
-    known(SmallTarget, "new-chip-remove-*", "new-message-chips"),
-    known(LabelInNameMismatch, "status-clear-after", "status-custom"),
-    known(LabelInNameMismatch, "status-date", "status-custom"),
-    known(LabelInNameMismatch, "status-time", "status-custom"),
-    known(LabelInNameMismatch, "snippet-type", "snippet-dialog-empty"),
-    known(LabelInNameMismatch, "full-profile-vip", "full-profile"),
-    known(LabelInNameMismatch, "profile-vip", "vip-card"),
-    known(LabelInNameMismatch, "profile-edit-*", "full-profile-edit"),
-    known(LabelInNameMismatch, "member-*", "full-profile"),
-    known(LabelInNameMismatch, "bulk-row-*", "bulk-checked"),
-    known(LabelInNameMismatch, "vip-match-*", "vip-prefs-small"),
-    known(SmallTarget, "add-people-chip-remove-*", "add_people"),
-    known(LabelInNameMismatch, "add-people-person-*", "add_people"),
-];
+const Q6: &[Known] = &[];
 
 #[rustfmt::skip]
 const Q7: &[Known] = &[];

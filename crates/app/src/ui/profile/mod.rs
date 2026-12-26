@@ -348,7 +348,9 @@ fn vip_control(key: &str, user: &str, vip: bool, can_change: bool, t: &Theme) ->
         .child(
             text("VIP")
                 .font(TextStyle::new(MODAL_BUTTON_FONT, 700.0))
-                .color(ink),
+                .color(ink)
+                // Named by the button.
+                .a11y_hidden(),
         );
     // Pressed: filled. The border stays so the two are one size.
     button = if vip {

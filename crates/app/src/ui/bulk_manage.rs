@@ -146,6 +146,7 @@ pub(super) fn view(s: &State, t: &Theme, window_h: f32) -> Option<El> {
         .center_y()
         .child(
             text("Bulk manage conversations")
+                .role("heading")
                 .font(TextStyle::new(MODAL_TITLE_FONT, 900.0))
                 .color(t.text_strong)
                 .truncate(),
@@ -331,7 +332,14 @@ fn line(s: &State, r: &ChannelRow, section: &str, t: &Theme) -> El {
         .radius(MODAL_BUTTON_RADIUS)
         .center_y()
         .child(checkbox::checkbox(on, BOX, t))
-        .child(row().w(GLYPH).min_w(GLYPH).center().child(glyph))
+        .child(
+            row()
+                .w(GLYPH)
+                .min_w(GLYPH)
+                .center()
+                .a11y_hidden()
+                .child(glyph),
+        )
         .child(
             text(r.name.clone())
                 .font(TextStyle::new(FONT, 400.0))
@@ -342,6 +350,7 @@ fn line(s: &State, r: &ChannelRow, section: &str, t: &Theme) -> El {
         )
         .child(
             text(section.to_string())
+                .a11y_hidden()
                 .font(TextStyle::new(META_FONT, 400.0))
                 .color(t.text_tertiary)
                 .truncate()

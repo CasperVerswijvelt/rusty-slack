@@ -6,7 +6,7 @@ use super::{edit, facts, photo, vip_control};
 use crate::ui::attachments::words;
 use crate::ui::{
     State, avatar,
-    clickable::clickable,
+    clickable::{clickable, roomy, tall_below},
     details::person_row,
     icons,
     menu::{Anchor, Item, Menu},
@@ -117,6 +117,7 @@ pub(crate) fn edit_dialog(s: &State, t: &Theme) -> Option<El> {
         .center_y()
         .child(
             text("Edit profile")
+                .role("heading")
                 .font(TextStyle::new(MODAL_TITLE_FONT, 900.0))
                 .color(t.text_strong),
         )
@@ -448,19 +449,20 @@ fn field(s: &State, f: &FieldView, t: &Theme) -> El {
     let value = match &f.link {
         Some(url) => {
             let url = url.clone();
-            clickable(
+            roomy(
                 row()
                     .key(format!("full-profile-link-{}", f.id))
                     .role("link")
                     .label(f.text.clone())
-                    .max_w_full()
-                    .child(
-                        words(&f.text, s.settings.underline_links.then_some(t.accent_blue))
-                            .font(TextStyle::new(TEXT_FONT, 400.0))
-                            .color(t.accent_blue)
-                            .wrap_anywhere()
-                            .min_w(0.0),
-                    ),
+                    .max_w_full(),
+                row().max_w_full().min_w(0.0).child(
+                    words(&f.text, s.settings.underline_links.then_some(t.accent_blue))
+                        .font(TextStyle::new(TEXT_FONT, 400.0))
+                        .color(t.accent_blue)
+                        .wrap_anywhere()
+                        .min_w(0.0),
+                ),
+                tall_below(),
                 Color::TRANSPARENT,
                 Some(move |_: &mut State, tx: &mut Tx| {
                     let _ = tx.open_url(&url);

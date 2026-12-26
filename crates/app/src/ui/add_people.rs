@@ -9,6 +9,7 @@ use rune::{
     El, Key, KeyEvent, Mods, TextEdit, TextStyle, Tx, col, edit_access_opt, el, row, spacer, text,
     text_input,
 };
+use slack_core::person_label;
 use slack_core::{ADD_PEOPLE_LIMIT, AddPersonRow, Command, MediaKey, PersonRow, initial};
 
 /// Key of the field: focused on open.
@@ -186,6 +187,7 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
         .center_y()
         .child(
             text(title.clone())
+                .role("heading")
                 .font(TextStyle::new(MODAL_TITLE_FONT, 900.0))
                 .color(t.text_strong),
         )
@@ -345,16 +347,19 @@ fn dropdown(s: &State, t: &Theme) -> Option<El> {
     for (i, r) in rows.iter().enumerate() {
         let p = &r.person;
         let mut line = pick_list::row_line(format!("add-people-person-{}", p.id))
-            .label(p.name.clone())
-            .child(avatar::tile(
-                s,
-                p.avatar.as_ref(),
-                initial(&p.name),
-                ROW_AVATAR,
-                4.0,
-                SECONDARY_FONT,
-                (t.badge_text, t.badge_bg),
-            ))
+            .label(person_label(&p.name, &p.second_name, "", r.already_member))
+            .child(
+                avatar::tile(
+                    s,
+                    p.avatar.as_ref(),
+                    initial(&p.name),
+                    ROW_AVATAR,
+                    4.0,
+                    SECONDARY_FONT,
+                    (t.badge_text, t.badge_bg),
+                )
+                .a11y_hidden(),
+            )
             .child(
                 text(p.name.clone())
                     .font(TextStyle::new(TEXT_SIZE, 700.0))
@@ -366,12 +371,14 @@ fn dropdown(s: &State, t: &Theme) -> Option<El> {
                 text(p.second_name.clone())
                     .font(TextStyle::new(TEXT_SIZE, 400.0))
                     .color(t.text_tertiary)
-                    .truncate(),
+                    .truncate()
+                    .a11y_hidden(),
             );
         }
         if r.already_member {
             line = line.child(spacer()).child(
                 text("Already in this channel")
+                    .a11y_hidden()
                     .font(TextStyle::new(TEXT_SIZE, 400.0))
                     .color(t.text_tertiary),
             );

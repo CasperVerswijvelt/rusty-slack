@@ -106,6 +106,7 @@ fn header(s: &State, d: &DialogView, t: &Theme) -> El {
     }
     head.child(
         text(d.title.clone())
+            .role("heading")
             .font(TextStyle::new(MODAL_TITLE_FONT, 900.0))
             .color(t.text_strong)
             .truncate()

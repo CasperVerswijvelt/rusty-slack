@@ -50,6 +50,7 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
         .gap(8.0)
         .child(
             text(name.to_string())
+                .role("heading")
                 .font(TextStyle::new(MODAL_TITLE_FONT, 900.0))
                 .color(t.text_strong)
                 .wrap_anywhere()
