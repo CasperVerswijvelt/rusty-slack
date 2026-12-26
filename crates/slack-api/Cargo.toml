@@ -10,7 +10,7 @@ publish.workspace = true
 test-support = []
 
 [dependencies]
-tokio = { workspace = true, features = ["fs", "io-util"] }
+tokio = { workspace = true, features = ["fs", "io-util", "net"] }
 # `stream`: the upload POST body is streamed from a reader.
 reqwest = { workspace = true, features = ["stream"] }
 serde.workspace = true
@@ -21,7 +21,6 @@ thiserror.workspace = true
 tokio-tungstenite.workspace = true
 rustls.workspace = true
 webpki-roots.workspace = true
-rustls-native-certs.workspace = true
 hyper-util.workspace = true
 hyper-rustls.workspace = true
 tower-service.workspace = true
@@ -29,9 +28,14 @@ futures-util.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
 system-configuration.workspace = true
+security-framework-sys.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 windows-registry.workspace = true
+schannel.workspace = true
+
+[target.'cfg(not(any(target_os = "macos", windows)))'.dependencies]
+rustls-native-certs.workspace = true
 
 [dev-dependencies]
 rcgen.workspace = true

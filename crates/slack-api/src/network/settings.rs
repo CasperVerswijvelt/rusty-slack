@@ -1,5 +1,6 @@
 //! Which proxy a connection takes: the environment variables, then the system's setting, then none.
 
+use std::net::IpAddr;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -32,7 +33,7 @@ impl Settings {
 
     #[cfg(feature = "test-support")]
     pub(super) fn fixed(proxy: &str, bypass: &str, proxy_loopback: bool) -> Self {
-        let rules = Rules::new(proxy, bypass).map(Arc::new);
+        let rules = Rules::new(proxy, bypass, &[]).map(Arc::new);
         Self {
             read: None,
             now: Mutex::new((Instant::now(), rules)),
@@ -56,32 +57,54 @@ impl Settings {
         if url.scheme() != "https" || (is_loopback(url) && !self.proxy_loopback) {
             return None;
         }
-        let dst: Uri = url[..url::Position::BeforePath].parse().ok()?;
         let rules = self.rules()?;
-        rules.matcher.intercept(&dst)?;
-        Some(rules.proxy.clone())
+        rules.apply_to(url).then(|| rules.proxy.clone())
     }
 }
 
 /// One proxy and the hosts that skip it.
 struct Rules {
     proxy: Url,
+    /// Skips the hosts of `NO_PROXY` and the system's addresses.
     matcher: Matcher,
+    /// The system's host names and patterns.
+    exceptions: Vec<String>,
 }
 
 impl Rules {
-    fn new(proxy: &str, bypass: &str) -> Option<Self> {
+    /// `no_proxy` as in the variable, `exceptions` as the system has them.
+    fn new(proxy: &str, no_proxy: &str, exceptions: &[String]) -> Option<Self> {
         let proxy = proxy_url(proxy)?;
-        let matcher = Matcher::builder().all(proxy.as_str()).no(bypass).build();
-        Some(Self { proxy, matcher })
+        let mut no_proxy = vec![no_proxy.to_owned()];
+        let mut names = Vec::new();
+        for entry in exceptions.iter().map(|e| e.trim()) {
+            match address_range(entry) {
+                Some(range) => no_proxy.push(range),
+                None => names.push(entry.to_owned()),
+            }
+        }
+        let matcher = Matcher::builder().all(proxy.as_str());
+        Some(Self {
+            matcher: matcher.no(no_proxy.join(",")).build(),
+            proxy,
+            exceptions: names,
+        })
+    }
+
+    fn apply_to(&self, url: &Url) -> bool {
+        let Ok(dst) = url[..url::Position::BeforePath].parse::<Uri>() else {
+            return false;
+        };
+        let host = url.host_str().unwrap_or_default();
+        self.matcher.intercept(&dst).is_some() && !self.exceptions.iter().any(|e| matches(e, host))
     }
 }
 
-/// A proxy the system's setting names, and its bypass list in the form of `NO_PROXY`.
+/// A proxy the system's setting names, and its exceptions.
 #[derive(Debug, PartialEq, Eq)]
 struct OsProxy {
     proxy: String,
-    bypass: String,
+    exceptions: Vec<String>,
 }
 
 /// The rules in force. Everything here is https, so `HTTP_PROXY` has no part in it.
@@ -94,10 +117,10 @@ fn rules(env: impl Fn(&str) -> Option<String>, os: impl Fn() -> Option<OsProxy>)
     let from_env = [["HTTPS_PROXY", "https_proxy"], ["ALL_PROXY", "all_proxy"]]
         .into_iter()
         .filter_map(first)
-        .find_map(|proxy| Rules::new(&proxy, &no_proxy));
+        .find_map(|proxy| Rules::new(&proxy, &no_proxy, &[]));
     from_env.or_else(|| {
         let os = os()?;
-        Rules::new(&os.proxy, &format!("{no_proxy},{}", os.bypass))
+        Rules::new(&os.proxy, &no_proxy, &os.exceptions)
     })
 }
 
@@ -124,42 +147,52 @@ fn proxy_url(value: &str) -> Option<Url> {
     Some(url)
 }
 
-/// A system's bypass list as `NO_PROXY` text: `*.corp` and `*corp` become `.corp` and `corp`,
-/// address ranges with a `*` or a short CIDR (`169.254/16`) become full ones. A pattern with
-/// another `*` in it matches nothing.
-#[cfg(any(target_os = "macos", windows, test))]
-fn bypass_list<'a>(entries: impl IntoIterator<Item = &'a str>) -> String {
-    let entries = entries.into_iter().map(|entry| {
-        let entry = entry.trim();
-        address_range(entry).unwrap_or_else(|| match entry.strip_prefix('*') {
-            Some(rest) if !rest.is_empty() => rest.to_owned(),
-            _ => entry.to_owned(),
-        })
-    });
-    entries.collect::<Vec<_>>().join(",")
-}
-
-/// `10.*` and `10/8` as `10.0.0.0/8`.
-#[cfg(any(target_os = "macos", windows, test))]
+/// An address, or a range in CIDR form, as `NO_PROXY` takes it: macOS writes `169.254/16` for
+/// `169.254.0.0/16`. None for a host name or a pattern.
 fn address_range(entry: &str) -> Option<String> {
     let (address, bits) = match entry.split_once('/') {
-        Some((a, bits)) => (a, Some(bits.parse::<u8>().ok()?)),
-        None => (entry, None),
+        Some((address, bits)) => (address, bits.parse::<u8>().ok()?),
+        None => return entry.parse::<IpAddr>().is_ok().then(|| entry.to_owned()),
     };
-    let fixed: Vec<&str> = address.split('.').take_while(|p| *p != "*").collect();
-    let parts = address.split('.').count();
-    let wild = parts > fixed.len();
-    let all_wild = address.split('.').skip(fixed.len()).all(|p| p == "*");
-    if fixed.is_empty() || parts > 4 || !all_wild || (bits.is_none() && !wild) {
-        return None;
+    if address.parse::<IpAddr>().is_ok() {
+        return Some(entry.to_owned());
     }
-    let mut octets = [0u8; 4];
-    for (octet, part) in octets.iter_mut().zip(&fixed) {
-        *octet = part.parse().ok()?;
+    let missing = 3_usize.checked_sub(address.matches('.').count())?;
+    let address = format!("{address}{}", ".0".repeat(missing));
+    address.parse::<IpAddr>().ok()?;
+    Some(format!("{address}/{bits}"))
+}
+
+/// Whether `host` is `pattern`, in which a `*` stands for any text. Without one it is that host
+/// alone, as macOS and Windows read their exceptions, not its subdomains too.
+fn matches(pattern: &str, host: &str) -> bool {
+    let (pattern, host) = (pattern.to_ascii_lowercase(), host.to_ascii_lowercase());
+    let Some((start, rest)) = pattern.split_once('*') else {
+        return pattern == host;
+    };
+    let Some(mut host) = host.strip_prefix(start) else {
+        return false;
+    };
+    let (middle, end) = rest.rsplit_once('*').unwrap_or(("", rest));
+    for part in middle.split('*') {
+        match host.find(part) {
+            Some(at) => host = &host[at + part.len()..],
+            None => return false,
+        }
     }
-    let bits = bits.unwrap_or(fixed.len() as u8 * 8);
-    let [a, b, c, d] = octets;
-    Some(format!("{a}.{b}.{c}.{d}/{bits}"))
+    host.ends_with(end)
+}
+
+/// A proxy's URL from the parts macOS gives. An IPv6 address gets its brackets.
+#[cfg(any(target_os = "macos", test))]
+fn proxy_address(scheme: &str, host: &str, port: Option<i32>) -> String {
+    let port = port.filter(|p| *p > 0);
+    let port = port.map_or(String::new(), |p| format!(":{p}"));
+    if host.parse::<std::net::Ipv6Addr>().is_ok() {
+        format!("{scheme}://[{host}]{port}")
+    } else {
+        format!("{scheme}://{host}{port}")
+    }
 }
 
 /// Windows' `ProxyServer` (`host:port`, or `http=host:port;https=host:port`) and
@@ -171,7 +204,7 @@ fn windows_proxy(server: &str, bypass: &str) -> Option<OsProxy> {
     let any = || entries().find(|e| !e.is_empty() && !e.contains('='));
     Some(OsProxy {
         proxy: https.or_else(any)?.to_owned(),
-        bypass: bypass_list(bypass.split(';')),
+        exceptions: bypass.split(';').map(str::to_owned).collect(),
     })
 }
 
@@ -197,13 +230,10 @@ mod os {
             let host = entry(&format!("{kind}Proxy"))?.downcast::<CFString>()?;
             let host = host.to_string();
             let port = number(&format!("{kind}Port"));
-            let port = port
-                .filter(|p| *p > 0)
-                .map_or(String::new(), |p| format!(":{p}"));
-            (!host.is_empty()).then(|| format!("{scheme}://{host}{port}"))
+            (!host.is_empty()).then(|| super::proxy_address(scheme, &host, port))
         };
         let proxy = named("HTTPS", "http").or_else(|| named("SOCKS", "socks5h"))?;
-        let exceptions: Vec<String> = entry("ExceptionsList")
+        let exceptions = entry("ExceptionsList")
             .and_then(|v| v.downcast::<CFArray>())
             .map(|list| {
                 list.iter()
@@ -213,10 +243,7 @@ mod os {
                     .collect()
             })
             .unwrap_or_default();
-        Some(super::OsProxy {
-            proxy,
-            bypass: super::bypass_list(exceptions.iter().map(String::as_str)),
-        })
+        Some(super::OsProxy { proxy, exceptions })
     }
 }
 
@@ -248,14 +275,13 @@ mod tests {
     use super::*;
 
     fn via(rules: &Rules, host: &str) -> bool {
-        let dst = format!("https://{host}").parse().unwrap();
-        rules.matcher.intercept(&dst).is_some()
+        rules.apply_to(&Url::parse(&format!("https://{host}")).unwrap())
     }
 
-    fn os(proxy: &str, bypass: &str) -> Option<OsProxy> {
+    fn os(proxy: &str, exceptions: &[&str]) -> Option<OsProxy> {
         Some(OsProxy {
             proxy: proxy.into(),
-            bypass: bypass.into(),
+            exceptions: exceptions.iter().map(|e| e.to_string()).collect(),
         })
     }
 
@@ -267,7 +293,7 @@ mod tests {
                 Some(hit.1.to_owned())
             }
         };
-        let system = || os("os.test:1", "skip.test");
+        let system = || os("os.test:1", &["skip.test"]);
         let port = |r: Option<Rules>| r.and_then(|r| r.proxy.port());
 
         let both = env(&[("ALL_PROXY", "all.test:3"), ("https_proxy", "env.test:2")]);
@@ -310,16 +336,35 @@ mod tests {
 
     #[test]
     fn bypass_lists_of_the_systems() {
-        let mac = ["*.local", "169.254/16", "10.0.0.0/8", "files.slack.com"];
-        let list = bypass_list(mac);
-        assert_eq!(list, ".local,169.254.0.0/16,10.0.0.0/8,files.slack.com");
-        let r = Rules::new("p.test:1", &list).unwrap();
-        assert!(!via(&r, "printer.local") && !via(&r, "files.slack.com"));
-        assert!(!via(&r, "169.254.3.4") && via(&r, "169.253.3.4") && via(&r, "slack.com"));
+        for (exception, direct, proxied) in [
+            ("slack.com", "slack.com", "app.slack.com"),
+            ("*.slack.com", "app.slack.com", "slack.com"),
+            ("*.Slack.com", "a.b.slack.com", "notslack.com"),
+            ("*slack.com", "notslack.com", "slack.com.test"),
+            ("wss-*.slack.com", "wss-primary.slack.com", "app.slack.com"),
+            ("a*b*c.test", "aXbXbc.test", "ac.test"),
+            ("aba*aba", "ababa.aba", "aba"),
+            ("*", "slack.com", ""),
+            ("169.254/16", "169.254.3.4", "169.253.3.4"),
+            ("10.0.0.0/8", "10.1.2.3", "11.1.2.3"),
+            ("10.*", "10.1.2.3", "110.1.2.3"),
+            ("fd00::/8", "[fd00::1]", "[fe00::1]"),
+            ("::1", "[::1]", "[::2]"),
+        ] {
+            let r = Rules::new("p.test:1", "", &[exception.to_owned()]).unwrap();
+            assert!(!via(&r, direct), "{exception}: {direct}");
+            assert!(
+                proxied.is_empty() || via(&r, proxied),
+                "{exception}: {proxied}"
+            );
+        }
+        // `NO_PROXY` keeps its own meaning: subdomains too.
+        let r = Rules::new("p.test:1", "slack.com", &[]).unwrap();
+        assert!(!via(&r, "slack.com") && !via(&r, "app.slack.com"));
 
         assert_eq!(
             windows_proxy("p.test:8080", "10.*;*slack.com;<local>"),
-            os("p.test:8080", "10.0.0.0/8,slack.com,<local>")
+            os("p.test:8080", &["10.*", "*slack.com", "<local>"])
         );
         // `https=` names the proxy for https, not one that speaks https.
         let each = windows_proxy("http=a.test:1;https=b.test:2;socks=c.test:3", "").unwrap();
@@ -330,7 +375,12 @@ mod tests {
 
     #[test]
     fn proxy_addresses() {
-        let url = |v| proxy_url(v).map(String::from);
+        let url = |v: &str| proxy_url(v).map(String::from);
+        let mac = |host| url(&proxy_address("http", host, Some(8080))).unwrap();
+        assert_eq!(mac("fd00::1"), "http://[fd00::1]:8080/");
+        assert_eq!(mac("[fd00::1]"), "http://[fd00::1]:8080/");
+        assert_eq!(mac("p.test"), "http://p.test:8080/");
+        assert_eq!(proxy_address("socks5h", "p.test", None), "socks5h://p.test");
         assert_eq!(url("p.test:8080").unwrap(), "http://p.test:8080/");
         assert_eq!(url("socks5h://p.test").unwrap(), "socks5h://p.test:1080");
         assert_eq!(

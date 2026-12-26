@@ -4,6 +4,7 @@
 //! A proxy only ever sees `CONNECT host:port`: only https and wss go through one, and the `User-Agent`
 //! is added per request, since reqwest repeats a client-wide one in the CONNECT.
 
+mod roots;
 mod settings;
 
 use std::error::Error as StdError;
@@ -17,6 +18,7 @@ use hyper_util::client::proxy::matcher::{Intercept, Matcher};
 use hyper_util::rt::TokioIo;
 use reqwest::header::{HeaderValue, USER_AGENT};
 use reqwest::{RequestBuilder, redirect};
+#[cfg(feature = "test-support")]
 use rustls::pki_types::CertificateDer;
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio_tungstenite::tungstenite;
@@ -26,6 +28,7 @@ use tokio_tungstenite::{Connector, MaybeTlsStream, WebSocketStream};
 use tower_service::Service;
 use url::{Host, Url};
 
+use roots::Store;
 use settings::Settings;
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
@@ -33,7 +36,7 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 /// Why a proxy did not let a connection through. Never says which proxy, nor its credentials.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum ProxyError {
-    /// 407: it wants a name and password, or refused the ones it got.
+    /// It wants a name and password (407 over HTTP), or refused the ones it got.
     #[error("the network proxy asks for a sign-in")]
     AuthRequired,
     #[error("the network proxy refused the connection")]
@@ -47,19 +50,29 @@ impl ProxyError {
     /// `Debug` holds the proxy's address. The types are private to hyper-util and reqwest, so
     /// this goes by their texts (pinned by `tests/network.rs`).
     pub(crate) fn find(e: &(dyn StdError + 'static)) -> Option<Self> {
-        let mut next = Some(e);
+        let (mut next, mut found) = (Some(e), None);
         while let Some(e) = next {
             match e.to_string().as_str() {
-                "tunnel error: proxy authorization required" => return Some(Self::AuthRequired),
+                "tunnel error: proxy authorization required"
+                | "SOCKS error: credentials not accepted"
+                | "SOCKS error: server does not support user/pass authentication" => {
+                    return Some(Self::AuthRequired);
+                }
                 "tunnel error: failed to create underlying connection"
                 | "tunnel error: io error establishing tunnel"
-                | "error connecting to socks proxy"
+                | "SOCKS error: failed to create underlying connection"
+                | "SOCKS error: io error during SOCKS handshake"
                 | "error resolving for socks proxy" => return Some(Self::Unreachable),
-                text if text.starts_with("tunnel error: ") => return Some(Self::Refused),
-                _ => next = e.source(),
+                text if text.starts_with("tunnel error: ") || text.starts_with("SOCKS error: ") => {
+                    return Some(Self::Refused);
+                }
+                // Its source says more.
+                "error connecting to socks proxy" => found = Some(Self::Unreachable),
+                _ => {}
             }
+            next = e.source();
         }
-        None
+        found
     }
 }
 
@@ -80,11 +93,11 @@ impl fmt::Debug for Network {
 impl Network {
     /// The computer's own: proxy from the environment variables, else the system's setting,
     /// and the system's certificates besides the bundled ones. The first call reads the
-    /// certificates, which takes tens of ms: never make it on the UI thread.
+    /// certificates, which takes 100 to 200 ms: never make it on the UI thread.
     pub fn system() -> Self {
         static SYSTEM: LazyLock<Network> = LazyLock::new(|| Network {
             settings: Some(Arc::new(Settings::system())),
-            tls: tls_config(bundled_roots(), os_store()),
+            tls: tls_config(bundled_roots(), Store::system()),
         });
         SYSTEM.clone()
     }
@@ -93,7 +106,7 @@ impl Network {
     pub fn direct() -> Self {
         static DIRECT: LazyLock<Network> = LazyLock::new(|| Network {
             settings: None,
-            tls: tls_config(bundled_roots(), Vec::new()),
+            tls: tls_config(bundled_roots(), Store::default()),
         });
         DIRECT.clone()
     }
@@ -119,7 +132,13 @@ impl Network {
                 &net.bypass,
                 net.proxy_loopback,
             ))),
-            tls: tls_config(roots, net.os_store),
+            tls: tls_config(
+                roots,
+                Store {
+                    trusted: net.os_store,
+                    denied: net.os_denied,
+                },
+            ),
         }
     }
 
@@ -199,20 +218,33 @@ impl Network {
             return Ok(Box::new(tcp.into_inner()));
         };
         let at = proxy.uri().clone();
-        let unreachable = SocketError::Proxy(ProxyError::Unreachable);
+        let failed = |e: &(dyn StdError + 'static), otherwise| {
+            SocketError::Proxy(ProxyError::find(e).unwrap_or(otherwise))
+        };
         let auth = proxy.raw_auth().map(|(u, p)| (u.to_owned(), p.to_owned()));
         match at.scheme_str() {
             Some(s @ ("socks5" | "socks5h")) => {
-                let mut socks = SocksV5::new(at.clone(), tcp).local_dns(s == "socks5");
+                let dst = if s == "socks5" {
+                    resolved(&dst, false).await?
+                } else {
+                    dst
+                };
+                let mut socks = SocksV5::new(at.clone(), tcp);
                 if let Some((user, pass)) = auth {
                     socks = socks.with_auth(user, pass);
                 }
-                let tcp = socks.call(dst).await.map_err(|_| unreachable)?;
+                let tcp = socks.call(dst).await;
+                let tcp = tcp.map_err(|e| failed(&e, ProxyError::Unreachable))?;
                 Ok(Box::new(tcp.into_inner()))
             }
             Some(s @ ("socks4" | "socks4a")) => {
-                let mut socks = SocksV4::new(at.clone(), tcp).local_dns(s == "socks4");
-                let tcp = socks.call(dst).await.map_err(|_| unreachable)?;
+                let dst = if s == "socks4" {
+                    resolved(&dst, true).await?
+                } else {
+                    dst
+                };
+                let tcp = SocksV4::new(at.clone(), tcp).call(dst).await;
+                let tcp = tcp.map_err(|e| failed(&e, ProxyError::Unreachable))?;
                 Ok(Box::new(tcp.into_inner()))
             }
             // An https proxy gets TLS of its own around the tunnel.
@@ -222,13 +254,25 @@ impl Network {
                 if let Some(auth) = proxy.basic_auth() {
                     tunnel = tunnel.with_auth(auth.clone());
                 }
-                let stream = tunnel.call(dst).await.map_err(|e| {
-                    SocketError::Proxy(ProxyError::find(&e).unwrap_or(ProxyError::Refused))
-                })?;
+                let stream = tunnel.call(dst).await;
+                let stream = stream.map_err(|e| failed(&e, ProxyError::Refused))?;
                 Ok(Box::new(TokioIo::new(stream)))
             }
         }
     }
+}
+
+/// `dst` with an address for its host, for a proxy that is given addresses. Not left to
+/// hyper-util: it looks names up with a blocking call that no time limit interrupts.
+async fn resolved(dst: &Uri, only_v4: bool) -> Result<Uri, SocketError> {
+    let unresolved = SocketError::Proxy(ProxyError::Unreachable);
+    let authority = dst.authority().ok_or(SocketError::Failed)?;
+    let found = tokio::net::lookup_host(authority.as_str()).await;
+    let mut found = found.map_err(|_| unresolved)?;
+    let address = found.find(|a| a.is_ipv4() || !only_v4).ok_or(unresolved)?;
+    let scheme = dst.scheme_str().unwrap_or("https");
+    let dst = format!("{scheme}://{address}/").parse();
+    dst.map_err(|_| SocketError::Failed)
 }
 
 /// `proxy` split into address and credentials, as reqwest does it.
@@ -305,8 +349,10 @@ pub struct FixedNetwork {
     pub proxy_loopback: bool,
     /// DER certificates trusted like the bundled ones.
     pub bundled: Vec<CertificateDer<'static>>,
-    /// What the system's store gave.
+    /// What the system's store trusts.
     pub os_store: Vec<CertificateDer<'static>>,
+    /// What the system's store denies.
+    pub os_denied: Vec<CertificateDer<'static>>,
 }
 
 fn is_loopback(url: &Url) -> bool {
@@ -322,20 +368,8 @@ fn bundled_roots() -> rustls::RootCertStore {
     rustls::RootCertStore::from_iter(webpki_roots::TLS_SERVER_ROOTS.iter().cloned())
 }
 
-/// The certificates the system trusts. None, or those that could be read, when its store has a
-/// problem: the bundled ones stay. On Windows the crate panics on an odd certificate.
-fn os_store() -> Vec<CertificateDer<'static>> {
-    std::panic::catch_unwind(rustls_native_certs::load_native_certs)
-        .map(|store| store.certs)
-        .unwrap_or_default()
-}
-
-/// The TLS client config: the ring provider, trusting `roots` and what can be read of `os_store`.
-fn tls_config(
-    mut roots: rustls::RootCertStore,
-    os_store: Vec<CertificateDer<'static>>,
-) -> Arc<rustls::ClientConfig> {
-    roots.add_parsable_certificates(os_store);
+/// The TLS client config: the ring provider, trusting `bundled` as `os_store` changes it.
+fn tls_config(bundled: rustls::RootCertStore, os_store: Store) -> Arc<rustls::ClientConfig> {
     // rustls 0.23.48 deprecates ring for lacking post-quantum key exchange.
     // ring stays the provider: no aws-lc-rs.
     #[allow(deprecated)]
@@ -343,7 +377,7 @@ fn tls_config(
     let config = rustls::ClientConfig::builder_with_provider(Arc::new(provider))
         .with_safe_default_protocol_versions()
         .expect("ring supports the default TLS versions")
-        .with_root_certificates(roots)
+        .with_root_certificates(os_store.add_to(bundled))
         .with_no_client_auth();
     Arc::new(config)
 }

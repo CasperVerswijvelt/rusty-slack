@@ -1,7 +1,7 @@
 //! Proxies and certificates, for the HTTP clients and the realtime socket. A local proxy and
 //! local TLS servers with certificates made here: no network, no system settings, no key store.
 
-use std::net::SocketAddr;
+use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -156,7 +156,7 @@ struct Proxy {
 }
 
 impl Proxy {
-    /// `refuse`: the status line instead of a tunnel.
+    /// `refuse`: the status line instead of a tunnel, or one of `SOCKS_REFUSALS`.
     async fn start(to: SocketAddr, refuse: Option<&'static str>) -> Self {
         let (listener, addr) = listen().await;
         let (asked, passed) = (Seen::default(), Seen::default());
@@ -184,8 +184,15 @@ async fn serve(
 ) -> std::io::Result<()> {
     let mut first = [0];
     client.peek(&mut first).await?;
-    if first == [5] {
-        asked.add(&socks_host(&mut client).await?);
+    if let [version @ (4 | 5)] = first {
+        let asked_for = match version {
+            4 => socks4_host(&mut client).await?,
+            _ => socks5_host(&mut client, refuse).await?,
+        };
+        let Some(host) = asked_for else {
+            return client.shutdown().await;
+        };
+        asked.add(&host);
     } else {
         asked.add(&head(&mut client).await);
         let line = refuse.unwrap_or("200 Connection established");
@@ -209,20 +216,79 @@ async fn serve(
     }
 }
 
-/// The SOCKS 5 steps without a sign-in; the host name asked for.
-async fn socks_host(client: &mut TcpStream) -> std::io::Result<Vec<u8>> {
+/// How a SOCKS 5 proxy says no: to every way to sign in, to the password, to the host.
+const SOCKS_REFUSALS: [&str; 3] = ["no way to sign in", "wrong password", "not allowed"];
+
+/// The SOCKS 5 steps, with a sign-in when offered; the host name or address asked for, None when
+/// refused.
+async fn socks5_host(
+    client: &mut TcpStream,
+    refuse: Option<&str>,
+) -> std::io::Result<Option<Vec<u8>>> {
+    let refuses = |n: usize| refuse == Some(SOCKS_REFUSALS[n]);
     let mut hello = [0; 2];
     client.read_exact(&mut hello).await?;
-    client.read_exact(&mut vec![0; hello[1].into()]).await?;
-    client.write_all(&[5, 0]).await?;
-    let mut ask = [0; 5];
+    let mut methods = vec![0; hello[1].into()];
+    client.read_exact(&mut methods).await?;
+    if refuses(0) {
+        client.write_all(&[5, 0xff]).await?;
+        return Ok(None);
+    }
+    let method = methods[0];
+    client.write_all(&[5, method]).await?;
+    if method == 2 {
+        client.read_u8().await?;
+        for _ in ["name", "password"] {
+            let len = client.read_u8().await?;
+            client.read_exact(&mut vec![0; len.into()]).await?;
+        }
+        client.write_all(&[1, refuses(1).into()]).await?;
+        if refuses(1) {
+            return Ok(None);
+        }
+    }
+    let mut ask = [0; 4];
     client.read_exact(&mut ask).await?;
-    assert_eq!(ask[..4], [5, 1, 0, 3], "CONNECT to a host name");
-    let mut host = vec![0; ask[4].into()];
+    assert_eq!(ask[..3], [5, 1, 0], "CONNECT");
+    let len = match ask[3] {
+        1 => 4,
+        4 => 16,
+        _ => client.read_u8().await?,
+    };
+    let mut host = vec![0; len.into()];
     client.read_exact(&mut host).await?;
     client.read_u16().await?;
-    client.write_all(&[5, 0, 0, 1, 0, 0, 0, 0, 0, 0]).await?;
-    Ok(host)
+    let status = if refuses(2) { 2 } else { 0 };
+    client
+        .write_all(&[5, status, 0, 1, 0, 0, 0, 0, 0, 0])
+        .await?;
+    Ok((status == 0).then_some(host))
+}
+
+/// The SOCKS 4 steps; the address asked for.
+async fn socks4_host(client: &mut TcpStream) -> std::io::Result<Option<Vec<u8>>> {
+    let mut ask = [0; 9];
+    client.read_exact(&mut ask).await?;
+    assert_eq!((ask[..2].to_vec(), ask[8]), (vec![4, 1], 0), "CONNECT");
+    client.write_all(&[0, 0x5a, 0, 0, 0, 0, 0, 0]).await?;
+    Ok(Some(ask[4..8].to_vec()))
+}
+
+/// TLS in front of `to`, as an https proxy has it.
+async fn tls_front(ca: &Authority, to: SocketAddr) -> SocketAddr {
+    let (listener, addr) = listen().await;
+    let tls = ca.acceptor("127.0.0.1");
+    tokio::spawn(async move {
+        while let Ok((tcp, _)) = listener.accept().await {
+            let tls = tls.clone();
+            tokio::spawn(async move {
+                let mut client = tls.accept(tcp).await?;
+                let mut proxy = TcpStream::connect(to).await?;
+                tokio::io::copy_bidirectional(&mut client, &mut proxy).await
+            });
+        }
+    });
+    addr
 }
 
 fn client(network: &Network, host: &str, port: u16) -> Client {
@@ -309,6 +375,72 @@ async fn both_use_a_socks_proxy_with_the_host_name() {
 }
 
 #[tokio::test]
+async fn a_socks_proxy_without_name_lookup_gets_an_address() {
+    let ca = Authority::new();
+    let api = Proxy::start(ca.api("localhost").await.0, None).await;
+    let ws = Proxy::start(ca.gateway("localhost").await, None).await;
+    let network = |scheme: &str, proxy: &Proxy| {
+        Network::fixed(FixedNetwork {
+            proxy: format!("{scheme}://{}", proxy.addr),
+            proxy_loopback: true,
+            ..through(proxy.addr, &ca)
+        })
+    };
+    let http = client(&network("socks5", &api), "localhost", 443);
+    http.auth_test().await.unwrap();
+    for scheme in ["socks5", "socks4"] {
+        let event = gateway_event(&network(scheme, &ws), "localhost", 443).await;
+        assert_eq!(event, GatewayEvent::Connected, "{scheme}");
+    }
+    let (v4, v6) = (Ipv4Addr::LOCALHOST.octets(), Ipv6Addr::LOCALHOST.octets());
+    let asked = [api.asked, ws.asked].map(|a| a.0.lock().unwrap().clone());
+    for address in asked.concat() {
+        assert!(address == v4 || address == v6, "{address:?}");
+    }
+    assert_eq!(asked[1][1], v4, "SOCKS 4 knows no other");
+}
+
+#[tokio::test]
+async fn both_use_an_https_proxy() {
+    let ca = Authority::new();
+    let api = Proxy::start(ca.api(HOST).await.0, None).await;
+    let ws = Proxy::start(ca.gateway(HOST).await, None).await;
+    let network = async |proxy: &Proxy| {
+        let front = tls_front(&ca, proxy.addr).await;
+        Network::fixed(FixedNetwork {
+            proxy: format!("https://{front}"),
+            ..through(front, &ca)
+        })
+    };
+    let http = client(&network(&api).await, HOST, 443);
+    http.auth_test().await.unwrap();
+    let event = gateway_event(&network(&ws).await, HOST, 443).await;
+    assert_eq!(event, GatewayEvent::Connected);
+    for proxy in [api, ws] {
+        assert!(proxy.asked.all()[0].starts_with("CONNECT acme.slack.test:443 "));
+    }
+}
+
+#[tokio::test]
+async fn a_certificate_the_system_denies_is_not_trusted() {
+    let ca = Authority::new();
+    let api = Proxy::start(ca.api(HOST).await.0, None).await;
+    for (bundled, os_store) in [(true, false), (false, true), (true, true)] {
+        let certs = |there: bool| there.then(|| ca.cert.clone()).into_iter().collect();
+        for denied in [false, true] {
+            let network = Network::fixed(FixedNetwork {
+                bundled: certs(bundled),
+                os_store: certs(os_store),
+                os_denied: certs(denied),
+                ..through(api.addr, &ca)
+            });
+            let answer = client(&network, HOST, 443).auth_test().await;
+            assert_eq!(answer.is_ok(), !denied, "{bundled} {os_store}: {answer:?}");
+        }
+    }
+}
+
+#[tokio::test]
 async fn a_server_needs_a_trusted_authority_and_the_right_name() {
     let (ca, stranger) = (Authority::new(), Authority::new());
     let api = Proxy::start(ca.api(HOST).await.0, None).await;
@@ -387,11 +519,18 @@ async fn a_refusing_proxy_gives_a_clear_error_without_its_address_or_password() 
     let asks = Proxy::start(nowhere, Some("407 Proxy Authentication Required")).await;
     let refuses = Proxy::start(nowhere, Some("403 Forbidden")).await;
     let gone = listen().await.1;
+    let mut socks = Vec::new();
+    for refusal in SOCKS_REFUSALS {
+        socks.push(Proxy::start(nowhere, Some(refusal)).await);
+    }
     for (scheme, addr, expected) in [
         ("http", asks.addr, ProxyError::AuthRequired),
         ("http", refuses.addr, ProxyError::Refused),
         ("http", gone, ProxyError::Unreachable),
         ("socks5h", gone, ProxyError::Unreachable),
+        ("socks5h", socks[0].addr, ProxyError::AuthRequired),
+        ("socks5h", socks[1].addr, ProxyError::AuthRequired),
+        ("socks5h", socks[2].addr, ProxyError::Refused),
     ] {
         let network = Network::fixed(FixedNetwork {
             proxy: format!("{scheme}://bo:hunter2@{addr}"),
