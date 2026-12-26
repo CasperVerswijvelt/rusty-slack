@@ -305,11 +305,8 @@ impl State {
         };
         match (&ev.key, letter.as_str()) {
             (Key::Up | Key::Down, _) => {
-                let to = if ev.key == Key::Down {
-                    (at + 1).min(rows.len() - 1)
-                } else {
-                    at.saturating_sub(1)
-                };
+                let down = ev.key == Key::Down;
+                let to = super::step(self.side_ui.keyed, down, at, rows.len());
                 let target = list.items[rows[to]].key.clone();
                 self.move_cursor(&target);
                 // The row it left may go, which moves the places.

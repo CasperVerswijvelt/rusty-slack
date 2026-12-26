@@ -130,7 +130,8 @@ fn unreads_esc_marks_focused_group() {
     let mut rt = open_unreads();
     let groups = group_channels(&rt);
     rt.state.record_commands();
-    // The first group is focused when the view opens; Down moves to the next.
+    // The first Down only shows the focus where it is, the next one moves it.
+    press(&mut rt, Key::Down, Mods::NONE);
     press(&mut rt, Key::Down, Mods::NONE);
     press(&mut rt, Key::Escape, Mods::NONE);
     assert_eq!(

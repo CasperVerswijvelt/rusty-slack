@@ -52,7 +52,9 @@ fn focus_item(rt: &mut Runtime<State>, unread: bool) -> String {
         .iter()
         .position(|(_, u)| *u == unread)
         .expect("such an item");
-    for _ in 0..at {
+    // The first Down only shows the focus on the first item.
+    let downs = if at > 0 { at + 1 } else { 0 };
+    for _ in 0..downs {
         press(rt, Key::Down, Mods::NONE);
     }
     rt.state.record_commands();
@@ -315,6 +317,7 @@ fn activity_down_then_enter_opens_the_focused_item() {
     let mut rt = open_activity();
     let (second, _) = items(&rt)[1].clone();
     press(&mut rt, Key::Down, Mods::NONE);
+    press(&mut rt, Key::Down, Mods::NONE);
     rt.state.record_commands();
     press(&mut rt, Key::Enter, Mods::NONE);
     assert_eq!(
@@ -327,6 +330,7 @@ fn activity_down_then_enter_opens_the_focused_item() {
 fn activity_enter_opens_the_focused_item_after_items_shift() {
     let mut rt = open_activity();
     let (second, _) = items(&rt)[1].clone();
+    press(&mut rt, Key::Down, Mods::NONE);
     press(&mut rt, Key::Down, Mods::NONE);
     // A new item arrives at the top: the focused one is now at index 2.
     rt.state.edit_view(|v| {

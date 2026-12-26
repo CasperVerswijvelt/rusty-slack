@@ -103,8 +103,12 @@ pub(super) fn header_action(data: &ViewData, t: &Theme) -> Option<El> {
     let list = data.unread_list()?;
     let filter = list.filter;
     matches!(list.empty, None | Some(UnreadEmpty::More)).then(|| {
-        small_button(MARK_ALL_KEY.into(), filter.mark_label(), t, move |s, _| {
-            s.ask_mark(filter)
+        small_button(MARK_ALL_KEY.into(), filter.mark_label(), t, move |s, tx| {
+            s.ask_mark(filter);
+            // Without the dialog, which hands the focus on itself.
+            if s.confirm_mark_all.is_none() {
+                s.keep_unreads_focus(tx);
+            }
         })
     })
 }
@@ -441,11 +445,7 @@ impl State {
         let Some(at) = self.focused_group(groups) else {
             return false;
         };
-        let to = if down {
-            (at + 1).min(groups.len() - 1)
-        } else {
-            at.saturating_sub(1)
-        };
+        let to = super::step(self.view_ui.keyed, down, at, groups.len());
         // As `move_focus`: a control left focused would be read instead of the group.
         tx.blur();
         tx.scroll_into_view(format!("unread-header-{}", groups[to].channel));
