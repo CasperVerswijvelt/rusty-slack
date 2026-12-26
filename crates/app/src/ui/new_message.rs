@@ -163,7 +163,7 @@ impl State {
     /// The files an earlier run left in the pane go up now. A hidden workspace's pane is
     /// not on screen: it says so once switched to.
     fn new_message_shown(&mut self) {
-        if self.taking_hidden {
+        if self.taking_hidden || self.placing_cores {
             return;
         }
         self.command(Command::Files(FilesCommand::NewMessageShown));

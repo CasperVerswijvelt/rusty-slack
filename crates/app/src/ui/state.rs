@@ -99,6 +99,11 @@ pub struct State {
     pub demo_media: Option<std::path::PathBuf>,
     /// A hidden workspace is taking a view: it reports no read position.
     pub(super) taking_hidden: bool,
+    /// Workspaces are being added and the active one is not picked yet: none is on screen.
+    pub(super) placing_cores: bool,
+    /// The teams told their New message pane is shown, since [`State::record_commands`].
+    #[cfg(feature = "test-support")]
+    pub(super) pane_shown_teams: Vec<String>,
     /// The Cmd+, Preferences, while open.
     pub(super) prefs: Option<prefs::Prefs>,
     /// The Preferences section shown last in this run.
@@ -235,6 +240,9 @@ impl State {
             #[cfg(feature = "test-support")]
             demo_media: None,
             taking_hidden: false,
+            placing_cores: false,
+            #[cfg(feature = "test-support")]
+            pane_shown_teams: Vec::new(),
             prefs: None,
             prefs_last: None,
             settings: Settings::default(),

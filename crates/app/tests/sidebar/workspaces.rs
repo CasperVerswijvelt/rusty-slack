@@ -5,7 +5,7 @@ use rune::{Env, Key, Mods, Runtime};
 use rusty_slack::notify::RecordingNotifier;
 use rusty_slack::ui::{self, State};
 use slack_auth::{SessionStore, StoredSession};
-use slack_core::{Command, MediaKey};
+use slack_core::{Command, Core, Doc, MediaKey, Prefs};
 use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -277,4 +277,66 @@ fn a_background_start_opens_when_the_session_cannot_be_read() {
     let mut s = State::launch(None, dir.clone(), Locked, chrono_tz::Tz::UTC);
     s.start_in_background();
     support::wait_state(&mut s, "the window", |s| !s.is_window_closed());
+}
+
+/// Two teams whose secrets cannot be read: each core shows its cache and waits.
+#[derive(Clone)]
+struct LockedPair;
+
+impl SessionStore for LockedPair {
+    fn save(&self, _: &StoredSession) -> slack_auth::Result<()> {
+        Ok(())
+    }
+    fn team_ids(&self) -> slack_auth::Result<Vec<String>> {
+        Ok(vec!["TA".into(), "TB".into()])
+    }
+    fn load_all(&self) -> slack_auth::Result<Vec<StoredSession>> {
+        Ok(Vec::new())
+    }
+    fn load(&self, _: &str) -> slack_auth::Result<Option<StoredSession>> {
+        Err(slack_auth::Error::Keychain("locked".into()))
+    }
+    fn delete(&self, _: &str) -> slack_auth::Result<()> {
+        Ok(())
+    }
+}
+
+/// The saved active workspace's restored pane, in its view before the workspaces are added, is
+/// on screen and says so; the other one's is not.
+#[test]
+fn only_the_saved_active_workspace_says_its_restored_pane_is_shown() {
+    for active in ["TB", "TA"] {
+        let (_tmp, dir) = support::scratch();
+        let cores = || {
+            let tz = chrono_tz::Tz::UTC;
+            let downloads = None::<std::path::PathBuf>;
+            Core::launch_all(
+                dir.clone(),
+                LockedPair,
+                tz,
+                downloads,
+                Prefs::default(),
+                || {},
+            )
+        };
+        // An earlier run leaves a New message in each cache.
+        for core in cores() {
+            core.send(Command::KeepNewMessage {
+                users: vec!["U1".into()],
+                doc: Doc::from_mrkdwn("half"),
+            });
+            core.flush_drafts();
+        }
+        let cores = cores();
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while cores.iter().any(|c| c.view().new_message_kept.is_none()) {
+            assert!(Instant::now() < deadline, "timed out waiting for the panes");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let mut s = State::new(None, None, chrono_tz::Tz::UTC);
+        s.record_commands();
+        s.add_launched(cores, Some(active));
+        assert_eq!(s.new_message_text(), Some("half"));
+        assert_eq!(s.pane_shown_teams(), [active]);
+    }
 }

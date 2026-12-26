@@ -30,6 +30,15 @@ impl State {
         let draft = matches!(cmd, Command::SaveDraft { .. });
         let typing = matches!(cmd, Command::Typing { .. });
         let seen = matches!(cmd, Command::ConversationSeen(_));
+        #[cfg(feature = "test-support")]
+        if matches!(
+            cmd,
+            Command::Files(slack_core::FilesCommand::NewMessageShown)
+        ) && self.sent.is_some()
+            && let Some(team) = self.ws().map(|w| w.core.view().team_id.clone())
+        {
+            self.pane_shown_teams.push(team);
+        }
         if let Some(sent) = &mut self.sent {
             if typing {
                 self.sent_typing.push(cmd);
@@ -684,6 +693,18 @@ impl State {
     #[cfg(feature = "test-support")]
     pub fn sent_commands(&self) -> &[Command] {
         self.sent.as_deref().unwrap_or_default()
+    }
+
+    /// The teams told their New message pane is shown, since [`State::record_commands`].
+    #[cfg(feature = "test-support")]
+    pub fn pane_shown_teams(&self) -> &[String] {
+        &self.pane_shown_teams
+    }
+
+    /// Takes `cores` as [`State::launch`] does, so a test can have their views ready first.
+    #[cfg(feature = "test-support")]
+    pub fn add_launched(&mut self, cores: Vec<Core>, preferred: Option<&str>) {
+        self.add_cores(cores, preferred);
     }
 
     /// As [`State::publish_view`] for workspace `team`, drawn or not.
