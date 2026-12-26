@@ -146,8 +146,11 @@ pub struct Settings {
     pub link_previews: bool,
     /// Files and pictures show ahead of a press; off, each is a plain card.
     pub file_previews: bool,
-    /// Animated pictures and custom emoji move by themselves.
-    pub play_animations: bool,
+    /// Animated pictures and custom emoji move by themselves, `None` until chosen: then they do
+    /// unless motion is reduced ([`Settings::animations_play`]). The file key is not the old
+    /// `play_animations`, whose `true` was the default and says nothing.
+    #[serde(rename = "animations")]
+    pub play_animations: Option<bool>,
     /// Links to websites are always underlined.
     pub underline_links: bool,
     /// Reduce motion, on top of the system's setting.
@@ -179,12 +182,14 @@ pub struct Settings {
     pub notifications: NotifyChoices,
 }
 
-/// The file: the settings, and the one custom colour older versions read.
+/// The file: the settings, and the two keys older versions read.
 #[derive(Serialize)]
 struct Saved<'a> {
     #[serde(flatten)]
     settings: &'a Settings,
     custom_sidebar: Option<Rgb>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    play_animations: Option<bool>,
 }
 
 impl Default for Settings {
@@ -208,7 +213,7 @@ impl Default for Settings {
             show_media: true,
             link_previews: true,
             file_previews: true,
-            play_animations: true,
+            play_animations: None,
             underline_links: false,
             reduce_motion: false,
             announce_messages: true,
@@ -229,6 +234,13 @@ impl Default for Settings {
 }
 
 impl Settings {
+    /// Whether animated pictures move by themselves. `system_reduced` is the system's Reduce
+    /// Motion; ours counts the same.
+    pub fn animations_play(&self, system_reduced: bool) -> bool {
+        self.play_animations
+            .unwrap_or(!(system_reduced || self.reduce_motion))
+    }
+
     /// The saved settings; defaults when the file is missing or unreadable.
     pub fn load(dir: &Path) -> Settings {
         let file: serde_json::Value = std::fs::read(dir.join(FILE))
@@ -291,9 +303,9 @@ impl Settings {
             file_previews: field("file_previews")
                 .and_then(|v| v.as_bool())
                 .unwrap_or(d.file_previews),
-            play_animations: field("play_animations")
+            play_animations: field("animations")
                 .and_then(|v| v.as_bool())
-                .unwrap_or(d.play_animations),
+                .or_else(|| field("play_animations")?.as_bool().filter(|play| !play)),
             underline_links: field("underline_links")
                 .and_then(|v| v.as_bool())
                 .unwrap_or(d.underline_links),
@@ -379,6 +391,7 @@ impl Settings {
         let file = Saved {
             settings: self,
             custom_sidebar: self.shared_theme.custom.map(|c| c.navigation),
+            play_animations: self.play_animations,
         };
         std::fs::write(
             &tmp,

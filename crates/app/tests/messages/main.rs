@@ -9,6 +9,7 @@ mod edit_layout;
 mod edit_motion;
 mod editing;
 mod editing_parked;
+mod f6_messages;
 mod forward;
 mod group;
 mod late_bar_save;

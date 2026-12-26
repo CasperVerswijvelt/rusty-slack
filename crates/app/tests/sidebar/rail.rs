@@ -373,7 +373,7 @@ fn profile_menu_works_by_keyboard() {
     let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
     let mut rt = loaded();
     rt.on_key = Some(ui::on_key);
-    tab_to(&mut rt, "rail-self", 300);
+    support::arrow_to(&mut rt, "/rail/", "rail-self");
     press(&mut rt, Key::Enter, Mods::NONE);
     frames(&mut rt, 2);
     assert!(find(&rt, "profile-menu").is_some());
@@ -401,7 +401,7 @@ fn profile_menu_works_by_keyboard() {
     assert!(find(&rt, "profile-menu").is_none());
     wait(&mut rt, "away", |s| s.view_state().self_away);
     // The pause rows too, and Esc hands the focus back to the avatar.
-    tab_to(&mut rt, "rail-self", 300);
+    support::arrow_to(&mut rt, "/rail/", "rail-self");
     press(&mut rt, Key::Enter, Mods::NONE);
     tab_to(&mut rt, "profile-menu-pause", 10);
     press(&mut rt, Key::Enter, Mods::NONE);
@@ -673,22 +673,17 @@ fn node(rt: &Runtime<State>, key: &str) -> rune::a11y::Node {
 fn a_rail_item_is_one_tab_stop_and_the_open_one_is_selected() {
     let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
     let mut rt = live();
+    // One Tab stop: the arrows go over every item, top to bottom.
+    support::arrow_to(&mut rt, "/rail/", "workspace-tile-TDEMO");
     let mut stops: Vec<String> = Vec::new();
-    for _ in 0..300 {
-        press(&mut rt, Key::Tab, Mods::NONE);
-        let focused = rt.elements().into_iter().find(|e| e.focused);
-        let Some(e) = focused.filter(|e| e.path.contains("/rail/")) else {
-            continue;
-        };
-        let key = e.key.unwrap_or(e.path);
+    for _ in 0..20 {
+        let key = support::focused_key(&rt).expect("an item");
         if stops.contains(&key) {
             break;
         }
         stops.push(key);
+        press(&mut rt, Key::Down, Mods::NONE);
     }
-    // Top to bottom, whatever Tab started at.
-    let first = stops.iter().position(|k| k == "workspace-tile-TDEMO");
-    stops.rotate_left(first.expect("the first tile"));
     assert_eq!(
         stops,
         [
@@ -707,7 +702,7 @@ fn a_rail_item_is_one_tab_stop_and_the_open_one_is_selected() {
     assert_eq!(node(&rt, "rail-tile-Home").is_selected(), Some(true));
     assert_eq!(node(&rt, "rail-tile-DMs").is_selected(), Some(false));
     // Opening a tab by keyboard leaves the focus on it, and it says it is the open one.
-    tab_to(&mut rt, "rail-tile-DMs", 300);
+    support::arrow_to(&mut rt, "/rail/", "rail-tile-DMs");
     press(&mut rt, Key::Text(" ".into()), Mods::NONE);
     on(&mut rt, Some(ViewKind::Dms), "DMs");
     frames(&mut rt, 3);

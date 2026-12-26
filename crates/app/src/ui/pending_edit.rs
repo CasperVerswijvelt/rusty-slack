@@ -152,7 +152,7 @@ pub(super) fn edit_button(t: &Theme, pre: &str, f: &PendingFileRow) -> El {
     };
     roomy_inner(
         target,
-        dark_ring(drawn, t),
+        dark_ring(drawn, REMOVE / 2.0, t),
         grow,
         REMOVE / 2.0,
         Color::srgba(0xffffff28),

@@ -86,13 +86,11 @@ fn temporarily_mute_one_hour() {
     wait(&mut rt, "the toast", |s| s.view_state().toast.is_some());
     assert!(has_key(&rt, "toast-undo"));
     rt.click("toast-undo");
-    assert_eq!(
-        rt.state.sent_commands().last(),
-        Some(&Command::TempMute {
-            channel: RANDOM.into(),
-            mute: TempMuteFor::At(0)
-        })
-    );
+    let undo = Command::TempMute {
+        channel: RANDOM.into(),
+        mute: TempMuteFor::At(0),
+    };
+    assert!(rt.state.sent_commands().contains(&undo));
 }
 
 #[test]

@@ -31,8 +31,8 @@ mod controls;
 mod pdf_view;
 mod steps;
 mod text_view;
+pub(in crate::ui) use controls::{GLYPH_RADIUS, RING_EDGE, bar_hover, dark_ring, glyph_box};
 use controls::{actions, clip_slot, close_button, controls, header, scrim};
-pub(in crate::ui) use controls::{bar_hover, dark_ring, glyph_box};
 pub(in crate::ui) use pdf_view::PdfPage;
 pub(in crate::ui) use steps::Steps;
 

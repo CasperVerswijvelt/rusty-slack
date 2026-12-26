@@ -3,6 +3,8 @@
 mod a11y;
 mod background;
 mod demo_snaps;
+mod dialog_names;
+mod dialog_returns;
 mod list_focus;
 mod new_keys;
 mod notifications;
@@ -13,4 +15,5 @@ mod shortcut_list;
 mod startup;
 #[path = "../support/mod.rs"]
 mod support;
+mod toasts;
 mod tray;

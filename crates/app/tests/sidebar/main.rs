@@ -3,6 +3,7 @@
 mod a11y;
 mod arrange_drag;
 mod arrange_drag_rail;
+mod arrows;
 mod focus_ring;
 mod kept_row_motion;
 mod pane_widths;

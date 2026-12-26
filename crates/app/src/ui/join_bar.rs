@@ -70,10 +70,10 @@ pub(super) fn card(bar: &ComposerBar, pane: Pane, t: &Theme) -> El {
 /// The card while Slack has not named the channel: empty, as tall as the resting box, so that
 /// the box comes without a jump. `below` is a reply box's checkbox row, for its height.
 pub(super) fn blank(s: &State, pane: Pane, t: &Theme, below: Option<El>) -> El {
-    let strip = if s.strip_hidden {
-        0.0
-    } else {
+    let strip = if s.strip_shown() {
         COMPOSER_STRIP_H
+    } else {
+        0.0
     };
     let h = strip + 2.0 * COMPOSER_INPUT_PAD_Y + BODY_LINE_H + COMPOSER_BOTTOM_H;
     col()

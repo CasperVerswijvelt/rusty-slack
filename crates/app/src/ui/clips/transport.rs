@@ -9,7 +9,7 @@ use super::super::{
     icons,
     motion::Motion,
     theme::*,
-    viewer::{bar_hover, dark_ring, glyph_box},
+    viewer::{GLYPH_RADIUS, bar_hover, dark_ring, glyph_box},
 };
 use rune::{Color, Drag, El, Icon, Key, KeyEvent, Mods, Phase, TextStyle, Tx, el, icon, row, text};
 use slack_core::clip::{
@@ -249,7 +249,7 @@ impl<'a> Transport<'a> {
         );
         self.tracked(
             clickable(
-                dark_ring(b.help(tip.to_string()), self.t),
+                dark_ring(b.help(tip.to_string()), GLYPH_RADIUS, self.t),
                 bar_hover(),
                 action,
             ),
@@ -305,7 +305,7 @@ impl<'a> Transport<'a> {
         };
         let play = glyph_box(&self.id("play"), &label, self.glyph(glyph, z(14.0)));
         let mut play = self.tracked(
-            self.playing_button(dark_ring(play, self.t), label, bar_hover()),
+            self.playing_button(dark_ring(play, GLYPH_RADIUS, self.t), label, bar_hover()),
             self.id("play"),
         );
         // Enter in the message box sends: here it presses.
@@ -328,6 +328,7 @@ impl<'a> Transport<'a> {
             .child(el().w(z(2.0)))
             .child(dark_ring(
                 self.track(Color::srgba(0xffffff59), Color::WHITE),
+                0.0,
                 self.t,
             ))
             .child(el().w(z(2.0)))
@@ -344,7 +345,7 @@ impl<'a> Transport<'a> {
             Color::srgba(0xffffff1f),
             self.id("big"),
         );
-        self.tracked(dark_ring(play, self.t), self.id("big"))
+        self.tracked(dark_ring(play, BIG_PLAY / 2.0, self.t), self.id("big"))
     }
 }
 

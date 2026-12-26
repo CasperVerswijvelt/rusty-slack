@@ -207,6 +207,13 @@ pub static BINDINGS: &[Binding] = &[
         &[C::win(Ch(','))]
     ),
     window!(
+        UndoToast,
+        Basics,
+        "Undo what the notice at the bottom offers",
+        &[C::cmd(Ch('h')).shift()],
+        &[C::win(Ch('h')).shift()]
+    ),
+    window!(
         SetStatus,
         Basics,
         "Set your status",
@@ -483,6 +490,32 @@ pub static BINDINGS: &[Binding] = &[
         &[option(Key::Click)],
         &[option(Key::Click)]
     ),
+    toolkit!(
+        MoveList,
+        List,
+        Conversations,
+        "Move through the sidebar or the rail",
+        &[
+            C::bare(Key::Up),
+            C::bare(Key::Down),
+            C::bare(Key::Home),
+            C::bare(Key::End)
+        ],
+        &[
+            C::bare(Key::Up),
+            C::bare(Key::Down),
+            C::bare(Key::Home),
+            C::bare(Key::End)
+        ]
+    ),
+    toolkit!(
+        FoldSection,
+        List,
+        Conversations,
+        "Fold or open a sidebar section",
+        &[C::bare(Key::Left), C::bare(Key::Right)],
+        &[C::bare(Key::Left), C::bare(Key::Right)]
+    ),
     window!(
         Upload,
         Messages,
@@ -572,7 +605,7 @@ pub static BINDINGS: &[Binding] = &[
         StepPicture,
         Viewer,
         Messages,
-        "Previous or next picture (large view)",
+        "Previous or next picture (large view, not zoomed)",
         &[C::bare(Key::Left), C::bare(Key::Right)],
         &[C::bare(Key::Left), C::bare(Key::Right)]
     ),

@@ -39,6 +39,8 @@ pub enum Key {
     Down,
     Left,
     Right,
+    Home,
+    End,
     Enter,
     Esc,
     Tab,
@@ -47,8 +49,6 @@ pub enum Key {
     F(u8),
     PageUp,
     PageDown,
-    Home,
-    End,
     /// The number row key of this digit, told apart by its place ([`by_digit_key`]).
     Row(u8),
     /// A mouse click, for the rows that are a modifier and a click.
@@ -207,6 +207,8 @@ impl Chord {
             Key::Down => pick("\u{2193}", "Down"),
             Key::Left => pick("\u{2190}", "Left"),
             Key::Right => pick("\u{2192}", "Right"),
+            Key::Home => "Home".to_string(),
+            Key::End => "End".to_string(),
             Key::Enter => pick("\u{21b5}", "Enter"),
             Key::Esc => "Esc".to_string(),
             Key::Tab => pick("\u{21e5}", "Tab"),
@@ -215,8 +217,6 @@ impl Chord {
             Key::F(n) => format!("F{n}"),
             Key::PageUp => "Page Up".to_string(),
             Key::PageDown => "Page Down".to_string(),
-            Key::Home => "Home".to_string(),
-            Key::End => "End".to_string(),
             Key::Row(n) => n.to_string(),
             Key::Click => "Click".to_string(),
         });
@@ -242,6 +242,8 @@ pub enum Scope {
     Message,
     /// A message box has the focus.
     MessageBox,
+    /// A row of the sidebar or the rail has the focus.
+    List,
     /// A file waiting in a message box has the focus.
     File,
     /// The large view of a picture or video is open.
@@ -266,6 +268,8 @@ pub enum WindowAction {
     NewMessage,
     Upload,
     SetStatus,
+    /// Runs the undo of the toast shown.
+    UndoToast,
     Details,
     BrowseChannels,
     People,
@@ -384,6 +388,10 @@ pub enum ToolkitAction {
     MarkUnreadClick,
     /// A click on a sidebar section's heading.
     FoldAllClick,
+    /// The arrows, Home and End on a row of the sidebar or the rail.
+    MoveList,
+    /// Left and Right on a sidebar section's heading.
+    FoldSection,
     /// The tile of a waiting file moves it.
     MoveFile,
     /// The large view goes to the picture before or after.

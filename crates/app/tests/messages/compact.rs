@@ -217,7 +217,8 @@ fn scroll_up(rt: &mut Runtime<State>, list: &str, by: f32) {
 #[test]
 fn switching_layout_keeps_the_top_message() {
     let (mut rt, thread) = with_thread();
-    scroll_up(&mut rt, LIST, 500.0);
+    // Far enough from both ends that either layout can hold the row.
+    scroll_up(&mut rt, LIST, 350.0);
     scroll_up(&mut rt, &thread, 120.0);
     for layout in [MessageLayout::Compact, MessageLayout::Clean] {
         let (channel, at) = top(&rt, LIST, "line-");

@@ -72,12 +72,17 @@ pub(super) fn header(s: &State, v: &ViewState, t: &Theme) -> El {
                     .color(t.text_strong),
             );
     };
+    let tabs = (!s.tabs_folded()).then(|| header_tabs::tabs_row(s, t));
     col()
         .key("channel-header")
         .w_full()
-        .h(HEADER_H)
+        .h(if tabs.is_some() {
+            HEADER_H
+        } else {
+            TITLE_ROW_H
+        })
         .child(title_row(s, v, &h, t))
-        .child(header_tabs::tabs_row(s, t))
+        .children(tabs)
 }
 
 fn title_row(s: &State, v: &ViewState, h: &ChannelHeader, t: &Theme) -> El {

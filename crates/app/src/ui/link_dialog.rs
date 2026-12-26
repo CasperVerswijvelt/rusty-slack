@@ -145,6 +145,7 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
         .center_y()
         .child(
             text(title)
+                .role("heading")
                 .font(TextStyle::new(MODAL_TITLE_FONT, 900.0))
                 .color(t.text_strong),
         )
@@ -163,7 +164,7 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
                 t.hover_pane,
                 Some(|s: &mut State| s.close_link_dialog()),
             )
-            .focusable(false),
+            .keyboard_focus_only(),
         );
     let text_field = input("Text", TEXT_KEY, &d.text, d.locked, t, |s| {
         s.link_dialog.as_mut().map(|d| &mut d.text)

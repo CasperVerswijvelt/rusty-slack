@@ -233,6 +233,11 @@ fn item(s: &State, r: &ScheduledRow, rule: bool, focused: bool, t: &Theme) -> El
         (false, true) => line.fill(t.row_hover),
         _ => line,
     };
+    let line = if focused && editing.is_none() && !s.real_focus {
+        line.a11y_focused()
+    } else {
+        line
+    };
     col()
         .key(format!("scheduled-row-{id}"))
         .w_full()

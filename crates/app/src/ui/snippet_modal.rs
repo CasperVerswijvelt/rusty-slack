@@ -351,17 +351,18 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
         .center_y()
         .child(
             text(LABEL)
+                .role("heading")
                 .font(TextStyle::new(MODAL_TITLE_FONT, 900.0))
                 .color(t.text_strong),
         )
         .child(spacer())
-        .child(modal::glyph_button(
-            "snippet-close",
-            "Close",
-            &icons::CLOSE_16,
-            t,
-            |s| s.close_snippet(),
-        ));
+        .child({
+            let x = modal::glyph_button("snippet-close", "Close", &icons::CLOSE_16, t, |s| {
+                s.close_snippet()
+            });
+            // While it is sent, focus that loses its control must not land here.
+            if locked { x.focusable(false) } else { x }
+        });
     // While it is sent the fields take nothing.
     let dim = |e: El| {
         e.opacity(if locked {
@@ -502,7 +503,7 @@ fn type_box(kind: &SnippetType, locked: bool, t: &Theme) -> El {
         .key(TYPE_KEY)
         .role("button")
         .has_popup(HasPopup::Menu)
-        .label(format!("Type: {}", kind.label))
+        .label(slack_core::menu_value_label(kind.label, "Type"))
         .child(
             text(kind.label)
                 .font(TextStyle::new(MODAL_BODY_FONT + z(1.0), 400.0))
@@ -531,6 +532,7 @@ fn content_box(edit: &TextEdit, error: bool, locked: bool, t: &Theme) -> El {
     .no_focus_ring()
     .wrap_anywhere()
     .label("Content")
+    .description(slack_core::TAB_IS_TEXT)
     .return_inserts_newline(true)
     .read_only(locked)
     .on_edit_opt(edit_access_opt(|s: &mut State| {

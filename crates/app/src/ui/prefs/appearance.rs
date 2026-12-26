@@ -292,6 +292,7 @@ fn tile(
         .key(key)
         .role("button")
         .label(name)
+        .checked(on)
         .w(TILE_W)
         .gap(6.0)
         .child(

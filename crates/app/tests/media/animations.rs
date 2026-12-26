@@ -69,7 +69,7 @@ fn a_still_gif_has_no_frames_until_the_pointer_is_on_it_and_switching_applies_at
     assert_eq!(held(&rt, &key), (Some(true), None));
 
     flip(&mut rt);
-    assert!(!Settings::load(&dir).play_animations, "saved");
+    assert_eq!(Settings::load(&dir).play_animations, Some(false), "saved");
     // The message asked for the first frame alone, and the animation's frames are dropped.
     assert_eq!(held(&rt, &key), (None, Some(false)));
     assert!(!moves(&rt, &key));
@@ -131,4 +131,36 @@ fn off_stills_custom_emoji_and_gif_picker_tiles_play_on_hover() {
     hover(&mut rt, "gif-tile-0");
     land(&mut rt);
     assert!(moves(&rt, &tile), "plays under the pointer");
+}
+
+#[test]
+fn with_reduce_motion_pictures_stand_until_the_person_chooses_otherwise() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().to_path_buf();
+    let mut rt = runtime();
+    rt.state.set_settings_dir(dir.clone());
+    open(&mut rt, "CDEMOLNK");
+    let m = rt.state.view_state().messages.last().unwrap().clone();
+    let gif = m.attachments[0].picture.as_ref().unwrap();
+    let key = gif.preview.key.clone();
+    assert!(moves(&rt, &key));
+
+    rt.set_system_reduced_motion(true);
+    land(&mut rt);
+    assert_eq!(held(&rt, &key), (None, Some(false)));
+    assert!(!moves(&rt, &key));
+    rt.set_system_reduced_motion(false);
+    land(&mut rt);
+    assert!(moves(&rt, &key), "not chosen: follows the system");
+
+    rt.set_system_reduced_motion(true);
+    land(&mut rt);
+    flip(&mut rt);
+    assert!(moves(&rt, &key), "chosen on under Reduce Motion");
+    rt.set_system_reduced_motion(false);
+    land(&mut rt);
+    flip(&mut rt);
+    rt.set_system_reduced_motion(true);
+    land(&mut rt);
+    assert!(!moves(&rt, &key), "chosen off stays off");
 }

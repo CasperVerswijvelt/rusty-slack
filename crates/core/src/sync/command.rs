@@ -72,8 +72,7 @@ pub enum Command {
         ts: String,
         doc: Doc,
     },
-    /// The open edit of message `ts` holds `doc` now, kept for the next start as
-    /// [`Command::SaveDraft`] keeps a draft. `None`: nothing to keep.
+    /// The open edit of `ts` holds `doc`, kept as [`Command::SaveDraft`] keeps a draft.
     KeepEdit {
         channel: String,
         ts: String,
@@ -212,11 +211,10 @@ pub enum Command {
     },
     /// Closes the search; an answer still on its way is dropped.
     CloseSearch,
-    /// Opens `channel` (also one the sidebar lacks) on 25 messages at or before `ts` and 25
-    /// after it, and sets [`ViewState::highlight`]. A reply (`thread_ts` set and not `ts`)
-    /// centres on its parent and opens the thread, the reply in
-    /// [`ViewState::thread_highlight`]. The window is not cached; while
-    /// [`ViewState::has_newer`], live messages wait and `ViewedLatest` marks nothing.
+    /// Opens `channel` (also one the sidebar lacks) on 25 messages at or before `ts` and 25 after
+    /// it, and sets [`ViewState::highlight`]. A reply (`thread_ts` set and not `ts`) centres on its
+    /// parent and opens the thread, the reply in [`ViewState::thread_highlight`]. The window is not
+    /// cached; while [`ViewState::has_newer`], live messages wait and `ViewedLatest` marks nothing.
     JumpToMessage {
         channel: String,
         ts: String,
@@ -327,7 +325,7 @@ pub enum Command {
     MarkAllRead,
     /// [`Command::MarkAllRead`] for what Unreads shows under a filter, every match.
     MarkShownRead(crate::UnreadFilter),
-    /// Within the toast's time: puts back the read state [`Command::MarkAllRead`] changed where
+    /// While its toast shows: puts back the read state [`Command::MarkAllRead`] changed where
     /// nothing moved it since, and sends the old cursors.
     UndoMarkAllRead,
     /// Opens the previous place in the history (D15); recorded opens are not changed.
@@ -351,8 +349,7 @@ pub enum Command {
         channel: String,
         ts: String,
     },
-    /// Activity view: loads the shown filter's next page, while
-    /// [`crate::ActivityList::has_more`].
+    /// Activity view: loads the shown filter's next page, while [`crate::ActivityList::has_more`].
     LoadMoreActivity,
     /// Activity: marks item `key` read or unread at once, then on Slack; a failure puts it
     /// back and shows a toast.
@@ -605,6 +602,18 @@ pub enum Command {
     ShowToast {
         text: String,
     },
+    /// The pointer or the focus came onto toast `seq` (`over`) or left it: its time stands
+    /// still meanwhile.
+    ToastOver {
+        seq: u64,
+        over: bool,
+    },
+    /// A screen reader is on or off: while on, a toast with an action stays longer.
+    ReaderActive(bool),
+    /// The button of toast `seq` was pressed: it goes.
+    ToastUsed {
+        seq: u64,
+    },
     /// As [`Command::ShowToast`] with an "Open" action for the message box of `target`.
     ShowOpenToast {
         text: String,
@@ -776,9 +785,8 @@ pub enum Command {
         key: u64,
         all: bool,
     },
-    /// Sent by [`Core::flush_drafts`]: writes pending drafts, deletes the refused-share files
-    /// left in the strips (once each), then acknowledges the ticket.
-    /// Only the core can make a ticket.
+    /// Sent by [`Core::flush_drafts`]: writes pending drafts, deletes the refused-share files left
+    /// in the strips (once each), then acknowledges the ticket. Only the core can make a ticket.
     #[doc(hidden)]
     FlushDrafts(FlushTicket),
     /// Demo only: emits the next simulated event at once, live or not (tests and scene snaps).

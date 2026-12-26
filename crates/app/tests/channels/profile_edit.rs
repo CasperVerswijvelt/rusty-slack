@@ -330,8 +330,8 @@ fn tab_goes_through_the_fields_and_skips_the_locked_ones() {
     assert!(stops.contains(&department), "{stops:?}");
     assert!(!stops.contains(&manager), "{stops:?}");
     assert_eq!(
-        stops.last().map(String::as_str),
-        Some("profile-edit-cancel")
+        stops[stops.len() - 2..],
+        ["profile-edit-cancel", "full-profile-edit-close"]
     );
 
     // As on a real account: no custom field takes the focus.
@@ -346,7 +346,8 @@ fn tab_goes_through_the_fields_and_skips_the_locked_ones() {
             "profile-edit-display-name",
             TITLE,
             "profile-edit-phone",
-            "profile-edit-cancel"
+            "profile-edit-cancel",
+            "full-profile-edit-close"
         ]
     );
     rt.click(&department);

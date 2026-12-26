@@ -1,13 +1,20 @@
 //! The accessibility rule test: Rune's audit over every scene, so a new scene is covered by
-//! itself. What fails today is listed in `a11y_known.rs`.
+//! itself. What fails today is listed in `a11y_known.rs`. Keyboard reach and focus marks,
+//! which the audit does not look at, are checked in the same run (`a11y_reach.rs`).
 
-use super::{SCENES, scene};
+use super::{SCENES, scene, scene_with};
 use known::KNOWN;
+use rune::a11y::{Action, Node, NodeId, Role};
 use rune::{A11yAuditRule, ElementInfo, Pick, Runtime};
 use rusty_slack::ui::State;
+use std::collections::HashMap;
 
+#[path = "a11y_dialogs.rs"]
+mod dialogs;
 #[path = "a11y_known.rs"]
 mod known;
+#[path = "a11y_reach.rs"]
+mod reach;
 
 /// One accepted issue, in whatever scene it turns up.
 struct Known {
@@ -128,13 +135,93 @@ fn covered(rt: &Runtime<State>) -> Vec<String> {
     found
 }
 
+/// What a reader says of a node: its label or value, else what its children say.
+fn spoken(nodes: &HashMap<NodeId, Node>, n: &Node) -> String {
+    if let Some(label) = n.label().or(n.value()) {
+        return label.to_string();
+    }
+    let under = n.children().iter().filter_map(|c| nodes.get(c));
+    let under: Vec<String> = under.map(|c| spoken(nodes, c)).collect();
+    under.join(" ").trim().to_string()
+}
+
+/// What takes a press and has no role or no name, unkeyed elements too: Rune's audit only
+/// checks the size of those.
+fn unnamed(rt: &Runtime<State>) -> Vec<String> {
+    let update = rt.accessibility_tree();
+    let nodes: HashMap<NodeId, Node> = update.nodes.into_iter().collect();
+    let modal = nodes.iter().find(|(_, n)| n.is_modal()).map(|(id, _)| *id);
+    let mut open = vec![modal.unwrap_or_else(|| update.tree.expect("a whole tree").root)];
+    let mut found = Vec::new();
+    while let Some(id) = open.pop() {
+        let Some(n) = nodes.get(&id) else {
+            continue;
+        };
+        if n.is_hidden() {
+            continue;
+        }
+        open.extend_from_slice(n.children());
+        if !n.supports_action(Action::Click) || n.is_disabled() {
+            continue;
+        }
+        let name = spoken(&nodes, n);
+        if name.trim().is_empty() || n.role() == Role::GenericContainer {
+            let key = n.author_id().unwrap_or("no key");
+            found.push(format!("no role or name: {key} {:?} {name:?}", n.role()));
+        }
+    }
+    found
+}
+
+/// The buttons of dialog title lines (`modal::glyph_button`).
+const TITLE_BUTTONS: &[&str] = &[
+    "app-dialog-back",
+    "app-dialog-x",
+    "bulk-close",
+    "emoji-add-close",
+    "form-close",
+    "full-profile-edit-close",
+    "group-close",
+    "shortcuts-close",
+    "snippet-close",
+];
+
+/// The title button a dialog opened on, when it has another Tab stop to open on instead.
+fn opened_on_title_button(rt: &Runtime<State>) -> Option<String> {
+    let all = rt.elements();
+    let focused = all.iter().find(|e| e.focused && !e.exiting)?;
+    let key = focused.key.as_deref()?;
+    if !TITLE_BUTTONS.contains(&key) {
+        return None;
+    }
+    let dialog = (all.iter())
+        .filter(|d| matches!(d.role, "dialog" | "alertdialog") && !d.exiting)
+        .find(|d| focused.path.starts_with(&format!("{}/", d.path)))?;
+    let inside = format!("{}/", dialog.path);
+    let other = all.iter().any(|e| {
+        e.focusable
+            && !e.exiting
+            && e.path.starts_with(&inside)
+            && !(e.key.as_deref()).is_some_and(|k| TITLE_BUTTONS.contains(&k))
+    });
+    other.then(|| key.to_string())
+}
+
 fn audit(part: usize) {
     let mut failures = Vec::new();
     for (name, setup) in SCENES.iter().skip(part).step_by(PARTS) {
         // Shown with a failure: a setup that panics does not name its scene.
         eprintln!("scene {name}");
-        let rt = scene(name, *setup, false);
-        failures.extend(covered(&rt).into_iter().map(|c| format!("{name}: {c}")));
+        let mut moving = Vec::new();
+        let mut rt = scene_with(name, *setup, false, true, |rt| moving = dialogs::moving(rt));
+        let found = covered(&rt).into_iter().chain(unnamed(&rt)).chain(moving);
+        failures.extend(found.map(|c| format!("{name}: {c}")));
+        failures.extend(reach::check(name, &rt));
+        if let Some(key) = opened_on_title_button(&rt) {
+            failures.push(format!(
+                "{name}: the dialog opened on its title button {key}"
+            ));
+        }
         let issues = rt.a11y_audit();
         let mut used = Vec::new();
         for issue in &issues {
@@ -166,6 +253,9 @@ fn audit(part: usize) {
                 }
             }
         }
+        // Last: it presses keys and closes what is open.
+        let found = dialogs::dialog(name, &mut rt);
+        failures.extend(found.map(|c| format!("{name}: {c}")));
     }
     assert!(failures.is_empty(), "\n{}\n", failures.join("\n"));
 }
@@ -192,12 +282,13 @@ fn a_row_that_is_read_and_pressed_says_what_the_press_does() {
 
 #[test]
 fn every_known_issue_names_a_scene() {
-    let lost: Vec<&str> = KNOWN
-        .iter()
-        .copied()
-        .flatten()
-        .filter(|k| !SCENES.iter().any(|(name, _)| *name == k.seen))
-        .map(|k| k.seen)
+    let audit = KNOWN.iter().copied().flatten().map(|k| k.seen);
+    let reach = reach::KNOWN.iter().copied().flatten().map(|k| k.1);
+    let on_top = dialogs::ON_TOP.iter().map(|k| k.0);
+    let lost: Vec<&str> = audit
+        .chain(reach)
+        .chain(on_top)
+        .filter(|seen| !SCENES.iter().any(|(name, _)| name == seen))
         .collect();
     // The PDF scenes exist on macOS only.
     assert!(

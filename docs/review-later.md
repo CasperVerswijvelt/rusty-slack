@@ -153,6 +153,7 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - Ctrl+Shift and the number keys 1 to 5 and 0 (by place) show rail views on Windows and Linux, unless the symbol typed has a shortcut (Swiss `+` and `=` zoom in); a key with no known place keeps zoom reset for 0.
 - Ctrl+W on Windows and Linux does what the window's close button does (keep running, or quit).
 - X clears an item in Activity, beside C.
+- Cmd+Shift+H runs the Undo of the notice shown. In Slack it is the huddle key, which this app does not have · alt: another chord · cost: one table row, and it has to move if huddles are built.
 - Not taken from Slack's list: huddles, canvas, reopening a closed window, resizing the sidebar with arrows; Ctrl+Shift+K stays Direct messages, not compose.
 
 ## Sending files and GIFs
@@ -413,9 +414,20 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - A message is read as author, time, text (cut at 300 with "message continues"), then file names, "sending" or "not sent", "edited", "pinned", "saved for later", reactions with counts and the reply count · alt: states before the text.
 - The message list and a thread are feeds named after their conversation, with each message an article; the sidebar is a list · alt: lists everywhere.
 - A rail item's tile and caption are one button and one Tab stop · alt: the caption as a second target for a reader.
+- The sidebar and the rail are one Tab stop each, the arrows move in them · alt: a stop per row · cost: many Tabs to get past.
+- A notice with Undo stays 20 s · alt: 5 s as any other notice.
+- With an accessibility client on (also a window manager or password tool) a notice with a button stays 60 s, longer while hovered or focused · alt: until it is replaced · cost: it never leaves for people without a reader.
+- A dialog opened by keyboard gives the focus back to its control, one opened by mouse to the message box · alt: always the box.
+- A window too low for its chrome folds the formatting strip, then the tabs and bookmarks · alt: keep them and shrink the messages.
+- `slack-core` is built at opt-level 2 in dev, to keep the accessibility audit fast · alt: 0 · cost: more CPU in every test run.
 - The arrows pan a zoomed picture or PDF page; at fit, Left and Right go to the previous or next file or page; the side buttons always step · alt: pan with a modifier, so the arrows always step.
 - The accessibility audit test keeps a list of accepted findings. Lasting ones: a text field is smaller than the box drawn round it, Rune's 6 pt pane grips (the keys step them too), an option the arrows reach while the field keeps the keys, and a custom emoji's picture reading :name: while its control says the name · alt: patch Rune or grow the fields · cost: every field, or a Rune change.
 - On a PDF, Page Up and Page Down turn the page also while the zoom slider has the focus · alt: a larger zoom step there, as on a picture.
+- F6 from the sidebar, and Shift+F6 from the message box, land on a message, not the header (Tab reaches it after the sidebar) · alt: the header · cost: one line.
+- In the sidebar and the rail a letter on a focused row jumps to the next row starting with it · alt: letters do nothing.
+- A sidebar row or rail item left focused by a click gives Up, Down, Enter and Space to the view beside it, as before; one reached by keyboard keeps them · alt: the clicked row keeps them too.
+- The DMs, Activity, Later and Files lists keep a Tab stop per row: Activity's arrows already belong to its cursor · alt: one Tab stop per list · cost: moving that cursor onto the real focus.
+- A dialog that opens with nothing to use yet (a group still loading) starts on its title, not on its X · alt: on the X, where Enter closes it.
 
 ## Sign-in and workspaces
 
@@ -507,6 +519,13 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - A failed message whose conversation is not known at start becomes a draft of it; with a GIF it stays a failed message, so the GIF is not lost, and can only be read, copied and deleted · alt: put it back in the box, which keeps GIFs now · cost: small.
 - A send whose files were going up at quit comes back in its box, text and files, after what is there, and waits for Send · alt: send it by itself.
 - A GIF waiting in an archived channel's box is listed in Drafts as "1 GIF". GIFs chosen and files waiting in a box come back after a restart.
+
+## System settings defaults
+
+- The system's text size multiplies the zoom, so it scales everything, past the 200% step too; the zoom shown in Preferences stays the chosen step · alt: text only (Rune cannot yet).
+- With "differentiate without colour" every link to a website is underlined; the switch in Preferences keeps showing your own choice · alt: show it as on · cost: small.
+- "Automatically play animations" follows Reduce Motion (the system's or ours) until you flip it; an old saved "on" counts as never chosen · alt: keep it on.
+- A window under 540 view points folds the formatting strip, under 480 also the header tabs and bookmarks; they are then in the header menu (bookmarks as a submenu). Under "Files and links" the tabs stay · alt: fold by the list's measured height · cost: more layout state.
 
 ## Slash commands
 

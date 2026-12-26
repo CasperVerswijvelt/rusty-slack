@@ -199,7 +199,10 @@ fn a_box_opened_after_a_save_stays_above_the_composer() {
     }
     rt.settle_all();
     settle(&mut rt);
-    hover(&mut rt, &own);
+    // Left of the middle: the save's notice sits there and takes the pointer.
+    let row = rect(&rt, &own);
+    rt.pointer_move(row[0] + 40.0, row[1] + row[3] / 2.0);
+    rt.frame(1.0 / 60.0);
     rt.click(&format!("more-{own}"));
     settle(&mut rt);
     rt.click("menu-edit");

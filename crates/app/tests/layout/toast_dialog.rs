@@ -80,8 +80,6 @@ fn a_toast_moves_over_a_dialog_and_back_without_a_second_copy() {
     assert_on_top(&rt, "toast-1");
     assert_eq!(info(&rt, "toast-1").expect("toast").rect, in_pane);
     rt.click("toast-undo");
-    assert_eq!(
-        rt.state.sent_commands().last(),
-        Some(&Command::CloseProfile)
-    );
+    let sent = rt.state.sent_commands();
+    assert!(sent.ends_with(&[Command::CloseProfile, Command::ToastUsed { seq: 1 }]));
 }

@@ -342,10 +342,17 @@ fn the_neutral_card_gives_way_to_the_box_without_a_jump() {
     rt.state.notification_clicked(&channel, Some(&root));
     woken(&mut rt, "the thread", |s| s.view_state().thread.is_some());
     let rect = |rt: &Runtime<State>, key: &str| info(rt, key).expect(key).rect;
-    for strip in [true, false] {
-        if !strip {
+    // The strip shown, hidden by Aa, and folded by a low window though not hidden.
+    for strip in ["shown", "hidden", "low"] {
+        if strip != "shown" {
             click(&mut rt, "composer-aa");
             settle(&mut rt);
+        }
+        if strip == "low" {
+            rt.set_system_text_scale(2.0);
+            settle(&mut rt);
+            settle(&mut rt);
+            assert!(!has_key(&rt, "format-bold"), "the low window folds it");
         }
         let boxes = [rect(&rt, "composer"), rect(&rt, "thread-composer")];
         let list = rect(&rt, "message-list");

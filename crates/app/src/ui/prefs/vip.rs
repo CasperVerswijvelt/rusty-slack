@@ -219,7 +219,7 @@ fn add_section(s: &State, p: &Prefs, t: &Theme) -> El {
         let rows = matches.iter().enumerate().map(|(i, m)| {
             let line = pick_list::row_line(match_key(&m.id))
                 .label(m.name.clone())
-                .child(face(s, m, t))
+                .child(face(s, m, t).a11y_hidden())
                 .child(name(m, t));
             let id = m.id.clone();
             let add = move |s: &mut State| s.vip_add(id.clone());

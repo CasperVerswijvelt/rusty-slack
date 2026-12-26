@@ -81,7 +81,8 @@ impl Measured {
 /// that wake-up is instant, so they never move (`State::wake_refresh`).
 pub(super) fn bar(s: &State, t: &Theme) -> El {
     let v = s.view_state();
-    let content = (!v.bookmarks.is_empty()).then(|| ("bookmarks-bar".to_string(), content(s, t)));
+    let shown = !v.bookmarks.is_empty() && !s.tabs_folded();
+    let content = shown.then(|| ("bookmarks-bar".to_string(), content(s, t)));
     instant(
         format!("bookmarks-{}", v.selected.as_deref().unwrap_or("none")),
         fade_through_slot(content).w_full().min_w(0.0),
@@ -111,6 +112,7 @@ fn content(s: &State, t: &Theme) -> El {
         .h(BOOKMARKS_BAR_H)
         .clip_soft(0.0)
         .on_layout(|s: &mut State, r: [f32; 4]| s.bookmark_bar.bar_w = r[2])
+        .on_focus_within_change(|s: &mut State, within, _: &mut Tx| s.focus_left_header(within))
         .child(chips)
         .child(el().key(DIVIDER_KEY).h(BAR_DIVIDER).fill(t.divider).pin(
             Some(0.0),

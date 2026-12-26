@@ -189,6 +189,25 @@ pub fn absent_confirm(rt: &mut Runtime<State>) {
     press(rt, Key::Enter);
 }
 
+/// `/msg` with `@channel` to another channel.
+pub fn send_confirm(rt: &mut Runtime<State>) {
+    rt.poll = Some(ui::poll);
+    rt.click("CDEMORND");
+    wait(rt, "the channel", |s| {
+        s.view_state().selected.as_deref() == Some("CDEMORND")
+    });
+    rt.click("composer-input");
+    // The first Enter takes `@channel` from the list.
+    press(rt, Key::Text("/msg #general @chan".into()));
+    press(rt, Key::Enter);
+    press(rt, Key::Enter);
+    wait(rt, "the question", |s| s.view_state().slash_open.is_some());
+    assert!(
+        (rt.elements().iter()).any(|e| e.key.as_deref() == Some("details-confirm")),
+        "no question"
+    );
+}
+
 fn press(rt: &mut Runtime<State>, key: Key) {
     rt.key(KeyEvent {
         key,

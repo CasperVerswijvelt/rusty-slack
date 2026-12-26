@@ -3,6 +3,7 @@
 use super::{State, clickable::clickable, icons, menu, theme::*};
 use rune::{El, TextStyle, Tx, icon, row, spacer, text};
 use rune_kit::Placement;
+use slack_core::menu_value_label;
 use slack_core::{HourClock, quarter_hours};
 
 const FIELD_H: f32 = 44.0;
@@ -26,7 +27,7 @@ pub(super) fn select_field(
             .key(key)
             .role("button")
             .has_popup(popup)
-            .label(label)
+            .label(menu_value_label(&value, label))
             .h(FIELD_H)
             .px(12.0)
             .radius(FIELD_RADIUS)

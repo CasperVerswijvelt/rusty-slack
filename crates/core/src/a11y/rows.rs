@@ -61,7 +61,7 @@ pub fn has_links<'a>(spans: impl IntoIterator<Item = &'a Span>) -> bool {
     })
 }
 
-fn presence(p: Option<Presence>) -> &'static str {
+pub(crate) fn presence(p: Option<Presence>) -> &'static str {
     match p {
         Some(Presence::Active) => "active",
         Some(Presence::Away) => "away",
@@ -69,7 +69,7 @@ fn presence(p: Option<Presence>) -> &'static str {
     }
 }
 
-fn status(c: Option<&crate::StatusChip>) -> String {
+pub(crate) fn status(c: Option<&crate::StatusChip>) -> String {
     match c {
         Some(c) if c.label.is_empty() => format!("status: {}", spoken_emoji(&c.emoji.name)),
         Some(c) => format!("status: {}", c.label),
@@ -232,7 +232,7 @@ impl ScheduledRow {
 }
 
 impl SearchRow {
-    /// A row of the Sent tab: "#general, Dec 14th at 16:28, Ana, the text".
+    /// A row of the Sent tab or of the search results: "#general, Dec 14th at 16:28, Ana, the text".
     pub fn a11y_label(&self) -> String {
         sentence([
             self.channel_label.as_str(),

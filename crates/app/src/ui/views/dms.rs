@@ -121,6 +121,8 @@ fn line(s: &State, r: &DmRow, t: &Theme) -> El {
             badge,
             unread: r.unread,
             selected,
+            open: false,
+            reader: false,
             focused: false,
         },
         move |s: &mut State| s.command(Command::OpenChannel(id.clone())),
