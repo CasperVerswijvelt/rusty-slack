@@ -244,6 +244,14 @@ impl<S> Ctx<S> {
             // Stored under the model lock: else another thread's newer view can be stored
             // first and this older one stays.
             crate::thread_line::fill(&mut m, &self.store);
+            let mut notices = self.shared.notices.lock().unwrap();
+            if !notices.is_empty() {
+                notices.read(|channel| {
+                    let conv = m.convs.iter().find(|c| c.id == channel);
+                    conv.and_then(|c| c.last_read.as_deref())
+                });
+            }
+            drop(notices);
             self.shared.store_view(m.view(self.tz));
         }
         self.published.notify_one();
@@ -299,8 +307,17 @@ impl<S> Ctx<S> {
 
     /// Queues `n` for the app and wakes it.
     pub fn notify(&self, n: Notification) {
-        self.shared.notifications.lock().unwrap().push(n);
+        self.shared.notices.lock().unwrap().push(n);
         self.wake();
+    }
+
+    /// Takes back notifications for what `change` finds gone, outside the channels' read
+    /// marks, which [`Ctx::publish`] sees.
+    pub(crate) fn withdraw(&self, change: impl FnOnce(&mut crate::notices::Notices) -> bool) {
+        let gone = change(&mut self.shared.notices.lock().unwrap());
+        if gone {
+            self.wake();
+        }
     }
 
     /// Queues `text` for the app to say: the next wake takes it.

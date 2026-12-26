@@ -58,6 +58,7 @@ mod model;
 mod mrkdwn;
 mod nav;
 mod nav_prefs;
+mod notices;
 mod notify;
 mod notify_prefs;
 mod notify_sound;

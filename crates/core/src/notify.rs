@@ -42,6 +42,9 @@ pub struct Notification {
     /// `Author: text` in plain text, or only who wrote when the text is hidden.
     pub body: String,
     pub channel: String,
+    pub ts: String,
+    /// It shows in the channel: not a reply only in its thread.
+    pub in_channel: bool,
     /// The thread's root when the message is a reply: a click opens it.
     pub thread_ts: Option<String>,
     /// The workspace: a click switches to it first.
@@ -59,6 +62,20 @@ impl Notification {
     pub fn named_for(mut self, workspace: &str, workspaces: usize) -> Self {
         self.subtitle = (workspaces > 1 && !workspace.is_empty()).then(|| workspace.to_string());
         self
+    }
+
+    /// The system's id of it: the same for one message in every run, and no text of it.
+    pub fn id(&self) -> String {
+        crate::notices::id(&self.team_id, &self.notice())
+    }
+
+    pub(crate) fn notice(&self) -> crate::notices::Notice {
+        crate::notices::Notice {
+            channel: self.channel.clone(),
+            ts: self.ts.clone(),
+            root: self.thread_ts.clone(),
+            in_channel: self.in_channel,
+        }
     }
 
     /// Whether the system plays its own sound with it.
@@ -218,6 +235,8 @@ pub(crate) fn should_notify(msg: &MessageRecord, ctx: &NotifyCtx) -> Option<Noti
         title: title(ctx.conv, ctx.names),
         body,
         channel: msg.channel.clone(),
+        ts: msg.ts.clone(),
+        in_channel: !reply,
         thread_ts: root.map(str::to_string),
         team_id: ctx.team_id.to_string(),
         subtitle: None,

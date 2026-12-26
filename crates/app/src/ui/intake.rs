@@ -402,6 +402,25 @@ impl State {
             notes.extend(new.map(|n| n.named_for(name, count)));
         }
         self.deliver_notifications(&notes);
+        // After the posts, so one taken back at once is there to take.
+        for w in &self.workspaces {
+            self.withdraw_notifications(&w.core);
+        }
+    }
+
+    /// Removes what `core` says was read, deleted or signed out.
+    pub(super) fn withdraw_notifications(&self, core: &slack_core::Core) {
+        let ids = core.take_withdrawn();
+        if !ids.is_empty() {
+            self.notifier.remove(&ids);
+        }
+    }
+
+    /// The ids an earlier run left in the system's list: their workspaces take them over.
+    pub fn adopt_notifications(&self, ids: &[String]) {
+        for w in &self.workspaces {
+            w.core.send(Command::AdoptNotices(ids.to_vec()));
+        }
     }
 
     /// Posts `notes`, taken together: they make one sound.

@@ -74,6 +74,8 @@ Done once on 2026-12-22 in a Windows 11 Pro arm64 VM (VMware Fusion, 1024x768, 1
 
 Fixed on the way: every Ctrl chord was ignored (Rune sets `cmd` and `ctrl` together off macOS), release builds opened a console window (now the GUI subsystem), and notifications never showed (the app now registers an AppUserModelID).
 
+A notification is taken back once its message is read, deleted or signed out of (`rune_notify::remove`); Linux only takes back what this run posted. Not tried on a real Windows or Linux machine.
+
 ## Windows notes
 
 - Release builds have no console (GUI subsystem), so a startup error is invisible when you double-click. Rune prints a failed window or GPU start to stderr and exits 1 (`rune-host` `started`), and the app prints its own argument errors the same way (exit 2). To read them, start the exe from a shell with stderr redirected: `rusty-slack.exe 2> err.txt` in cmd, or `Start-Process .\rusty-slack.exe -RedirectStandardError err.txt` in PowerShell.

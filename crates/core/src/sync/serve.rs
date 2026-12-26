@@ -305,6 +305,11 @@ pub(super) async fn serve<S: SlackSource + 'static>(
                 attach::delete_orphans(&ctx, super::FLUSH_WAIT / 2).await;
                 ctx.shared.flushed(ticket);
             }
+            Command::AdoptNotices(ids) => {
+                let team = ctx.model.lock().unwrap().team_key();
+                ctx.shared.notices.lock().unwrap().adopt(&team, &ids);
+                ctx.publish();
+            }
             Command::WindowFocus(focused) => {
                 let started = {
                     let mut m = ctx.model.lock().unwrap();

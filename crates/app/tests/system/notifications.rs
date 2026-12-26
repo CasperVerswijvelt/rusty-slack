@@ -71,6 +71,8 @@ fn note(kind: NotifyKind, sound: Sound) -> Notification {
         title: "Ann".into(),
         body: "Ann: hi".into(),
         channel: "D1".into(),
+        ts: "1.0".into(),
+        in_channel: true,
         thread_ts: None,
         team_id: "TDEMO".into(),
         subtitle: None,
@@ -180,4 +182,44 @@ fn a_waiting_message_is_not_said_in_another_workspace() {
     press(&mut rt, Key::Command('1'), Mods::CMD);
     settle(&mut rt);
     assert_eq!(wake(&mut rt), Vec::<String>::new());
+}
+
+#[test]
+fn reading_takes_the_right_notifications_back() {
+    let notes = RecordingNotifier::default();
+    let mut s = state(&notes);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let channels = |notes: &RecordingNotifier| {
+        let mut all: Vec<String> = (notes.posted().into_iter()).map(|n| n.channel).collect();
+        all.sort();
+        all.dedup();
+        all
+    };
+    while channels(&notes).len() < 2 {
+        assert!(
+            Instant::now() < deadline,
+            "two conversations never notified"
+        );
+        s.demo_tick();
+        std::thread::sleep(Duration::from_millis(10));
+        s.refresh();
+    }
+    assert_eq!(notes.removed(), Vec::<String>::new());
+    // The newest one's conversation is opened and read.
+    let read = notes.posted().last().unwrap().clone();
+    s.notification_clicked(&read.channel, None);
+    s.send(Command::MarkRead {
+        channel: read.channel.clone(),
+    });
+    while !notes.removed().contains(&read.id()) {
+        assert!(Instant::now() < deadline, "nothing taken back");
+        std::thread::sleep(Duration::from_millis(10));
+        s.refresh();
+    }
+    let removed = notes.removed();
+    for n in notes.posted() {
+        if n.channel != read.channel {
+            assert!(!removed.contains(&n.id()), "{}", n.channel);
+        }
+    }
 }

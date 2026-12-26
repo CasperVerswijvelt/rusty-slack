@@ -19,6 +19,8 @@ By hand in the app (`scripts/run`), writing only in a test channel or the self-D
 - Menu separators (0.5 pt) on a non-Retina display.
 - Install from the DMG, open it past Gatekeeper (docs/release.md) and sign in from the installed app.
 - Dock and Finder icon; notifications from the bundled app, and clicking one opens its conversation.
+- macOS, bundled app: a notification leaves Notification Center once its message is read here, on the phone (channel, DM, and a thread reply by reading the thread), is deleted, or you sign out. One left by an earlier run goes once read. Quit, read on the phone, start: it goes.
+- Windows and Linux: a toast leaves the list once its message is read on the phone. Linux takes back only this run's own.
 - Update notice once a newer GitHub release is published.
 - Windows and Linux: build, sign in, store round-trip (docs/platforms.md).
 - Two real workspaces: switch with Cmd+1..9 and Ctrl+Tab, sign out, notifications from both.

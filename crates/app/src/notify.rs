@@ -10,11 +10,13 @@ use std::ffi::OsString;
 use std::sync::Arc;
 #[cfg(feature = "test-support")]
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 /// Where notifications go. A click comes back through [`State::notification_clicked_in`].
 pub trait Notifier: Send + Sync {
     fn post(&self, n: &Notification);
+    /// Takes the posted ones with these ids ([`Notification::id`]) out of the system's list.
+    /// Never blocks.
+    fn remove(&self, ids: &[String]);
     /// Whether this posts to the system.
     fn is_real(&self) -> bool {
         false
@@ -26,31 +28,42 @@ pub struct NoopNotifier;
 
 impl Notifier for NoopNotifier {
     fn post(&self, _: &Notification) {}
+    fn remove(&self, _: &[String]) {}
 }
 
 /// Keeps what was posted, for tests. Clones share the record.
 #[cfg(feature = "test-support")]
 #[derive(Clone, Default)]
-pub struct RecordingNotifier(Arc<Mutex<Vec<Notification>>>);
+pub struct RecordingNotifier {
+    posted: Arc<Mutex<Vec<Notification>>>,
+    removed: Arc<Mutex<Vec<String>>>,
+}
 
 #[cfg(feature = "test-support")]
 impl RecordingNotifier {
     pub fn posted(&self) -> Vec<Notification> {
-        self.0.lock().unwrap().clone()
+        self.posted.lock().unwrap().clone()
+    }
+
+    /// The ids taken back, oldest first.
+    pub fn removed(&self) -> Vec<String> {
+        self.removed.lock().unwrap().clone()
     }
 }
 
 #[cfg(feature = "test-support")]
 impl Notifier for RecordingNotifier {
     fn post(&self, n: &Notification) {
-        self.0.lock().unwrap().push(n.clone());
+        self.posted.lock().unwrap().push(n.clone());
+    }
+
+    fn remove(&self, ids: &[String]) {
+        self.removed.lock().unwrap().extend_from_slice(ids);
     }
 }
 
 /// Posts through `rune-notify`. Only [`notifier_for`] builds one.
-struct RealNotifier {
-    next_id: AtomicU64,
-}
+struct RealNotifier;
 
 impl RealNotifier {
     /// Routes clicks to the UI thread: bring the window forward, open the conversation.
@@ -64,6 +77,15 @@ impl RealNotifier {
         }
         #[cfg(target_os = "linux")]
         crate::linux::name_notifications();
+        // What an earlier run left there is taken back too, once read. Linux lists only this
+        // run's own.
+        let listing = app.clone();
+        rune_notify::delivered(move |list| {
+            let ids: Vec<String> = list.into_iter().map(|d| d.id).collect();
+            if !ids.is_empty() {
+                listing.update(move |s, _| s.adopt_notifications(&ids));
+            }
+        });
         rune_notify::on_click(move |click| {
             let Some(channel) = click.get("channel").map(str::to_string) else {
                 return;
@@ -82,17 +104,14 @@ impl RealNotifier {
                 s.dialog_focus(tx);
             });
         });
-        RealNotifier {
-            next_id: AtomicU64::new(0),
-        }
+        RealNotifier
     }
 }
 
 impl Notifier for RealNotifier {
     fn post(&self, n: &Notification) {
-        let id = self.next_id.fetch_add(1, Ordering::Relaxed);
         let body = n.shown_body();
-        let mut note = rune_notify::Notification::new(format!("msg-{id}"), &n.title)
+        let mut note = rune_notify::Notification::new(n.id(), &n.title)
             .body(&body)
             .info("channel", &n.channel)
             .info("team_id", &n.team_id)
@@ -101,6 +120,12 @@ impl Notifier for RealNotifier {
             note = note.info("thread_ts", ts);
         }
         rune_notify::post(&note);
+    }
+
+    fn remove(&self, ids: &[String]) {
+        // Queued by the library on every platform, and a no-op without a notification centre.
+        let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
+        rune_notify::remove(&ids);
     }
 
     fn is_real(&self) -> bool {

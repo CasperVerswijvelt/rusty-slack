@@ -350,6 +350,9 @@ pub(super) fn on_changed<S: SlackSource + 'static>(
     let rich = has_blocks.then_some(new.rich_text.as_slice());
     m.pending_edits
         .received(channel, &new.ts, &new.text, new.edited, rich);
+    if new.subtype.as_deref() == Some("tombstone") {
+        ctx.withdraw(|n| n.deleted(channel, &new.ts));
+    }
     let apply = |r: &mut MessageRecord| {
         // An unfurl arriving after the post changes attachments or blocks, not the text: not
         // an edit, and an earlier "edited" stays.

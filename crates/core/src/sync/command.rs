@@ -789,12 +789,12 @@ pub enum Command {
     /// in the strips (once each), then acknowledges the ticket. Only the core can make a ticket.
     #[doc(hidden)]
     FlushDrafts(FlushTicket),
-    /// Demo only: emits the next simulated event at once, live or not (tests and scene snaps).
-    /// Other sources ignore it.
+    /// Ids an earlier run left delivered: this workspace's are taken back once read.
+    AdoptNotices(Vec<String>),
+    /// Demo only: the next simulated event at once, live or not (tests and scene snaps).
     #[cfg(feature = "test-support")]
     DemoTick,
-    /// Demo only: the link drops, this many messages of others reach the open conversation
-    /// meanwhile, and it is back.
+    /// Demo only: the link drops while this many messages reach the open conversation.
     #[cfg(feature = "test-support")]
     DemoMiss(usize),
 }
