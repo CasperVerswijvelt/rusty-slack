@@ -2,13 +2,15 @@
 //! itself. What fails today is listed in `a11y_known.rs`. Keyboard reach and focus marks,
 //! which the audit does not look at, are checked in the same run (`a11y_reach.rs`).
 
-use super::{SCENES, scene};
+use super::{SCENES, scene, scene_with};
 use known::KNOWN;
 use rune::a11y::{Action, Node, NodeId, Role};
 use rune::{A11yAuditRule, ElementInfo, Pick, Runtime};
 use rusty_slack::ui::State;
 use std::collections::HashMap;
 
+#[path = "a11y_dialogs.rs"]
+mod dialogs;
 #[path = "a11y_known.rs"]
 mod known;
 #[path = "a11y_reach.rs"]
@@ -210,8 +212,9 @@ fn audit(part: usize) {
     for (name, setup) in SCENES.iter().skip(part).step_by(PARTS) {
         // Shown with a failure: a setup that panics does not name its scene.
         eprintln!("scene {name}");
-        let rt = scene(name, *setup, false);
-        let found = covered(&rt).into_iter().chain(unnamed(&rt));
+        let mut moving = Vec::new();
+        let mut rt = scene_with(name, *setup, false, true, |rt| moving = dialogs::moving(rt));
+        let found = covered(&rt).into_iter().chain(unnamed(&rt)).chain(moving);
         failures.extend(found.map(|c| format!("{name}: {c}")));
         failures.extend(reach::check(name, &rt));
         if let Some(key) = opened_on_title_button(&rt) {
@@ -250,6 +253,9 @@ fn audit(part: usize) {
                 }
             }
         }
+        // Last: it presses keys and closes what is open.
+        let found = dialogs::dialog(name, &mut rt);
+        failures.extend(found.map(|c| format!("{name}: {c}")));
     }
     assert!(failures.is_empty(), "\n{}\n", failures.join("\n"));
 }

@@ -9,6 +9,7 @@ pub(super) const KNOWN: &[&[Known]] = &[
     GRIPS,
     ACTIVE_OPTIONS,
     PICTURE_EMOJI,
+    FIELD_VALUES,
     START_TITLES,
 ];
 
@@ -18,6 +19,7 @@ const TEXT_FIELDS: &[Known] = &[
     known(SmallTarget, "files-pick-field", "files-picker"),
     known(SmallTarget, "forward-to", "t12-forward-dropdown"),
     known(SmallTarget, "add-people-field", "add_people"),
+    known(SmallTarget, "app-dialog-*", "app-dialog"),
     known(SmallTarget, "search-field", "arrange-custom-emoji"),
     known(SmallTarget, "search-pick-field", "search-controls-from-picker"),
     known(SmallTarget, "browser-input", "browser"),
@@ -69,6 +71,13 @@ const ACTIVE_OPTIONS: &[Known] = &[
 #[rustfmt::skip]
 const START_TITLES: &[Known] = &[
     known(FocusRoleMismatch, "group-title", "group-dialog"),
+];
+
+// Lasting: a field of an app's dialog shows its value in the box and its label above; the name
+// starts with the label.
+#[rustfmt::skip]
+const FIELD_VALUES: &[Known] = &[
+    known(LabelInNameMismatch, "app-dialog-*", "app-dialog"),
 ];
 
 // Lasting: a custom emoji's picture reads :name:, its control says the name.

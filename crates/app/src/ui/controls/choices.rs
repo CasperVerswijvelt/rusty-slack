@@ -7,7 +7,7 @@ use crate::ui::{
     State,
     attachments::spans,
     checkbox,
-    clickable::{DISABLED, clickable, waiting},
+    clickable::{DISABLED, clickable, grown, waiting},
     theme::*,
     tooltip::tip,
 };
@@ -91,28 +91,33 @@ fn option(
                 .iter()
                 .flat_map(|d| lines(d, SECONDARY_FONT, t.text_tertiary)),
         );
-    let line = row()
+    let target = row()
         .key(key)
         .role(if radio { "radio" } else { "checkbox" })
         .label(o.name.clone())
         .checked(on)
         .max_w_full()
+        .radius(CHECKBOX_RADIUS);
+    let line = row()
+        .shrink()
+        .min_w(0.0)
         .gap(CHECKBOX_GAP)
         .items_start()
-        .radius(CHECKBOX_RADIUS)
         .child(row().pt(APP_CHECKBOX_TOP).child(mark))
         .child(words);
+    // A press area of 24 pt, reaching into the gap between rows.
+    let grow = (0.0, z(2.4));
     if control.busy && o.enabled {
-        return waiting(line);
+        return waiting(grown(target, line, grow));
     }
     if !control.enabled || !o.enabled {
-        return clickable(line, Color::TRANSPARENT, DISABLED);
+        return clickable(grown(target, line, grow), Color::TRANSPARENT, DISABLED);
     }
     let (control, choice) = (control.clone(), control.pressed(o.key));
     let anchor = anchor.to_string();
     // The box is the control: no hover fill.
     clickable(
-        line,
+        grown(target, line, grow),
         Color::TRANSPARENT,
         Some(move |s: &mut State| {
             s.use_control(owner.clone(), &anchor, &control, choice.clone());
