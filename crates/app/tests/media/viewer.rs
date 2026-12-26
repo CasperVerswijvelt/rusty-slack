@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use rune::{Key, Mods, Runtime};
+use rune::{Color, Key, Mods, Runtime};
 use rusty_slack::ui::State;
 use slack_core::{Command, FilesCommand, PdfCommand, PdfPicture};
 
@@ -471,4 +471,33 @@ fn a_covered_picture_stays_under_the_composer_at_both_ends_of_the_flight() {
         same(under_the_box(&mut rt, x)),
         "over the composer on landing"
     );
+}
+
+/// A white ring is lost on a white picture, so a dark line runs outside it.
+#[test]
+fn the_ring_over_a_picture_has_a_dark_edge_outside_it() {
+    let (mut rt, id) = on_image();
+    rt.click(&format!("preview-{id}"));
+    settle(&mut rt);
+    // Focus from opening draws no ring: walk away and back by key.
+    for _ in 0..20 {
+        press(&mut rt, Key::Tab, Mods::NONE);
+        if focused_key(&rt).as_deref() == Some("viewer-close") {
+            break;
+        }
+    }
+    assert_eq!(focused_key(&rt).as_deref(), Some("viewer-close"));
+    let core = rt.core();
+    let button = core.focused_index().unwrap();
+    let rings: Vec<_> = (0..core.tree.nodes.len())
+        .filter(|&i| core.tree.is_descendant(i, button))
+        .filter_map(|i| core.node_focus_ring(i, core.default_ring_owner()))
+        .collect();
+    let light = rings
+        .iter()
+        .find(|r| r.color == Color::WHITE)
+        .expect("white");
+    let edge = rings.iter().find(|r| r.color == Color::srgba(0x000000ff));
+    let edge = edge.expect("a dark ring");
+    assert_eq!(edge.offset, light.offset + light.width);
 }

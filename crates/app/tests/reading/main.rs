@@ -7,6 +7,7 @@ mod on_view;
 mod opening_a_channel;
 mod presence_typing;
 mod read_keys;
+mod reader_cursor;
 mod reading;
 mod side_controls;
 mod side_hold;

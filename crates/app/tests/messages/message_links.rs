@@ -463,3 +463,22 @@ fn underline_links_reaches_message_and_attachment_links() {
     assert_ne!(painted(&mut rt, &title), before.1, "the attachment title");
     assert_ne!(painted(&mut rt, &author), before.2, "the attachment author");
 }
+
+#[test]
+fn links_are_underlined_when_the_system_asks_to_tell_without_colour() {
+    let mut rt = open_announcements();
+    let ts = rt.state.view_state().messages.last().unwrap().ts.clone();
+    rt.state.edit_view(|v| {
+        let m = Arc::make_mut(v.messages.last_mut().expect("a message"));
+        m.spans = vec![site("https://example.com/", "a site")];
+    });
+    rt.invalidate();
+    settle(&mut rt);
+    let before = painted(&mut rt, &ts);
+    rt.set_differentiate_without_color(true);
+    settle(&mut rt);
+    assert_ne!(painted(&mut rt, &ts), before);
+    rt.set_differentiate_without_color(false);
+    settle(&mut rt);
+    assert_eq!(painted(&mut rt, &ts), before);
+}

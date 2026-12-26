@@ -4,7 +4,12 @@
 use super::super::day_jump::{calendar_surface, cell_key, date, kit, under, value, week_start};
 use super::super::switcher::{appear_now, fade_through_slot};
 use super::super::time_field::{select_field, time_label, time_menu};
-use super::super::{State, checkbox, clickable::DISABLED, clickable::clickable, theme::*};
+use super::super::{
+    State, checkbox,
+    clickable::DISABLED,
+    clickable::{roomy, tall},
+    theme::*,
+};
 use super::TEXT_SIZE;
 use chrono::NaiveDate;
 use rune::{Color, El, HasPopup, TextStyle, Tx, col, row, text};
@@ -129,11 +134,12 @@ pub(super) fn pause_row(on: bool, endless: bool, hint: Option<&str>, t: &Theme) 
     } else {
         t.text_strong
     };
-    let line = row()
+    let target = row()
         .key(PAUSE_KEY)
         .role("checkbox")
         .label(label)
-        .checked(on)
+        .checked(on);
+    let line = row()
         .gap(CHECKBOX_GAP)
         .center_y()
         .child(checkbox::checkbox(on, z(14.0), t))
@@ -144,10 +150,12 @@ pub(super) fn pause_row(on: bool, endless: bool, hint: Option<&str>, t: &Theme) 
         );
     // The box is the control: no hover fill.
     let line = if endless {
-        clickable(line, Color::TRANSPARENT, DISABLED)
+        roomy(target, line, tall(), Color::TRANSPARENT, DISABLED)
     } else {
-        clickable(
+        roomy(
+            target,
             line,
+            tall(),
             Color::TRANSPARENT,
             Some(|s: &mut State| {
                 if let Some(m) = &mut s.status_modal {

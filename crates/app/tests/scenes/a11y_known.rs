@@ -1,78 +1,17 @@
-//! What the audit finds today, grouped by the task (Q1 to Q10) that fixes it, then what stays
-//! and why. One entry per line: its rule, the key (or `role: detail`) and a scene.
+//! What the audit finds and what stays, grouped by why. One entry per line: its rule, the key
+//! (or `role: detail`) and a scene.
 
 use super::{Known, known};
 use rune::A11yAuditRule::*;
 
 pub(super) const KNOWN: &[&[Known]] = &[
-    Q1,
-    Q2,
-    Q3,
-    Q4,
-    Q5,
-    Q6,
-    Q7,
-    Q8,
-    Q9,
-    Q10,
     TEXT_FIELDS,
     GRIPS,
     ACTIVE_OPTIONS,
     PICTURE_EMOJI,
+    FIELD_VALUES,
+    START_TITLES,
 ];
-
-#[rustfmt::skip]
-const Q1: &[Known] = &[];
-
-#[rustfmt::skip]
-const Q2: &[Known] = &[];
-
-#[rustfmt::skip]
-const Q3: &[Known] = &[];
-
-#[rustfmt::skip]
-const Q4: &[Known] = &[];
-
-#[rustfmt::skip]
-const Q5: &[Known] = &[
-    known(LabelInNameMismatch, "ac-row-*", "autocomplete_commands"),
-];
-
-#[rustfmt::skip]
-const Q6: &[Known] = &[
-    known(SmallTarget, "form-toggle", "create-channel"),
-    known(SmallTarget, "posting-mentions", "channel-admin-posting"),
-    known(SmallTarget, "status-pause", "status-custom"),
-    known(SmallTarget, "full-profile-link-*", "full-profile"),
-    known(SmallTarget, "forward-chip-remove", "files-share"),
-    known(SmallTarget, "new-chip-remove-*", "new-message-chips"),
-    known(LabelInNameMismatch, "status-clear-after", "status-custom"),
-    known(LabelInNameMismatch, "status-date", "status-custom"),
-    known(LabelInNameMismatch, "status-time", "status-custom"),
-    known(LabelInNameMismatch, "snippet-type", "snippet-dialog-empty"),
-    known(LabelInNameMismatch, "full-profile-vip", "full-profile"),
-    known(LabelInNameMismatch, "profile-vip", "vip-card"),
-    known(LabelInNameMismatch, "profile-edit-*", "full-profile-edit"),
-    known(LabelInNameMismatch, "member-*", "full-profile"),
-    known(LabelInNameMismatch, "bulk-row-*", "bulk-checked"),
-    known(LabelInNameMismatch, "vip-match-*", "vip-prefs-small"),
-    known(SmallTarget, "add-people-chip-remove-*", "add_people"),
-    known(LabelInNameMismatch, "add-people-person-*", "add_people"),
-];
-
-#[rustfmt::skip]
-const Q7: &[Known] = &[
-    known(SmallTarget, "toast-undo", "view-unreads-empty"),
-];
-
-#[rustfmt::skip]
-const Q8: &[Known] = &[];
-
-#[rustfmt::skip]
-const Q9: &[Known] = &[];
-
-#[rustfmt::skip]
-const Q10: &[Known] = &[];
 
 // Lasting: a text field is one line of text, and the box drawn round it is larger.
 #[rustfmt::skip]
@@ -80,6 +19,10 @@ const TEXT_FIELDS: &[Known] = &[
     known(SmallTarget, "files-pick-field", "files-picker"),
     known(SmallTarget, "forward-to", "t12-forward-dropdown"),
     known(SmallTarget, "add-people-field", "add_people"),
+    known(SmallTarget, "app-dialog-1-title-title", "app-dialog"),
+    known(SmallTarget, "app-dialog-1-agenda-link-agenda-link", "app-dialog-controls"),
+    known(SmallTarget, "app-dialog-1-contact-contact", "app-dialog-controls"),
+    known(SmallTarget, "app-dialog-1-seats-seats", "app-dialog-controls"),
     known(SmallTarget, "search-field", "arrange-custom-emoji"),
     known(SmallTarget, "search-pick-field", "search-controls-from-picker"),
     known(SmallTarget, "browser-input", "browser"),
@@ -125,6 +68,34 @@ const ACTIVE_OPTIONS: &[Known] = &[
     known(FocusRoleMismatch, "search-opt-*", "search-controls-from-picker"),
     known(FocusRoleMismatch, "new-person-*", "new-message-chips"),
     known(FocusRoleMismatch, "vip-match-*", "vip-prefs-small"),
+];
+
+// Lasting: a dialog that opens with nothing to use yet starts on its title, as WAI-ARIA asks.
+#[rustfmt::skip]
+const START_TITLES: &[Known] = &[
+    known(FocusRoleMismatch, "group-title", "group-dialog"),
+];
+
+// Lasting: a field of an app's dialog shows its value in the box and its label above; the name
+// starts with the label.
+#[rustfmt::skip]
+const FIELD_VALUES: &[Known] = &[
+    known(LabelInNameMismatch, "app-dialog-1-room-room", "app-dialog"),
+    known(LabelInNameMismatch, "app-dialog-1-day-day", "app-dialog"),
+    known(LabelInNameMismatch, "app-dialog-1-announce-in-announce-in", "app-dialog-controls"),
+    known(LabelInNameMismatch, "app-dialog-1-attendees-attendees", "app-dialog-controls"),
+    known(LabelInNameMismatch, "app-dialog-1-backup-backup", "app-dialog-controls"),
+    known(LabelInNameMismatch, "app-dialog-1-channel-channel", "app-dialog-controls"),
+    known(LabelInNameMismatch, "app-dialog-1-conversation-conversation", "app-dialog-controls"),
+    known(LabelInNameMismatch, "app-dialog-1-doors-open-doors-open", "app-dialog-controls"),
+    known(LabelInNameMismatch, "app-dialog-1-equipment-equipment", "app-dialog-controls"),
+    known(LabelInNameMismatch, "app-dialog-1-floor-floor", "app-dialog-controls"),
+    known(LabelInNameMismatch, "app-dialog-1-host-host", "app-dialog-controls"),
+    known(LabelInNameMismatch, "app-dialog-1-project-project", "app-dialog-controls"),
+    known(LabelInNameMismatch, "app-dialog-1-projects-projects", "app-dialog-controls"),
+    known(LabelInNameMismatch, "app-dialog-1-remind-remind", "app-dialog-controls"),
+    known(LabelInNameMismatch, "app-dialog-1-starts-starts", "app-dialog-controls"),
+    known(LabelInNameMismatch, "app-dialog-1-tell-tell", "app-dialog-controls"),
 ];
 
 // Lasting: a custom emoji's picture reads :name:, its control says the name.

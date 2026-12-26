@@ -177,6 +177,9 @@ pub fn upload_bar_label(name: &str) -> String {
 /// What a row that is not a button says a press does.
 pub const OPENS_CONVERSATION: &str = "Opens the conversation";
 
+/// The description of a code box, where Tab types: how to leave it.
+pub const TAB_IS_TEXT: &str = "Tab inserts a tab. Shift and Tab leaves the field.";
+
 /// The name of a message list: the channel's, or a thread's.
 pub fn feed_label(conversation: &str, thread: bool) -> String {
     let what = if thread { "Thread" } else { "Messages" };
@@ -355,8 +358,22 @@ impl ListCount {
 /// already. Said in the name: on an option "selected" means the row Enter takes.
 pub fn option_label(name: &str, detail: &str, chosen: bool) -> String {
     let chosen = if chosen { "chosen" } else { "" };
-    let parts = [name, detail, chosen];
-    let parts: Vec<&str> = parts.into_iter().filter(|p| !p.is_empty()).collect();
+    option_label_of(&[name, detail, chosen])
+}
+
+/// A person in a row: both names, and that they are in the channel already.
+pub fn person_label(name: &str, second: &str, status: &str, member: bool) -> String {
+    let member = if member {
+        "Already in this channel"
+    } else {
+        ""
+    };
+    option_label_of(&[name, second, status, member])
+}
+
+/// The parts there are, in one name.
+fn option_label_of(parts: &[&str]) -> String {
+    let parts: Vec<&str> = parts.iter().copied().filter(|p| !p.is_empty()).collect();
     parts.join(", ")
 }
 
@@ -421,6 +438,16 @@ mod tests {
         assert_eq!(said(None, false, false, true), "plan.pdf, sending");
         assert_eq!(said(None, false, true, false), "plan.pdf, sending");
         assert_eq!(said(None, true, false, false), "plan.pdf, upload failed");
+    }
+
+    #[test]
+    fn a_person_says_both_names_and_membership() {
+        assert_eq!(person_label("Ana", "", "", false), "Ana");
+        assert_eq!(person_label("Ana", "", "Away", false), "Ana, Away");
+        assert_eq!(
+            person_label("Ana", "Ana Ruiz", "", true),
+            "Ana, Ana Ruiz, Already in this channel"
+        );
     }
 
     #[test]

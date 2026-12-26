@@ -156,7 +156,11 @@ pub(super) struct Line {
     pub badge: Option<El>,
     pub unread: bool,
     pub selected: bool,
+    /// Said as selected with no fill of its own: the Activity row that was opened.
+    pub open: bool,
     pub focused: bool,
+    /// The arrows are on it: a screen reader is there.
+    pub reader: bool,
 }
 
 /// The colours of a row: (title, secondary).
@@ -232,7 +236,7 @@ pub(super) fn line(l: Line, action: impl Fn(&mut State) + 'static, t: &Theme) ->
         .gap(z(8.0))
         .center_y()
         .radius(SIDEBAR_ROW_RADIUS)
-        .a11y_selected(l.selected)
+        .a11y_selected(l.selected || l.open)
         // The label says what the row shows.
         .children(l.lead.map(|e| e.a11y_hidden()))
         .child(l.face.a11y_hidden())
@@ -247,6 +251,9 @@ pub(super) fn line(l: Line, action: impl Fn(&mut State) + 'static, t: &Theme) ->
                 .children(middle)
                 .child(bottom),
         );
+    if l.reader {
+        out = out.a11y_focused();
+    }
     let hover = if l.selected {
         out = out.fill(t.sidebar_selected_bg);
         Color::TRANSPARENT

@@ -1,7 +1,7 @@
 //! Navigation history in the title bar: back and forward arrows and a clock that opens the
 //! "Recent" list of conversations. What history holds and skips is `slack_core::History`; the
 //! list is `slack_core::recent_items`. Mouse buttons 4 and 5 and Cmd+[ / Cmd+] (Alt+Left/Right
-//! off macOS) step too.
+//! off macOS, outside text fields) step too.
 
 use super::{
     State, bounds,

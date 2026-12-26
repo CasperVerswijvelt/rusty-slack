@@ -53,3 +53,17 @@ pub fn view_unreads_filtered_empty(rt: &mut Runtime<State>) {
         d.is_some_and(|d| d.unreads().is_empty()) && s.view_state().toast.is_some()
     });
 }
+
+fn unreads_menu(rt: &mut Runtime<State>, button: &str) {
+    open_view(rt, 'a', unreads_ready);
+    rt.click(button);
+    rt.frame(1.0 / 60.0);
+}
+
+pub fn view_unreads_sort_menu(rt: &mut Runtime<State>) {
+    unreads_menu(rt, "unreads-sort");
+}
+
+pub fn view_unreads_filter_menu(rt: &mut Runtime<State>) {
+    unreads_menu(rt, "unreads-filter");
+}

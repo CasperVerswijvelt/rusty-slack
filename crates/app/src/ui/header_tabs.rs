@@ -2,7 +2,7 @@
 //! header menu in a narrow pane.
 
 use super::{
-    State,
+    Pane, State,
     channel_header::KEBAB_KEY,
     clickable::clickable,
     fit::measured,
@@ -40,6 +40,9 @@ impl State {
     /// How many of the tabs (Messages, Files and links, Pins, "+") fit the pane: the rest are in
     /// the header menu. Messages always shows.
     fn tabs_shown(&self) -> usize {
+        if self.tabs_folded() {
+            return 0;
+        }
         let w = self.fit.get(TABS_ROW_KEY);
         let avail = if w > 0.0 {
             (w - TAB_LEFT).max(0.001)
@@ -47,6 +50,19 @@ impl State {
             0.0
         };
         self.fit.leading(&TAB_KEYS, TAB_GAP, avail).max(1)
+    }
+
+    /// A low window folds the tabs row and the bookmarks bar, and the header menu holds what
+    /// they did. Not under "Files and links": its tab is the way back.
+    pub(super) fn tabs_folded(&self) -> bool {
+        self.low.get().tabs && !self.files_tab()
+    }
+
+    /// Focus on a tab or a bookmark that a low window folded goes to the composer.
+    pub(super) fn focus_left_header(&mut self, within: bool) {
+        if !within && self.tabs_folded() {
+            self.focus_composer(Pane::Channel);
+        }
     }
 
     /// Where the Pins popover hangs: from the tab, else from the menu button.
@@ -79,6 +95,9 @@ impl State {
         }
         if shown <= 3 {
             items.extend(add_bookmark_items(self.bookmarks_change()));
+        }
+        if self.tabs_folded() {
+            items.extend(self.folded_bookmarks_item());
         }
         items
     }
@@ -125,6 +144,7 @@ pub(super) fn tabs_row(s: &State, t: &Theme) -> El {
         .h(TABS_ROW_H)
         .pl(TAB_LEFT)
         .gap(TAB_GAP)
+        .on_focus_within_change(|s: &mut State, within, _: &mut Tx| s.focus_left_header(within))
         .children(
             tabs.into_iter()
                 .zip(TAB_KEYS)

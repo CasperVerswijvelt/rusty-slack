@@ -165,6 +165,7 @@ pub(super) fn modal(s: &State, t: &Theme, dark: bool) -> Option<El> {
         .center_y()
         .child(
             text("Preferences")
+                .role("heading")
                 .font(TextStyle::new(MODAL_TITLE_FONT, 900.0))
                 .color(t.text_strong),
         )

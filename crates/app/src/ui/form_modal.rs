@@ -8,7 +8,7 @@
 use super::edit_flow::Return;
 use super::{
     State, checkbox,
-    clickable::clickable,
+    clickable::{clickable, roomy, tall},
     emoji_picker, icons,
     modal::{self, Kind},
     pending_edit,
@@ -263,6 +263,7 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
         .center_y()
         .child(
             text(f.spec.title.clone())
+                .role("heading")
                 .font(TextStyle::new(MODAL_TITLE_FONT, 900.0))
                 .color(t.text_strong),
         )
@@ -531,20 +532,18 @@ fn toggle_row(label: &str, on: bool, t: &Theme) -> El {
     let size = z(14.0);
     let boxed = checkbox::checkbox(on, size, t);
     // The hover covers the box and the label only, not the row.
-    row().w_full().child(clickable(
+    row().w_full().child(roomy(
         row()
             .key("form-toggle")
             .role("checkbox")
             .label(label.to_string())
-            .checked(on)
-            .gap(CHECKBOX_GAP)
-            .center_y()
-            .child(boxed)
-            .child(
-                text(label.to_string())
-                    .font(TextStyle::new(MODAL_BODY_FONT, 400.0))
-                    .color(t.text_strong),
-            ),
+            .checked(on),
+        row().gap(CHECKBOX_GAP).center_y().child(boxed).child(
+            text(label.to_string())
+                .font(TextStyle::new(MODAL_BODY_FONT, 400.0))
+                .color(t.text_strong),
+        ),
+        tall(),
         // No hover fill: the box is the control.
         Color::TRANSPARENT,
         Some(|s: &mut State| {

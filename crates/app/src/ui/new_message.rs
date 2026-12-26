@@ -9,8 +9,13 @@
 mod handover;
 
 use super::{
-    Pane, State, avatar, clickable::clickable, composer, edit_flow::Return, empty, fit, icons,
-    list_counts, pending_files, pick_list, richtext_edit, switcher::appear_now, theme::*,
+    Pane, State, avatar,
+    clickable::{clickable, roomy},
+    composer,
+    edit_flow::Return,
+    empty, fit, icons, list_counts, pending_files, pick_list, richtext_edit,
+    switcher::appear_now,
+    theme::*,
 };
 use rune::{
     El, Key, KeyEvent, Mods, TextEdit, TextStyle, Tx, col, edit_access_opt, el, icon, row, text,
@@ -615,21 +620,23 @@ fn chip(s: &State, c: &Chip, t: &Theme) -> El {
                 .color(t.text_strong),
         )
         .child(
-            clickable(
+            roomy(
                 row()
                     .key(format!("new-chip-remove-{}", c.id))
                     .role("button")
                     .label(format!("Remove {name}"))
-                    .help(format!("Remove {name}"))
+                    .help(format!("Remove {name}")),
+                row()
                     .size(z(16.0), z(16.0))
                     .radius(z(8.0))
                     .center()
                     .child(icon(&icons::CLOSE_11, z(9.0)).color(t.text_secondary)),
+                (z(4.0), z(4.0)),
                 t.hover_pane,
                 Some(move |s: &mut State| s.remove_chip(&id)),
             )
-            // The field keeps the focus.
-            .focusable(false),
+            // A press leaves the focus in the field; Tab still comes here.
+            .keyboard_focus_only(),
         )
 }
 
@@ -642,8 +649,7 @@ pub(super) fn dropdown(s: &State, t: &Theme) -> Option<El> {
     let n = s.new_msg.as_ref()?;
     let selected = n.selected.min(rows.len() - 1);
     // As wide as the field, which is laid out in window points; the overlay is in zoomed ones.
-    let width = s.new_msg.as_ref().map_or(0.0, |n| n.field_w)
-        / (f32::from(s.settings.zoom_percent) / 100.0);
+    let width = s.new_msg.as_ref().map_or(0.0, |n| n.field_w) / s.zoom_factor();
     let mut surface = col()
         .key("new-message-dropdown")
         .role("listbox")

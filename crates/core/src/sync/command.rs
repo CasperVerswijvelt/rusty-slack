@@ -318,7 +318,7 @@ pub enum Command {
     MarkAllRead,
     /// [`Command::MarkAllRead`] for what Unreads shows under a filter, every match.
     MarkShownRead(crate::UnreadFilter),
-    /// Within the toast's time: puts back the read state [`Command::MarkAllRead`] changed where
+    /// While its toast shows: puts back the read state [`Command::MarkAllRead`] changed where
     /// nothing moved it since, and sends the old cursors.
     UndoMarkAllRead,
     /// Opens the previous place in the history (D15); recorded opens are not changed.
@@ -595,6 +595,18 @@ pub enum Command {
     /// Shows `text` as a toast with no action (the app's local notices, such as "Link copied").
     ShowToast {
         text: String,
+    },
+    /// The pointer or the focus came onto toast `seq` (`over`) or left it: its time stands
+    /// still meanwhile.
+    ToastOver {
+        seq: u64,
+        over: bool,
+    },
+    /// A screen reader is on or off: while on, a toast with an action stays longer.
+    ReaderActive(bool),
+    /// The button of toast `seq` was pressed: it goes.
+    ToastUsed {
+        seq: u64,
     },
     /// As [`Command::ShowToast`] with an "Open" action for the message box of `target`.
     ShowOpenToast {

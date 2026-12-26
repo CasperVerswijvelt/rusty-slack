@@ -1,4 +1,4 @@
-//! Starting a core: the launch variants, session and store plumbing, and sign-out cleanup.
+//! Starting a core: the launch variants, session and store plumbing.
 
 use super::no_session::{Waited, wait_without_session};
 use super::recording::refuse_queued;
@@ -18,6 +18,8 @@ use crate::source::{DemoWorkspace, SessionClient, SlackSource, Source, api_base}
 use crate::view_sidebar::Sort;
 use crate::vip::VIP_PREF;
 use chrono_tz::Tz;
+pub(super) use cleanup::Forget;
+use cleanup::{delete_left_caches, forget_team, keep_cache, remove_flat_media};
 use slack_auth::{SessionStore, StoredSession};
 use slack_store::{Store, UserRecord};
 use std::collections::HashSet;
@@ -92,7 +94,11 @@ impl Core {
         std::thread::Builder::new()
             .name("slack-core".into())
             .spawn(move || {
-                let team = sessions.team_ids().ok().and_then(|t| t.into_iter().next());
+                let teams = sessions.team_ids().ok();
+                if let Some(teams) = &teams {
+                    delete_left_caches(&data_dir, teams);
+                }
+                let team = teams.and_then(|t| t.into_iter().next());
                 let mut cached = team.map(|t| {
                     let (store, in_memory) = open_store(&data_dir, &t);
                     let mut model = load_cache(&store);
@@ -153,6 +159,7 @@ impl Core {
                     shared.publish(model.view(tz));
                     return refuse_queued(&mut rx, &shared);
                 };
+                keep_cache(&data_dir, &s.team_id);
                 let ((store, in_memory), mut model) = match cached {
                     Some((t, store, model)) if t == s.team_id => (store, model),
                     previewed => {
@@ -193,6 +200,7 @@ impl Core {
         prefs: Prefs,
         on_change: impl Fn() + Send + Sync + 'static,
     ) -> Core {
+        keep_cache(&data_dir, &team);
         let media = media_options(&data_dir, Some(&team), downloads.into());
         let first = ViewState {
             team_id: team.clone(),
@@ -262,7 +270,9 @@ impl Core {
 
     /// One [`Core::launch_team`] per team in `sessions.json`, in its order. Reads only the
     /// index here, never a secret. An unreadable index gives none. First deletes the media
-    /// earlier builds kept flat in `<data_dir>/media`.
+    /// earlier builds kept flat in `<data_dir>/media`, and tries again to delete the caches a
+    /// sign-out could not (marked `cache-<team>.sqlite.forget`), unless the team is listed
+    /// again or there is no index.
     pub fn launch_all(
         data_dir: PathBuf,
         sessions: impl SessionStore + Clone + Send + 'static,
@@ -273,8 +283,13 @@ impl Core {
     ) -> Vec<Core> {
         let downloads: DownloadFolder = downloads.into();
         remove_flat_media(&data_dir);
-        let teams = sessions.team_ids().unwrap_or_default();
+        let teams = sessions.team_ids();
+        // An unreadable index says nothing about who is signed in: nothing is deleted then.
+        if let Ok(teams) = &teams {
+            delete_left_caches(&data_dir, teams);
+        }
         teams
+            .unwrap_or_default()
             .into_iter()
             .map(|team| {
                 Self::launch_team(
@@ -459,43 +474,6 @@ impl Core {
     }
 }
 
-/// What [`Command::SignOut`] removes from disk once the cache is closed.
-pub(super) type Forget = Box<dyn FnOnce() + Send>;
-
-/// Deletes `team`'s cache files and media folder, then its saved session (platform store
-/// item and `sessions.json` entry). File errors are ignored; a session that could not be
-/// deleted comes back at the next launch.
-fn forget_team(
-    data_dir: PathBuf,
-    team: String,
-    sessions: impl SessionStore + Send + 'static,
-) -> Forget {
-    Box::new(move || {
-        let path = cache_path(&data_dir, &team);
-        for suffix in ["", "-wal", "-shm"] {
-            let mut p = path.clone().into_os_string();
-            p.push(suffix);
-            let _ = std::fs::remove_file(p);
-        }
-        if let Some(media) = team_media_dir(&data_dir, &team) {
-            remove_media_dir(&media);
-        }
-        let _ = sessions.delete(&team);
-    })
-}
-
-/// Deletes a team's media folder. Renamed first: a clip download cancelled by the sign-out may
-/// still be creating its file, which then fails instead of keeping the folder.
-fn remove_media_dir(dir: &Path) {
-    let gone = dir.with_extension(GONE);
-    let _ = std::fs::remove_dir_all(&gone);
-    let renamed = std::fs::rename(dir, &gone).is_ok();
-    let _ = std::fs::remove_dir_all(if renamed { &gone } else { dir });
-}
-
-/// The extension of a media folder being deleted. Team folders have none.
-const GONE: &str = "gone";
-
 /// A client for `s`, aimed at the team url `auth.test` last gave, else the stored one.
 fn session_client(store: &Store, s: StoredSession) -> SessionClient {
     let cached = store.workspace().ok().flatten();
@@ -534,25 +512,6 @@ pub fn team_media_dir(data_dir: &Path, team_id: &str) -> Option<PathBuf> {
     let team = file_team(team_id);
     (!data_dir.as_os_str().is_empty() && !team.is_empty())
         .then(|| data_dir.join("media").join(team))
-}
-
-/// Deletes the files directly in `<data_dir>/media` (every team's media, kept there by earlier
-/// builds) and what is left of a signed-out team's folder; the team folders stay. Errors are
-/// ignored: the cache is disposable.
-fn remove_flat_media(data_dir: &Path) {
-    if data_dir.as_os_str().is_empty() {
-        return;
-    }
-    let Ok(entries) = std::fs::read_dir(data_dir.join("media")) else {
-        return;
-    };
-    for e in entries.flatten() {
-        if e.file_type().is_ok_and(|t| t.is_file()) {
-            let _ = std::fs::remove_file(e.path());
-        } else if e.path().extension() == Some(GONE.as_ref()) {
-            let _ = std::fs::remove_dir_all(e.path());
-        }
-    }
 }
 
 /// The team id as used in file names: letters and digits only.
@@ -632,6 +591,7 @@ fn load_cache(store: &Store) -> Model {
 
 #[cfg(all(test, unix))]
 mod bench;
+mod cleanup;
 #[cfg(test)]
 mod lock_order;
 
@@ -664,6 +624,31 @@ mod tests {
         let m = &mut Model::default();
         wait_without_session(&mut rx, &core.shared, true, None, m, &mut kept);
         assert_eq!(kept, prefs);
+    }
+
+    /// Only once the files are gone does any publish say signed out.
+    #[tokio::test]
+    async fn signed_out_shows_only_after_the_delete() {
+        let (core, ctx, _rx) = Core::demo(
+            false,
+            DemoWorkspace::Main,
+            chrono_tz::UTC,
+            None.into(),
+            Prefs::default(),
+            || {},
+        );
+        let signed_out = Status::SignedOut { by_user: true };
+        let during = Arc::new(std::sync::Mutex::new(None));
+        let (other, seen) = (ctx.clone(), during.clone());
+        *ctx.forget.lock().unwrap() = Some(Box::new(move || {
+            // Another task publishes while the files are being deleted.
+            other.publish();
+            let status = other.model.lock().unwrap().status.clone();
+            *seen.lock().unwrap() = Some(status);
+        }));
+        ctx.sign_out().await;
+        assert_ne!(during.lock().unwrap().clone(), Some(signed_out.clone()));
+        assert_eq!(core.view().status, signed_out);
     }
 
     /// A view built before a newer one is never stored after it, however the publishing threads

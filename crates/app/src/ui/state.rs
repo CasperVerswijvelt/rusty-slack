@@ -116,6 +116,16 @@ pub struct State {
     pub(super) sent_drafts: Vec<Command>,
     /// Aa hid the formatting strip: for every composer, for the run.
     pub(super) strip_hidden: bool,
+    /// What the window folds for its height, and whether Aa brought the strip back meanwhile.
+    pub(super) low: Cell<slack_core::LowWindow>,
+    pub(super) low_strip_shown: bool,
+    /// What the system and the settings say together, as the view last read them.
+    pub(super) text_scale: Cell<f32>,
+    pub(super) underline_links: Cell<bool>,
+    pub(super) animations_play: Cell<bool>,
+    /// What the pictures held and the window's minimum size were last set for.
+    pub(super) animations_applied: Cell<bool>,
+    pub(super) min_text_scale: f32,
     /// Where `Core`'s notifications go: a no-op until the app installs the real one.
     pub(super) notifier: Arc<dyn Notifier>,
     pub(super) sound_player: Arc<dyn crate::sound::SoundPlayer>,
@@ -137,6 +147,10 @@ pub struct State {
     pub(super) reader_on: std::cell::Cell<bool>,
     /// Draws as if a screen reader listened. Tests set it.
     pub reader_listening: bool,
+    /// What gets the focus back when a dialog closes (`dialog_focus.rs`).
+    pub(super) opener: super::dialog_focus::Opener,
+    /// The pointer and the focus on the toast.
+    pub(super) toast_hold: super::toast::Hold,
     /// Some element has the real keyboard focus (`message_focus.rs`).
     pub(super) real_focus: bool,
     /// The real focus is inside the focused message's row.
@@ -249,6 +263,13 @@ impl State {
             settings_dir: None,
             sent_drafts: Vec::new(),
             strip_hidden: false,
+            low: Cell::default(),
+            low_strip_shown: false,
+            text_scale: Cell::new(1.0),
+            underline_links: Cell::new(false),
+            animations_play: Cell::new(true),
+            animations_applied: Cell::new(true),
+            min_text_scale: 1.0,
             notifier: Arc::new(NoopNotifier),
             sound_player: Arc::new(crate::sound::SilentPlayer),
             window_title: String::new(),
@@ -260,6 +281,8 @@ impl State {
             system_dark: Default::default(),
             reader_on: Default::default(),
             reader_listening: false,
+            opener: Default::default(),
+            toast_hold: Default::default(),
             real_focus: false,
             focus_in_row: false,
             updates: None,

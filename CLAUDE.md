@@ -20,6 +20,7 @@ Rules:
 - Only `crates/app` depends on Rune. A test (`crates/app/tests/rules/ui_boundary.rs`) enforces it.
 - No logic in `app`: anything that decides data (filtering, sorting, unread math, formatting) lives in `slack-core` with tests.
 - Motion follows `docs/motion.md`: tokens only in `crates/app/src/ui/motion.rs`, swaps through `ui/switcher.rs`. A test (`crates/app/tests/rules/motion_rules.rs`) enforces it.
+- Accessibility follows `docs/accessibility.md`: role and name, keyboard, ring, contrast, 24 pt, dialogs, Reduce Motion. Tests `scenes a11y::`, `system dialog_returns::`, `settings contrast::` and `rules motion_rules::` enforce it.
 - A control without a working action renders disabled through the clickable wrapper (`None` action); never a clickable-looking control that does nothing.
 - App tests run with `cargo nextest run`, never `cargo test`: they set process-wide state, so each needs its own process.
 - A new app test file goes in `crates/app/tests/<area>/` with a `mod` line in its `main.rs`, never at the top level (each top level file is a program of about 170 MB; a test enforces it).

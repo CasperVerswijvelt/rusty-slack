@@ -246,6 +246,7 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
         .center_y()
         .child(
             text(f.subject.title().to_string())
+                .role("heading")
                 .font(TextStyle::new(MODAL_TITLE_FONT, 900.0))
                 .color(t.text_strong),
         )
@@ -264,7 +265,7 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
                 t.hover_pane,
                 Some(|s: &mut State, tx: &mut Tx| s.close_forward(tx)),
             )
-            .focusable(false),
+            .keyboard_focus_only(),
         );
     let dest = match &f.chosen {
         Some(c) => chip(s, c, t),

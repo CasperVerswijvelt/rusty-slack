@@ -160,6 +160,11 @@ fn item(s: &State, r: &DraftRow, rule: bool, focused: bool, t: &Theme) -> El {
         line
     };
     let line = clickable(line, t.row_hover, open).w_full();
+    let line = if focused && !s.real_focus {
+        line.a11y_focused()
+    } else {
+        line
+    };
     let fade = Motion::fade(Motion::SHORT, Duration::ZERO);
     let busy = r.recording.as_ref().is_some_and(|x| x.busy);
     let send = (r.can_send && !busy).then(|| {
@@ -263,8 +268,6 @@ impl State {
                 } else {
                     "draft-row-"
                 };
-                // A click leaves its control focused, and that one would take the next Enter.
-                tx.blur();
                 self.move_focus(prefix, &ids, *key == Key::Down, tx)
             }
             _ if !self.view_ui.keyed => false,

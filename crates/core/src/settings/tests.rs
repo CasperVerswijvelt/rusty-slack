@@ -119,7 +119,7 @@ fn settings_roundtrip() {
         file_previews: false,
         emoticons: false,
         show_media: false,
-        play_animations: false,
+        play_animations: Some(false),
         underline_links: true,
         reduce_motion: true,
         announce_messages: false,
@@ -320,13 +320,42 @@ fn pictures_show_unless_saved_off() {
 }
 
 #[test]
-fn animations_play_unless_saved_off() {
+fn animations_follow_reduce_motion_until_chosen() {
     let (_tmp, d) = scratch();
-    assert!(Settings::load(&d).play_animations);
-    std::fs::write(d.join(FILE), r#"{"play_animations":false}"#).unwrap();
-    assert!(!Settings::load(&d).play_animations);
-    std::fs::write(d.join(FILE), r#"{"play_animations":0}"#).unwrap();
-    assert!(Settings::load(&d).play_animations);
+    let load = |json: &str| {
+        std::fs::write(d.join(FILE), json).unwrap();
+        Settings::load(&d)
+    };
+    // An old saved `true` was the default: not chosen.
+    for unchosen in ["{}", r#"{"play_animations":true}"#, r#"{"animations":0}"#] {
+        let mut s = load(unchosen);
+        assert_eq!(s.play_animations, None, "{unchosen}");
+        assert!(s.animations_play(false));
+        assert!(!s.animations_play(true));
+        s.reduce_motion = true;
+        assert!(!s.animations_play(false), "our own switch counts too");
+    }
+    // Our key wins over the old one.
+    let both = r#"{"animations":true,"play_animations":false}"#;
+    assert_eq!(load(both).play_animations, Some(true));
+    assert_eq!(
+        load(r#"{"play_animations":false}"#).play_animations,
+        Some(false)
+    );
+    for choice in [true, false] {
+        let s = Settings {
+            play_animations: Some(choice),
+            ..Settings::default()
+        };
+        s.save(&d).unwrap();
+        // An older version reads the old key.
+        let written: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(d.join(FILE)).unwrap()).unwrap();
+        assert_eq!(written["play_animations"], serde_json::json!(choice));
+        let s = Settings::load(&d);
+        assert_eq!(s.play_animations, Some(choice));
+        assert_eq!(s.animations_play(true), choice);
+    }
 }
 
 #[test]

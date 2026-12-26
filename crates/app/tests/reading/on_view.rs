@@ -8,7 +8,8 @@ use slack_core::{Command, UnreadFilter, first_unread_ts};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use support::{
-    channel, demo_runtime_keys, demo_state, has_text, info, launch, press, settle, step, wait,
+    channel, demo_runtime_keys, demo_state, focused_key, has_key, has_text, info, launch, press,
+    settle, step, wait,
 };
 
 /// 300 unread messages: the first one is not loaded at open.
@@ -254,6 +255,38 @@ fn the_unreads_button_asks_too() {
     assert_eq!(rt.state.sent_commands(), []);
     rt.click("mark-all-confirm-ok");
     assert_eq!(rt.state.sent_commands(), [Command::MarkAllRead]);
+}
+
+#[test]
+fn a_mark_button_that_goes_leaves_the_keys_on_the_filter() {
+    let mut rt = demo_runtime_keys();
+    // The dialog hands the focus back there.
+    rt.poll = Some(ui::poll);
+    ask_first(&mut rt);
+    let shift = Mods {
+        shift: true,
+        ..support::primary()
+    };
+    press(&mut rt, Key::Command('a'), shift);
+    wait(&mut rt, "unreads", |s| {
+        let view = s.view_state().view.as_ref();
+        view.is_some_and(|d| !d.unreads().is_empty())
+    });
+    settle(&mut rt);
+    for _ in 0..200 {
+        if focused_key(&rt).as_deref() == Some("unreads-mark-all") {
+            break;
+        }
+        press(&mut rt, Key::Tab, Mods::NONE);
+    }
+    press(&mut rt, Key::Enter, Mods::NONE);
+    settle(&mut rt);
+    assert!(info(&rt, "mark-all-confirm").is_some(), "it asks");
+    press(&mut rt, Key::Enter, Mods::NONE);
+    wait(&mut rt, "all read", |s| !s.view_state().any_unread);
+    settle(&mut rt);
+    assert!(!has_key(&rt, "unreads-mark-all"), "nothing left to mark");
+    assert_eq!(focused_key(&rt).as_deref(), Some("unreads-filter"));
 }
 
 #[test]

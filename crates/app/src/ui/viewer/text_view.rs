@@ -158,7 +158,7 @@ fn copy_all(doc: Option<&Arc<TextDoc>>, t: &Theme) -> El {
                 .font(TextStyle::new(12.0, 600.0))
                 .color(Color::WHITE),
         );
-    clickable(dark_ring(button, t), bar_hover(), action)
+    clickable(dark_ring(button, 6.0, t), bar_hover(), action)
 }
 
 fn note(words: &'static str, t: &Theme) -> El {

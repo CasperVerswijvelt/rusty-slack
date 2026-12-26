@@ -5,7 +5,7 @@
 use super::{Confirm, TEXT_FONT, TEXT_LINE, about::card, settings::radio};
 use crate::ui::{
     State, checkbox,
-    clickable::clickable,
+    clickable::{roomy, tall},
     modal::{self, Kind},
     theme::*,
 };
@@ -128,6 +128,7 @@ pub(super) fn dialog(was: Posting, draft: Posting, t: &Theme) -> El {
         t,
         [
             text(title)
+                .role("heading")
                 .font(TextStyle::new(MODAL_TITLE_FONT, 900.0))
                 .color(t.text_strong),
             col()
@@ -150,12 +151,13 @@ pub(super) fn dialog(was: Posting, draft: Posting, t: &Theme) -> El {
 
 fn mentions(on: bool, t: &Theme) -> El {
     let label = "Allow @here and @channel mentions";
-    row().w_full().py(4.0).child(clickable(
+    row().w_full().py(4.0).child(roomy(
         row()
             .key("posting-mentions")
             .role("checkbox")
             .label(label)
-            .checked(on)
+            .checked(on),
+        row()
             .gap(8.0)
             .center_y()
             .child(checkbox::checkbox(on, BOX, t))
@@ -164,6 +166,7 @@ fn mentions(on: bool, t: &Theme) -> El {
                     .font(TextStyle::new(TEXT_FONT, 400.0).lh(TEXT_LINE))
                     .color(t.text_strong),
             ),
+        tall(),
         Color::TRANSPARENT,
         Some(|s: &mut State| s.edit_posting(|p| p.mentions = !p.mentions)),
     ))

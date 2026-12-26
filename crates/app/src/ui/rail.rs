@@ -229,6 +229,9 @@ pub(super) fn view(
         .key("rail")
         .role("navigation")
         .label("Workspaces")
+        // One Tab stop: the arrows move in it.
+        .focus_group()
+        .focus_group_memory(true)
         .w(RAIL_W)
         .h_full()
         .fill(t.frame)
@@ -322,11 +325,16 @@ fn create_tile(t: &Theme) -> El {
         .fill(t.rail_selected_tile)
         .center()
         .child(icon(&icons::PLUS, RAIL_LABEL_FONT * 1.7).color(t.frame_text));
-    row().w_full().pl(RAIL_TILE_X).pb(z(10.0)).child(clickable(
+    let button = clickable(
         t.on_frame(tile),
         t.hover_rail,
         Some(|s: &mut State| s.open_create_menu()),
-    ))
+    );
+    row()
+        .w_full()
+        .pl(RAIL_TILE_X)
+        .pb(z(10.0))
+        .child(button.press_on_return())
 }
 
 /// Your avatar (29 square, x 13.5) with the presence dot at its bottom right. A press opens the
@@ -472,6 +480,7 @@ pub(super) fn workspace_tile(tile: &TileData, active: bool, t: &Theme) -> El {
         t.hover_rail,
         Some(move |s: &mut State, tx: &mut Tx| s.tile_pressed(&team, tx)),
     )
+    .press_on_return()
 }
 
 /// The white dot at the tile's top right, ringed in the rail colour.
@@ -528,7 +537,12 @@ fn add_tile(can_add: bool, t: &Theme) -> El {
         .center()
         .child(icon(&icons::PLUS, RAIL_LABEL_FONT * 1.7).color(t.frame_text));
     let action = can_add.then_some(|s: &mut State| s.add_workspace());
-    clickable(t.on_frame(tile), t.hover_rail, action)
+    let button = clickable(t.on_frame(tile), t.hover_rail, action);
+    if can_add {
+        button.press_on_return()
+    } else {
+        button
+    }
 }
 
 /// A rail item. The selected item is the current place, so it has nothing to press. The tile is
@@ -626,8 +640,10 @@ impl RailItem {
         let mut name = text(label)
             .font(TextStyle::new(RAIL_ITEM_LABEL_FONT, 400.0))
             .color(t.frame_text);
+        // Tab enters the rail on the open item.
+        tile = tile.focus_selected(current);
         if pressable {
-            tile = clickable(t.on_frame(tile), t.hover_rail, Some(action));
+            tile = clickable(t.on_frame(tile), t.hover_rail, Some(action)).press_on_return();
             name = clickable(name, Color::TRANSPARENT, Some(action)).focusable(false);
         } else {
             tile = t.on_frame(tile).focusable(true);

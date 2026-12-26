@@ -324,13 +324,13 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
         t.hover_pane,
         Some(|s: &mut State| s.close_schedule_modal()),
     )
-    // The date field keeps the focus a modal gives its first control.
-    .focusable(false);
+    .keyboard_focus_only();
     let title_col = col()
         .grow(1.0)
         .gap(2.0)
         .child(
             text(title)
+                .role("heading")
                 .font(TextStyle::new(MODAL_TITLE_FONT, 900.0))
                 .color(t.text_strong),
         )
@@ -381,6 +381,8 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
             |s: &mut State, _: &mut Tx| s.open_date_menu(),
         )
         .w(date_w)
+        // Not the title's button, which is first.
+        .autofocus()
     };
     let time_field = select_field(
         TIME_KEY,

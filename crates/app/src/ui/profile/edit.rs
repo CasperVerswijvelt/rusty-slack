@@ -461,7 +461,7 @@ fn options_box(i: usize, f: &EditField, error: bool, saving: bool, t: &Theme) ->
         .key(key_of(f))
         .role("button")
         .has_popup(HasPopup::Menu)
-        .label(f.label.clone())
+        .label(slack_core::menu_value_label(shown, &f.label))
         .child(
             text(shown.to_string())
                 .font(TextStyle::new(MODAL_BODY_FONT + z(1.0), 400.0))

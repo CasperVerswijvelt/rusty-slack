@@ -3,7 +3,7 @@
 use super::edit_flow::Return;
 use super::workspace_menu::WhichMenu;
 use super::{Pane, State, emoji_picker, files, pane_info, saving, window};
-use rune::{Key, KeyEvent, PhysicalKeyCode, Tx};
+use rune::{Key, KeyEvent, Mods, PhysicalKeyCode, Tx};
 use slack_core::UpArrow;
 use slack_core::shortcuts::{
     self, Action, BoxAction, Chord, MessageAction, Platform, Scope, WindowAction,
@@ -301,7 +301,7 @@ impl State {
     }
 
     /// The newest message of `pane`'s list that is in sight and can take a reaction.
-    fn newest_in_sight(&self, pane: Pane) -> Option<String> {
+    pub(super) fn newest_in_sight(&self, pane: Pane) -> Option<String> {
         let shown = match pane {
             Pane::Channel if !self.conversation_drawn() => return None,
             Pane::Channel => &self.shown_rows,
@@ -387,7 +387,8 @@ pub(super) fn hide_right_sidebar(s: &mut State, ev: &KeyEvent) -> bool {
     window_action(ev) == Some(WindowAction::HideRightPane) && s.close_right_pane()
 }
 
-/// Keys that work whatever has focus: the window's chords of the shortcut table.
+/// The window's chords of the shortcut table. They work whatever has focus, but for those a
+/// text field keeps ([`shortcuts::field_takes`]).
 pub(super) fn global_keys(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     let handled = global_keys_inner(s, ev, tx);
     s.blur_if_search_closed(tx);
@@ -399,11 +400,17 @@ fn global_keys_inner(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if s.menu_key(ev, tx) {
         return true;
     }
+    if ev.key == Key::Function(6) && (ev.mods == Mods::NONE || ev.mods == Mods::SHIFT) {
+        return s.region_key(ev.mods.shift, tx);
+    }
     let pressed = placed(ev, tx.physical_key(), tx.key_base(), s.writing());
     let found = pressed.and_then(|c| shortcuts::find(Platform::here(), Scope::Window, c));
     let Some(Action::Window(action)) = found else {
         return false;
     };
+    if tx.text_focused() && pressed.is_some_and(|c| shortcuts::field_takes(Platform::here(), c)) {
+        return false;
+    }
     match action {
         W::NextWorkspace => !s.modal_open() && s.rail_key(RailKey::Next, tx),
         W::PreviousWorkspace => !s.modal_open() && s.rail_key(RailKey::Prev, tx),
@@ -438,6 +445,7 @@ fn global_keys_inner(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         W::NewMessage => unless_modal(s, |s| s.open_new_message(tx)),
         W::Upload => s.upload_key_pressed(tx),
         W::SetStatus => unless_modal(s, |s| s.open_status_modal(tx)),
+        W::UndoToast => s.undo_toast(),
         W::Details => {
             s.open_details(DetailsTab::About);
             true
@@ -520,7 +528,6 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rune::Mods;
 
     const WIN_CTRL: Mods = Mods {
         cmd: true,

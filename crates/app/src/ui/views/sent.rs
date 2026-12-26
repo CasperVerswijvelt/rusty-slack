@@ -86,7 +86,7 @@ pub(super) fn body(s: &State, data: &ViewData, t: &Theme) -> (&'static str, El) 
                         let item = col()
                             .key(format!("sent-row-{}", row_key(r)))
                             .w_full()
-                            .child(search_results::named_result(s, r, r.a11y_label(), &t));
+                            .child(search_results::message_result(s, r, &t));
                         if focused == Some(i) {
                             item.fill(t.row_hover)
                         } else {

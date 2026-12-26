@@ -281,14 +281,12 @@ fn assert_header_and_composer_fit(rt: &Runtime<State>, what: &str) {
             "{what}: {k} is built but cut or hidden: {v:?} of {r:?}"
         );
     }
-    for k in [
-        "header-name",
-        "header-kebab",
-        "header-search",
-        "header-tab-messages",
-    ] {
+    for k in ["header-name", "header-kebab", "header-search"] {
         assert!(support::has_key(rt, k), "{what}: no {k}");
     }
+    // A low window has no tabs row (`low_window.rs`); else Messages always shows.
+    let low = slack_core::low_window(rt.viewport().1).tabs;
+    assert_eq!(support::has_key(rt, "header-tab-messages"), !low, "{what}");
     assert!(whole("header-kebab").0, "{what}: the header menu is hidden");
     // The narrow header keeps reading order and the Tab order is the tree order.
     let order: Vec<_> = rt

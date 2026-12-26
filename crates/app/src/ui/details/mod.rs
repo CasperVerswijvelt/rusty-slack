@@ -241,6 +241,7 @@ fn close_button(t: &Theme) -> El {
 fn header(s: &State, d: &DetailsView, t: &Theme) -> El {
     let title = text(d.heading().to_string())
         .key("details-title")
+        .role("heading")
         .font(TextStyle::new(TITLE_FONT, 900.0).lh(TITLE_LINE))
         .color(t.text_strong)
         .truncate();
@@ -352,6 +353,7 @@ fn dm_header(s: &State, d: &DetailsView, t: &Theme) -> El {
         .child(
             text(d.title.clone())
                 .key("details-title")
+                .role("heading")
                 .font(TextStyle::new(TITLE_FONT, 900.0).lh(TITLE_LINE))
                 .color(t.text_strong)
                 .truncate()
@@ -434,6 +436,7 @@ fn tabs(d: &DetailsView, t: &Theme) -> El {
                     .key(format!("details-tab-{}", tab_key(tab)))
                     .role("tab")
                     .label(label.clone())
+                    .checked(active)
                     .h(TAB_H + 8.0)
                     .justify_end()
                     .child(

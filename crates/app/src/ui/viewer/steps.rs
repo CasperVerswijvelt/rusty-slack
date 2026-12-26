@@ -79,7 +79,7 @@ impl State {
     }
 
     /// The shown image shares no id with a thumbnail now.
-    pub(super) fn stepping(&self) -> bool {
+    pub(in crate::ui) fn stepping(&self) -> bool {
         self.steps.as_ref().is_some_and(|s| s.stepped && !s.closing)
     }
 
@@ -329,7 +329,11 @@ impl State {
                     .fill(Color::srgba(DISC))
                     .on_press(|_: &mut State| {})
                     .role("group")
-                    .child(clickable(dark_ring(button, t), bar_hover(), press))
+                    .child(clickable(
+                        dark_ring(button, BUTTON / 2.0, t),
+                        bar_hover(),
+                        press,
+                    ))
             })
             .collect()
     }

@@ -39,6 +39,8 @@ pub enum Key {
     Down,
     Left,
     Right,
+    Home,
+    End,
     Enter,
     Esc,
     Tab,
@@ -47,8 +49,6 @@ pub enum Key {
     F(u8),
     PageUp,
     PageDown,
-    Home,
-    End,
     /// The number row key of this digit, told apart by its place ([`by_digit_key`]).
     Row(u8),
     /// A mouse click, for the rows that are a modifier and a click.
@@ -207,6 +207,8 @@ impl Chord {
             Key::Down => pick("\u{2193}", "Down"),
             Key::Left => pick("\u{2190}", "Left"),
             Key::Right => pick("\u{2192}", "Right"),
+            Key::Home => "Home".to_string(),
+            Key::End => "End".to_string(),
             Key::Enter => pick("\u{21b5}", "Enter"),
             Key::Esc => "Esc".to_string(),
             Key::Tab => pick("\u{21e5}", "Tab"),
@@ -215,8 +217,6 @@ impl Chord {
             Key::F(n) => format!("F{n}"),
             Key::PageUp => "Page Up".to_string(),
             Key::PageDown => "Page Down".to_string(),
-            Key::Home => "Home".to_string(),
-            Key::End => "End".to_string(),
             Key::Row(n) => n.to_string(),
             Key::Click => "Click".to_string(),
         });
@@ -236,12 +236,14 @@ fn join(platform: Platform, caps: Vec<String>) -> String {
 /// Where a chord is looked up.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Scope {
-    /// Wherever the focus is.
+    /// Wherever the focus is, but for the chords a text field keeps ([`field_takes`]).
     Window,
     /// A message has the focus.
     Message,
     /// A message box has the focus.
     MessageBox,
+    /// A row of the sidebar or the rail has the focus.
+    List,
     /// A file waiting in a message box has the focus.
     File,
     /// The large view of a picture or video is open.
@@ -266,6 +268,8 @@ pub enum WindowAction {
     NewMessage,
     Upload,
     SetStatus,
+    /// Runs the undo of the toast shown.
+    UndoToast,
     Details,
     BrowseChannels,
     People,
@@ -384,6 +388,10 @@ pub enum ToolkitAction {
     MarkUnreadClick,
     /// A click on a sidebar section's heading.
     FoldAllClick,
+    /// The arrows, Home and End on a row of the sidebar or the rail.
+    MoveList,
+    /// Left and Right on a sidebar section's heading.
+    FoldSection,
     /// The tile of a waiting file moves it.
     MoveFile,
     /// The large view goes to the picture before or after.
@@ -456,6 +464,14 @@ pub fn find(platform: Platform, scope: Scope, chord: Chord) -> Option<Action> {
         .filter(|b| b.by == By::App && b.scope == scope)
         .find(|b| b.chords(platform).iter().any(|c| c.takes(chord)))
         .map(|b| b.action)
+}
+
+/// A focused text field keeps `chord`, whatever the app binds it to: off macOS Alt+Left and
+/// Alt+Right are Back and Forward, but in a field they jump words.
+pub fn field_takes(platform: Platform, chord: Chord) -> bool {
+    platform == Platform::Other
+        && chord.alt == Held::Yes
+        && matches!(chord.key, Key::Left | Key::Right)
 }
 
 /// What `chord` does in a message box. With `up` on the message list, a bare Up focuses the newest
@@ -600,23 +616,41 @@ fn shown(platform: Platform, enter: EnterKey, up: UpArrow, b: &Binding) -> Optio
     })
 }
 
-/// The rows of `group`; bindings with one label share a row.
+/// The rows of `group`; bindings with one label share a row. Keys a text field keeps have a
+/// row of their own, which says so.
 fn group_rows(platform: Platform, enter: EnterKey, up: UpArrow, group: Group) -> Vec<Row> {
     let mut rows: Vec<Row> = Vec::new();
     for b in BINDINGS.iter().filter(|b| b.group == group) {
         let Some(keys) = shown(platform, enter, up, b) else {
             continue;
         };
-        let keys: Vec<String> = keys.into_iter().map(in_list).collect();
-        match rows.iter_mut().find(|r| r.label == b.label) {
-            Some(row) => row.keys.extend(keys),
-            None => rows.push(Row {
-                label: b.label.to_string(),
-                keys,
-            }),
+        let fields: Vec<String> = (b.chords(platform).iter())
+            .filter(|c| b.scope == Scope::Window && field_takes(platform, **c))
+            .map(|c| c.label(platform))
+            .collect();
+        let (outside, keys): (Vec<String>, Vec<String>) =
+            keys.into_iter().partition(|k| fields.contains(k));
+        add_row(
+            &mut rows,
+            b.label.to_string(),
+            keys.into_iter().map(in_list),
+        );
+        if !outside.is_empty() {
+            let label = format!("{} (outside text fields)", b.label);
+            add_row(&mut rows, label, outside.into_iter());
         }
     }
     rows
+}
+
+fn add_row(rows: &mut Vec<Row>, label: String, keys: impl Iterator<Item = String>) {
+    match rows.iter_mut().find(|r| r.label == label) {
+        Some(row) => row.keys.extend(keys),
+        None => rows.push(Row {
+            label,
+            keys: keys.collect(),
+        }),
+    }
 }
 
 /// The list of shortcuts, narrowed to rows whose label or key name holds `query`.

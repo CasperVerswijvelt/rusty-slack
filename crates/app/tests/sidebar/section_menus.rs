@@ -8,8 +8,7 @@ use rusty_slack::ui::State;
 use slack_core::{Command, Sort};
 use std::sync::Arc;
 use support::{
-    demo_runtime_keys, focused_key, has_key, hover, info, press, settle, type_text, wait,
-    wait_synced,
+    demo_runtime_keys, has_key, hover, info, press, settle, type_text, wait, wait_synced,
 };
 
 const STARRED: &str = "LDEMOSTAR";
@@ -311,29 +310,18 @@ fn remove_from_section_only_for_custom_sections() {
     }
 }
 
-/// Tab until `key` has the focus.
-fn tab_to(rt: &mut Runtime<State>, key: &str) {
-    for _ in 0..200 {
-        if focused_key(rt).as_deref() == Some(key) {
-            return;
-        }
-        press(rt, Key::Tab, Mods::NONE);
-    }
-    panic!("{key} never focused");
-}
-
 #[test]
 fn shift_f10_and_the_menu_key_open_the_menus() {
     let mut rt = ready();
     for key in [header(STARRED), header(CHANNELS)] {
-        tab_to(&mut rt, &key);
+        support::arrow_to(&mut rt, "/sidebar-rows/", &key);
         press(&mut rt, Key::Function(10), Mods::SHIFT);
         settle(&mut rt);
         assert!(has_key(&rt, "section-menu-new"), "{key}");
         press(&mut rt, Key::Escape, Mods::NONE);
         settle(&mut rt);
     }
-    tab_to(&mut rt, DESIGN);
+    support::arrow_to(&mut rt, "/sidebar-rows/", DESIGN);
     press(&mut rt, Key::ContextMenu, Mods::NONE);
     settle(&mut rt);
     assert!(has_key(&rt, "row-menu-home"));
