@@ -2,9 +2,11 @@
 //!
 //! [`crate::Command::SignOut`]: Signs out of this workspace locally; Slack is never called. Stops the live connection,
 //! closes the cache, and for a core from [`Core::launch_team`] or [`Core::launch`] deletes
-//! `cache-<team>.sqlite` (with `-wal` and `-shm`) and the saved session. The demo and
-//! [`Core::start`] change memory only. Ends in `Status::SignedOut { by_user: true }`; the
-//! core then handles no more commands.
+//! `cache-<team>.sqlite` (with `-wal`, `-shm` and `-journal`) and the saved session. A cache
+//! it cannot delete gets the mark `cache-<team>.sqlite.forget`, and a later start tries again.
+//! The demo and [`Core::start`] change memory only. Ends in
+//! `Status::SignedOut { by_user: true }`, shown once the files are gone; the core then handles
+//! no more commands.
 
 use super::launch::Forget;
 use super::{Shared, Status, reread, sidebar_filter};

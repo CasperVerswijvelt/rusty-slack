@@ -578,33 +578,46 @@ fn shown(platform: Platform, enter: EnterKey, b: &Binding) -> Option<Vec<String>
         },
         _ => (b.chords(platform).iter())
             .filter(|c| c.listed)
-            .map(|c| match c.label(platform) {
-                l if b.scope == Scope::Window && field_takes(platform, *c) => {
-                    format!("{l} (outside text fields)")
-                }
-                l => l,
-            })
+            .map(|c| c.label(platform))
             .collect(),
     })
 }
 
-/// The rows of `group`; bindings with one label share a row.
+/// The rows of `group`; bindings with one label share a row. Keys a text field keeps have a
+/// row of their own, which says so.
 fn group_rows(platform: Platform, enter: EnterKey, group: Group) -> Vec<Row> {
     let mut rows: Vec<Row> = Vec::new();
     for b in BINDINGS.iter().filter(|b| b.group == group) {
         let Some(keys) = shown(platform, enter, b) else {
             continue;
         };
-        let keys: Vec<String> = keys.into_iter().map(in_list).collect();
-        match rows.iter_mut().find(|r| r.label == b.label) {
-            Some(row) => row.keys.extend(keys),
-            None => rows.push(Row {
-                label: b.label.to_string(),
-                keys,
-            }),
+        let fields: Vec<String> = (b.chords(platform).iter())
+            .filter(|c| b.scope == Scope::Window && field_takes(platform, **c))
+            .map(|c| c.label(platform))
+            .collect();
+        let (outside, keys): (Vec<String>, Vec<String>) =
+            keys.into_iter().partition(|k| fields.contains(k));
+        add_row(
+            &mut rows,
+            b.label.to_string(),
+            keys.into_iter().map(in_list),
+        );
+        if !outside.is_empty() {
+            let label = format!("{} (outside text fields)", b.label);
+            add_row(&mut rows, label, outside.into_iter());
         }
     }
     rows
+}
+
+fn add_row(rows: &mut Vec<Row>, label: String, keys: impl Iterator<Item = String>) {
+    match rows.iter_mut().find(|r| r.label == label) {
+        Some(row) => row.keys.extend(keys),
+        None => rows.push(Row {
+            label,
+            keys: keys.collect(),
+        }),
+    }
 }
 
 /// The list of shortcuts, narrowed to rows whose label or key name holds `query`.

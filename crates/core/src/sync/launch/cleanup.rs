@@ -18,21 +18,33 @@ pub(super) fn forget_team(
 ) -> Forget {
     Box::new(move || {
         let path = cache_path(&data_dir, &team);
-        let mark = path.with_extension(format!("sqlite.{LEFT}"));
         if let Err(e) = delete_cache(&path) {
-            let _ = std::fs::write(mark, []);
+            let next = match std::fs::write(mark_path(&path), []) {
+                Ok(()) => "trying at the next start",
+                Err(_) => "and that could not be noted for the next start",
+            };
             eprintln!(
-                "slack-core: a signed-out cache was not deleted, trying at the next start: {}",
+                "slack-core: a signed-out cache was not deleted ({}), {next}",
                 e.kind()
             );
         } else {
-            let _ = std::fs::remove_file(mark);
+            keep_cache(&data_dir, &team);
         }
         if let Some(media) = team_media_dir(&data_dir, &team) {
             remove_media_dir(&media);
         }
         let _ = sessions.delete(&team);
     })
+}
+
+/// The mark beside the cache at `path` that a sign-out could not delete.
+fn mark_path(path: &Path) -> PathBuf {
+    path.with_extension(format!("sqlite.{LEFT}"))
+}
+
+/// Drops `team`'s mark: it is signed in, so no later start deletes its cache.
+pub(super) fn keep_cache(data_dir: &Path, team: &str) {
+    let _ = std::fs::remove_file(mark_path(&cache_path(data_dir, team)));
 }
 
 /// Deletes the cache at `path` and SQLite's files beside it. A missing file is no error.
@@ -49,13 +61,17 @@ fn delete_cache(path: &Path) -> std::io::Result<()> {
     result
 }
 
+/// The list of signed-in teams in the data dir, the session store's.
+const INDEX: &str = "sessions.json";
+
 /// The extension of the mark beside a cache that a sign-out could not delete.
 const LEFT: &str = "forget";
 
 /// Deletes the caches that sign-outs could not, before anything opens one. The cache of a team
-/// in `signed_in` again stays, and loses its mark. A failed delete keeps the mark.
+/// in `signed_in` again stays, and loses its mark. A failed delete keeps the mark. Without
+/// `sessions.json` who is signed in is unknown: nothing is deleted.
 pub(super) fn delete_left_caches(data_dir: &Path, signed_in: &[String]) {
-    if data_dir.as_os_str().is_empty() {
+    if data_dir.as_os_str().is_empty() || !data_dir.join(INDEX).is_file() {
         return;
     }
     let Ok(entries) = std::fs::read_dir(data_dir) else {
@@ -116,6 +132,7 @@ mod tests {
     fn a_cache_that_cannot_be_deleted_goes_at_the_next_start() {
         let tmp = tempfile::tempdir().unwrap();
         let dir = tmp.path().to_path_buf();
+        std::fs::write(dir.join(INDEX), "[]").unwrap();
         let cache = cache_path(&dir, "T1");
         std::fs::create_dir(&cache).unwrap();
         forget_team(dir.clone(), "T1".into(), NoSessions)();
@@ -143,6 +160,7 @@ mod tests {
     fn a_team_signed_in_again_keeps_its_cache() {
         let tmp = tempfile::tempdir().unwrap();
         let dir = tmp.path().to_path_buf();
+        std::fs::write(dir.join(INDEX), "[]").unwrap();
         let cache = cache_path(&dir, "T1");
         std::fs::create_dir(&cache).unwrap();
         forget_team(dir.clone(), "T1".into(), NoSessions)();
@@ -151,6 +169,29 @@ mod tests {
         delete_left_caches(&dir, &["T1".into()]);
         delete_left_caches(&dir, &[]);
         assert!(cache.exists());
+    }
+
+    #[test]
+    fn without_the_index_nothing_is_deleted() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().to_path_buf();
+        let cache = cache_path(&dir, "T1");
+        std::fs::write(&cache, "messages").unwrap();
+        std::fs::write(mark_path(&cache), "").unwrap();
+        delete_left_caches(&dir, &[]);
+        assert!(cache.exists() && mark_path(&cache).exists());
+    }
+
+    #[test]
+    fn a_team_that_starts_loses_its_mark_at_once() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().to_path_buf();
+        let mark = mark_path(&cache_path(&dir, "T1"));
+        std::fs::write(&mark, "").unwrap();
+        let (tz, prefs) = (chrono_tz::UTC, Default::default());
+        let team = "T1".into();
+        let _core = Core::launch_team(dir, team, NoSessions, tz, None, prefs, || {});
+        assert!(!mark.exists());
     }
 
     #[derive(Clone)]

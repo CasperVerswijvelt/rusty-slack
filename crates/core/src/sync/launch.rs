@@ -19,7 +19,7 @@ use crate::view_sidebar::Sort;
 use crate::vip::VIP_PREF;
 use chrono_tz::Tz;
 pub(super) use cleanup::Forget;
-use cleanup::{delete_left_caches, forget_team, remove_flat_media};
+use cleanup::{delete_left_caches, forget_team, keep_cache, remove_flat_media};
 use slack_auth::{SessionStore, StoredSession};
 use slack_store::{Store, UserRecord};
 use std::collections::HashSet;
@@ -159,6 +159,7 @@ impl Core {
                     shared.publish(model.view(tz));
                     return refuse_queued(&mut rx, &shared);
                 };
+                keep_cache(&data_dir, &s.team_id);
                 let ((store, in_memory), mut model) = match cached {
                     Some((t, store, model)) if t == s.team_id => (store, model),
                     previewed => {
@@ -199,6 +200,7 @@ impl Core {
         prefs: Prefs,
         on_change: impl Fn() + Send + Sync + 'static,
     ) -> Core {
+        keep_cache(&data_dir, &team);
         let media = media_options(&data_dir, Some(&team), downloads.into());
         let first = ViewState {
             team_id: team.clone(),
@@ -268,7 +270,9 @@ impl Core {
 
     /// One [`Core::launch_team`] per team in `sessions.json`, in its order. Reads only the
     /// index here, never a secret. An unreadable index gives none. First deletes the media
-    /// earlier builds kept flat in `<data_dir>/media`.
+    /// earlier builds kept flat in `<data_dir>/media`, and tries again to delete the caches a
+    /// sign-out could not (marked `cache-<team>.sqlite.forget`), unless the team is listed
+    /// again or there is no index.
     pub fn launch_all(
         data_dir: PathBuf,
         sessions: impl SessionStore + Clone + Send + 'static,

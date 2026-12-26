@@ -436,8 +436,10 @@ fn every_binding_is_listed_once() {
             .sum();
         // The two Return bindings share the send row with Cmd+Return, the rail's DMs and
         // Activity share their rows with the chords of the same views, and Close and Quit are
-        // one row each for the app's key and the toolkit's.
-        assert_eq!(rows, BINDINGS.len() - 5);
+        // one row each for the app's key and the toolkit's. Off macOS Back and Forward each
+        // have a second row, for the key a text field keeps.
+        let second = if p == Platform::Other { 2 } else { 0 };
+        assert_eq!(rows, BINDINGS.len() - 5 + second);
     }
 }
 
@@ -504,15 +506,12 @@ fn alternates_are_listed_and_layout_forms_are_not() {
         on(mac, "Edit your last message (empty box)"),
         ["\u{2191}", "\u{2318}\u{2191}"]
     );
-    let outside = |key: &str| format!("{key} (outside text fields)");
-    assert_eq!(
-        on(other, "Back in history"),
-        ["Ctrl+[".to_string(), outside("Alt+Left")]
-    );
-    assert_eq!(
-        on(other, "Forward in history"),
-        ["Ctrl+]".to_string(), outside("Alt+Right")]
-    );
+    let outside = |label: &str| format!("{label} (outside text fields)");
+    let (back, forward) = (outside("Back in history"), outside("Forward in history"));
+    assert_eq!(on(other, "Back in history"), ["Ctrl+["]);
+    assert_eq!(on(other, &back), ["Alt+Left"]);
+    assert_eq!(on(other, "Forward in history"), ["Ctrl+]"]);
+    assert_eq!(on(other, &forward), ["Alt+Right"]);
     assert_eq!(on(mac, "Back in history"), ["\u{2318}["]);
     for p in PLATFORMS {
         for (label, keys) in [
@@ -534,14 +533,12 @@ fn alternates_are_listed_and_layout_forms_are_not() {
             .collect()
     };
     let moves = "Move an attached file (file focused)";
-    assert_eq!(found("alt+left"), ["Back in history", moves]);
-    assert_eq!(found("alt+right"), ["Forward in history", moves]);
+    assert_eq!(found("alt+left"), [back.as_str(), moves]);
+    assert_eq!(found("alt+right"), [forward.as_str(), moves]);
     for hidden in ["|", "`", "#", "~", "&", "*", "("] {
         let hits = found(hidden);
-        // The history rows name a condition in brackets on their Alt keys.
-        let ours = |l: &String| hidden == "(" && l.ends_with("in history");
         assert!(
-            hits.iter().all(|l| l.contains(hidden) || ours(l)),
+            hits.iter().all(|l| l.contains(hidden)),
             "{hidden}: {hits:?}"
         );
     }
