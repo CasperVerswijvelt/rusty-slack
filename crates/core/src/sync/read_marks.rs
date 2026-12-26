@@ -2,7 +2,6 @@
 
 use super::Command;
 use super::serve::Ctx;
-use super::toast::UNDO_TOAST_FOR;
 use crate::read_state::Next;
 use crate::read_state::Wish;
 use crate::source::SlackSource;
@@ -43,17 +42,19 @@ pub(super) fn mark_all_read<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
 /// [`Command::UndoMarkAllRead`]: puts the read state back at once, then sends the old
 /// cursors.
 pub(super) fn undo_mark_all_read<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
-    let (restored, start) = {
+    let undo = {
         let mut m = ctx.model.lock().unwrap();
-        let Some(undo) = m.undo_mark_all(UNDO_TOAST_FOR) else {
+        // The undo lasts as long as the toast that offers it.
+        let offered = m.toast.current.as_ref().and_then(|t| t.undo.as_ref());
+        if offered != Some(&Command::UndoMarkAllRead) {
             return;
-        };
-        if m.toast.current.as_ref().and_then(|t| t.undo.as_ref()) == Some(&Command::UndoMarkAllRead)
-        {
-            m.toast.current = None;
         }
+        m.toast.current = None;
         m.views.touch();
-        undo
+        m.undo_mark_all()
+    };
+    let Some((restored, start)) = undo else {
+        return ctx.publish();
     };
     store_convs(ctx, &restored);
     send_wishes(ctx, start);

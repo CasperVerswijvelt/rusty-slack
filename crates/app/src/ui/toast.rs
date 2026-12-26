@@ -1,5 +1,6 @@
 //! The toast: core's one-line notice (`ViewState.toast`) as a dark pill at the bottom centre of
-//! the message pane, with an action button (core's `label`: Undo, View) when core offers one. Core clears it on a timer; the
+//! the message pane, with an action button (core's `label`: Undo, View) when core offers one. Core clears it on a timer, which
+//! waits while the pointer or the focus is on the pill, or a screen reader is on. The
 //! pill is keyed by `seq`, so a new toast fades in as the old one fades out (over `Motion::SHORT`).
 //! While a dialog is open its scrim covers the pane, so the window draws the pill over it instead,
 //! without the action: the dialog takes every press.
@@ -10,12 +11,46 @@ use super::{
     switcher::{fade_in_out, instant},
     theme::*,
 };
-use rune::{El, TextStyle, Tx, row, text};
+use rune::{El, TextStyle, Tx, el, row, text};
 use rune_kit::{FloatingPlacement, Placement};
 use slack_core::Command;
 
+/// The action button's least width and its height: 24 pt.
+const TOAST_ACTION_MIN: f32 = 24.0;
 /// Key of the action button.
 pub(super) const UNDO_KEY: &str = "toast-undo";
+
+/// What is on the pill of toast `seq`.
+#[derive(Default)]
+pub(super) struct Hold {
+    seq: u64,
+    hover: bool,
+    focus: bool,
+}
+
+impl State {
+    fn hold_toast(&mut self, seq: u64, set: impl FnOnce(&mut Hold)) {
+        if self.toast_hold.seq != seq {
+            self.toast_hold = Hold {
+                seq,
+                ..Hold::default()
+            };
+        }
+        set(&mut self.toast_hold);
+        let over = self.toast_hold.hover || self.toast_hold.focus;
+        self.command(Command::ToastOver { seq, over });
+    }
+
+    /// The undo key: what the shown toast's Undo button does. False without one.
+    pub(super) fn undo_toast(&mut self) -> bool {
+        let toast = self.view_state().toast.as_ref();
+        let Some(undo) = toast.and_then(|t| t.key_undo()).cloned() else {
+            return false;
+        };
+        self.command(undo);
+        true
+    }
+}
 
 /// The strip the pill sits in: always there, empty while there is no toast, so the pill can
 /// fade out inside it. With a composer (`composer` is its key) the pill's bottom is `TOAST_GAP_ABOVE`
@@ -57,7 +92,14 @@ fn swapped(s: &State, here: bool, action: bool, t: &Theme) -> El {
 
 /// The row holding the pill, if there is a toast.
 fn strip(s: &State, action: bool, t: &Theme) -> El {
+    // Told to core with each toast and each change.
+    let reader = s.reader_on.get();
+    let told = s.view_state().toast.as_ref().map(|toast| {
+        el().key(format!("toast-reader-{}-{reader}", toast.seq))
+            .on_mount(move |s: &mut State, _: &mut Tx| s.command(Command::ReaderActive(reader)))
+    });
     let pill = s.view_state().toast.as_ref().map(|toast| {
+        let seq = toast.seq;
         let mut pill = row()
             .key(format!("toast-{}", toast.seq))
             .role("status")
@@ -71,6 +113,12 @@ fn strip(s: &State, action: bool, t: &Theme) -> El {
             .border(1.0, t.divider)
             .shadow(6.0, 18.0, t.modal_shadow)
             .center_y()
+            .on_hover_change(move |s: &mut State, inside: bool, _: &mut Tx| {
+                s.hold_toast(seq, |h| h.hover = inside)
+            })
+            .on_focus_within_change(move |s: &mut State, within, _: &mut Tx| {
+                s.hold_toast(seq, |h| h.focus = within)
+            })
             .child(
                 text(toast.text.clone())
                     .font(TextStyle::new(TOAST_FONT, 400.0))
@@ -84,6 +132,9 @@ fn strip(s: &State, action: bool, t: &Theme) -> El {
                     .key(UNDO_KEY)
                     .role("button")
                     .label(toast.label.clone())
+                    .min_w(TOAST_ACTION_MIN)
+                    .h(TOAST_ACTION_MIN)
+                    .center()
                     // The pill is dark in both modes.
                     .focus_ring(RING_W, t.ring_offset, t.toast_text)
                     .child(
@@ -100,5 +151,5 @@ fn strip(s: &State, action: bool, t: &Theme) -> El {
         }
         fade_in_out(pill)
     });
-    row().center().children(pill)
+    row().center().children(pill).children(told)
 }

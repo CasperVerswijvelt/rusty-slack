@@ -61,9 +61,7 @@ const Q6: &[Known] = &[
 ];
 
 #[rustfmt::skip]
-const Q7: &[Known] = &[
-    known(SmallTarget, "toast-undo", "view-unreads-empty"),
-];
+const Q7: &[Known] = &[];
 
 #[rustfmt::skip]
 const Q8: &[Known] = &[];

@@ -130,6 +130,8 @@ pub struct State {
     pub(super) reader_on: std::cell::Cell<bool>,
     /// Draws as if a screen reader listened. Tests set it.
     pub reader_listening: bool,
+    /// The pointer and the focus on the toast.
+    pub(super) toast_hold: super::toast::Hold,
     /// Some element has the real keyboard focus (`message_focus.rs`).
     pub(super) real_focus: bool,
     /// The real focus is inside the focused message's row.
@@ -249,6 +251,7 @@ impl State {
             hoverless: Default::default(),
             reader_on: Default::default(),
             reader_listening: false,
+            toast_hold: Default::default(),
             real_focus: false,
             focus_in_row: false,
             updates: None,

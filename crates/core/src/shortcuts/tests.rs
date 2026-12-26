@@ -143,6 +143,7 @@ fn old_window(p: Platform, m: M, key: Key) -> Option<WindowAction> {
         ('n', false) => NewMessage,
         ('o', false) => Upload,
         ('y', true) => SetStatus,
+        ('h', true) => UndoToast,
         ('i', true) => Details,
         ('l', true) => BrowseChannels,
         ('e', true) => People,

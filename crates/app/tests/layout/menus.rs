@@ -193,7 +193,8 @@ fn toast_undo_sends_command() {
     let mut rt = with_toast(Some(open("undone")), 1);
     assert!(has_key(&rt, "toast-1"));
     rt.click("toast-undo");
-    assert_eq!(rt.state.sent_commands(), [open("undone")]);
+    // The pointer on the toast and the reader flag are told to core too: the undo goes last.
+    assert_eq!(rt.state.sent_commands().last(), Some(&open("undone")));
 
     // A toast without an undo has no button.
     let rt = with_toast(None, 2);

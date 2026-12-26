@@ -146,6 +146,14 @@ pub(super) async fn serve<S: SlackSource + 'static>(
             Command::Drafts(cmd) => sent::handle(&ctx, cmd),
             Command::AutocompleteSearch { .. } => ac::handle(&ctx, cmd),
             Command::ShowToast { text } => ctx.toast(text, None),
+            Command::ToastOver { seq, over } => ctx.hold_toast(|t| {
+                if over {
+                    t.over = Some(seq);
+                } else if t.over == Some(seq) {
+                    t.over = None;
+                }
+            }),
+            Command::ReaderActive(on) => ctx.hold_toast(|t| t.reader = on),
             Command::ShowOpenToast { text, target } => {
                 ctx.toast_action(text, "Open", Some(Command::OpenComposer(target)))
             }

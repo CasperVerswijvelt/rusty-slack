@@ -13,4 +13,5 @@ mod shortcut_list;
 mod startup;
 #[path = "../support/mod.rs"]
 mod support;
+mod toasts;
 mod tray;
