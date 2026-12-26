@@ -123,6 +123,7 @@ mod text_files;
 pub mod theme;
 mod theme_offer;
 mod thread;
+mod thread_line;
 mod time_field;
 mod toast;
 mod tooltip;

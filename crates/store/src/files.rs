@@ -51,8 +51,8 @@ impl Store {
         "INSERT OR REPLACE INTO messages
          (channel, ts, ts_key, user, text, edited, reply_count, subtype, author_name,
           thread_ts, latest_reply, reactions, files, attachments, blocks, pinned_to, rich_text,
-          bot, bot_id, app_id, reply_users)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21)",
+          bot, bot_id, app_id, reply_users, root)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22)",
     )?;
         let dropped = self.dropped_files.borrow();
         for (r, key) in m.iter().zip(keys) {
@@ -83,6 +83,7 @@ impl Store {
                 r.bot_id,
                 r.app_id,
                 serde_json::to_string(&r.reply_users)?,
+                r.root.as_ref().map(serde_json::to_string).transpose()?,
             ])?;
         }
         Ok(())

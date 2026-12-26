@@ -139,6 +139,7 @@ fn rate_limit_without_retry_sets_offline_or_a_plain_error() {
 fn open_channel_shows_cache_then_fetched() {
     let store = cached_store();
     let cached = |ts: &str, text: &str| MessageRecord {
+        root: None,
         channel: "C1".into(),
         ts: ts.into(),
         user: Some("U1".into()),

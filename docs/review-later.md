@@ -657,3 +657,9 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - A grouped message's time in the avatar column leaves AM or PM off in the 12-hour setting, as Slack does.
 - The full date is "Monday, December 14, 2026 at 16:28:05", in English, under the time · alt: above it.
 - Messages of one bot group only under one name and picture.
+
+## Replies also sent to the channel
+
+- The quoted parent is one line cut with an ellipsis, in link colour. A parent of files only shows their names. With no parent known, or a deleted one, the line is "replied to a thread" and all of it is the link.
+- A screen reader says "replied to a thread: ..." before the reply's text. The thread pane shows no line, as before.
+- The demo: a long parent in #random, a parent older than a page further up in #design.

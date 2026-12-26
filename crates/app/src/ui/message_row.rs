@@ -9,7 +9,7 @@ use super::{
     profile, reactions, reply_bar,
     switcher::{fade_through, fade_through_slot},
     theme::*,
-    theme_offer,
+    theme_offer, thread_line,
 };
 use rune::{Color, El, Mods, TextStyle, Transition, Tx, col, el, icon, row, text};
 use slack_core::{MessageLayout, MessageRow, SendState, has_links, starts_with_paragraph};
@@ -100,11 +100,7 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
         });
     }
     if broadcast {
-        text_col = text_col.child(
-            text("replied to a thread")
-                .font(TextStyle::new(SECONDARY_FONT, 400.0))
-                .color(t.text_tertiary),
-        );
+        text_col = text_col.child(thread_line::line(m, t));
     }
     let tint = list.and_then(|p| super::jump::tint(s, p, &m.ts, t));
     let hits = keyword_ranges(m);
@@ -269,7 +265,12 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
         .child(eased(message_line, glide))
         .children(toolbar);
     if !quiet {
-        line = line.role("article").label(m.a11y_label(s.today));
+        let label = if list == Some(Pane::Channel) {
+            m.channel_a11y_label(s.today)
+        } else {
+            m.a11y_label(s.today)
+        };
+        line = line.role("article").label(label);
     }
     if m.pinned_by.is_some() {
         line = line.fill(t.pinned_row);

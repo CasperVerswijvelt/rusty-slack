@@ -62,6 +62,7 @@ impl DemoSource {
             ..AttachmentRecord::default()
         };
         let rec = MessageRecord {
+            root: None,
             channel: to.into(),
             ts: self.next_ts(),
             user: Some(self.p.self_id().into()),

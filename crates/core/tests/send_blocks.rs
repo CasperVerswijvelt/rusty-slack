@@ -543,6 +543,7 @@ fn message_record_keeps_rich_text() {
         ]}]
     }]);
     let rec = MessageRecord {
+        root: None,
         channel: "C1".into(),
         ts: T1.into(),
         user: Some(ME.into()),

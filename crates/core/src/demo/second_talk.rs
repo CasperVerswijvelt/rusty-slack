@@ -124,6 +124,7 @@ const PHOTO: usize = 1;
 
 fn message(channel: &str, secs: i64, seq: usize, user: &str, text: &str) -> MessageRecord {
     MessageRecord {
+        root: None,
         channel: channel.into(),
         ts: format!("{secs}.{seq:06}"),
         user: Some(user.into()),

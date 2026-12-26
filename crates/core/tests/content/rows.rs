@@ -28,6 +28,7 @@ impl NameLookup for Names {
 
 pub(super) fn msg(text: &str) -> MessageRecord {
     MessageRecord {
+        root: None,
         channel: "C1".into(),
         ts: "1700000000.000100".into(),
         user: Some("U1".into()),

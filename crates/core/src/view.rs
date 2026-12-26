@@ -178,6 +178,8 @@ pub struct MessageRow {
     pub edit_doc: Option<crate::Doc>,
     /// A thread reply also sent to the channel.
     pub broadcast: bool,
+    /// Of such a reply: its thread's parent on one line; `None` while not known.
+    pub root_preview: Option<String>,
     /// The ts of the thread's root when the message starts a thread or is in one (for a
     /// broadcast, its parent's); `None` otherwise.
     pub thread_ts: Option<String>,

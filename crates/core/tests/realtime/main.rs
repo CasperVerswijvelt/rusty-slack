@@ -17,5 +17,6 @@ mod presence;
 mod reply_bar;
 mod sidebar_filter;
 mod take_back;
+mod thread_line;
 mod threads;
 mod unread_bar;

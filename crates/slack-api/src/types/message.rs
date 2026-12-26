@@ -71,6 +71,35 @@ pub struct Message {
     pub subscribed: Option<bool>,
     /// On a reply: who wrote the thread's parent.
     pub parent_user_id: Option<String>,
+    /// On a reply also sent to the channel: what its thread's parent says. `None` when absent
+    /// or not an object with a `ts`.
+    pub root: Option<Root>,
+}
+
+/// The parent of a thread, as a `thread_broadcast` carries it. Only what a preview needs; it
+/// holds no `root` of its own.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Root {
+    pub ts: String,
+    pub text: String,
+    /// Names (else titles) of its files; empty for a file without either.
+    pub files: Vec<String>,
+}
+
+fn root_of(v: &serde_json::Value) -> Option<Root> {
+    let files = v.get("files").and_then(|f| f.as_array());
+    Some(Root {
+        ts: str_at(v, "ts")?,
+        text: str_at(v, "text").unwrap_or_default(),
+        files: (files.into_iter().flatten())
+            .filter(|f| f.is_object() && mode(f) != Some("tombstone"))
+            .map(|f| {
+                str_at(f, "name")
+                    .or_else(|| str_at(f, "title"))
+                    .unwrap_or_default()
+            })
+            .collect(),
+    })
 }
 
 /// A file attached to a message. All but `id` may be missing; a number or
@@ -252,6 +281,8 @@ struct RawMessage {
     subscribed: Option<serde_json::Value>,
     #[serde(default, deserialize_with = "lenient_str")]
     parent_user_id: Option<String>,
+    #[serde(default)]
+    root: Option<serde_json::Value>,
 }
 
 impl From<RawMessage> for Message {
@@ -309,6 +340,7 @@ impl From<RawMessage> for Message {
             is_ephemeral: raw.is_ephemeral,
             subscribed: raw.subscribed.and_then(|v| v.as_bool()),
             parent_user_id: raw.parent_user_id,
+            root: raw.root.as_ref().and_then(root_of),
         }
     }
 }

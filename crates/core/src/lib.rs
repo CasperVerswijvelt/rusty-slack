@@ -104,6 +104,7 @@ mod sync;
 mod take_back;
 mod text_files;
 mod theme;
+mod thread_line;
 mod toolbar_place;
 mod tray;
 mod typing;

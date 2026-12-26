@@ -284,6 +284,7 @@ mod tests {
 
     fn mine(ts: &str, subtype: Option<&str>) -> MessageRecord {
         MessageRecord {
+            root: None,
             channel: "C1".into(),
             ts: ts.into(),
             user: Some("U0".into()),

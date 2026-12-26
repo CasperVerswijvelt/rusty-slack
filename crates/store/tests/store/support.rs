@@ -4,6 +4,7 @@ use slack_store::*;
 
 pub(crate) fn msg(ts: &str, text: &str) -> MessageRecord {
     MessageRecord {
+        root: None,
         channel: "C1".into(),
         ts: ts.into(),
         user: Some("U1".into()),

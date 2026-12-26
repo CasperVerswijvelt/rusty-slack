@@ -72,6 +72,7 @@ fn user(id: &str, display: &str) -> UserRecord {
 
 fn rec(secs: i64, user: &str, text: &str) -> MessageRecord {
     MessageRecord {
+        root: None,
         channel: CH.into(),
         ts: format!("{secs}.000100"),
         user: Some(user.into()),

@@ -253,13 +253,13 @@ pub(crate) fn emoji_text(e: EmojiRef) -> String {
 }
 
 /// `text` without mrkdwn: names for mentions, labels for links, one line.
-pub(crate) fn plain(text: &str, names: &Names) -> String {
+pub(crate) fn plain(text: &str, names: &impl NameLookup) -> String {
     let out = plain_lines(text, names);
     out.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// [`plain`] with its line breaks and spaces kept.
-pub(crate) fn plain_lines(text: &str, names: &Names) -> String {
+pub(crate) fn plain_lines(text: &str, names: &impl NameLookup) -> String {
     let mut out = String::new();
     for s in parse_mrkdwn(text, names) {
         match s {
@@ -323,6 +323,7 @@ mod tests {
 
     fn msg(channel: &str, user: &str, text: &str) -> MessageRecord {
         MessageRecord {
+            root: None,
             channel: channel.into(),
             ts: "10.000100".into(),
             user: Some(user.into()),

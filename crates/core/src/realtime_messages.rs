@@ -376,6 +376,16 @@ pub(super) fn on_changed<S: SlackSource + 'static>(
         if new.thread_ts.is_some() {
             r.thread_ts = new.thread_ts.clone();
         }
+        // A reply sent to the channel after its post, or a parent that was deleted.
+        if matches!(
+            new.subtype.as_deref(),
+            Some("thread_broadcast" | "tombstone")
+        ) {
+            r.subtype = new.subtype.clone();
+        }
+        if new.root.is_some() {
+            r.root = new.root.clone();
+        }
         if new.user.is_some() {
             r.user = new.user.clone();
         }
@@ -418,6 +428,7 @@ pub(super) fn on_changed<S: SlackSource + 'static>(
     if sent_row {
         m.views.touch();
     }
+    let joined = crate::thread_line::also_sent(ctx, &mut m, &new, apply)?;
     m.uses.update(channel, &new.ts, apply);
     m.update(channel, &new.ts, |r| {
         apply(r);
@@ -428,7 +439,7 @@ pub(super) fn on_changed<S: SlackSource + 'static>(
     people.retain(|u| !m.users.contains_key(u));
     drop(m);
     let Some(rec) = updated else {
-        return Ok(lifted || sent_row);
+        return Ok(lifted || sent_row || joined);
     };
     if !people.is_empty() {
         tokio::spawn(fetch_authors(ctx.clone(), people.into_iter().collect()));

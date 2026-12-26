@@ -396,6 +396,7 @@ impl DemoSource {
             _ => self.other_user(&mut sim.rng, conv),
         };
         let rec = MessageRecord {
+            root: None,
             channel: conv.id.clone(),
             ts: self.next_ts(),
             user: Some(user),

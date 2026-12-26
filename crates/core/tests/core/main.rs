@@ -44,6 +44,7 @@ fn p(s: &str) -> Vec<Span> {
 
 fn msg(ts: i64, user: Option<&str>, text: &str) -> MessageRecord {
     MessageRecord {
+        root: None,
         channel: "C1".into(),
         ts: format!("{ts}.000100"),
         user: user.map(Into::into),

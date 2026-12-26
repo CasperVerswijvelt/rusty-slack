@@ -4,6 +4,11 @@ use super::*;
 
 pub(crate) fn api_message(m: MessageRecord) -> Message {
     Message {
+        root: (m.root.zip(m.thread_ts.clone())).map(|(r, ts)| slack_api::Root {
+            ts,
+            text: r.text,
+            files: r.files,
+        }),
         ts: m.ts,
         user: m.user,
         text: m.text,

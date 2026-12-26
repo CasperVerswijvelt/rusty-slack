@@ -273,6 +273,7 @@ impl DemoSource {
         broadcast: bool,
     ) -> slack_api::Result<String> {
         let rec = MessageRecord {
+            root: None,
             channel: channel.into(),
             ts: self.next_ts(),
             user: Some(self.p.self_id().into()),

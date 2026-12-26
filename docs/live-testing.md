@@ -1491,3 +1491,6 @@ Preferences: only Windows and Linux machines show that "System font" picks the n
 
 Message rows: only a real account shows that a bot's messages arriving over the realtime socket
 carry the same bot id, name and picture as those from history, and so group.
+
+Replies also sent to the channel: only a real account shows that history and the realtime socket
+send `root` with a `thread_broadcast`, and how a reply sent to the channel after its post arrives.

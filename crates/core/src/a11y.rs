@@ -187,6 +187,21 @@ pub fn feed_label(conversation: &str, thread: bool) -> String {
 }
 
 impl MessageRow {
+    /// [`MessageRow::a11y_label`] in the channel, where a reply also sent there says so first:
+    /// "Ana, 10:42, replied to a thread: the parent, the reply".
+    pub fn channel_a11y_label(&self, today: chrono::NaiveDate) -> String {
+        let label = self.a11y_label(today);
+        if !self.broadcast {
+            return label;
+        }
+        let at = format!("{}, {}", self.author, self.time_label).len();
+        let said = match &self.root_preview {
+            Some(parent) => format!("replied to a thread: {}", parent.trim_end_matches('.')),
+            None => "replied to a thread".into(),
+        };
+        format!("{}, {said}{}", &label[..at], &label[at..])
+    }
+
     /// "Ana, 10:42, Shipping today. plan.pdf. edited. pinned. saved for later. reactions:
     /// tada 2. 3 replies". A send says "sending" or "not sent" first of the states. Built when
     /// the row is drawn. `today` words the thread's last reply.

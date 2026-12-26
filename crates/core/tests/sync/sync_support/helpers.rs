@@ -276,6 +276,7 @@ pub fn ready(f: Fake) -> (Core, Receiver<()>) {
 
 pub fn cached_msg(channel: &str, ts: &str, text: &str) -> MessageRecord {
     MessageRecord {
+        root: None,
         channel: channel.into(),
         ts: ts.into(),
         user: Some("U1".into()),

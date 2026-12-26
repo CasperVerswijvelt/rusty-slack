@@ -273,7 +273,7 @@ fn a_version_19_cache_is_dropped() {
     let c = rusqlite::Connection::open(&path).unwrap();
     c.execute(
         "INSERT INTO messages VALUES ('C1', '1.000001', 1000001, NULL, 'old', 0, 0, NULL, NULL,
-         'B1', 'A1', 'null', NULL, NULL, '[]', '[]', '[]', ?1, '[]', '[]', '[]')",
+         'B1', 'A1', 'null', NULL, NULL, '[]', '[]', '[]', ?1, '[]', '[]', '[]', NULL)",
         [
             r#"[{"Actions":{"block_id":"b","elements":[{"Button":{"action_id":"a",
             "text":{"text":"Go","mrkdwn":false,"emoji":true},"value":null,"url":null,

@@ -14,6 +14,7 @@ impl DemoSource {
         attachments: Vec<slack_store::AttachmentRecord>,
     ) -> slack_api::Result<Message> {
         let rec = MessageRecord {
+            root: None,
             channel: channel.into(),
             ts: self.next_ts(),
             user: Some(self.p.self_id().into()),

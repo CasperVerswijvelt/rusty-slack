@@ -155,6 +155,11 @@ impl Messages {
         self.recs.iter().filter(has).map(|m| m.ts.clone()).collect()
     }
 
+    /// Whether the row of the message at `at` is still to be built.
+    pub fn unbuilt(&self, at: usize) -> bool {
+        self.rows.get(at).is_some_and(|r| r.is_none())
+    }
+
     /// Builds the row of message `ts` again: something it shows besides its message changed.
     pub fn redraw(&mut self, ts: &str) {
         for (m, row) in self.recs.iter().zip(&mut self.rows) {

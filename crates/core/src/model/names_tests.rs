@@ -64,6 +64,7 @@ fn the_pick_relabels_rows_tooltips_typing_and_the_sidebar() {
         m.users.insert(u.id.clone(), u);
     }
     let msg = MessageRecord {
+        root: None,
         channel: "D1".into(),
         ts: "1700000000.000100".into(),
         user: Some("U1".into()),

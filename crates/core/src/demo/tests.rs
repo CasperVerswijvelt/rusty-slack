@@ -17,7 +17,7 @@ fn main_demo_unchanged() {
     let d = build();
     assert_eq!(d.convs.len(), 8);
     assert_eq!(d.users.len(), 6);
-    assert_eq!(d.messages.len(), 11_470);
+    assert_eq!(d.messages.len(), 11_472);
     let all = format!("{:?}{:?}{:?}", d.convs, d.users, d.messages);
     // Phase 5 T7 added `is_bot` and `deleted` to users, phase 7 T3a `attachments`, `blocks` and
     // `pinned_to` to messages (all empty here), phase 7 T7a the profile and status fields to
@@ -32,7 +32,9 @@ fn main_demo_unchanged() {
     // Messages got `files_deleted` (all false).
     // The reply bar gave messages `reply_users` and #engineering three threads (of 12, 3 and 1
     // replies; intended demo data).
-    assert_eq!(digest(&all), 12_683_650_360_874_204_956);
+    // Messages got `root` (`None`), and #random and #design one reply also sent to the channel
+    // each: of a parent too long for a line, and of one older than a page (intended demo data).
+    assert_eq!(digest(&all), 7_167_956_829_751_725_305);
 }
 
 /// Each demo workspace mutes a conversation with unreads, and its sidebar row shows it.

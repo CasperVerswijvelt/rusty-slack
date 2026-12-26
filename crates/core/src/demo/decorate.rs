@@ -222,6 +222,7 @@ pub(crate) fn decorate(
             let broadcast = broadcast_in == Some(i) && k == 2;
             join(&mut m.reply_users, Some(author));
             replies.push(MessageRecord {
+                root: None,
                 channel: m.channel.clone(),
                 // `.0001xx`: never the ts of a top-level message (`.000100`) or another reply.
                 ts: format!("{}.{:06}", secs + 20 * k, 100 + k),

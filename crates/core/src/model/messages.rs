@@ -21,6 +21,7 @@ impl Model {
         self.local.push(Local {
             id,
             rec: MessageRecord {
+                root: None,
                 channel,
                 ts,
                 user: self.self_id.clone(),
@@ -323,6 +324,15 @@ impl Model {
         {
             in_thread = true;
             found = Some(m);
+        }
+        // The replies sent to the channel no longer quote a parent that is gone. A delete
+        // that fails puts it back, and they quote it again (`thread_line::fill`).
+        let quoting: Vec<String> = (self.messages.iter())
+            .filter(|r| r.channel == channel && r.broadcast_of() == Some(ts))
+            .map(|r| r.ts.clone())
+            .collect();
+        for reply in quoting {
+            self.update(channel, &reply, |r| r.root = Some(RootRecord::default()));
         }
         found.map(|m| (m, in_channel, in_thread))
     }

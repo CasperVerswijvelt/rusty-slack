@@ -443,6 +443,7 @@ mod tests {
             edit_text: None,
             edit_doc: None,
             broadcast: false,
+            root_preview: None,
             thread_ts: None,
             new_divider: false,
             send_state: crate::SendState::Sent,

@@ -278,3 +278,31 @@ fn a_parent_keeps_its_repliers() {
     s.put_messages("C1", std::slice::from_ref(&root)).unwrap();
     assert_eq!(s.thread_messages("C1", "200.000001").unwrap(), [root]);
 }
+
+/// The parent a broadcast quotes outlives writes that do not name it, and goes with its parent.
+#[test]
+fn a_broadcasts_root_is_kept_until_its_parent_is_deleted() {
+    let s = Store::open_in_memory().unwrap();
+    let mut bare = reply("400.000001", "200.000001", "broadcast");
+    bare.subtype = Some("thread_broadcast".into());
+    let root = RootRecord {
+        text: "parent".into(),
+        files: vec!["plan.pdf".into()],
+    };
+    let mut full = bare.clone();
+    full.root = Some(root.clone());
+    s.put_messages("C1", &[full]).unwrap();
+    let kept = |s: &Store| s.message("C1", "400.000001").unwrap().unwrap().root;
+    assert_eq!(kept(&s), Some(root.clone()));
+
+    let again = std::slice::from_ref(&bare);
+    s.put_messages("C1", again).unwrap();
+    s.replace_messages("C1", again, None).unwrap();
+    s.replace_range("C1", again, "300.000001", "500.000001")
+        .unwrap();
+    s.replace_thread("C1", "200.000001", again).unwrap();
+    assert_eq!(kept(&s), Some(root));
+
+    s.delete_message("C1", "200.000001").unwrap();
+    assert_eq!(kept(&s), Some(RootRecord::default()));
+}

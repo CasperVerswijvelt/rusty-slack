@@ -3,6 +3,7 @@ use slack_store::MessageRecord;
 
 fn rec(ts: &str, user: &str, text: &str) -> MessageRecord {
     MessageRecord {
+        root: None,
         channel: "C1".into(),
         ts: ts.into(),
         user: Some(user.into()),

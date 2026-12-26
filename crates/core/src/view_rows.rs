@@ -333,6 +333,7 @@ pub(crate) fn build_row(
         // save would drop them: such a message is not edited.
         edit_doc: (own && m.blocks.is_empty()).then(|| edit_doc(&m.rich_text, &m.text)),
         broadcast: m.subtype.as_deref() == Some("thread_broadcast"),
+        root_preview: (m.root.as_ref()).and_then(|r| crate::thread_line::preview(r, names)),
         thread_ts: m.thread_ts.clone(),
         new_divider,
         send_state: pending.map_or(SendState::Sent, |l| l.1),

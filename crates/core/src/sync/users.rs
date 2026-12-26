@@ -9,7 +9,7 @@ use crate::view::ts_num;
 use slack_api::{ConversationCounts, Counts, User, UserBoot};
 use slack_store::{
     BotRecord, ClipRecord, ConversationKind, ConversationRecord, FileRecord, MessageRecord,
-    ReactionRecord, ThumbRecord, UserRecord,
+    ReactionRecord, RootRecord, ThumbRecord, UserRecord,
 };
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
@@ -54,6 +54,10 @@ pub(crate) fn records(channel: &str, msgs: Vec<slack_api::Message>) -> Vec<Messa
             blocks: block_records(m.blocks),
             pinned_to: m.pinned_to,
             rich_text: crate::compose::rich_values(&m.rich_text),
+            root: m.root.map(|r| RootRecord {
+                text: r.text,
+                files: r.files,
+            }),
         })
         .collect();
     recs.sort_by_key(|m| ts_num(&m.ts));

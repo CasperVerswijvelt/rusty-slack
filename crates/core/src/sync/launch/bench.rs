@@ -209,6 +209,7 @@ fn message(channel: &str, i: usize, users: usize) -> MessageRecord {
         _ => format!("Update {i}: the invented report is ready, nothing else changed since."),
     };
     MessageRecord {
+        root: None,
         channel: channel.into(),
         ts: ts(i),
         user: Some(author),

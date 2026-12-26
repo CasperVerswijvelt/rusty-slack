@@ -41,6 +41,7 @@ fn field(title: &str, value: &str, short: bool) -> AttachmentFieldRecord {
 
 fn message(i: usize, user: &str, body: &str, end: i64) -> MessageRecord {
     MessageRecord {
+        root: None,
         channel: LINKS.into(),
         ts: format!("{}.000100", end - (9 - i as i64) * 420),
         user: Some(user.into()),

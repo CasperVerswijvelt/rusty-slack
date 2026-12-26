@@ -60,7 +60,7 @@ pub use elements::{
     PickerKind, Picks, SelectElement, SelectSource,
 };
 pub use gifs::Gif;
-pub use message::{File, HistoryPage, Message, Reaction};
+pub use message::{File, HistoryPage, Message, Reaction, Root};
 pub use pins::{Bookmark, BookmarkChange, PinnedItem, ScheduledMessage};
 pub use prefs::{NOTIFY_PREFS, muted_in_pref};
 pub use profile::{PeoplePage, User};

@@ -239,6 +239,7 @@ CREATE TABLE messages (
     pinned_to TEXT NOT NULL,
     rich_text TEXT NOT NULL,
     reply_users TEXT NOT NULL,
+    root TEXT,
     PRIMARY KEY (channel, ts)
 );
 CREATE TABLE custom_emoji (
