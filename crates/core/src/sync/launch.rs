@@ -437,6 +437,7 @@ impl Core {
         source.remember_scheduled(&store).expect("demo cache");
         let mut model = load_cache(&store);
         model.set_prefs(prefs);
+        model.clock_end = Some(demo::end());
         // The first view is built before the context.
         model.vip.writable = crate::vip::vip_writable(true);
         model.status = Status::Ready;

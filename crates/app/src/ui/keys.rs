@@ -4,6 +4,7 @@ use super::edit_flow::Return;
 use super::workspace_menu::WhichMenu;
 use super::{Pane, State, emoji_picker, files, pane_info, saving, window};
 use rune::{Key, KeyEvent, Mods, PhysicalKeyCode, Tx};
+use slack_core::UpArrow;
 use slack_core::shortcuts::{
     self, Action, BoxAction, Chord, MessageAction, Platform, Scope, WindowAction,
 };
@@ -95,11 +96,13 @@ fn find(ev: &KeyEvent, scope: Scope) -> Option<Action> {
 
 /// What `ev` does in a focused message box; `tx` knows the key's place.
 pub(super) fn box_action(ev: &KeyEvent, tx: &Tx) -> Option<BoxAction> {
+    box_action_up(ev, tx, UpArrow::default())
+}
+
+/// [`box_action`] with the Up setting, for the composer: the one box where Up does something.
+pub(super) fn box_action_up(ev: &KeyEvent, tx: &Tx, up: UpArrow) -> Option<BoxAction> {
     let chord = placed(ev, tx.physical_key(), tx.key_base(), true)?;
-    match shortcuts::find(Platform::here(), Scope::MessageBox, chord)? {
-        Action::Box(a) => Some(a),
-        _ => None,
-    }
+    shortcuts::box_action(Platform::here(), chord, up)
 }
 
 pub(super) fn window_action(ev: &KeyEvent) -> Option<WindowAction> {

@@ -48,6 +48,7 @@ mod files;
 mod filter_chips;
 mod fit;
 mod folds;
+mod font;
 mod form_modal;
 mod format_strip;
 mod forward;
@@ -134,6 +135,7 @@ use crate::notify::{NoopNotifier, Notifier};
 use crate::startup::RunMode;
 #[cfg(target_os = "macos")]
 pub use app_menu::settings_menu_item;
+pub use font::font_families;
 pub use keys::on_key;
 use keys::{global_keys, hide_right_sidebar};
 use rune::{AppHandle, Cx, El, Image, ImageCache, KeyEvent, TextEdit, Tx, Waker, col, el, row};

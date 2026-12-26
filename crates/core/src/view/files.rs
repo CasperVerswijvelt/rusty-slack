@@ -1,7 +1,7 @@
 //! The rows of a file attached to a message: its card, preview, size and type.
 
 use crate::ViewState;
-use crate::clip::ClipRow;
+use crate::clip::{ClipKind, ClipRow};
 use crate::media::{DownloadState, MediaKey};
 use crate::text_files::TextPreview;
 use crate::view::{MessageRow, SendState};
@@ -59,6 +59,40 @@ impl ViewState {
         let unsaved = |f: &&FileRow| self.downloads.get(&f.id) != Some(&DownloadState::Done);
         let offered = m.send_state == SendState::Sent && files.len() >= 2;
         offered.then(|| self.can_download && !running() && files.iter().any(unsaved))
+    }
+}
+
+/// How a file is drawn in a message list.
+#[derive(Debug, PartialEq)]
+pub enum FileLook<'a> {
+    Image(&'a ImagePreview),
+    /// A video, or a voice clip or audio file.
+    Clip(&'a ClipRow),
+    /// The first lines of a text file.
+    Text(&'a TextPreview),
+    /// Name, size and type, with its buttons.
+    Card,
+}
+
+impl FileRow {
+    /// With `previews` off nothing of a file is shown ahead of a press: only sound keeps its
+    /// player, which has no picture.
+    pub fn look(&self, previews: bool) -> FileLook<'_> {
+        if let Some(c) = &self.clip {
+            return match previews || c.kind == ClipKind::Audio {
+                true => FileLook::Clip(c),
+                false => FileLook::Card,
+            };
+        }
+        if !previews {
+            return FileLook::Card;
+        }
+        let lines = |p: &&TextPreview| p.expanded || !p.lines.is_empty();
+        match (&self.preview, self.text.as_ref().filter(lines)) {
+            (Some(p), _) => FileLook::Image(p),
+            (None, Some(text)) => FileLook::Text(text),
+            _ => FileLook::Card,
+        }
     }
 }
 

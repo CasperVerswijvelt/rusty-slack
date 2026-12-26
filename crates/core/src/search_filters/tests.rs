@@ -264,3 +264,58 @@ fn edit_then_parse_gives_the_same_api_query_as_typed() {
     assert_eq!(api(&edited), api("from:\"Ann Lee\" on:today ship"));
     assert_eq!(api(&edited), "from:<@U3> on:2026-12-24 ship");
 }
+
+#[test]
+fn a_chip_change_keeps_with_and_is() {
+    let query = "with:@\"Ann Lee\" is:saved is:thread during:\"this week\" x";
+    assert_eq!(
+        edit(query, FilterEdit::Date(DateChoice::Today)),
+        "with:@\"Ann Lee\" is:saved is:thread on:2026-12-24 x"
+    );
+    assert_eq!(
+        edit(query, FilterEdit::Date(DateChoice::Any)),
+        "with:@\"Ann Lee\" is:saved is:thread x"
+    );
+    assert_eq!(
+        edit(query, FilterEdit::SetHas(HasKind::Saved, false)),
+        "with:@\"Ann Lee\" is:thread during:\"this week\" x"
+    );
+    assert_eq!(
+        edit("x", FilterEdit::SetHas(HasKind::Saved, true)),
+        "x is:saved"
+    );
+    assert_eq!(edit(query, FilterEdit::ClearAll), "x");
+}
+
+#[test]
+fn chips_read_the_new_values() {
+    use FilterKind::{Date, Has};
+    for (query, want) in [
+        ("during:\"this week\"", "21 Dec to 27 Dec"),
+        ("during:\"last week\"", "14 Dec to 20 Dec"),
+        ("during:\"last month\"", "November 2026"),
+        ("during:\"this year\"", "2026"),
+        ("on:today", "Today"),
+    ] {
+        assert_eq!(value(query, Date).as_deref(), Some(want), "{query}");
+    }
+    assert_eq!(value("is:saved", Has).as_deref(), Some("Saved"));
+    assert_eq!(value("with:@ana", Has), None);
+}
+
+/// `with:` has no chip and still narrows, so "Clear filters" is offered.
+#[test]
+fn a_search_with_only_with_is_filtered() {
+    let view = |query: &str, tab| crate::search_tabs::SearchView {
+        query: query.into(),
+        tab,
+        chips: chips_of(query, tab, today()),
+        ..Default::default()
+    };
+    assert!(view("launch with:@Ann", SearchTab::Messages).filtered());
+    assert!(view("launch with:@Ann", SearchTab::Files).filtered());
+    assert!(!view("launch with:@Ann", SearchTab::People).filtered());
+    assert!(!view("launch -with:@Ann", SearchTab::Messages).filtered());
+    assert!(!view("launch", SearchTab::Messages).filtered());
+    assert!(view("has:link", SearchTab::Messages).filtered());
+}

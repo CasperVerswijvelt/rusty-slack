@@ -135,6 +135,7 @@ fn everywhere(shown: Option<ViewKind>, side: Option<ViewKind>) -> Model {
         state: ViewStatus::Ready,
         msgs: messages().into(),
         more: false,
+        fetched: None,
     }];
     m.views.shown = shown;
     m.views.side = side;

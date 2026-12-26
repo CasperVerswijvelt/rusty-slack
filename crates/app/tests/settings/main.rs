@@ -11,3 +11,4 @@ mod prefs;
 #[path = "../support/mod.rs"]
 mod support;
 mod theme_message;
+mod writing;

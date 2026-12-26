@@ -2,6 +2,7 @@
 
 use crate::channels::{BrowserRow, PersonRow};
 use crate::files::FileItem;
+use crate::search::Filter;
 use crate::search_filters::{FilterChip, PeopleOptions};
 use crate::search_state::SearchRow;
 use slack_api::SearchSort;
@@ -153,6 +154,16 @@ impl SearchView {
             SearchTab::Channels => &self.tabs.channels.state,
             SearchTab::People => &self.tabs.people.state,
         }
+    }
+
+    /// A filter narrows the shown tab, so "Clear filters" is offered. `with:` has no chip.
+    pub fn filtered(&self) -> bool {
+        let with = || {
+            let filters = crate::search::parse(&self.query).filters;
+            filters.iter().any(|f| matches!(f, Filter::With { .. }))
+        };
+        let listed = matches!(self.tab, SearchTab::Messages | SearchTab::Files);
+        self.chips.iter().any(|c| c.active) || (listed && with())
     }
 
     /// The state of the tab shown.

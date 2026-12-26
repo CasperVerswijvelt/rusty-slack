@@ -112,6 +112,11 @@ fn settings_roundtrip() {
         clock: HourClock::Twelve,
         names: NameForm::Full,
         enter: EnterKey::NewLine,
+        up_arrow: UpArrow::MessageList,
+        reminder_time: RemindTime::new(8, 30).unwrap(),
+        font: UiFont::System,
+        link_previews: false,
+        file_previews: false,
         emoticons: false,
         show_media: false,
         play_animations: Some(false),
@@ -481,4 +486,48 @@ fn messages_are_announced_unless_saved_off() {
     assert!(Settings::load(&d).announce_messages);
     std::fs::write(d.join(FILE), r#"{"announce_messages":false}"#).unwrap();
     assert!(!Settings::load(&d).announce_messages);
+}
+
+#[test]
+fn up_reminder_time_and_font_default_roundtrip_and_reset_alone() {
+    let (_tmp, d) = scratch();
+    let s = Settings::load(&d);
+    assert_eq!(s.up_arrow, UpArrow::EditLast);
+    assert_eq!(s.reminder_time, RemindTime::new(9, 0).unwrap());
+    assert_eq!(s.font, UiFont::App);
+    let s = Settings {
+        up_arrow: UpArrow::MessageList,
+        reminder_time: RemindTime::new(17, 30).unwrap(),
+        font: UiFont::System,
+        ..Settings::default()
+    };
+    s.save(&d).unwrap();
+    assert_eq!(Settings::load(&d), s);
+    let file = std::fs::read_to_string(d.join(FILE)).unwrap();
+    assert!(file.contains(r#""reminder_time": "17:30""#), "{file}");
+    for bad in [r#""9:15""#, r#""24:00""#, r#""nine""#, "9", r#""+9:00""#] {
+        let file =
+            format!(r#"{{"reminder_time":{bad},"font":"comic","up_arrow":3,"zoom_percent":125}}"#);
+        std::fs::write(d.join(FILE), file).unwrap();
+        let s = Settings::load(&d);
+        assert_eq!(s.reminder_time, RemindTime::default(), "{bad}");
+        assert_eq!(
+            (s.font, s.up_arrow, s.zoom_percent),
+            (UiFont::App, UpArrow::EditLast, 125)
+        );
+    }
+}
+
+#[test]
+fn previews_are_on_when_absent_and_each_saves() {
+    let (_tmp, d) = scratch();
+    let s = Settings::load(&d);
+    assert!(s.link_previews && s.file_previews);
+    std::fs::write(
+        d.join(FILE),
+        r#"{"link_previews":false,"file_previews":"no"}"#,
+    )
+    .unwrap();
+    let s = Settings::load(&d);
+    assert!(!s.link_previews && s.file_previews);
 }

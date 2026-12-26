@@ -490,3 +490,34 @@ fn integrations_lists_apps() {
     rt.click("details-add-app");
     assert_eq!(rt.state.sent_commands().len(), before);
 }
+
+/// The whole list goes on the clipboard, not only what the find field shows.
+#[test]
+fn copy_member_names_takes_the_whole_list() {
+    let mut rt = ready();
+    open(&mut rt);
+    tab(&mut rt, "details-tab-members", DetailsTab::Members);
+    let all: Vec<String> = members(&rt).into_iter().map(|m| m.name).collect();
+    wait(&mut rt, "every name", |s| {
+        let d = s.view_state().details.as_ref();
+        d.is_some_and(|d| d.copy_names.is_some())
+    });
+    rt.click("details-member-search");
+    type_text(&mut rt, "zzzzqq");
+    wait(&mut rt, "no match", |s| {
+        let d = s.view_state().details.as_ref();
+        d.is_some_and(|d| matches!(&d.members, Loadable::Ready(r) if r.is_empty()))
+    });
+    rt.click("details-members-more");
+    settle(&mut rt);
+    assert!(has_text(&rt, "Copy member names"));
+    rt.click("member-list-copy");
+    let copied = rt.take_copy_request().map(|c| String::from(&*c));
+    assert_eq!(copied, Some(all.join("\n")));
+    assert_eq!(
+        rt.state.sent_commands().last(),
+        Some(&Command::ShowToast {
+            text: "Member names copied".into()
+        })
+    );
+}

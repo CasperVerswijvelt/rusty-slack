@@ -32,9 +32,20 @@ impl DemoSource {
         sort: slack_api::SearchSort,
     ) -> slack_api::Result<slack_api::SearchPage> {
         let index = self.index()?;
+        let marks = self.marks()?;
         Ok(super::search::search(
-            &index, &self.pins, api_query, page, self.tz, sort,
+            &index, &marks, api_query, page, self.tz, sort,
         ))
+    }
+
+    /// The pinned messages and those saved for later right now.
+    pub(super) fn marks(&self) -> slack_api::Result<super::search::Marks> {
+        let filter = slack_api::SavedFilter::Saved;
+        let saved = self.read(|s| self.saved.list(s, self.p.self_id(), self.tz, filter))?;
+        Ok(super::search::Marks {
+            pins: self.pins.clone(),
+            saved: saved.items.into_iter().map(|i| (i.channel, i.ts)).collect(),
+        })
     }
 
     /// The search index, built when a store write dropped it.

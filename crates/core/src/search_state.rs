@@ -352,7 +352,7 @@ fn pin_names(m: &mut Model) {
     let found: Vec<(String, Option<String>, Option<UserRecord>)> = {
         let known = Known::of(m);
         let names = filters.iter().filter_map(|f| match f {
-            Filter::From { name, .. } => Some(name.as_str()),
+            Filter::From { name, .. } | Filter::With { name } => Some(name.as_str()),
             Filter::In { name, .. } => name.strip_prefix('@'),
             _ => None,
         });

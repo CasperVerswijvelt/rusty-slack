@@ -78,6 +78,15 @@ pub fn picture_name(alt: Option<&str>, name: Option<&str>) -> String {
     found.unwrap_or("Image").to_owned()
 }
 
+/// A file card that opens its picture: the file name it shows, then what the picture shows.
+pub fn card_open_label(name: &str, alt: Option<&str>) -> String {
+    let shown = picture_name(None, Some(name));
+    match alt.filter(|a| !a.trim().is_empty()) {
+        Some(alt) => format!("Open {shown}, {alt}"),
+        None => format!("Open {shown}"),
+    }
+}
+
 /// A rail item with its red count: "Activity", "Activity, 3 unread".
 pub fn rail_item_label(label: &str, count: u32) -> String {
     match count {
@@ -534,6 +543,14 @@ mod tests {
             option_label("Olives", "black", true),
             "Olives, black, chosen"
         );
+    }
+
+    #[test]
+    fn a_card_is_named_by_its_file_then_its_description() {
+        let label = |alt| card_open_label("cat.png", alt);
+        assert_eq!(label(None), "Open cat.png");
+        assert_eq!(label(Some(" ")), "Open cat.png");
+        assert_eq!(label(Some("A cat")), "Open cat.png, A cat");
     }
 
     #[test]

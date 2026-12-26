@@ -3,7 +3,7 @@
 //! run now (a modal open, text being typed) stays with its caller. Lists, menus, pickers and
 //! dialogs keep their own arrow, Return and Esc handling: that is generic and not listed.
 
-use crate::{EnterKey, RailTab};
+use crate::{EnterKey, RailTab, UpArrow};
 
 mod table;
 pub use table::BINDINGS;
@@ -466,6 +466,20 @@ pub fn find(platform: Platform, scope: Scope, chord: Chord) -> Option<Action> {
         .map(|b| b.action)
 }
 
+/// What `chord` does in a message box. With `up` on the message list, a bare Up focuses the newest
+/// message instead of editing your last one.
+pub fn box_action(platform: Platform, chord: Chord, up: UpArrow) -> Option<BoxAction> {
+    match find(platform, Scope::MessageBox, chord)? {
+        Action::Box(BoxAction::EditLast)
+            if up == UpArrow::MessageList && chord.takes(Chord::bare(Key::Up)) =>
+        {
+            Some(BoxAction::FocusNewest)
+        }
+        Action::Box(a) => Some(a),
+        _ => None,
+    }
+}
+
 /// `pressed` as it came from the key of `digit` in the number row, which some layouts (French
 /// and Belgian AZERTY) type only with Shift; `base` is what the key types with no modifiers. The
 /// chord is the digit's, unless the typed character is a chord of its own (French "-" on the 6
@@ -561,11 +575,14 @@ fn in_list(label: String) -> String {
 }
 
 /// The chords a binding's row shows; `None` for one that has no row of its own.
-fn shown(platform: Platform, enter: EnterKey, b: &Binding) -> Option<Vec<String>> {
+fn shown(platform: Platform, enter: EnterKey, up: UpArrow, b: &Binding) -> Option<Vec<String>> {
     let of = |action| label(platform, action);
     let send = Action::Box(BoxAction::Send);
     let plain = Action::Toolkit(ToolkitAction::Return);
     let new_line = Action::Toolkit(ToolkitAction::NewLine);
+    let edit = Action::Box(BoxAction::EditLast);
+    let focus = Action::Box(BoxAction::FocusNewest);
+    let bare_up = Chord::bare(Key::Up);
     Some(match b.action {
         a if a == plain => return None,
         a if a == send => match enter {
@@ -576,18 +593,26 @@ fn shown(platform: Platform, enter: EnterKey, b: &Binding) -> Option<Vec<String>
             EnterKey::Sends => vec![of(new_line)],
             EnterKey::NewLine => vec![of(plain), of(new_line)],
         },
-        _ => (b.chords(platform).iter())
-            .filter(|c| c.listed)
-            .map(|c| c.label(platform))
-            .collect(),
+        a => {
+            let listed = b.chords(platform).iter().filter(|c| c.listed);
+            let mut keys: Vec<String> = listed
+                // The bare Up moves between these two rows with the setting.
+                .filter(|c| !(up == UpArrow::MessageList && a == edit && c.takes(bare_up)))
+                .map(|c| c.label(platform))
+                .collect();
+            if up == UpArrow::MessageList && a == focus {
+                keys.insert(0, bare_up.label(platform));
+            }
+            keys
+        }
     })
 }
 
 /// The rows of `group`; bindings with one label share a row.
-fn group_rows(platform: Platform, enter: EnterKey, group: Group) -> Vec<Row> {
+fn group_rows(platform: Platform, enter: EnterKey, up: UpArrow, group: Group) -> Vec<Row> {
     let mut rows: Vec<Row> = Vec::new();
     for b in BINDINGS.iter().filter(|b| b.group == group) {
-        let Some(keys) = shown(platform, enter, b) else {
+        let Some(keys) = shown(platform, enter, up, b) else {
             continue;
         };
         let keys: Vec<String> = keys.into_iter().map(in_list).collect();
@@ -603,16 +628,19 @@ fn group_rows(platform: Platform, enter: EnterKey, group: Group) -> Vec<Row> {
 }
 
 /// The list of shortcuts, narrowed to rows whose label or key name holds `query`.
-pub fn sections(platform: Platform, enter: EnterKey, query: &str) -> Vec<Section> {
+pub fn sections(platform: Platform, enter: EnterKey, up: UpArrow, query: &str) -> Vec<Section> {
     let query = query.trim().to_lowercase();
     let holds = |s: &String| s.to_lowercase().contains(&query);
     Group::ALL
         .iter()
         .filter_map(|&group| {
-            let mut rows = group_rows(platform, enter, group);
+            let mut rows = group_rows(platform, enter, up, group);
             rows.retain(|r| holds(&r.label) || r.keys.iter().any(holds));
             let note = (group == Group::Focused).then(|| {
-                let key = label(platform, Action::Box(BoxAction::FocusNewest));
+                let key = match up {
+                    UpArrow::EditLast => label(platform, Action::Box(BoxAction::FocusNewest)),
+                    UpArrow::MessageList => in_list(Chord::bare(Key::Up).label(platform)),
+                };
                 format!("To focus one, press {key} in an empty message box")
             });
             (!rows.is_empty()).then_some(Section {

@@ -766,7 +766,7 @@ fn a_name_only_the_cache_holds_searches_on_enter() {
     let (core, rx) = launch(&dir, sessions);
     let v = wait_for(&core, &rx, |v| !v.jump_items().is_empty());
     let text = "from:@Bob";
-    let menu = v.search_menu(text, text.len(), MenuOpen::Shortcut);
+    let menu = v.search_menu(text, text.len(), MenuOpen::Shortcut, Default::default());
     let selected = menu.rows().nth(menu.selected).expect("a row");
     assert_eq!(selected.action, MenuAction::Search(text.into()));
     drop(core);

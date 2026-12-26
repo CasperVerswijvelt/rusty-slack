@@ -48,5 +48,5 @@ Same px as `slack-ui.md` (the 80% shots, scaled by the build zoom). The build di
 | Item | Value |
 |---|---|
 | Body | 15, line height 25 at 100% (measured in the shots: 13 and 18 at 80%), weight 400, colour `text_body` |
-| Family | Lato (Regular, Bold, Black, Italic, Bold Italic, embedded; OFL in `crates/app/assets/fonts`), as the official client. Glyphs Lato lacks fall back to Inter and the system fonts. Before it the face was Rune's bundled Inter |
+| Family | Lato (Regular, Bold, Black, Italic, Bold Italic, embedded; OFL in `crates/app/assets/fonts`), as the official client. Glyphs Lato lacks fall back to Inter and the system fonts. Before it the face was Rune's bundled Inter. Preferences can choose the system font instead |
 | Channel header tab label | 14.5, weight 600 to 700. The doc `channel-header.md` says about 14 (read with Inter); with Lato 14.5 puts the tab boxes within 3 of its x values |

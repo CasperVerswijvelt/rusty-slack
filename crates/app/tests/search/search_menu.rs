@@ -297,6 +297,39 @@ fn opening_takes_the_field_down_once_and_typing_does_not_move_it() {
     }
 }
 
+/// The empty menu lists more modifiers than it has height for: it ends halfway through the
+/// fifth, so that more show to follow, and the rest is reached by keys and by pointer.
+#[test]
+fn the_empty_menu_scrolls_to_the_other_modifiers() {
+    let mut rt = small_runtime((1200.0, 800.0), 100);
+    cmd_k(&mut rt);
+    settle(&mut rt);
+    let bottom = |r: [f32; 4]| r[1] + r[3];
+    let (list, usual) = (rect(&rt, "sm-list"), rect(&rt, "sm-hint-has:"));
+    let shown = bottom(list) - usual[1];
+    assert!((shown - usual[3] / 2.0).abs() < 0.5, "{shown} of the fifth");
+    let seen = |rt: &Runtime<State>| {
+        let last = info(rt, "sm-hint-during:").expect("the last modifier");
+        last.visible[3] > last.rect[3] - 0.5
+    };
+    assert!(!seen(&rt));
+    press(&mut rt, Key::Up, Mods::NONE);
+    settle(&mut rt);
+    assert!(seen(&rt), "Up wraps to the last row");
+
+    press(&mut rt, Key::Escape, Mods::NONE);
+    settle(&mut rt);
+    cmd_k(&mut rt);
+    settle(&mut rt);
+    assert!(!seen(&rt), "it opens at the top again");
+    rt.wheel(usual[0] + 20.0, usual[1], -600.0);
+    settle(&mut rt);
+    assert!(seen(&rt), "the wheel reaches it");
+    rt.click("sm-hint-during:");
+    settle(&mut rt);
+    assert!(!has_key(&rt, "sm-hint-has:"), "completed");
+}
+
 fn small_runtime(size: (f32, f32), zoom: u16) -> Runtime<State> {
     let mut rt = Runtime::new(support::demo_state(), ui::view, size, Env::new(true, 1.0));
     rt.on_key = Some(ui::on_key);
@@ -498,4 +531,24 @@ fn a_click_in_the_resting_query_puts_the_caret_there() {
     );
     type_text(&mut rt, "x");
     assert_eq!(rt.state.search_text(), "xlaunch");
+}
+
+#[test]
+fn is_completes_by_keys_like_from() {
+    let mut rt = demo_runtime_keys();
+    cmd_k(&mut rt);
+    type_text(&mut rt, "is:");
+    press(&mut rt, Key::Down, Mods::NONE);
+    press(&mut rt, Key::Enter, Mods::NONE);
+    assert_eq!(rt.state.search_text(), "is:saved ");
+    assert_eq!(searched(&rt, |_| true), 0);
+}
+
+#[test]
+fn enter_searches_a_hand_typed_date_as_it_is() {
+    let mut rt = demo_runtime_keys();
+    cmd_k(&mut rt);
+    type_text(&mut rt, "on:2026-1");
+    press(&mut rt, Key::Enter, Mods::NONE);
+    assert_eq!(searched(&rt, |q| q == "on:2026-1"), 1);
 }

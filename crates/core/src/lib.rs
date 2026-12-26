@@ -127,10 +127,10 @@ mod workspaces;
 
 pub use a11y::rows::{failed_action_label, has_links};
 pub use a11y::{
-    ListCount, ListNoun, OPENS_CONVERSATION, SEND_FAILED, TAB_IS_TEXT, bell_label, details_label,
-    feed_label, menu_value_label, option_label, person_label, picture_name, rail_item_label,
-    rail_self_label, rail_tile_label, row_actions, schedule_time_name, spans_text, spoken_emoji,
-    top_item_label, upload_bar_label, upload_label,
+    ListCount, ListNoun, OPENS_CONVERSATION, SEND_FAILED, TAB_IS_TEXT, bell_label, card_open_label,
+    details_label, feed_label, menu_value_label, option_label, person_label, picture_name,
+    rail_item_label, rail_self_label, rail_tile_label, row_actions, schedule_time_name, spans_text,
+    spoken_emoji, top_item_label, upload_bar_label, upload_label,
 };
 pub use absent::{
     Absent, AbsentInvite, AbsentPerson, AbsentWords, InviteState, Roster, mentioned_people,
@@ -175,13 +175,13 @@ pub use demo::set_latency as set_demo_latency;
 pub use demo::set_older_activity as set_demo_older_activity;
 pub use demo::video as demo_video;
 pub use details::{
-    AppRow, DetailsTab, DetailsView, DmPeer, Loadable, MemberRow, normalize_rename_name,
-    validate_rename_name,
+    AppRow, DetailsTab, DetailsView, DmPeer, Loadable, MemberNames, MemberRow,
+    normalize_rename_name, validate_rename_name,
 };
 pub use display::{Display, HourClock, NameForm};
 pub use dm_notice::{DmNotice, NoticeIcon, NoticeId};
 pub use drafts::{composer_key, split_composer_key};
-pub use due::{due_label, remind_options, remind_options_now};
+pub use due::{RemindTime, due_label, remind_options, remind_options_now};
 pub use emoji_add::{
     AddPhase, AddSource, ChosenPicture, EMOJI_ADD_AVAILABLE, EMOJI_FRAMES_MAX, EMOJI_NAME_MAX,
     EMOJI_PICTURE_MAX, EmojiAddView, EmojiPicture, NameProblem, NewEmoji, PickedFile, PictureKind,
@@ -290,7 +290,8 @@ pub use search_ui::{HINT_LIMIT, HintKind, SearchHint, search_hints};
 pub use section_rules::{SectionDrop, drop_on};
 pub use send_check::{ASK_FROM, Audience, BroadcastAsk, Sending};
 pub use settings::{
-    Appearance, EnterKey, MessageLayout, Rgb, Settings, ThemeChoice, ThemeId, ZOOM_STEPS,
+    Appearance, EnterKey, MessageLayout, Rgb, Settings, ThemeChoice, ThemeId, UiFont, UpArrow,
+    ZOOM_STEPS,
 };
 pub use slack_api::SearchSort;
 pub use slack_api::{BookmarkChange, FieldKind, Gif, Presence, ProfileChange};
@@ -341,16 +342,16 @@ pub use uploads::{
     new_message_can_send,
 };
 pub use view::{
-    ChannelKind, ChannelRow, FileRow, ImagePreview, MessageRow, ReactionRow, RowContext, SendState,
-    SidebarSection, ThreadView, badge_text, day_neighbour, initial, message_neighbours,
+    ChannelKind, ChannelRow, FileLook, FileRow, ImagePreview, MessageRow, ReactionRow, RowContext,
+    SendState, SidebarSection, ThreadView, badge_text, day_neighbour, initial, message_neighbours,
     message_rows, newest_message, oldest_message, page_neighbour, reply_label, size_label,
 };
 pub use view_sidebar::{SectionKind, Show, SidebarLayout, Sort, out_of_sight, sidebar};
 pub use viewer::{FullImage, ImageViewer, ViewerKind, pinch_factor, wheel_factor};
 pub use views::{
     ActivityFilter, ActivityKinds, DmList, DmRow, DraftsTab, LaterTab, SideChoice, SideEmpty,
-    ThreadItem, ThreadList, TopItem, UnreadGroup, ViewBody, ViewData, ViewKind, ViewStatus,
-    Visible, name_matches,
+    ThreadItem, ThreadList, TopItem, UnreadEmpty, UnreadFilter, UnreadGroup, UnreadList,
+    UnreadSort, ViewBody, ViewData, ViewKind, ViewStatus, Visible, name_matches,
 };
 pub use window::{DayScroll, HighlightPane};
 pub use words::word_at;

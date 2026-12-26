@@ -157,13 +157,13 @@ fn build(
                 s.paste_files(pane, c) || s.paste_rich(&Field::Composer(paste_key.clone()), c)
             })
             // Up (or Cmd+Up) in an empty composer edits your newest message and Shift+Up focuses the
-            // newest one. Esc keeps the focus; in an empty composer it marks the conversation read.
+            // newest one; a setting gives the bare Up to that. Esc keeps the focus; in an empty composer it marks the conversation read.
             .on_key_preview(move |s: &mut State, ev: &KeyEvent, tx: &mut Tx| {
                 if s.ac_key(&ac_key, ev, tx) {
                     return true;
                 }
                 let empty = s.composers.get(&key).is_none_or(|e| e.text.is_empty());
-                match super::keys::box_action(ev, tx) {
+                match super::keys::box_action_up(ev, tx, s.settings.up_arrow) {
                     Some(BoxAction::MarkRead) => {
                         s.mark_read_on_esc();
                         true

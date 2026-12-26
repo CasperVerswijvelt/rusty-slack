@@ -466,6 +466,25 @@ pub fn sidebar_mentions(rt: &mut Runtime<State>) {
     filtered(rt, "manage-filter-mentions", slack_core::Show::Mentions);
 }
 
+/// The end of the list, where the demo's group messages quiet for months are.
+pub fn sidebar_quiet(rt: &mut Runtime<State>) {
+    sections_ready(rt);
+    scroll_sidebar_to_end(rt);
+}
+
+/// Active only: of those, the plainly idle one is gone.
+pub fn sidebar_active(rt: &mut Runtime<State>) {
+    filtered(rt, "manage-filter-active", slack_core::Show::Active);
+    scroll_sidebar_to_end(rt);
+}
+
+fn scroll_sidebar_to_end(rt: &mut Runtime<State>) {
+    rt.frame(1.0 / 60.0);
+    rt.settle_all();
+    let max = rt.scroll_max_f64("sidebar-rows").expect("the list").1;
+    rt.update(|_, tx| tx.scroll_to_instant("sidebar-rows", 0.0, max as f32));
+}
+
 /// The Filter submenu of the Channels header, which shows its own filter.
 pub fn sidebar_section_filter(rt: &mut Runtime<State>) {
     sections_ready(rt);
@@ -565,32 +584,6 @@ pub fn open_view(rt: &mut Runtime<State>, key: char, ready: impl Fn(&State) -> b
     });
     rt.frame(1.0 / 60.0);
     wait(rt, "the view", ready);
-}
-
-pub fn unreads_ready(s: &State) -> bool {
-    s.view_state().view.as_ref().is_some_and(|d| {
-        d.unreads().len() > 1
-            && d.unreads()
-                .iter()
-                .all(|g| g.state == slack_core::ViewStatus::Ready)
-    })
-}
-
-pub fn view_unreads(rt: &mut Runtime<State>) {
-    open_view(rt, 'a', unreads_ready);
-}
-
-/// Mark all as read: "You're all caught up", with the toast and its Undo.
-pub fn view_unreads_empty(rt: &mut Runtime<State>) {
-    open_view(rt, 'a', unreads_ready);
-    rt.click("unreads-mark-all");
-    wait(rt, "all read", |s| {
-        s.view_state()
-            .view
-            .as_ref()
-            .is_some_and(|d| d.unreads().is_empty())
-            && s.view_state().toast.is_some()
-    });
 }
 
 pub fn threads_ready(s: &State) -> bool {

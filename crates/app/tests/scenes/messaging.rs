@@ -297,6 +297,30 @@ pub fn search_hints_empty(rt: &mut Runtime<State>) {
     cmd(rt, 'g');
 }
 
+/// Cmd+G, `with:` typed: the people.
+pub fn search_hints_with(rt: &mut Runtime<State>) {
+    cmd(rt, 'g');
+    type_text(rt, "with:");
+}
+
+/// Cmd+G, `is:` typed: thread and saved.
+pub fn search_hints_is(rt: &mut Runtime<State>) {
+    cmd(rt, 'g');
+    type_text(rt, "is:");
+}
+
+/// Cmd+G, `on:` typed: days with what they mean.
+pub fn search_hints_on(rt: &mut Runtime<State>) {
+    cmd(rt, 'g');
+    type_text(rt, "on:");
+}
+
+/// Cmd+G, `during:` typed: the periods.
+pub fn search_hints_during(rt: &mut Runtime<State>) {
+    cmd(rt, 'g');
+    type_text(rt, "during:");
+}
+
 /// Cmd+G, `query` typed and run, the first page shown.
 pub fn search_for(rt: &mut Runtime<State>, query: &str) {
     cmd(rt, 'g');

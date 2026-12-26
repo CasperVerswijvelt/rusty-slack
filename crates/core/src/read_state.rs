@@ -243,6 +243,26 @@ impl Model {
         self.bar_done = true;
         self.missed = None;
         let ids: Vec<_> = self.to_mark_all().collect();
+        self.mark_batch(ids)
+    }
+
+    /// [`Model::mark_all`] for the conversations the Unreads view takes under `filter`, past
+    /// the ones it has loaded too.
+    pub(crate) fn mark_filtered(&mut self, filter: crate::UnreadFilter) -> (usize, bool) {
+        let ids: Vec<_> = self
+            .convs
+            .iter()
+            .filter(|c| self.draws_unread(c) && filter.matches(c))
+            .filter_map(|c| Some((c.id.clone(), self.read_target(&c.id, None)?)))
+            .collect();
+        if ids.iter().any(|(id, _)| self.selected.as_ref() == Some(id)) {
+            self.bar_done = true;
+            self.missed = None;
+        }
+        self.mark_batch(ids)
+    }
+
+    fn mark_batch(&mut self, ids: Vec<(String, String)>) -> (usize, bool) {
         let mut entries = Vec::new();
         let mut start = false;
         for (channel, ts) in ids {

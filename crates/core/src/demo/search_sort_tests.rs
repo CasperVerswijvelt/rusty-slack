@@ -1,20 +1,24 @@
 use super::*;
 use crate::demo::{MAIN, build, fill};
 
-fn demo() -> (Index, HashSet<(String, String)>) {
+fn demo() -> (Index, Marks) {
     let data = build();
     let store = Store::open_in_memory().unwrap();
     fill(&store, &data).unwrap();
-    (Index::build(&store, &MAIN).unwrap(), pinned(&data))
+    let marks = Marks {
+        pins: pinned(&data),
+        ..Marks::default()
+    };
+    (Index::build(&store, &MAIN).unwrap(), marks)
 }
 
 /// Every page of `q` in order `sort`.
-fn messages(d: &(Index, HashSet<(String, String)>), q: &str, sort: SearchSort) -> Vec<SearchMatch> {
+fn messages(d: &(Index, Marks), q: &str, sort: SearchSort) -> Vec<SearchMatch> {
     let page = |n| search(&d.0, &d.1, q, n, chrono_tz::UTC, sort);
     (1..=page(1).pages).flat_map(|n| page(n).matches).collect()
 }
 
-fn file_ids(d: &(Index, HashSet<(String, String)>), q: &str, sort: SearchSort) -> Vec<String> {
+fn file_ids(d: &(Index, Marks), q: &str, sort: SearchSort) -> Vec<String> {
     let mut ids = Vec::new();
     for n in 1.. {
         let page = files(&d.0, &d.1, q, n, chrono_tz::UTC, sort);
