@@ -121,7 +121,8 @@ impl Model {
     }
 
     /// Slack itself posts about a saved message at the time of its reminder: one notification
-    /// is enough. Returns whether ours was first.
+    /// is enough. For a message of Slack's that would notify: returns whether ours was first,
+    /// else ours counts as told.
     pub(crate) fn slack_reminds(&mut self, rec: &MessageRecord, now: i64) -> bool {
         if !(rec.user.as_deref()).is_some_and(|u| SLACK_USERS.contains(&u)) {
             return false;

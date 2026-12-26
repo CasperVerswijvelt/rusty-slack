@@ -206,7 +206,6 @@ fn notification(
     }
     m.notified.push_back((rec.channel.clone(), rec.ts.clone()));
     let now = crate::saved::now_secs();
-    let reminded = m.slack_reminds(rec, now);
     let me = m.self_id.as_deref()?;
     let names = Names::new(&m.users, &m.convs, &m.groups, &m.emoji, Some(me), m.display);
     let looking = AnnounceCtx {
@@ -245,7 +244,7 @@ fn notification(
         vip: m.vip.breaks_through(rec.user.as_deref()),
         followed,
     };
-    let note = should_notify(rec, &ctx).filter(|_| !reminded)?;
+    let note = should_notify(rec, &ctx)?;
     if demo {
         let now = tokio::time::Instant::now();
         let recent = m
@@ -256,7 +255,8 @@ fn notification(
         }
         m.demo_notified = Some(now);
     }
-    Some(note)
+    // Last: only a message that does notify stands in for our reminder.
+    (!m.slack_reminds(rec, now)).then_some(note)
 }
 
 /// A stand-in for a conversation the sidebar does not list yet, from its id prefix: `D` is a
