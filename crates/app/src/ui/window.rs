@@ -86,7 +86,8 @@ pub(super) fn zoom(s: &mut State, tx: &mut Tx, step: fn(&mut Settings)) {
 pub(super) fn sync_min_size(s: &mut State, tx: &mut Tx) {
     let screen = window_screen();
     s.min_screen = Some(screen);
-    let min = slack_core::min_window(s.settings.zoom_percent, screen);
+    s.min_text_scale = s.text_scale.get();
+    let min = slack_core::min_window(s.zoom_factor(), screen);
     tx.set_window_size_limits(Some(min), None);
     let placement = WINDOW.with(|c| c.borrow().as_ref().and_then(|w| w.placement()));
     if let Some(p) = placement.filter(|p| !p.full_screen && !p.maximized && !p.minimized) {
@@ -108,6 +109,10 @@ pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
         s.window_title = title;
     }
     s.apply_edit_reveal(tx);
+    // The system's text size moved while the app runs: the minimum follows.
+    if s.text_scale.get() != s.min_text_scale {
+        sync_min_size(s, tx);
+    }
     s.refocus_profile_edit(tx);
     s.channel_tab_poll(tx);
     let clip_moved = s.clip_poll(clock, tx);
@@ -125,6 +130,10 @@ pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
 }
 
 impl State {
+    pub(super) fn zoom_factor(&self) -> f32 {
+        slack_core::zoom_factor(self.settings.zoom_percent, self.text_scale.get())
+    }
+
     /// What the main pane shows in place of the conversation, in the order `main_window` picks.
     fn pane_name(&self) -> Option<&'static str> {
         let v = self.view_state();
@@ -151,7 +160,14 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     // On macOS it stays the real system value under `apply_color_scheme`'s override.
     let dark = s.settings.appearance.is_dark(cx.system_dark());
     let contrast = cx.system_increased_contrast() || s.force_contrast;
-    let zoom = f32::from(s.settings.zoom_percent) / 100.0;
+    s.text_scale.set(cx.system_text_scale());
+    s.underline_links
+        .set(s.settings.underline_links || cx.differentiate_without_color());
+    s.animations_play
+        .set(s.settings.animations_play(cx.system_reduced_motion()));
+    // Before any row asks for its picture.
+    s.apply_animations();
+    let zoom = s.zoom_factor();
     s.track_scale(cx.env().scale, zoom);
     cx.zoom(zoom);
     motion::Motion::sync(cx, s.settings.reduce_motion);

@@ -67,3 +67,24 @@ fn a_failed_save_shows_a_toast() {
         "the change holds for this run"
     );
 }
+
+#[test]
+fn the_system_text_size_joins_the_zoom_and_is_not_saved() {
+    let (_tmp, dir) = support::scratch();
+    let mut state = support::demo_state();
+    state.set_settings_dir(dir.clone());
+    let mut rt = support::launch(state, false);
+    rt.set_system_text_scale(1.5);
+    support::settle(&mut rt);
+    assert!((rt.zoom() - 1.5).abs() < 0.001, "{}", rt.zoom());
+
+    // A zoom step multiplies with it.
+    key(&mut rt, Key::Command('='), Mods::CMD);
+    support::settle(&mut rt);
+    assert!((rt.zoom() - 1.65).abs() < 0.001, "{}", rt.zoom());
+    assert_eq!(
+        Settings::load(&dir).zoom_percent,
+        110,
+        "only the choice is saved"
+    );
+}

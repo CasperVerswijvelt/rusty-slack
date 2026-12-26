@@ -487,3 +487,9 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - A send whose files were going up at quit comes back as text in its box, after what is there, without the files · alt: keep the file paths and upload again · cost: files may have moved or changed.
 - The text sent with a recording is still only the box's draft until it is posted: text typed since replaces it at a quit · alt: keep it as with files · cost: small.
 - A GIF waiting in an archived channel's box is listed in Drafts as "1 GIF"; GIFs in a box are not stored, so a restart drops them · alt: store them · cost: a store table.
+
+## System settings defaults
+
+- The system's text size multiplies the zoom, so it scales everything, past the 200% step too; the zoom shown in Preferences stays the chosen step · alt: text only (Rune cannot yet).
+- With "differentiate without colour" every link to a website is underlined; the switch in Preferences keeps showing your own choice · alt: show it as on · cost: small.
+- "Automatically play animations" follows Reduce Motion (the system's or ours) until you flip it; an old saved "on" counts as never chosen · alt: keep it on.

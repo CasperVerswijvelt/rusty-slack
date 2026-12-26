@@ -207,7 +207,7 @@ pub use media::{
     DownloadState, FolderRow, MediaKey, MediaOptions, MediaState, OpenAction, Opener, Resolved,
     folder_name_ok,
 };
-pub use min_window::{MIN_WINDOW, grown_to_min, min_window, screen_points};
+pub use min_window::{MIN_WINDOW, grown_to_min, min_window, screen_points, zoom_factor};
 pub use mrkdwn::{
     EmojiRef, NameLookup, Span, TextStyle, emoji_ref, parse_mrkdwn, starts_with_paragraph,
 };

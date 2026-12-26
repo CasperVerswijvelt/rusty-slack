@@ -5,13 +5,17 @@
 /// the frame; shorter, it scrolls (its create and avatar tiles stay pinned at the bottom).
 pub const MIN_WINDOW: (f32, f32) = (732.0, 540.0);
 
-/// The smallest window in window points at `zoom_percent`: [`MIN_WINDOW`] scaled by the zoom, so
-/// the layout still gets its view points. Never beyond `screen`, the visible area of the screen
+/// The zoom the window draws at: the saved step times the system's text size.
+pub fn zoom_factor(zoom_percent: u16, text_scale: f32) -> f32 {
+    f32::from(zoom_percent) / 100.0 * text_scale
+}
+
+/// The smallest window in window points at `zoom` ([`zoom_factor`]): [`MIN_WINDOW`] scaled by it,
+/// so the layout still gets its view points. Never beyond `screen`, the visible area of the screen
 /// (width, height) when known: there the layout has fewer view points than [`MIN_WINDOW`] and
 /// degrades instead.
-pub fn min_window(zoom_percent: u16, screen: Option<(f32, f32)>) -> (f32, f32) {
-    let k = f32::from(zoom_percent) / 100.0;
-    let (w, h) = (MIN_WINDOW.0 * k, MIN_WINDOW.1 * k);
+pub fn min_window(zoom: f32, screen: Option<(f32, f32)>) -> (f32, f32) {
+    let (w, h) = (MIN_WINDOW.0 * zoom, MIN_WINDOW.1 * zoom);
     match screen {
         Some((sw, sh)) => (w.min(sw), h.min(sh)),
         None => (w, h),
@@ -38,18 +42,27 @@ mod tests {
 
     #[test]
     fn scales_with_zoom() {
-        assert_eq!(min_window(100, None), MIN_WINDOW);
-        assert_eq!(min_window(150, None), (1098.0, 810.0));
-        assert_eq!(min_window(90, None), (658.8, 486.0));
+        assert_eq!(min_window(1.0, None), MIN_WINDOW);
+        assert_eq!(min_window(1.5, None), (1098.0, 810.0));
+        assert_eq!(min_window(0.9, None), (658.8, 486.0));
+    }
+
+    #[test]
+    fn the_system_text_size_multiplies_into_the_zoom() {
+        assert_eq!(zoom_factor(100, 1.0), 1.0);
+        assert_eq!(zoom_factor(150, 1.0), 1.5);
+        assert_eq!(zoom_factor(150, 2.0), 3.0);
+        let laptop = Some((1440.0, 875.0));
+        assert_eq!(min_window(zoom_factor(150, 2.0), laptop), (1440.0, 875.0));
     }
 
     #[test]
     fn never_beyond_the_screen() {
         // A 13 inch laptop's visible area: 732x540 at 200% does not fit.
         let laptop = Some((1440.0, 875.0));
-        assert_eq!(min_window(200, laptop), (1440.0, 875.0));
-        assert_eq!(min_window(150, laptop), (1098.0, 810.0));
-        assert_eq!(min_window(100, Some((600.0, 900.0))), (600.0, 540.0));
+        assert_eq!(min_window(2.0, laptop), (1440.0, 875.0));
+        assert_eq!(min_window(1.5, laptop), (1098.0, 810.0));
+        assert_eq!(min_window(1.0, Some((600.0, 900.0))), (600.0, 540.0));
     }
 
     #[test]

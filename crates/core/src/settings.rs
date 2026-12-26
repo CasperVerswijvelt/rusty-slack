@@ -111,8 +111,11 @@ pub struct Settings {
     pub emoticons: bool,
     /// Pictures and previews show; off, they start folded.
     pub show_media: bool,
-    /// Animated pictures and custom emoji move by themselves.
-    pub play_animations: bool,
+    /// Animated pictures and custom emoji move by themselves, `None` until chosen: then they do
+    /// unless motion is reduced ([`Settings::animations_play`]). The file key is not the old
+    /// `play_animations`, whose `true` was the default and says nothing.
+    #[serde(rename = "animations")]
+    pub play_animations: Option<bool>,
     /// Links to websites are always underlined.
     pub underline_links: bool,
     /// Reduce motion, on top of the system's setting.
@@ -168,7 +171,7 @@ impl Default for Settings {
             enter: EnterKey::default(),
             emoticons: true,
             show_media: true,
-            play_animations: true,
+            play_animations: None,
             underline_links: false,
             reduce_motion: false,
             announce_messages: true,
@@ -189,6 +192,13 @@ impl Default for Settings {
 }
 
 impl Settings {
+    /// Whether animated pictures move by themselves. `system_reduced` is the system's Reduce
+    /// Motion; ours counts the same.
+    pub fn animations_play(&self, system_reduced: bool) -> bool {
+        self.play_animations
+            .unwrap_or(!(system_reduced || self.reduce_motion))
+    }
+
     /// The saved settings; defaults when the file is missing or unreadable.
     pub fn load(dir: &Path) -> Settings {
         let file: serde_json::Value = std::fs::read(dir.join(FILE))
@@ -236,9 +246,9 @@ impl Settings {
             show_media: field("show_media")
                 .and_then(|v| v.as_bool())
                 .unwrap_or(d.show_media),
-            play_animations: field("play_animations")
+            play_animations: field("animations")
                 .and_then(|v| v.as_bool())
-                .unwrap_or(d.play_animations),
+                .or_else(|| field("play_animations")?.as_bool().filter(|play| !play)),
             underline_links: field("underline_links")
                 .and_then(|v| v.as_bool())
                 .unwrap_or(d.underline_links),
