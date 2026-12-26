@@ -622,34 +622,60 @@ fn shift_f6_goes_back_from_join_to_the_message() {
     assert_eq!(rt.state.focused_message(), held.as_deref());
 }
 
+/// The demo with a thread open and the keyboard on its last reply, and the channel's id.
+fn on_a_reply() -> (Runtime<State>, String) {
+    let mut rt = demo_runtime_keys();
+    wait(&mut rt, "sections", |s| s.view_state().sections_editable);
+    let channel = rt.state.view_state().selected.clone().unwrap();
+    let mut rows = rt.state.view_state().messages.iter().rev();
+    let root = rows.find(|m| m.reply_count > 0).expect("a thread");
+    let root = root.ts.clone();
+    rt.state.notification_clicked(&channel, Some(&root));
+    woken(&mut rt, "the thread", |s| {
+        let t = s.view_state().thread.as_ref();
+        t.is_some_and(|t| t.rows.len() > 1)
+    });
+    rt.click("thread-composer-input");
+    settle(&mut rt);
+    key(&mut rt, Key::Up, Mods::SHIFT);
+    assert!(rt.state.focused_message().is_some());
+    (rt, channel)
+}
+
+fn join_here(channel: &str) -> Option<ComposerBar> {
+    Some(ComposerBar::Join(slack_core::JoinBar {
+        channel: channel.into(),
+        name: "here".into(),
+        private: false,
+        joining: false,
+        button_label: "Join #here".into(),
+    }))
+}
+
+/// Left goes to the thread's message in the channel. While that is not loaded, what stands
+/// where the channel's box was has the focus.
+#[test]
+fn left_from_a_thread_without_its_message_lands_on_join() {
+    let (mut rt, channel) = on_a_reply();
+    rt.state.edit_view(|v| {
+        let root = v.thread.as_ref().unwrap().root_ts.clone();
+        v.messages.retain(|m| m.ts != root);
+        v.composer_bar = join_here(&channel);
+    });
+    rt.invalidate();
+    settle(&mut rt);
+    key(&mut rt, Key::Left, Mods::NONE);
+    assert_eq!(focused_key(&rt).as_deref(), Some("join-button"));
+    assert_eq!(rt.state.focused_message(), None);
+}
+
 #[test]
 fn a_thread_message_leads_to_its_join() {
     // F6 from a thread's message goes to the window's first stop, bar or box.
     for (k, mods) in &TO_THE_BOX[1..] {
-        let mut rt = demo_runtime_keys();
-        wait(&mut rt, "sections", |s| s.view_state().sections_editable);
-        let channel = rt.state.view_state().selected.clone().unwrap();
-        let mut rows = rt.state.view_state().messages.iter().rev();
-        let root = rows.find(|m| m.reply_count > 0).expect("a thread");
-        let root = root.ts.clone();
-        rt.state.notification_clicked(&channel, Some(&root));
-        woken(&mut rt, "the thread", |s| {
-            let t = s.view_state().thread.as_ref();
-            t.is_some_and(|t| t.rows.len() > 1)
-        });
-        rt.click("thread-composer-input");
-        settle(&mut rt);
-        key(&mut rt, Key::Up, Mods::SHIFT);
-        assert!(rt.state.focused_message().is_some());
-        rt.state.edit_view(|v| {
-            v.thread.as_mut().unwrap().composer_bar = Some(ComposerBar::Join(slack_core::JoinBar {
-                channel: channel.clone(),
-                name: "here".into(),
-                private: false,
-                joining: false,
-                button_label: "Join #here".into(),
-            }))
-        });
+        let (mut rt, channel) = on_a_reply();
+        rt.state
+            .edit_view(|v| v.thread.as_mut().unwrap().composer_bar = join_here(&channel));
         rt.invalidate();
         settle(&mut rt);
         key(&mut rt, k.clone(), *mods);

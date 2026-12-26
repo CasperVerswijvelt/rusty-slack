@@ -247,8 +247,9 @@ impl State {
     }
 
     /// Left on a message of the thread pane: the thread's message in the channel takes the
-    /// focus, or the channel's box while it is not loaded. A pane that covers the channel
-    /// closes; nothing happens while the thread's channel is not the one behind it.
+    /// focus, or the channel's box (or the bar in its place) while it is not loaded. A pane that
+    /// covers the channel closes; nothing happens while the thread's channel is not the one
+    /// behind it.
     fn leave_thread(&mut self, tx: &mut Tx) {
         let Some(thread) = &self.view.thread else {
             return;
@@ -264,7 +265,7 @@ impl State {
         if self.message_in(Pane::Channel, &root).is_some() {
             self.focus_message(Pane::Channel, &root, tx);
         } else {
-            self.focus_composer(Pane::Channel);
+            self.leave_for_box(Pane::Channel, tx);
         }
     }
 
