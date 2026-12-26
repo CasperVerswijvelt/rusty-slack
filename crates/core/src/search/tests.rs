@@ -46,7 +46,7 @@ fn parse_modifiers_and_terms() {
             },
         ]
     );
-    assert_eq!(r.terms, vec![word("-before:2024-01-01", false)]);
+    assert_eq!(r.terms, vec![word("before:2024-01-01", true)]);
 }
 
 #[test]
@@ -322,4 +322,18 @@ fn matches_local_applies_with_and_saved() {
     };
     assert!(!matches_local(&q("is:saved"), &other, tz));
     assert!(!matches_local(&q("with:@ann"), &other, tz));
+}
+
+#[test]
+fn negated_with_and_dates_are_no_plain_words() {
+    for typed in [
+        "-with:@Ann",
+        "-before:2024-01-01",
+        "-after:today",
+        "-on:today",
+        "-during:march",
+    ] {
+        let query = q(&format!("launch {typed}"));
+        assert_eq!(plain_words(&query), "launch", "{typed}");
+    }
 }

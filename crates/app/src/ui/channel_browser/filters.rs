@@ -44,29 +44,44 @@ impl State {
         browser.map_or_else(BrowseChoices::default, |b| b.choices)
     }
 
-    /// The menu of `button`: one ticked item per choice. A choice gives the focus back to the
-    /// button when keys made it, else to the search field.
+    /// The menu of `button`. A choice gives the focus back to the button when keys made it,
+    /// else to the search field.
     fn open_browse_menu(
         &mut self,
         button: &'static str,
         choices: Vec<(&'static str, bool, Command)>,
         by_key: bool,
     ) {
+        let pick = move |s: &mut State, command, tx: &mut Tx| {
+            s.browse_choose(vec![command], tx);
+            tx.focus(if tx.by_keys() { button } else { INPUT_KEY }, true);
+        };
+        self.open_chooser_menu(button, Placement::BottomEnd, choices, by_key, pick);
+    }
+
+    /// The menu of the [`chooser`] keyed `button`: one ticked item per choice, `pick` takes
+    /// the chosen one.
+    pub(in crate::ui) fn open_chooser_menu<T: Clone + 'static>(
+        &mut self,
+        button: &'static str,
+        placement: Placement,
+        choices: Vec<(&'static str, bool, T)>,
+        by_key: bool,
+        pick: impl Fn(&mut State, T, &mut Tx) + Clone + 'static,
+    ) {
         let items = choices
             .into_iter()
             .enumerate()
-            .map(|(i, (label, on, command))| {
-                Item::new(format!("{button}-{i}"), label).checked(on).on(
-                    move |s: &mut State, tx: &mut Tx| {
-                        s.browse_choose(vec![command.clone()], tx);
-                        tx.focus(if tx.by_keys() { button } else { INPUT_KEY }, true);
-                    },
-                )
+            .map(|(i, (label, on, choice))| {
+                let pick = pick.clone();
+                Item::new(format!("{button}-{i}"), label)
+                    .checked(on)
+                    .on(move |s: &mut State, tx: &mut Tx| pick(s, choice.clone(), tx))
             })
             .collect();
         let anchor = Anchor::Element {
             key: button.into(),
-            placement: Placement::BottomEnd,
+            placement,
             gap: MENU_GAP,
         };
         let menu = Menu::new(&format!("{button}-menu"), anchor, items).target(button);
@@ -85,6 +100,7 @@ pub(in crate::ui) fn chooser(
         .key(key)
         .role("button")
         .label(label.clone())
+        .has_popup(rune::HasPopup::Menu)
         .h(H)
         .px(z(8.0))
         .gap(z(4.0))

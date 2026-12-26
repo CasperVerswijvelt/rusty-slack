@@ -297,8 +297,8 @@ fn opening_takes_the_field_down_once_and_typing_does_not_move_it() {
     }
 }
 
-/// The empty menu lists more modifiers than it has height for: it is as tall as with the five
-/// usual ones, and the rest is reached by keys and by pointer.
+/// The empty menu lists more modifiers than it has height for: it ends halfway through the
+/// fifth, so that more show to follow, and the rest is reached by keys and by pointer.
 #[test]
 fn the_empty_menu_scrolls_to_the_other_modifiers() {
     let mut rt = small_runtime((1200.0, 800.0), 100);
@@ -306,8 +306,8 @@ fn the_empty_menu_scrolls_to_the_other_modifiers() {
     settle(&mut rt);
     let bottom = |r: [f32; 4]| r[1] + r[3];
     let (list, usual) = (rect(&rt, "sm-list"), rect(&rt, "sm-hint-has:"));
-    let under = bottom(list) - bottom(usual);
-    assert!((under - 12.0).abs() < 0.5, "{under} under the fifth");
+    let shown = bottom(list) - usual[1];
+    assert!((shown - usual[3] / 2.0).abs() < 0.5, "{shown} of the fifth");
     let seen = |rt: &Runtime<State>| {
         let last = info(rt, "sm-hint-during:").expect("the last modifier");
         last.visible[3] > last.rect[3] - 0.5

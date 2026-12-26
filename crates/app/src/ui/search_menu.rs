@@ -375,7 +375,8 @@ pub(super) fn surface(s: &State, t: &Theme, window_w: f32, window_h: f32, lights
 }
 
 /// The height of the list showing `items` and nothing after them.
-fn list_h(items: &[MenuItem], px_per_pt: f32) -> f32 {
+fn list_h(all: &[MenuItem], n: usize, px_per_pt: f32) -> f32 {
+    let items = &all[..n];
     let line = hairline_h(px_per_pt);
     let height = |(i, item): (usize, &MenuItem)| match item {
         MenuItem::Row(_) => ROW_H,
@@ -384,7 +385,13 @@ fn list_h(items: &[MenuItem], px_per_pt: f32) -> f32 {
         MenuItem::Heading(_) => HEADING_GAP + HEADING_H,
         MenuItem::Divider => 2.0 * DIVIDER_PAD + line,
     };
-    LIST_TOP + items.iter().enumerate().map(height).sum::<f32>() + LIST_BOTTOM
+    // A cut list ends halfway through its last row, which shows that more follows.
+    let end = if n < all.len() {
+        -ROW_H / 2.0
+    } else {
+        LIST_BOTTOM
+    };
+    LIST_TOP + items.iter().enumerate().map(height).sum::<f32>() + end
 }
 
 /// Everything under the field: it fades in as the surface starts to grow, which uncovers it.
@@ -421,7 +428,7 @@ fn body(s: &State, t: &Theme) -> El {
     let px_per_pt = s.px_scale.get()[1];
     let mut list = bounds::scrolling(list);
     if let Some(n) = m.in_view {
-        list = list.max_h(list_h(&m.items[..n], px_per_pt));
+        list = list.max_h(list_h(&m.items, n, px_per_pt));
     }
     col()
         .key("search-menu")

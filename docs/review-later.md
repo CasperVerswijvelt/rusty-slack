@@ -25,7 +25,7 @@ Defaults taken while you were away, for you to judge: the choice, `alt:` the alt
 - A section's channels past Slack's first page show under Channels · alt: follow the cursor.
 - Sort is "Same as sidebar", Alphabetical or Recent activity (DMs: the last two, starting at Recent); Slack's Priority is left out and `priority`, `recent_dms` read as Recent.
 - Section order and sorts are in a store table that survives a cache reset · alt: `settings.json`.
-- Slack's "Active only" filter is left out · alt: build it.
+- (superseded 2026-12-26: built, see "Sidebar "Active only"") Slack's "Active only" filter is left out · alt: build it.
 - A row drag shows no empty Starred section as a target; star from the menu · alt: show one while dragging.
 - A dragged item dims to 40% in place; the drop line is white on the rail, blue in the sidebar · alt: hide it; blue on both.
 - Preferences > Navigation rows move at once · alt: glide them.
@@ -593,6 +593,7 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - A channel busy only in threads counts as quiet: the last activity is its newest channel message.
 - A muted conversation that is unread but not mentioned can go once quiet: it is not drawn as unread.
 - Rows age out at the next update, there is no timer.
+- A draft only in a thread does not keep its conversation's row visible · alt: count thread drafts, as the pencil does not either.
 - The demo's clock for this stops where its data ends, and its starred quiet group message is in the second workspace.
 
 ## Unreads sort and filter
@@ -606,7 +607,7 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 ## Copy member names
 
 - It sits in a "..." menu beside the find field.
-- A person Slack cannot name keeps it disabled.
+- It is disabled while the list loads and names are looked up. A person Slack cannot name is left out, and the toast says how many · alt: copy their ids.
 
 ## Search suggestions
 

@@ -41,9 +41,19 @@ impl UnreadSort {
         }
     }
 
-    /// The value the cache keeps: the label.
+    /// The value the cache keeps.
+    pub(crate) fn pref(self) -> &'static str {
+        match self {
+            Self::Recommended => "recommended",
+            Self::Sidebar => "sidebar",
+            Self::Newest => "newest",
+            Self::Oldest => "oldest",
+            Self::Alphabetical => "alphabetical",
+        }
+    }
+
     pub(crate) fn from_pref(value: &str) -> Self {
-        let kept = Self::ALL.into_iter().find(|s| s.label() == value);
+        let kept = Self::ALL.into_iter().find(|s| s.pref() == value);
         kept.unwrap_or_default()
     }
 }
@@ -75,8 +85,18 @@ impl UnreadFilter {
         }
     }
 
+    /// The value the cache keeps.
+    pub(crate) fn pref(self) -> &'static str {
+        match self {
+            Self::All => "all",
+            Self::Channels => "channels",
+            Self::DirectMessages => "dms",
+            Self::Mentions => "mentions",
+        }
+    }
+
     pub(crate) fn from_pref(value: &str) -> Self {
-        let kept = Self::ALL.into_iter().find(|f| f.label() == value);
+        let kept = Self::ALL.into_iter().find(|f| f.pref() == value);
         kept.unwrap_or_default()
     }
 
@@ -239,5 +259,24 @@ impl Model {
         } else {
             UnreadEmpty::Filtered
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What the cache holds must not follow the wording of the menu.
+    #[test]
+    fn choices_are_kept_by_stable_values() {
+        let sorts = UnreadSort::ALL.map(UnreadSort::pref);
+        assert_eq!(
+            sorts,
+            ["recommended", "sidebar", "newest", "oldest", "alphabetical"]
+        );
+        assert_eq!(sorts.map(UnreadSort::from_pref), UnreadSort::ALL);
+        let filters = UnreadFilter::ALL.map(UnreadFilter::pref);
+        assert_eq!(filters, ["all", "channels", "dms", "mentions"]);
+        assert_eq!(filters.map(UnreadFilter::from_pref), UnreadFilter::ALL);
     }
 }

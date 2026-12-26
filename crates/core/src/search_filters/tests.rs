@@ -302,3 +302,20 @@ fn chips_read_the_new_values() {
     assert_eq!(value("is:saved", Has).as_deref(), Some("Saved"));
     assert_eq!(value("with:@ana", Has), None);
 }
+
+/// `with:` has no chip and still narrows, so "Clear filters" is offered.
+#[test]
+fn a_search_with_only_with_is_filtered() {
+    let view = |query: &str, tab| crate::search_tabs::SearchView {
+        query: query.into(),
+        tab,
+        chips: chips_of(query, tab, today()),
+        ..Default::default()
+    };
+    assert!(view("launch with:@Ann", SearchTab::Messages).filtered());
+    assert!(view("launch with:@Ann", SearchTab::Files).filtered());
+    assert!(!view("launch with:@Ann", SearchTab::People).filtered());
+    assert!(!view("launch -with:@Ann", SearchTab::Messages).filtered());
+    assert!(!view("launch", SearchTab::Messages).filtered());
+    assert!(view("has:link", SearchTab::Messages).filtered());
+}

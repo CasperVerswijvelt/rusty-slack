@@ -7,7 +7,7 @@ use super::{
 use rune::{Color, El, SurfaceFit, TextStyle, Tx, col, el, icon, row, row_reverse, text};
 use slack_core::{
     Command, DownloadState, FILES_FOLD_ID, FileLook, FileRow, FilesCommand, ImagePreview,
-    ImageViewer, MessageRow, SendState, image_fold, picture_name,
+    ImageViewer, MessageRow, SendState, card_open_label, image_fold, picture_name,
 };
 use std::time::Duration;
 
@@ -402,10 +402,7 @@ pub(super) fn head(s: &State, m: &MessageRow, f: &FileRow, t: &Theme, pane: Pane
                     card_face(body, t)
                         .key(key)
                         .role("button")
-                        .label(format!(
-                            "Open {}",
-                            picture_name(f.alt.as_deref(), Some(&f.name))
-                        ))
+                        .label(card_open_label(&f.name, f.alt.as_deref()))
                         .append_control_description(f.info.clone())
                         .radius(CARD_TILE_RADIUS),
                     t.row_hover,

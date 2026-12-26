@@ -96,7 +96,7 @@ pub struct DetailsView {
     /// The people matching [`DetailsView::member_query`]: you first, then by name.
     pub members: Loadable<Vec<MemberRow>>,
     pub member_query: String,
-    /// What "Copy member names" copies; `None` while the list loads or a name is missing.
+    /// What "Copy member names" copies; `None` while the list loads and names are looked up.
     pub copy_names: Option<MemberNames>,
     /// The channel's people, whatever the query.
     pub member_count: u32,
@@ -128,8 +128,6 @@ pub struct DetailsView {
 pub struct MemberNames {
     pub text: String,
     pub toast: String,
-    /// The list is cut off: these are not all.
-    pub cut: bool,
 }
 
 /// What the client knows about a conversation from `conversations.info`, its people and the
@@ -174,6 +172,8 @@ pub(crate) struct Open {
     pub perms_done: bool,
     pub members: Loadable<()>,
     pub members_asked: bool,
+    /// The members without a name were looked up, found or not.
+    pub named: bool,
     pub apps: Loadable<Vec<AppRow>>,
     pub apps_asked: bool,
     pub query: String,
@@ -222,6 +222,7 @@ impl Details {
             perms_done: dm,
             members: Loadable::Loading,
             members_asked: false,
+            named: false,
             apps: Loadable::Loading,
             apps_asked: false,
             query: String::new(),
@@ -240,6 +241,13 @@ impl Details {
         self.open
             .as_mut()
             .filter(|o| o.conversation == conversation)
+    }
+
+    /// The lookup of the names of `conversation`'s members ended.
+    pub fn members_named(&mut self, conversation: &str) {
+        if let Some(o) = self.open_on(conversation) {
+            o.named = true;
+        }
     }
 
     /// The people ids are known: the list is ready and the count is its length. `complete`
@@ -348,6 +356,7 @@ impl Open {
         if members {
             self.members_asked = true;
             self.members = Loadable::Loading;
+            self.named = false;
         }
         if apps {
             self.apps_asked = true;
@@ -414,7 +423,7 @@ impl Model {
             }
         };
         let copy_names = match &members {
-            Loadable::Ready(shown) => member_names(self, &names, f, shown, &o.query),
+            Loadable::Ready(shown) if o.named => member_names(self, &names, f, shown, &o.query),
             _ => None,
         };
         let created_by = f

@@ -56,11 +56,6 @@ pub(super) fn chip_key(kind: FilterKind) -> &'static str {
     }
 }
 
-/// A filter narrows the shown tab.
-pub(super) fn filtered(v: &SearchView) -> bool {
-    v.chips.iter().any(|c| c.active)
-}
-
 /// The Channels tab's toggle is on.
 pub(super) fn only_mine(v: &SearchView) -> bool {
     v.chips
@@ -228,7 +223,7 @@ pub(super) fn row_of(v: &SearchView, t: &Theme) -> Option<El> {
     // One wrapping line: a narrow window takes the sort, still at the right, to its own.
     let mut line =
         filter_chips::chip_row("search-controls").children(v.chips.iter().map(|c| chip(c, t)));
-    if filtered(v) {
+    if v.filtered() {
         line = line.child(clear_button("search-clear", t));
     }
     if sorted {

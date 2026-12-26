@@ -3,6 +3,7 @@
 use super::details_support::*;
 use slack_core::*;
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 
 fn copy(v: &ViewState) -> Option<&MemberNames> {
     v.details.as_ref()?.copy_names.as_ref()
@@ -24,7 +25,6 @@ async fn member_names_are_everyone_whatever_the_query() {
     // As the list shows them: you first, then by name.
     assert_eq!(all.text, "Me\nAnn\nBob\nCy");
     assert_eq!(all.toast, "Member names copied");
-    assert!(!all.cut);
     r.send(Command::SetMemberQuery {
         query: "bob".into(),
     });
@@ -33,11 +33,11 @@ async fn member_names_are_everyone_whatever_the_query() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn member_names_wait_for_every_name() {
+async fn member_names_wait_while_names_are_looked_up() {
     let s = Shared::plain();
     *s.member_pages.lock().unwrap() = vec![vec!["U0".into(), "U2".into()]];
-    *s.unnamed.lock().unwrap() = Some("U2");
     let r = start(s).await;
+    r.s.hold_users.store(true, Ordering::SeqCst);
     r.open("C2", DetailsTab::Members).await;
     let v = r
         .until(|v| {
@@ -46,6 +46,21 @@ async fn member_names_wait_for_every_name() {
         })
         .await;
     assert_eq!(copy(&v), None);
+    r.s.hold_users.store(false, Ordering::SeqCst);
+    r.s.release_users.notify_waiters();
+    r.until(|v| copy(v).is_some()).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn member_names_leave_out_who_cannot_be_named() {
+    let s = Shared::plain();
+    *s.member_pages.lock().unwrap() = vec![vec!["U0".into(), "U2".into(), "U1".into()]];
+    *s.unnamed.lock().unwrap() = Some("U2");
+    let r = start(s).await;
+    let v = named(&r).await;
+    let c = copy(&v).unwrap();
+    assert_eq!(c.text, "Me\nAnn");
+    assert_eq!(c.toast, "Copied 2 member names, 1 without a name");
 }
 
 /// The paging ran out before the list did: the toast says how many it got.
@@ -56,9 +71,8 @@ async fn member_names_of_a_cut_list_say_how_many() {
     let r = start(s).await;
     let v = named(&r).await;
     let c = copy(&v).unwrap();
-    assert!(c.cut);
     assert_eq!(c.text.lines().count(), 50);
-    assert_eq!(c.toast, "Copied 50 member names");
+    assert_eq!(c.toast, "Copied the first 50 member names");
 }
 
 fn details(v: &ViewState) -> &DetailsView {

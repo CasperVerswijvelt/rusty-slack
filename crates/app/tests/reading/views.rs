@@ -8,7 +8,7 @@ use slack_core::{
     Command, LaterTab, SideChoice, UnreadFilter, UnreadSort, ViewBody, ViewKind, ViewStatus,
 };
 use std::sync::Arc;
-use support::{demo_runtime_keys, has_key, has_text, press, settle, wait};
+use support::{demo_runtime_keys, focused_key, has_key, has_text, press, settle, wait};
 
 const CMD_SHIFT: Mods = Mods {
     cmd: true,
@@ -471,4 +471,37 @@ fn unreads_sort_goes_back_to_the_top() {
         rt.state.sent_commands(),
         [Command::MarkGroupRead { channel: first }]
     );
+}
+
+#[test]
+fn show_all_by_keys_leaves_the_focus_on_the_filter() {
+    let mut rt = open_unreads();
+    // Entry 3: mentions; marking them leaves other conversations unread.
+    choose(&mut rt, "unreads-filter", 3);
+    wait(&mut rt, "only mentions", |s| {
+        let d = s.view_state().view.as_ref();
+        let list = d.and_then(|d| d.unread_list());
+        list.is_some_and(|l| l.filter == UnreadFilter::Mentions)
+    });
+    rt.click("unreads-mark-all");
+    wait(&mut rt, "nothing left under the filter", |s| {
+        let d = s.view_state().view.as_ref();
+        d.is_some_and(|d| d.unreads().is_empty())
+    });
+    settle(&mut rt);
+    for _ in 0..80 {
+        if focused_key(&rt).as_deref() == Some("unreads-show-all") {
+            break;
+        }
+        press(&mut rt, Key::Tab, Mods::NONE);
+        settle(&mut rt);
+    }
+    assert_eq!(focused_key(&rt).as_deref(), Some("unreads-show-all"));
+    press(&mut rt, Key::Enter, Mods::NONE);
+    wait(&mut rt, "the others", |s| {
+        let d = s.view_state().view.as_ref();
+        d.is_some_and(|d| !d.unreads().is_empty())
+    });
+    settle(&mut rt);
+    assert_eq!(focused_key(&rt).as_deref(), Some("unreads-filter"));
 }

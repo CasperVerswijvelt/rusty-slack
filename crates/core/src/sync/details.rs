@@ -395,6 +395,11 @@ async fn show_members<S: SlackSource + 'static>(
         let fetched = fetch_users(&ctx.source, missing).await?;
         ctx.add_users(fetched)?;
     }
+    ctx.model
+        .lock()
+        .unwrap()
+        .details
+        .members_named(conversation);
     Ok(())
 }
 

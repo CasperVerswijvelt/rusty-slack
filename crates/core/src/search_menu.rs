@@ -10,7 +10,7 @@ use crate::sync::ViewState;
 use chrono::NaiveDate;
 
 /// The modifiers the empty field has height for, the first it lists: `in:`, `from:`, `before:`,
-/// `after:` and `has:`.
+/// `after:` and `has:`, the last one cut halfway when more follow.
 const USUAL_MODIFIERS: usize = 5;
 
 /// Recent searches the empty field shows.
@@ -93,8 +93,8 @@ pub struct SearchMenu {
     pub items: Vec<MenuItem>,
     /// The row that starts selected, counting rows only.
     pub selected: usize,
-    /// The menu is as tall as its first items, this many, and scrolls to the rest. `None`: as
-    /// tall as all of them.
+    /// The menu is as tall as its first items, this many, the last one halved when more
+    /// follow, and scrolls to the rest. `None`: as tall as all of them.
     pub in_view: Option<usize>,
 }
 

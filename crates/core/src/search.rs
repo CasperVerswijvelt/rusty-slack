@@ -105,16 +105,8 @@ pub fn parse_at(q: &str, today: NaiveDate) -> SearchQuery {
                     name: name('@'),
                     negate,
                 }),
-                // Only `in:` and `from:` negate: `-before:x` stays a word.
-                _ if negate
-                    && matches!(key.as_str(), "with" | "before" | "after" | "on" | "during") =>
-                {
-                    out.terms.push(Term::Word {
-                        text: raw.into(),
-                        negate: false,
-                    });
-                    continue;
-                }
+                // Only `in:` and `from:` negate: `-before:x` stays a negated word.
+                "with" | "before" | "after" | "on" | "during" if negate => None,
                 "with" => Some(Filter::With { name: name('@') }),
                 "before" => date(value, today).map(Filter::Before),
                 "after" => date(value, today).map(Filter::After),

@@ -4,14 +4,8 @@
 
 use super::{State, conversation_name, count_pill, empty_state, loading_row, small_button};
 use crate::ui::{
-    channel_browser::chooser,
-    clickable::clickable,
-    compact_row, fit,
-    menu::{Anchor, Item, Menu},
-    messages,
-    motion::Motion,
-    switcher,
-    theme::*,
+    channel_browser::chooser, clickable::clickable, compact_row, fit, messages, motion::Motion,
+    switcher, theme::*,
 };
 use rune::{Color, El, GrowthSpec, Spring, TextStyle, Tx, col, el, row, text};
 use rune_kit::Placement;
@@ -180,7 +174,10 @@ fn nothing(empty: UnreadEmpty, filter: UnreadFilter, t: &Theme) -> (&'static str
                 "unreads-show-all".into(),
                 "Show all",
                 t,
-                |s, tx| s.choose_unreads(SideChoice::UnreadFilter(UnreadFilter::All), tx),
+                |s, tx| {
+                    s.choose_unreads(SideChoice::UnreadFilter(UnreadFilter::All), tx);
+                    s.keep_unreads_focus(tx);
+                },
             ));
         }
         UnreadEmpty::More => {
@@ -188,7 +185,10 @@ fn nothing(empty: UnreadEmpty, filter: UnreadFilter, t: &Theme) -> (&'static str
                 "unreads-show-more".into(),
                 "Show them",
                 t,
-                |s, _| s.open_view(ViewKind::Unreads),
+                |s, tx| {
+                    s.open_view(ViewKind::Unreads);
+                    s.keep_unreads_focus(tx);
+                },
             ));
         }
     }
@@ -395,34 +395,27 @@ impl State {
         self.command(Command::SetSideChoice(choice));
     }
 
-    /// The menu of `button`: one ticked item per choice.
+    /// A button that goes with what it did leaves the keys' focus on the Filter control.
+    fn keep_unreads_focus(&mut self, tx: &mut Tx) {
+        if tx.by_keys() {
+            tx.focus(FILTER_KEY, true);
+        }
+    }
+
+    /// The menu of `button`.
     fn open_unreads_menu(
         &mut self,
         button: &'static str,
         choices: Vec<(&'static str, bool, SideChoice)>,
         by_key: bool,
     ) {
-        let items = choices
-            .into_iter()
-            .enumerate()
-            .map(|(i, (label, on, choice))| {
-                Item::new(format!("{button}-{i}"), label).checked(on).on(
-                    move |s: &mut State, tx: &mut Tx| {
-                        s.choose_unreads(choice, tx);
-                        if tx.by_keys() {
-                            tx.focus(button, true);
-                        }
-                    },
-                )
-            })
-            .collect();
-        let anchor = Anchor::Element {
-            key: button.into(),
-            placement: Placement::BottomStart,
-            gap: MENU_GAP,
+        let pick = move |s: &mut State, choice, tx: &mut Tx| {
+            s.choose_unreads(choice, tx);
+            if tx.by_keys() {
+                tx.focus(button, true);
+            }
         };
-        let menu = Menu::new(&format!("{button}-menu"), anchor, items).target(button);
-        self.open_menu(if by_key { menu.keyed() } else { menu });
+        self.open_chooser_menu(button, Placement::BottomStart, choices, by_key, pick);
     }
 
     /// The focused group: its conversation while it is there, else the one now at its index.

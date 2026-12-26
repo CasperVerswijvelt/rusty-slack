@@ -56,8 +56,8 @@ pub(super) fn set<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, choice: SideChoic
         SideChoice::ActivityUnreads(_) => (ACTIVITY_UNREADS_PREF, now.activity_unreads.to_string()),
         SideChoice::ActivityKind { .. } => (ACTIVITY_KINDS_PREF, now.kinds.pref()),
         SideChoice::ActivityVipOnly(_) => (ACTIVITY_VIP_PREF, now.vip_only.to_string()),
-        SideChoice::UnreadSort(sort) => (UNREAD_SORT_PREF, sort.label().to_string()),
-        SideChoice::UnreadFilter(filter) => (UNREAD_FILTER_PREF, filter.label().to_string()),
+        SideChoice::UnreadSort(sort) => (UNREAD_SORT_PREF, sort.pref().to_string()),
+        SideChoice::UnreadFilter(filter) => (UNREAD_FILTER_PREF, filter.pref().to_string()),
     };
     // A cache that cannot be written only loses the choice across a restart.
     let _ = ctx.store.lock().unwrap().set_pref(name, &value);

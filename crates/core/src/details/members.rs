@@ -19,7 +19,7 @@ fn matches(u: &UserRecord, query: &str) -> bool {
 }
 
 /// What "Copy member names" puts on the clipboard: everyone the list has, whatever the query,
-/// one a line. `shown` are the rows under `query`. `None` until every one of them is named.
+/// one a line, without those no lookup could name. `shown` are the rows under `query`.
 pub(crate) fn member_names(
     m: &Model,
     names: &impl NameLookup,
@@ -28,9 +28,6 @@ pub(crate) fn member_names(
     query: &str,
 ) -> Option<MemberNames> {
     let ids = f.members.as_ref()?;
-    if !ids.iter().all(|id| m.users.get(id).is_some()) {
-        return None;
-    }
     let all;
     let rows = if query.trim().is_empty() {
         shown
@@ -38,17 +35,28 @@ pub(crate) fn member_names(
         all = id_rows(m, names, ids.iter(), "", |_| false);
         &all
     };
-    let text: Vec<&str> = rows.iter().map(|r| r.name.as_str()).collect();
-    let n = text.len();
+    let named = |id: &str| {
+        let user = m.users.get(id);
+        user.is_some_and(|u| !m.display.names.of(u).is_empty())
+    };
+    let text: Vec<&str> = rows
+        .iter()
+        .filter(|r| named(&r.user))
+        .map(|r| r.name.as_str())
+        .collect();
+    let (n, unnamed) = (text.len(), rows.len() - text.len());
+    let noun = if n == 1 { "name" } else { "names" };
+    let mut toast = match (f.cut, unnamed) {
+        (true, _) => format!("Copied the first {n} member {noun}"),
+        (false, 0) => "Member names copied".into(),
+        (false, _) => format!("Copied {n} member {noun}"),
+    };
+    if unnamed > 0 {
+        toast.push_str(&format!(", {unnamed} without a name"));
+    }
     (n > 0).then(|| MemberNames {
         text: text.join("\n"),
-        toast: if f.cut {
-            let noun = if n == 1 { "name" } else { "names" };
-            format!("Copied {n} member {noun}")
-        } else {
-            "Member names copied".into()
-        },
-        cut: f.cut,
+        toast,
     })
 }
 
