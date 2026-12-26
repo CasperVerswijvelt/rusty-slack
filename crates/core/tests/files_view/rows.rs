@@ -79,6 +79,7 @@ async fn a_row_says_what_it_can_do() {
     picture.file.original_w = Some(40);
     picture.file.original_h = Some(30);
     picture.file.size = Some(100);
+    picture.file.alt_txt = Some("A cat asleep".into());
     picture.file.permalink = Some("https://acme.slack.com/files/U1/F1".into());
     let mut doc = entry("F2", "gdoc", "external", 20);
     doc.file.is_external = true;
@@ -98,6 +99,8 @@ async fn a_row_says_what_it_can_do() {
     assert_eq!((full.w, full.h), (40, 30));
     let viewer = ImageViewer::for_item(&rows[0]).expect("a viewer");
     assert!(viewer.downloadable && viewer.channel.is_empty());
+    assert_eq!(rows[0].alt.as_deref(), Some("A cat asleep"));
+    assert_eq!(viewer.spoken_name(), "A cat asleep");
     // Shared only where the app knows nothing.
     assert!(rows[1].external && !rows[1].can_jump && rows[1].large.is_none());
     assert_eq!(rows[1].permalink, None);

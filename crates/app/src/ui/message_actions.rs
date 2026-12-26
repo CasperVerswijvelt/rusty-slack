@@ -9,7 +9,8 @@ use super::{
     Pane, State,
     clickable::clickable,
     emoji_picker::Target,
-    icons,
+    file_delete::{self, AskedAt},
+    files, icons,
     menu::{Anchor, Item, Menu},
     messages,
     motion::Motion,
@@ -24,7 +25,7 @@ use slack_core::{Command, ComposerBar, MessageLayout, MessageRow, VSpan, emoji_b
 use std::time::Duration;
 
 /// Key of the More button of message `ts`.
-fn more_key(pane: Pane, ts: &str) -> String {
+pub(super) fn more_key(pane: Pane, ts: &str) -> String {
     format!("{}more-{ts}", pane.prefix())
 }
 
@@ -354,7 +355,8 @@ pub(super) fn reader_actions(s: &State, m: &MessageRow, pane: Pane, mut line: El
     let channel = s.pane_channel(pane).unwrap_or_default();
     let pin = s.view_state().pin_label(channel, m.pinned_by.is_some());
     let live = s.messages_change(pane);
-    for (action, label) in slack_core::row_actions(m, pane == Pane::Thread, live, pin) {
+    let all = files::download_all(s, m, pane).flatten().is_some();
+    for (action, label) in slack_core::row_actions(m, pane == Pane::Thread, live, pin, all) {
         let ts = m.ts.clone();
         line = line.a11y_action(
             format!("{action:?}"),
@@ -378,6 +380,9 @@ fn more_menu(s: &State, pane: Pane, ts: &str, anchor: Anchor, copy: Option<Strin
     let channel = s.pane_channel(pane).unwrap_or_default().to_string();
     let reminder = s.message_in(pane, ts).is_some_and(|m| m.reminder);
     let live = s.messages_change(pane);
+    let all = s
+        .message_in(pane, ts)
+        .and_then(|m| files::download_all(s, m, pane));
     let mut items: Vec<Item> = copy.map(copy_item).into_iter().collect();
     items.extend([
         Item::new("menu-remind", "Remind me about this")
@@ -399,6 +404,16 @@ fn more_menu(s: &State, pane: Pane, ts: &str, anchor: Anchor, copy: Option<Strin
                 .on_if(live, move |s, _| s.toggle_pin(pane, &ts))
         },
     ]);
+    if let Some(command) = all {
+        items.push(Item::new("menu-download-all", "Download all").on_if(
+            command.is_some(),
+            move |s, _| {
+                if let Some(c) = &command {
+                    s.command(c.clone());
+                }
+            },
+        ));
+    }
     if pane == Pane::Channel {
         let (channel, ts) = (channel.clone(), ts.to_string());
         items.push(
@@ -406,7 +421,32 @@ fn more_menu(s: &State, pane: Pane, ts: &str, anchor: Anchor, copy: Option<Strin
                 .on(move |s: &mut State, _: &mut Tx| s.mark_unread(&channel, &ts)),
         );
     }
-    if let Some(m) = s.message_in(pane, ts).filter(|m| m.is_own) {
+    let own: Vec<_> = s
+        .message_in(pane, ts)
+        .iter()
+        .flat_map(|m| &m.files)
+        .filter(|f| f.can_delete)
+        .collect();
+    let at = AskedAt::Message {
+        pane,
+        ts: ts.to_string(),
+    };
+    let delete_files: Vec<Item> = own
+        .iter()
+        .map(|f| {
+            let label = match own.len() {
+                1 => "Delete file...".to_string(),
+                _ => format!("Delete {}...", f.name),
+            };
+            let key = format!("menu-delete-file-{}", f.id);
+            file_delete::item(key, label, &f.id, &f.name, at.clone())
+        })
+        .collect();
+    let mine = s.message_in(pane, ts).filter(|m| m.is_own);
+    if mine.is_none() && !delete_files.is_empty() {
+        items.push(Item::separator());
+    }
+    if let Some(m) = mine {
         // A message with blocks the editor cannot hold stays whole: its Edit is disabled.
         let can_edit = m.edit_doc.is_some();
         let edit = {
@@ -423,11 +463,14 @@ fn more_menu(s: &State, pane: Pane, ts: &str, anchor: Anchor, copy: Option<Strin
         };
         items.push(Item::separator());
         items.push(Item::new("menu-edit", "Edit message").on_if(live && can_edit, edit));
+        items.extend(delete_files);
         items.push(
             Item::new("menu-delete", "Delete message")
                 .danger()
                 .on_if(live, delete),
         );
+    } else {
+        items.extend(delete_files);
     }
     Menu::new("message-menu", anchor, items).owned_by(pane, ts)
 }

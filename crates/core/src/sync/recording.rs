@@ -12,9 +12,11 @@
 //! Retry is this command again: it reuses what was uploaded, and after an unclear failure
 //! it first looks for the message.
 
+use super::attach::too_many_files;
+use super::file_delete::already_gone;
 use super::posted::show_posted;
 use super::serve::{Ctx, SyncError, user_message};
-use super::uploads::{Post, advance, message, post_files, start, too_many_files};
+use super::uploads::{Post, advance, message, post_files, start};
 use super::{Command, Shared, THREAD_PAGE};
 use crate::compose::Outgoing;
 use crate::drafts;
@@ -22,6 +24,7 @@ use crate::outbox;
 use crate::record::{RecordingStore, recorded_at};
 use crate::richtext::Doc;
 use crate::source::SlackSource;
+use crate::unsent;
 use crate::uploads::{
     Doubt, KeptRecording, MAX_FILE_BYTES, MAX_FILES, MIXED, PendingFile, RecordingOutcome, SendJob,
     Source, UploadState, clip_mime, clip_name,
@@ -165,6 +168,7 @@ fn send<S: SlackSource + 'static>(
             draft: Some(draft),
             stored: None,
             completing: false,
+            posting: Vec::new(),
             recording: Some(id),
         });
         local_id
@@ -281,6 +285,7 @@ pub(super) fn report<S>(ctx: &Ctx<S>, key: &str, job: SendJob, result: Result<()
         };
         ctx.model.lock().unwrap().outbox_gone.extend(gone);
     }
+    unsent::files::keep(ctx, &[key], job.stored);
     if let Some(id) = job.recording {
         ctx.shared.report(id, key, result, text);
     }
@@ -378,8 +383,8 @@ pub(super) async fn complete<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, post: P
                 !posted.is_some_and(|p| !sent.earlier || holds(&p.file_id))
             });
             up.recordings.remove(&id);
-            let unsent = job.out.doc().filter(|_| !sent.text).cloned();
-            ctx.shared.report(id, &post.key, Ok(()), unsent);
+            let left = job.out.doc().filter(|_| !sent.text).cloned();
+            ctx.shared.report(id, &post.key, Ok(()), left);
             up.tidy(&post.key);
             m.outbox_gone.extend(job.stored);
         }
@@ -396,6 +401,7 @@ pub(super) async fn complete<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, post: P
             ctx.model.lock().unwrap().uploads.tidy(&post.key);
         }
     }
+    unsent::files::keep(&ctx, &[&post.key], None);
     let sent = match r {
         Ok(sent) => sent,
         Err(Failure { auth: true, .. }) => return ctx.fail(Api::InvalidAuth.into()),
@@ -537,12 +543,8 @@ pub(super) fn unclear(e: &Api) -> bool {
 /// Slack refused the post. When it may be because the upload is gone, a retry uploads again.
 fn refused<S>(ctx: &Ctx<S>, id: &str, e: Api) -> Failure {
     let auth = matches!(e, Api::InvalidAuth);
-    let code = match &e {
-        Api::Slack { code } => Some(code.as_str()),
-        _ => None,
-    };
-    let gone = matches!(code, Some("file_not_found" | "file_deleted"));
-    let refused = code.is_some();
+    let gone = already_gone(&e);
+    let refused = matches!(e, Api::Slack { .. });
     let why = user_message(&SyncError::Api(e));
     if let Some(kept) = ctx.model.lock().unwrap().uploads.recordings.get_mut(id)
         && (gone || refused && kept.file.completed.is_none())

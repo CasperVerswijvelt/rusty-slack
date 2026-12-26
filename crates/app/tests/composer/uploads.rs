@@ -98,6 +98,8 @@ fn row(local_id: u64, name: &str) -> PendingFileRow {
     PendingFileRow {
         local_id,
         name: name.into(),
+        title: name.into(),
+        alt: None,
         size_label: "12 KB".into(),
         kind_label: "PDF".into(),
         class: slack_core::FileClass::Pdf,
@@ -105,6 +107,9 @@ fn row(local_id: u64, name: &str) -> PendingFileRow {
         progress: None,
         failed: None,
         completing: false,
+        can_edit: true,
+        can_describe: false,
+        can_move: false,
     }
 }
 
@@ -341,4 +346,34 @@ fn composer_restore_keeps_what_is_there() {
         v.composer_restores = Arc::new(vec![restore(2)])
     });
     assert_eq!(rt.state.composer_text(), format!("{typed}\n\nthe report"));
+}
+
+#[test]
+fn a_failed_described_picture_keeps_its_controls_apart() {
+    let mut rt = demo_runtime_keys();
+    open_channel(&mut rt);
+    let key = composer_key("CDEMOGEN", None);
+    let mut failed = row(7, "boat.png");
+    failed.preview = Some(slack_core::MediaKey("pending-boat".into()));
+    failed.failed = Some("Upload failed".into());
+    failed.alt = Some("A boat".into());
+    failed.can_describe = true;
+    pend(&mut rt, &key, strip(vec![failed], false));
+    let keys = [
+        "pending-edit-7",
+        "pending-retry-7",
+        "pending-remove-7",
+        "pending-7-alt",
+    ];
+    let rects = keys.map(|k| info(&rt, k).unwrap_or_else(|| panic!("{k}")).rect);
+    for (i, a) in rects.iter().enumerate() {
+        for (j, b) in rects.iter().enumerate().skip(i + 1) {
+            assert!(
+                support::overlap_points(*a, *b).is_empty(),
+                "{} {a:?} and {} {b:?}",
+                keys[i],
+                keys[j]
+            );
+        }
+    }
 }

@@ -192,7 +192,7 @@ impl ImageViewer {
             file_id: item.id.clone(),
             sender: item.sharer.clone(),
             name: item.name.clone(),
-            alt: None,
+            alt: item.alt.clone(),
             key: full.key.clone(),
             loaded: (full.w, full.h),
             original: full.original.clone(),
@@ -372,7 +372,7 @@ impl ImageViewer {
         })
     }
 
-    /// What a screen reader calls the big picture.
+    /// What a screen reader calls it in the large view.
     pub fn spoken_name(&self) -> String {
         crate::a11y::picture_name(self.alt.as_deref(), Some(&self.name))
     }

@@ -75,6 +75,8 @@ async fn history_parses_files() {
     assert_eq!(page.messages[1].files, None);
     assert_eq!(page.messages[2].files, None);
     assert_eq!(page.messages[3].files, Some(vec![]));
+    let deleted: Vec<bool> = page.messages.iter().map(|m| m.files_deleted).collect();
+    assert_eq!(deleted, [true, false, false, true]);
 }
 
 #[tokio::test]

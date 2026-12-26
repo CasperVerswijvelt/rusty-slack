@@ -13,15 +13,18 @@ impl State {
     /// Adds `cores` and makes the one of `preferred` (a team id) active, else the first.
     pub(super) fn add_cores(&mut self, cores: Vec<Core>, preferred: Option<&str>) {
         let first = self.workspaces.len();
+        self.placing_cores = true;
         for core in cores {
             self.add_core(core);
         }
+        self.placing_cores = false;
         let pick = self
             .team_ids()
             .iter()
             .position(|t| Some(t.as_str()) == preferred);
         self.active = pick.unwrap_or(first);
         self.sync_focus();
+        self.new_message_back();
     }
 
     pub(super) fn team_ids(&self) -> Vec<String> {
@@ -161,6 +164,7 @@ impl State {
         self.fit_panes();
         self.layout_full = self.pane_full();
         self.report_read();
+        self.new_message_back();
         self.save_active_team();
         self.prefs_theme_moved();
         menu_was_open
@@ -230,6 +234,7 @@ impl State {
             self.blur_on_mount(gone.ui.search.lost_menu);
             self.sync_focus();
             self.report_read();
+            self.new_message_back();
             self.prefs_theme_moved();
         }
         self.save_active_team();

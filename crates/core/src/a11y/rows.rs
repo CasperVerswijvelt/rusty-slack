@@ -1,7 +1,7 @@
 //! The sentence of a row in the side views and the views of the message pane: everything the row
 //! shows, so its texts need not be read one by one. Built for drawn rows only.
 
-use super::{Reading, plural, read_text, spoken_emoji};
+use super::{Reading, picture_name, plural, read_text, spoken_emoji};
 use crate::activity::{ActivityItem, ActivityKind};
 use crate::channels::{BrowserRow, PersonRow};
 use crate::drafts_view::DraftRow;
@@ -248,7 +248,7 @@ impl FileItem {
     /// where the file was shared; `state`: how its download goes, if at all.
     pub fn a11y_label(&self, place: bool, state: &str) -> String {
         sentence([
-            self.name.as_str(),
+            picture_name(self.alt.as_deref(), Some(&self.name)).as_str(),
             &self.kind_label,
             &self.size_label,
             &self.sharer,

@@ -70,6 +70,7 @@ impl State {
             self.day_scroll_dropped();
             self.ac.clear();
             self.confirm_delete = None;
+            self.confirm_file = None;
             self.confirm_broadcast = None;
             self.confirm_absent = None;
             self.confirm_mark_all = None;
@@ -133,6 +134,9 @@ impl State {
         // After the focus is back: the box that returns does not take it.
         self.reopen_parked_edit(&before);
         self.clip_view_taken();
+        if !Arc::ptr_eq(&before, &self.view) {
+            self.steps_view_taken();
+        }
         self.take_failed_edits();
         self.unfocus_barred();
         self.track_browser();
@@ -141,6 +145,7 @@ impl State {
         self.track_bookmarks();
         self.track_create();
         self.track_details();
+        self.track_pending_edit();
         self.channel_tab_taken(&before);
         self.track_profile_edit();
         self.check_shown_boxes(&before);
@@ -232,6 +237,8 @@ impl State {
         self.picker
             .take_if(|p| p.message().is_some_and(|(pane, ts)| gone(pane, ts)));
         self.confirm_delete.take_if(|c| gone(c.0, &c.2));
+        self.confirm_file
+            .take_if(|c| next.deleted_files.contains(&c.id));
         if self
             .confirm_use
             .as_ref()
@@ -472,6 +479,7 @@ impl State {
         // Also with no window to draw: what was sent must not come back at the next launch.
         self.take_recording_outcomes(tx);
         self.announce_messages(tx);
+        self.say_step(tx);
         self.announce_taken_back(&before_view, tx);
         self.announce_ac_counts(tx);
         self.say_list_count(tx);

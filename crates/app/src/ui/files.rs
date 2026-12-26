@@ -66,7 +66,44 @@ pub(super) fn files(s: &State, m: &MessageRow, t: &Theme, pane: Pane) -> Vec<El>
             }
         }
     }
+    if let Some(command) = download_all(s, m, pane) {
+        out.push(download_all_row(m, command, t, pane));
+    }
     out
+}
+
+/// "Download all" for message `m`: `None` when it is not offered (core: fewer than 2 files to
+/// save), else its command, `None` inside while it cannot be pressed.
+pub(super) fn download_all(s: &State, m: &MessageRow, pane: Pane) -> Option<Option<Command>> {
+    let channel = s
+        .pane_channel(pane)
+        .or(s.view_state().selected.as_deref())?;
+    let can = s.view_state().download_all(channel, m)?;
+    Some(can.then(|| {
+        Command::Files(FilesCommand::DownloadAll {
+            channel: channel.to_string(),
+            ts: m.ts.clone(),
+        })
+    }))
+}
+
+/// Under the last file, revealed as the buttons over an image are: by the pointer on the
+/// message, or the focus in it.
+fn download_all_row(m: &MessageRow, command: Option<Command>, t: &Theme, pane: Pane) -> El {
+    let (pre, ts) = (pane.prefix(), &m.ts);
+    let press = command.map(|c| move |s: &mut State| s.command(c.clone()));
+    row()
+        .key(format!("{pre}download-all-row-{ts}"))
+        .my(z(4.0))
+        .group_opacity(0.0, 1.0)
+        .group_motion(
+            Motion::fade(Motion::INSTANT, Duration::ZERO),
+            Motion::fade(Motion::SHORT, Duration::ZERO),
+        )
+        .child(
+            card_button(format!("{pre}download-all-{ts}"), "Download all", t, press)
+                .label("Download all"),
+        )
 }
 
 /// The final size from the first frame: an empty rounded box until the image is decoded.

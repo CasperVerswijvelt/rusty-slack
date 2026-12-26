@@ -325,6 +325,8 @@ fn main_window(
                 || s.esc_closes_profile(ev)
                 || hide_right_sidebar(s, ev)
                 || s.view_key(ev, tx)
+                // Before the global keys: Alt+Left is Back off macOS.
+                || s.move_file_key(ev, tx)
                 || global_keys(s, ev, tx)
         })
         .child(
@@ -381,6 +383,7 @@ fn main_window(
             .chain(pins::popover(s, t))
             .chain(profile::popover(s, t, window_h))
             .chain(modal::delete_confirm(s, t))
+            .chain(super::file_delete::confirm(s, t))
             .chain(modal::delete_section_confirm(s, t))
             .chain(modal::delete_scheduled_confirm(s, t))
             .chain(super::draft_intent::delete_confirm(s, t))

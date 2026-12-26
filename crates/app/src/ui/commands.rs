@@ -6,7 +6,7 @@ use super::*;
 use slack_core::{Sending, ThemeChoice, VipCommand};
 
 /// How many modals `State::modal_kinds` has a bit for; the details are bit 0, their confirm the last.
-const MODAL_KINDS: usize = 32;
+const MODAL_KINDS: usize = 33;
 
 impl State {
     /// Sends `cmd` to `Core`.
@@ -30,6 +30,15 @@ impl State {
         let draft = matches!(cmd, Command::SaveDraft { .. });
         let typing = matches!(cmd, Command::Typing { .. });
         let seen = matches!(cmd, Command::ConversationSeen(_));
+        #[cfg(feature = "test-support")]
+        if matches!(
+            cmd,
+            Command::Files(slack_core::FilesCommand::NewMessageShown)
+        ) && self.sent.is_some()
+            && let Some(team) = self.ws().map(|w| w.core.view().team_id.clone())
+        {
+            self.pane_shown_teams.push(team);
+        }
         if let Some(sent) = &mut self.sent {
             if typing {
                 self.sent_typing.push(cmd);
@@ -416,11 +425,12 @@ impl State {
 
     /// Which modals are open, one bit each (the details included): a change means a modal
     /// appeared or went, even while another stays open.
-    pub(super) fn modal_kinds(&self) -> u32 {
+    pub(super) fn modal_kinds(&self) -> u64 {
         let kinds: [bool; MODAL_KINDS] = [
             self.view.details.is_some(),
             self.prefs.is_some(),
             self.confirm_delete.is_some(),
+            self.confirm_file.is_some(),
             self.confirm_section.is_some(),
             self.confirm_scheduled.is_some(),
             self.confirm_use.is_some(),
@@ -454,7 +464,7 @@ impl State {
         kinds
             .iter()
             .enumerate()
-            .fold(0, |bits, (i, on)| bits | (u32::from(*on) << i))
+            .fold(0, |bits, (i, on)| bits | (u64::from(*on) << i))
     }
 
     /// A modal other than the details is open: the details' own dialogs wait for it.
@@ -686,6 +696,18 @@ impl State {
     #[cfg(feature = "test-support")]
     pub fn sent_commands(&self) -> &[Command] {
         self.sent.as_deref().unwrap_or_default()
+    }
+
+    /// The teams told their New message pane is shown, since [`State::record_commands`].
+    #[cfg(feature = "test-support")]
+    pub fn pane_shown_teams(&self) -> &[String] {
+        &self.pane_shown_teams
+    }
+
+    /// Takes `cores` as [`State::launch`] does, so a test can have their views ready first.
+    #[cfg(feature = "test-support")]
+    pub fn add_launched(&mut self, cores: Vec<Core>, preferred: Option<&str>) {
+        self.add_cores(cores, preferred);
     }
 
     /// As [`State::publish_view`] for workspace `team`, drawn or not.

@@ -76,6 +76,21 @@ impl Model {
             || settled.is_some_and(|s| matches!(s.archived, Some((_, true))))
     }
 
+    /// Whether `channel` is known to take a send. An open box may still turn out archived or left,
+    /// until Slack's answer of this run.
+    pub(crate) fn takes_sends(&self, channel: &str) -> bool {
+        let Some(conv) = self.details_conv(channel) else {
+            return false;
+        };
+        let facts = self.details.facts.get(channel);
+        let known = conv.kind != ConversationKind::Channel
+            || match self.convs.iter().any(|c| c.id == channel) {
+                true => facts.is_some(),
+                false => facts.is_some_and(|f| f.member == Some(true)),
+            };
+        known && self.composer_bar(channel).is_none() && !self.refuses_sends(channel)
+    }
+
     fn archived_bar(&self, channel: &str) -> Option<ArchivedBar> {
         if !self.refuses_sends(channel) {
             return None;

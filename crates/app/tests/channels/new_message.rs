@@ -5,7 +5,8 @@ use crate::support;
 use rune::{ClipboardContent, ClipboardImage, Key, Mods, Runtime};
 use rusty_slack::ui::State;
 use slack_core::{
-    Command, ComposerRestore, Doc, NEW_MESSAGE_KEY, NewMessageOutcome, SlashOpen, SlashOpened,
+    Command, ComposerRestore, Doc, FilesCommand, NEW_MESSAGE_KEY, NewMessageOutcome, SlashOpen,
+    SlashOpened,
 };
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -52,6 +53,16 @@ fn pick(rt: &mut Runtime<State>, query: &str) -> String {
     assert!(has_key(rt, &format!("new-person-{id}")), "the dropdown row");
     press(rt, Key::Enter, Mods::NONE);
     id
+}
+
+/// The pane says it is on screen: files kept for it from the last run upload only then.
+#[test]
+fn an_opened_pane_says_so() {
+    let mut rt = ready();
+    let shown = |c: &Command| matches!(c, Command::Files(FilesCommand::NewMessageShown));
+    assert_eq!(count(&rt, shown), 0);
+    open(&mut rt);
+    assert_eq!(count(&rt, shown), 1);
 }
 
 #[test]

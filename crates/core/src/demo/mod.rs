@@ -319,6 +319,7 @@ pub(crate) fn messages(
             latest_reply: None,
             reactions: Vec::new(),
             files: Vec::new(),
+            files_deleted: false,
             attachments: Vec::new(),
             blocks: Vec::new(),
             pinned_to: Vec::new(),

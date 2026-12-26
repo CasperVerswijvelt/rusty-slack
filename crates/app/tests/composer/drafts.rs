@@ -2,8 +2,9 @@
 //! Headless, on demo data (its #general has a draft).
 
 use crate::support;
-use rune::{Key, Mods};
-use slack_core::{Command, Doc};
+use rune::{Key, Mods, Runtime};
+use rusty_slack::ui::State;
+use slack_core::{Command, Doc, FilesCommand};
 use std::sync::Arc;
 use support::{demo_runtime, press, type_text, wait};
 
@@ -94,6 +95,45 @@ fn a_kept_new_message_opens_in_the_pane_and_is_not_sent() {
     assert_eq!(rt.state.new_message_text(), None);
     rt.state.publish_view(Arc::new(v));
     assert_eq!(rt.state.new_message_text(), None);
+}
+
+/// The pane says it is on screen only when it is: core uploads its kept files then.
+#[test]
+fn a_restored_pane_of_a_hidden_workspace_says_so_once_switched_to() {
+    let shown = |rt: &Runtime<State>| {
+        let says = |c: &Command| matches!(c, Command::Files(FilesCommand::NewMessageShown));
+        support::count(rt, says)
+    };
+    let kept = |rt: &Runtime<State>| {
+        let mut v = rt.state.view_state().clone();
+        v.new_message_kept = Some(Arc::new(slack_core::KeptNewMessage {
+            people: vec![person("U1", "Ada")],
+            doc: Doc::from_mrkdwn("half"),
+        }));
+        Arc::new(v)
+    };
+    let mut rt = demo_runtime();
+    let view = kept(&rt);
+    rt.state.publish_view(view);
+    assert_eq!(shown(&rt), 1, "the workspace on screen");
+
+    let mut state = State::demo(None, false, chrono_tz::Tz::UTC, None);
+    state.record_commands();
+    let mut rt = support::launch(state, true);
+    wait(&mut rt, "sections", |s| s.view_state().sections_editable);
+    let (teams, _) = rt.state.workspace_teams();
+    // The second workspace's own view, taken while it is on screen.
+    press(&mut rt, Key::Command('2'), Mods::CMD);
+    wait(&mut rt, "its channel", |s| {
+        s.view_state().team_id == teams[1] && s.view_state().selected.is_some()
+    });
+    let view = kept(&rt);
+    press(&mut rt, Key::Command('1'), Mods::CMD);
+    rt.state.publish_view_in(&teams[1], view);
+    assert_eq!(shown(&rt), 0, "hidden");
+    press(&mut rt, Key::Command('2'), Mods::CMD);
+    assert_eq!(rt.state.new_message_text(), Some("half"));
+    assert_eq!(shown(&rt), 1);
 }
 
 /// Only a restored pane's changes are kept: its record would else go stale.

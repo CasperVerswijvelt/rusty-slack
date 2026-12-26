@@ -458,10 +458,15 @@ impl State {
     }
 
     /// Closes the delete confirm; an edit it came from stays open.
-    pub(super) fn cancel_delete(&mut self) {
-        let pane = self.confirm_delete.take().map_or(Pane::Channel, |c| c.0);
+    pub(super) fn cancel_delete(&mut self, tx: &mut Tx) {
+        let Some((pane, _, ts)) = self.confirm_delete.take() else {
+            return;
+        };
         if let Some(e) = &mut self.editing {
             e.edit.focused = true;
+        } else if self.composer_bar(pane).is_some() {
+            // A bar stands where the box was.
+            self.focus_message(pane, &ts, tx);
         } else {
             self.focus_composer(pane);
         }

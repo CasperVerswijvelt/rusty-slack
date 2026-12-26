@@ -3,24 +3,24 @@
 
 use super::*;
 
-struct Cache(tempfile::TempDir);
+pub struct Cache(pub tempfile::TempDir);
 
 impl Cache {
-    fn open(&self) -> Store {
+    pub fn open(&self) -> Store {
         Store::open(&self.0.path().join("cache.sqlite")).unwrap()
     }
 
-    fn outbox(&self) -> Vec<String> {
+    pub fn outbox(&self) -> Vec<String> {
         let rows = self.open().outbox().unwrap().into_iter();
         rows.map(|(_, m)| m.text).collect()
     }
 
-    fn draft(&self) -> Option<String> {
+    pub fn draft(&self) -> Option<String> {
         let mut drafts = self.open().drafts_timed().unwrap().into_iter();
         drafts.find(|d| d.0 == "C1").map(|d| d.1)
     }
 
-    async fn run(&self, f: Fake) -> Run {
+    pub async fn run(&self, f: Fake) -> Run {
         Run::start_on(with_workspace(self.open()), f, MediaOptions::default()).await
     }
 }

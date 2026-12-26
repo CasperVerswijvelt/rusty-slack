@@ -8,7 +8,9 @@ use super::{
     State, avatar,
     channel_browser::{PARTIAL_NOTE, channel_info},
     clickable::clickable,
-    empty, fit, icons, messages,
+    empty,
+    file_actions::search_row,
+    fit, icons, messages,
     modal::{self, Kind},
     motion::Motion,
     profile, search_controls,
@@ -276,7 +278,8 @@ fn body(s: &State, v: &SearchView, t: &Theme) -> (String, El) {
             |s, v, i, t| {
                 let vs = s.view_state();
                 let f = &v.tabs.files.rows[i];
-                file_row_with(vs.downloads.get(&f.id), vs.can_download, f, t)
+                let row = file_row_with(vs.downloads.get(&f.id), vs.can_download, f, t);
+                search_row(s, f, row, t)
             },
             st,
             t,

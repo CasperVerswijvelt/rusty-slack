@@ -527,8 +527,9 @@ fn alternates_are_listed_and_layout_forms_are_not() {
             .map(|r| r.label)
             .collect()
     };
-    assert_eq!(found("alt+left"), ["Back in history"]);
-    assert_eq!(found("alt+right"), ["Forward in history"]);
+    let moves = "Move an attached file (file focused)";
+    assert_eq!(found("alt+left"), ["Back in history", moves]);
+    assert_eq!(found("alt+right"), ["Forward in history", moves]);
     for hidden in ["|", "`", "#", "~", "&", "*", "("] {
         let hits = found(hidden);
         assert!(

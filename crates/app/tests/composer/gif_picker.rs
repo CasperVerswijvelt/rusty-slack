@@ -148,6 +148,8 @@ fn gifs_are_not_offered_when_off_or_next_to_files() {
     let file = PendingFileRow {
         local_id: 1,
         name: "a.pdf".into(),
+        title: "a.pdf".into(),
+        alt: None,
         size_label: "12 KB".into(),
         kind_label: "PDF".into(),
         class: FileClass::Pdf,
@@ -155,6 +157,9 @@ fn gifs_are_not_offered_when_off_or_next_to_files() {
         progress: None,
         failed: None,
         completing: false,
+        can_edit: true,
+        can_describe: false,
+        can_move: false,
     };
     let strip = PendingStrip {
         files: vec![file],

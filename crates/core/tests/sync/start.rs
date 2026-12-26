@@ -154,6 +154,7 @@ fn open_channel_shows_cache_then_fetched() {
         latest_reply: None,
         reactions: vec![],
         files: vec![],
+        files_deleted: false,
         attachments: Vec::new(),
         blocks: Vec::new(),
         pinned_to: Vec::new(),

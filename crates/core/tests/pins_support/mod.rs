@@ -385,7 +385,12 @@ impl SlackSource for Fake {
         self.s.scheduled.lock().unwrap().push(listed);
         Ok(item)
     }
-    async fn get_upload_url(&self, _: &str, _: u64) -> slack_api::Result<UploadSlot> {
+    async fn get_upload_url(
+        &self,
+        _: &str,
+        _: u64,
+        _: Option<&str>,
+    ) -> slack_api::Result<UploadSlot> {
         Ok(UploadSlot {
             upload_url: "https://files.example.test/upload".into(),
             file_id: "F1".into(),

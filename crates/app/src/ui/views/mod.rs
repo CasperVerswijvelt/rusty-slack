@@ -8,7 +8,7 @@ mod activity;
 mod dms;
 mod drafts;
 pub(super) mod files;
-mod files_bar;
+pub(in crate::ui) mod files_bar;
 mod later;
 mod people;
 mod scheduled;

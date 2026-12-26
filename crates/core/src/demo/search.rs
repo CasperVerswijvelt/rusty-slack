@@ -39,6 +39,8 @@ pub(crate) struct Index {
     /// Each conversation with its messages, thread replies included.
     pub(crate) convs: Vec<(ConversationRecord, Vec<MessageRecord>)>,
     users: Users,
+    /// Deleted files, also those no message carries.
+    pub(crate) gone: HashSet<String>,
 }
 
 impl Index {
@@ -62,7 +64,11 @@ impl Index {
             }
             convs.push((c, all));
         }
-        Ok(Index { convs, users })
+        Ok(Index {
+            convs,
+            users,
+            gone: HashSet::new(),
+        })
     }
 }
 

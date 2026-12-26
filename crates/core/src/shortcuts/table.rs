@@ -593,6 +593,22 @@ pub static BINDINGS: &[Binding] = &[
         &[C::cmd(Ch('z'))],
         &[C::win(Ch('z'))]
     ),
+    toolkit!(
+        MoveFile,
+        File,
+        Messages,
+        "Move an attached file (file focused)",
+        &[option(Key::Left), option(Key::Right)],
+        &[option(Key::Left), option(Key::Right)]
+    ),
+    toolkit!(
+        StepPicture,
+        Viewer,
+        Messages,
+        "Previous or next picture (large view, not zoomed)",
+        &[C::bare(Key::Left), C::bare(Key::Right)],
+        &[C::bare(Key::Left), C::bare(Key::Right)]
+    ),
     message!(Previous, "Previous message", Key::Up),
     message!(Next, "Next message", Key::Down),
     message!(First, "First loaded message", Key::Home),

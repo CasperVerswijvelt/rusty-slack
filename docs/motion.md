@@ -6,6 +6,7 @@ Casper's motion rules were written for a mobile app. They are adapted here to a 
 
 - Anything that appears, disappears, swaps or changes size animates subtly: a fade or a size change of 150 to 300 ms. Nothing slides inside a page; only content the user drags may slide, and rows the user moved may glide to their new place.
 - Content swaps fade through, not cross-fade: the old content fades out over the first half of 250 ms, the new content fades in over the second half, and the size eases over the full 250 ms. `ui/switcher.rs` is the one component for it (`fade_through`, `fade_through_slot`; `instant` for a deliberate instant swap).
+- One exception: Previous and Next in the large view (`switcher::cross_fade`, `ui/viewer/steps.rs`) cross-fade one picture into the other over `SHORT`, so no frame is blank. The pictures do not fly between chat and viewer while stepping; the close flies to the shown picture's thumbnail when it is on screen, else fades.
 - Things that move together share one start and one curve (a button and its label, a banner and the list below it).
 - Content that lands while its screen is still appearing comes in with it (instant). A slow load still fades from loading to content.
 - A placeholder gives way to its image at once (an avatar's initial, a custom emoji's box: `Transition::none`): while anything fades out, every new row of a scroll runs the view.

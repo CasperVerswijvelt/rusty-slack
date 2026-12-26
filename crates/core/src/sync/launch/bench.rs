@@ -232,6 +232,7 @@ fn message(channel: &str, i: usize, users: usize) -> MessageRecord {
             Vec::new()
         },
         files: Vec::new(),
+        files_deleted: false,
         attachments: Vec::new(),
         blocks: Vec::new(),
         pinned_to: Vec::new(),
@@ -448,6 +449,7 @@ fn parts(w: &World) {
                 pins: m.pins.generation,
                 keywords: m.notify.keywords.clone(),
                 display: m.display_gen,
+                hidden_files: m.hidden_files.generation,
             };
             let names = Names::new(
                 &m.users,
@@ -463,6 +465,7 @@ fn parts(w: &World) {
                 saved: Some(m.views.saved.open()),
                 uses: Some(&m.uses),
                 texts: Some(&m.texts),
+                hidden_files: Some(&m.hidden_files),
             };
             drop(t.run(|| m.messages.rows(&[], &names, key, ctx)));
         });

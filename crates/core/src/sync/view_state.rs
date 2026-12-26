@@ -84,6 +84,9 @@ pub struct ViewState {
     pub messages: Vec<Arc<MessageRow>>,
     /// Older messages exist before the first of `messages` (D32).
     pub has_older: bool,
+    /// The paging before the first of `messages`; `failed` leaves `has_older` false while
+    /// [`Command::LoadOlder`] may ask again.
+    pub older: crate::PageState,
     /// The newest sent message of the signed-in user among `messages`.
     pub last_own_ts: Option<String>,
     /// "Message #name" or "Message <name>"; empty when nothing is selected.
@@ -96,6 +99,8 @@ pub struct ViewState {
     pub connecting_banner: bool,
     /// Downloads by file id.
     pub downloads: HashMap<String, DownloadState>,
+    /// Messages whose "Download all" runs, by channel and ts.
+    pub download_batches: HashSet<(String, String)>,
     /// The Files view's filters and paging; its rows are in [`ViewState::view`].
     pub files_bar: crate::FilesBar,
     /// The open conversation's tab.
@@ -142,6 +147,8 @@ pub struct ViewState {
     /// The open conversation shows a jumped window with newer messages on Slack:
     /// [`Command::LoadNewer`] at the end of the list.
     pub has_newer: bool,
+    /// The paging after the last of `messages`.
+    pub newer: crate::PageState,
     /// The message to scroll to and flash: (channel, ts), until [`Command::HighlightSeen`].
     pub highlight: Option<(String, String)>,
     /// The reply to flash in the open thread.
@@ -222,8 +229,8 @@ pub struct ViewState {
     pub recordings_sent: Arc<Vec<crate::uploads::RecordingOutcome>>,
     /// How the New message pane's last Send ended ([`Command::OpenDmAndSendDoc`]).
     pub new_message: Option<crate::uploads::NewMessageOutcome>,
-    /// A New message Send an earlier run left before its conversation opened: the pane opens
-    /// with it, once.
+    /// A New message Send an earlier run left before its conversation opened, or empty when
+    /// only files waited in the pane: the pane opens with it, once.
     pub new_message_kept: Option<Arc<crate::unsent::KeptNewMessage>>,
     /// The edits Slack refused, with what was typed: an edit of such a message starts from it.
     pub failed_edits: Arc<Vec<crate::failed_edits::FailedEdit>>,

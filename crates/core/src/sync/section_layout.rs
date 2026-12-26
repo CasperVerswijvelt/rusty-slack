@@ -23,6 +23,17 @@ pub(super) fn load(store: &Store, m: &mut Model) {
             remove_section(list, &id);
         }
     }
+    // Their numbers start over at each start: a new section must not take an old one's choices.
+    m.layout.collapsed.retain(|id| {
+        let pending = id.starts_with(PENDING);
+        if pending {
+            let _ = store.set_collapsed(id, false);
+        }
+        !pending
+    });
+    m.layout
+        .section_show
+        .retain(|id, _| !id.starts_with(PENDING));
     let kept = |name| store.sidebar_local(name).ok().flatten().unwrap_or_default();
     let mut order: Vec<String> = serde_json::from_str(&kept(ORDER)).unwrap_or_default();
     order.retain(|key| !key.starts_with(PENDING));
@@ -78,6 +89,22 @@ pub(super) fn follow(m: &mut Model, from: &str, to: &str) {
     }
     if let Some(sort) = m.layout.section_sort.remove(from) {
         m.layout.section_sort.insert(to.to_owned(), sort);
+    }
+}
+
+/// Pending section `from` got its id `to`, or none when Slack refused it: its fold goes along, on
+/// disk too.
+pub(super) fn move_fold<S>(ctx: &Ctx<S>, from: &str, to: Option<&str>) {
+    let mut m = ctx.model.lock().unwrap();
+    if !m.layout.collapsed.remove(from) {
+        return;
+    }
+    let store = ctx.store.lock().unwrap();
+    // Local only: a failed write loses the state at the next start, no more.
+    let _ = store.set_collapsed(from, false);
+    if let Some(to) = to {
+        m.layout.collapsed.insert(to.to_owned());
+        let _ = store.set_collapsed(to, true);
     }
 }
 

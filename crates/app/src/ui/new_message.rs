@@ -23,8 +23,8 @@ use rune::{
 };
 use rune_kit::{FloatingPlacement, Placement};
 use slack_core::{
-    Command, Doc, MPIM_MAX, MediaKey, NEW_MESSAGE_KEY, PaneCommand, PersonRow, Status, ViewState,
-    initial, new_message_can_send,
+    Command, Doc, FilesCommand, MPIM_MAX, MediaKey, NEW_MESSAGE_KEY, PaneCommand, PersonRow,
+    Status, ViewState, initial, new_message_can_send,
 };
 
 /// Key of the To field's text input: focused on open.
@@ -160,8 +160,25 @@ impl State {
             let stashed = self.new_msg_stash.take();
             self.new_msg = Some(stashed.unwrap_or_else(NewMessage::empty));
             self.report_seen();
+            self.new_message_shown();
         }
         tx.focus(TO_KEY, true);
+    }
+
+    /// The files an earlier run left in the pane go up now. A hidden workspace's pane is
+    /// not on screen: it says so once switched to.
+    fn new_message_shown(&mut self) {
+        if self.taking_hidden || self.placing_cores {
+            return;
+        }
+        self.command(Command::Files(FilesCommand::NewMessageShown));
+    }
+
+    /// The workspace came on screen: so did the pane it has open.
+    pub(super) fn new_message_back(&mut self) {
+        if self.new_msg.is_some() {
+            self.new_message_shown();
+        }
     }
 
     /// The conversation whose sidebar row looks selected: none while a view or the New message
@@ -210,8 +227,8 @@ impl State {
         true
     }
 
-    /// An earlier run's Send never reached its conversation: the pane opens with its people
-    /// and text, once. Nothing is sent.
+    /// An earlier run's Send never reached its conversation, or files waited in the pane: it
+    /// opens with its people and text, once. Nothing is sent.
     pub(super) fn restore_new_message(&mut self, view: &ViewState) {
         let Some(kept) = &view.new_message_kept else {
             return;
@@ -221,6 +238,10 @@ impl State {
             return;
         }
         self.new_msg_restored = true;
+        // One set aside shows them once it is opened.
+        if self.new_msg_stash.is_none() {
+            self.new_message_shown();
+        }
         if self.new_msg.is_some() || self.new_msg_stash.is_some() {
             return;
         }
@@ -231,8 +252,11 @@ impl State {
             avatar: p.avatar.clone(),
         });
         let mut text = richtext_edit::edit_from_doc(&kept.doc, &view.pill_names);
-        text.focused = true;
+        text.focused = !kept.people.is_empty();
+        let mut to = TextEdit::default();
+        to.focused = !text.focused;
         self.new_msg = Some(NewMessage {
+            to,
             kept: Some((ids, richtext_edit::doc_from_edit(&text))),
             chips: chips.collect(),
             text,

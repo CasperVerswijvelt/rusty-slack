@@ -7,11 +7,12 @@ use super::history::{load_older, open_channel, open_thread};
 use super::writes::{delete, edit, mark, mark_after_delay, toggle_reaction};
 use super::{Command, FlushTicket, display};
 use super::{
-    absent, ac, activity, availability, back, bookmarks, channel_admin, channel_files, channels,
-    closed_dms, details, dialogs, dnd, emoji, files, gifs, groups, interact, later, link_open,
-    notify, options, outgoing, pdf, people, pins, profile, profile_full, read_marks, recording,
-    scheduled, section_layout, section_writes, sections, sent, share, side_choices, sidebar_filter,
-    slash, snippet, status, take_back, text_files, unfurl, uploads, views, vip,
+    absent, ac, activity, attach, availability, back, bookmarks, channel_admin, channel_files,
+    channels, closed_dms, details, dialogs, dnd, emoji, files, gifs, groups, interact, kept_files,
+    later, link_open, notify, options, outgoing, pdf, people, pins, profile, profile_full,
+    read_marks, recording, scheduled, section_layout, section_writes, sections, sent, share,
+    side_choices, sidebar_filter, slash, snippet, status, take_back, text_files, unfurl, views,
+    vip,
 };
 use crate::compose::Outgoing;
 use crate::demo;
@@ -53,6 +54,7 @@ pub(super) async fn serve<S: SlackSource + 'static>(
     tokio::spawn(media::retry_ticks(ctx.clone()));
     tokio::spawn(media::remove_old_parts(ctx.clone()));
     media::restore_downloads(&ctx);
+    kept_files::bring_back(&ctx);
     tokio::spawn(status::watch_expiry(ctx.clone()));
     tokio::spawn(sync(ctx.clone(), false));
     while let Some(cmd) = rx.recv().await {
@@ -174,7 +176,7 @@ pub(super) async fn serve<S: SlackSource + 'static>(
             | Command::AttachBytes { .. }
             | Command::RemovePending { .. }
             | Command::DiscardPending { .. }
-            | Command::RetryPending { .. } => uploads::handle(&ctx, cmd),
+            | Command::RetryPending { .. } => attach::handle(&ctx, cmd),
             Command::SendRecording { .. } | Command::DiscardRecording { .. } => {
                 recording::handle(&ctx, cmd)
             }
@@ -296,7 +298,7 @@ pub(super) async fn serve<S: SlackSource + 'static>(
             Command::FlushDrafts(FlushTicket(ticket)) => {
                 drafts::flush(&ctx);
                 crate::unsent::write_waiting(&ctx);
-                uploads::delete_orphans(&ctx, super::FLUSH_WAIT / 2).await;
+                attach::delete_orphans(&ctx, super::FLUSH_WAIT / 2).await;
                 ctx.shared.flushed(ticket);
             }
             Command::WindowFocus(focused) => {
@@ -312,7 +314,7 @@ pub(super) async fn serve<S: SlackSource + 'static>(
             Command::Typing { channel, .. } if !ctx.has_conversation(&channel) => {}
             Command::Typing { channel, thread_ts } => typing::typing_out(&ctx, channel, thread_ts),
             Command::SignOut => {
-                uploads::delete_orphans(&ctx, super::FLUSH_WAIT / 2).await;
+                attach::delete_orphans(&ctx, super::FLUSH_WAIT / 2).await;
                 recording::end_all(&ctx);
                 snippet::end_all(&ctx);
                 ctx.sign_out().await;

@@ -44,7 +44,7 @@ impl State {
     }
 
     /// The large view of a text closed: core drops the document.
-    pub(super) fn drop_text(&mut self) {
+    pub(in crate::ui) fn drop_text(&mut self) {
         self.command(command(None));
     }
 

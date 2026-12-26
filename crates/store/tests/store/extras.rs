@@ -3,11 +3,47 @@ use slack_store::*;
 use crate::support::*;
 
 #[test]
+fn a_dropped_file_leaves_its_messages_and_does_not_come_back() {
+    let s = Store::open_in_memory().unwrap();
+    let file = |id: &str| FileRecord {
+        id: id.into(),
+        ..FileRecord::default()
+    };
+    let mut both = msg("100.000001", "two");
+    both.files = vec![file("F1"), file("F2")];
+    let mut other = msg("100.000002", "one");
+    other.files = vec![file("F11")];
+    s.put_messages("C1", &[both.clone(), other]).unwrap();
+    let deleted = |s: &Store| -> Vec<bool> {
+        let rows = s.latest_messages("C1", 10).unwrap();
+        rows.into_iter().map(|m| m.files_deleted).collect()
+    };
+    let ids = |s: &Store| -> Vec<Vec<String>> {
+        let rows = s.latest_messages("C1", 10).unwrap();
+        let of = |m: MessageRecord| m.files.into_iter().map(|f| f.id).collect();
+        rows.into_iter().map(of).collect()
+    };
+    assert_eq!(deleted(&s), [false, false]);
+    s.drop_file("F1").unwrap();
+    assert_eq!(ids(&s), [["F2"], ["F11"]]);
+    assert_eq!(deleted(&s), [true, false]);
+    // A page Slack answered before the delete.
+    s.put_messages("C1", &[both]).unwrap();
+    assert_eq!(ids(&s), [["F2"], ["F11"]]);
+    assert_eq!(deleted(&s), [true, false]);
+    let mut marked = msg("100.000002", "");
+    marked.files_deleted = true;
+    s.put_messages("C1", &[marked]).unwrap();
+    assert_eq!(deleted(&s), [true, true]);
+}
+
+#[test]
 fn files_survive_store_roundtrip() {
     let s = Store::open_in_memory().unwrap();
     let mut m = parent("100.000001", "see attached");
     m.files = vec![
         FileRecord {
+            user: Some("U1".into()),
             id: "F1".into(),
             alt: Some("A shot of the app".into()),
             name: Some("shot.png".into()),
@@ -122,6 +158,25 @@ fn kept_tables_are_added_without_losing_the_cache() {
     drop(s);
 }
 
+/// A message cached before files had descriptions still loads, its file without one.
+#[test]
+fn a_file_cached_without_a_description_loads() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("cache.sqlite");
+    let s = Store::open(&path).unwrap();
+    s.put_messages("C1", &[msg("1.000001", "hi")]).unwrap();
+    drop(s);
+    {
+        let c = rusqlite::Connection::open(&path).unwrap();
+        let old = r#"[{"id":"F1","name":"a.png","title":"a.png","mimetype":"image/png"}]"#;
+        c.execute("UPDATE messages SET files = ?1", [old]).unwrap();
+    }
+    let s = Store::open(&path).unwrap();
+    let files = s.latest_messages("C1", 10).unwrap().remove(0).files;
+    assert_eq!((files[0].id.as_str(), &files[0].alt), ("F1", &None));
+    drop(s);
+}
+
 fn unsent(text: &str) -> OutboxRecord {
     OutboxRecord {
         channel: "C1".into(),
@@ -142,9 +197,9 @@ fn with_files() -> OutboxRecord {
     }
 }
 
-/// Drafts and messages not sent are user-authored: a schema version change drops the cache but keeps them.
+/// What the user wrote or chose here survives a schema version change; Slack's data is dropped.
 #[test]
-fn drafts_survive_schema_bump() {
+fn what_only_this_computer_knows_survives_a_schema_bump() {
     let tmp = tempfile::tempdir().unwrap();
     let path = tmp.path().join("cache.sqlite");
     {
@@ -162,10 +217,11 @@ fn drafts_survive_schema_bump() {
         s.save_draft("C2", "gone", 12).unwrap();
         s.delete_draft("C2").unwrap();
         s.touch_recent("C1", 10).unwrap();
+        s.touch_search("budget", 10).unwrap();
         s.replace_sections(&[section("L1", "standard", None, &["C1"])])
             .unwrap();
         s.set_collapsed("L1", true).unwrap();
-        s.set_pref("channel_sort", "recent").unwrap();
+        s.set_pref("sidebar_show", "unreads").unwrap();
         s.set_sidebar_local("order", "old").unwrap();
         s.set_sidebar_local("order", "[]").unwrap();
     }
@@ -175,14 +231,12 @@ fn drafts_survive_schema_bump() {
     }
     let s = Store::open(&path).unwrap();
     assert!(s.latest_messages("C1", 10).unwrap().is_empty());
-    assert!(s.recents().unwrap().is_empty(), "recents are cache");
     assert!(s.sections().unwrap().is_empty(), "sections are cache");
-    assert!(
-        s.collapsed().unwrap().is_empty(),
-        "collapse resets (logged cost)"
-    );
+    assert_eq!(s.recents().unwrap(), ["C1"]);
+    assert_eq!(s.searches().unwrap(), ["budget"]);
+    assert_eq!(s.collapsed().unwrap(), ["L1"]);
     assert_eq!(s.sidebar_local("order").unwrap().as_deref(), Some("[]"));
-    assert_eq!(s.pref("channel_sort").unwrap(), None);
+    assert_eq!(s.pref("sidebar_show").unwrap().as_deref(), Some("unreads"));
     let pair = |a: &str, b: &str| (a.to_string(), b.to_string());
     let texts = |s: &Store| {
         let drafts = s.drafts_timed().unwrap().into_iter();

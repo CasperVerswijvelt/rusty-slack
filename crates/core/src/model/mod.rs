@@ -139,6 +139,8 @@ pub(crate) struct Model {
     pub reactors_asked: HashSet<String>,
     /// Downloads by file id.
     pub downloads: HashMap<String, DownloadState>,
+    /// Messages whose "Download all" runs, by channel and ts.
+    pub download_batches: HashSet<(String, String)>,
     /// Where each `Done` download was saved. Only these paths are ever opened.
     pub download_paths: HashMap<String, Arc<std::path::Path>>,
     /// The clip loading or ready to play.
@@ -246,8 +248,7 @@ pub(crate) struct Model {
     /// Expanded text files and the one in the large view.
     pub texts: crate::text_files::TextFiles,
     pub pdf: crate::sync::Pdfs,
-    /// The files Slack said were deleted this run.
-    pub deleted_files: Arc<HashSet<String>>,
+    pub hidden_files: crate::hidden_files::HiddenFiles,
     /// Edits Slack refused.
     pub failed_edits: crate::failed_edits::FailedEdits,
     /// [`crate::ViewState::failed_load`].
@@ -434,6 +435,10 @@ pub(crate) struct Older {
     pub on_server: bool,
     /// An older page is being fetched.
     pub loading: bool,
+    /// The last older page did not arrive: only a press asks again.
+    pub failed: bool,
+    /// Counts the older pages that ended.
+    pub answered: u64,
 }
 
 impl Older {
@@ -443,6 +448,8 @@ impl Older {
             cached,
             on_server: true,
             loading: false,
+            failed: false,
+            answered: 0,
         }
     }
 }

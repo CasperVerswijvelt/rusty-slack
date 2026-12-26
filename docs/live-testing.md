@@ -1298,6 +1298,39 @@ In rusty-slack on macOS (`scripts/run`), about 2 minutes, nothing is posted. Ope
 its first page shows in the large view and Left and Right turn it. A protected PDF says "Can't show
 this PDF" and offers the download.
 
+## Previous and next
+
+In rusty-slack (`scripts/run`), about 2 minutes, nothing is posted. Open the newest picture of a
+channel with many, press Left past the oldest one loaded: older messages load and the pictures go
+on, up to the channel's first. The demo only shows this with made-up pages.
+
+## Descriptions of pictures
+
+In your self-DM, about 2 minutes. Send two pictures, one with a name, a description and moved to
+second place. In Slack: the names, the order, and the description under the picture's menu. Back in
+rusty-slack after a restart, a screen reader says that description on the picture. Repeat as a
+thread reply also sent to the channel: `files.share` must keep the order.
+
+## Files after a quit
+
+In your self-DM, about 2 minutes. Attach two files, describe one, quit before sending and start
+again: both are back in order, with the description, and upload again. Send them: the message has
+each file once.
+
+## Download all
+
+In rusty-slack (`scripts/run`), about 1 minute, nothing is posted. On a message with several files
+you do not mind saving, pick "Download all": every file lands in the downloads folder, images and
+documents alike, and one toast counts them.
+
+## Deleting your own file
+
+In your self-DM, about 2 minutes. Send a message with only a picture, one with two files and some
+words, and one more file. Delete the picture from its message: the row says "This file was
+deleted." and Slack shows the same or no message at all (note which). Delete one of the two files:
+the other and the words stay. Delete the last file in Slack: it leaves rusty-slack too. Restart:
+none of them is back.
+
 ## Channel admin
 
 Casper records these from the official web client with the browser's developer tools. `slack-live`

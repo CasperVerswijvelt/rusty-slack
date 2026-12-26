@@ -1,9 +1,12 @@
 //! The picture scenes: a GIF message (title, caret, image) open and folded, an uploaded image
-//! with its file name and caret, and the GIF in the viewer after one click zoom.
+//! with its file name and caret, the GIF in the viewer after one click zoom, the viewer in the
+//! middle of a sequence, and a message with "Download all".
 
+use super::shell::{design_images, hover_key, image_viewer, settle_images};
 use super::{open_channel, type_text, wait};
 use rune::{ImageCache, Key, KeyEvent, Mods, Runtime};
 use rusty_slack::ui::State;
+use slack_core::MessageRow;
 use std::sync::Arc;
 
 /// Draws until every preview and avatar asked for is decoded, then lets the motion finish.
@@ -113,5 +116,38 @@ pub fn viewer(rt: &mut Runtime<State>) {
     wait(rt, "the viewer", |s| s.viewer_file().is_some());
     frames(rt);
     rt.click("viewer-image");
+    frames(rt);
+}
+
+/// Scrolls #design to its newest message that `wanted` picks; its ts.
+fn design_message(rt: &mut Runtime<State>, wanted: impl Fn(&MessageRow) -> bool) -> String {
+    design_images(rt);
+    let ts = (rt.state.view_state().messages.iter().rev())
+        .find(|m| wanted(m))
+        .expect("the message")
+        .ts
+        .clone();
+    let to = ts.clone();
+    rt.update(|_, tx| tx.scroll_into_view(to));
+    settle_images(rt);
+    ts
+}
+
+/// The viewer on a picture with others of #design before and after it: side buttons and count.
+pub fn viewer_sequence(rt: &mut Runtime<State>) {
+    // The newest picture, then one step back.
+    image_viewer(rt);
+    rt.click("viewer-prev");
+    wait(rt, "the step", |s| s.viewer_file() == Some("FDEMO294I"));
+    settle_images(rt);
+}
+
+/// A message of #design with two files, the pointer on it: "Download all" shows.
+pub fn download_all(rt: &mut Runtime<State>) {
+    let ts = design_message(rt, |m| m.files.len() == 2);
+    rt.state.edit_view(|v| v.can_download = true);
+    rt.invalidate();
+    rt.frame(1.0 / 60.0);
+    hover_key(rt, &ts);
     frames(rt);
 }

@@ -1,11 +1,11 @@
 //! The Files view's fetch (D17), filters, jumps and downloads. Nothing here is cached.
 
-use super::FilesCommand;
 use super::channels::load_known;
 use super::gifs::SEARCH_DELAY;
 use super::serve::{Ctx, SyncError, user_message};
 use super::users::fetch_users;
 use super::views::{after, jump_to};
+use super::{FilesCommand, file_delete, file_edit};
 use crate::files::{Busy, Entry, FILES_PAGE};
 use crate::files_filter::{FilesFilter, FilesPeople};
 use crate::model::Model;
@@ -205,6 +205,7 @@ async fn load<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, seq: u64, from: u32, w
             return;
         }
         f.busy = Busy::Idle;
+        f.answered += 1;
         let message = got.failed.as_ref().map(user_message);
         match message {
             Some(e) if !more && got.found.is_empty() => f.state = ViewStatus::Error(e),
@@ -291,16 +292,32 @@ pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: FilesComm
             ts,
             file_id,
         } => crate::media::download(ctx, channel, ts, file_id),
+        FilesCommand::DownloadAll { channel, ts } => crate::media::download_all(ctx, channel, ts),
         FilesCommand::OpenDownload { file_id, reveal } => {
             crate::media::open_download(ctx, file_id, reveal)
         }
         FilesCommand::OpenDownloadsFolder => crate::media::open_downloads_folder(ctx),
         FilesCommand::DownloadViewFile { id } => download(ctx, id),
+        FilesCommand::Delete { id } => file_delete::start(ctx, id),
         FilesCommand::Filter(f) => filter(ctx, f, false),
         FilesCommand::FilterNow(f) => filter(ctx, f, true),
         FilesCommand::LoadMore => load_more(ctx),
         FilesCommand::Jump { id, channel } => jump(ctx, id, channel),
         FilesCommand::People { text } => people(ctx, text),
+        FilesCommand::EditPending {
+            local_id,
+            title,
+            description,
+        } => file_edit::edit(ctx, local_id, &title, &description),
+        FilesCommand::MovePending {
+            local_id,
+            anchor,
+            side,
+        } => file_edit::shift(ctx, local_id, anchor, side),
+        FilesCommand::NewMessageShown => {
+            ctx.model.lock().unwrap().uploads.pane_shown = true;
+            ctx.published.notify_one();
+        }
     }
 }
 

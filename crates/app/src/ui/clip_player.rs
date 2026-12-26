@@ -345,6 +345,15 @@ impl State {
         }
     }
 
+    /// Pauses the clip that plays when it is that of file `file_id`.
+    pub(super) fn pause_clip_of(&mut self, file_id: &str) {
+        let playing = self.clips.playing.as_ref();
+        let key = playing.and_then(|p| p.at.source.message());
+        if key.is_some_and(|k| k.file_id == file_id) {
+            self.pause_clip();
+        }
+    }
+
     /// The video folded away under `fold` pauses.
     pub(super) fn pause_folded_clip(&mut self, fold: &str) {
         let playing = self.clips.playing.as_ref();

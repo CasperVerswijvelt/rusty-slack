@@ -11,6 +11,7 @@ use super::{
     clickable::{clickable, roomy, tall},
     emoji_picker, icons,
     modal::{self, Kind},
+    pending_edit,
     theme::*,
 };
 use rune::{
@@ -72,7 +73,18 @@ pub(super) struct Spec {
     pub allow_empty: bool,
     /// The primary button waits for a field or the emoji to differ from what it opened with.
     pub require_change: bool,
+    /// A limit on the second field: how many characters are left, and what is wrong.
+    pub second_limit: Option<SecondLimit>,
+    /// The pending file the form edits: its thumbnail shows, and the form goes with it.
+    pub file: Option<u64>,
+    /// The element that gets the focus on close, in place of the field that had it.
+    pub back: Option<String>,
 }
+
+pub(super) type SecondLimit = (fn(&str) -> i64, fn(&str) -> Option<&'static str>);
+
+/// From this many characters left the second field's counter shows.
+const COUNT_FROM: i64 = 100;
 
 /// What submit does: gets the trimmed text and the toggle.
 pub(super) type Submit = Arc<dyn Fn(&mut State, &mut Tx, String, bool)>;
@@ -96,8 +108,14 @@ impl Form {
     fn can_submit(&self) -> bool {
         let text = self.field.text.trim();
         !self.busy
+            && self.second_problem().is_none()
             && (self.spec.allow_empty || !text.is_empty())
             && (!self.spec.require_change || self.changed())
+    }
+
+    fn second_problem(&self) -> Option<&'static str> {
+        let (_, problem) = self.spec.second_limit?;
+        problem(&self.field2.as_ref()?.text)
     }
 
     fn changed(&self) -> bool {
@@ -151,6 +169,22 @@ impl State {
         if let Some(f) = self.form.take() {
             self.restore_focus(f.from);
         }
+    }
+
+    /// [`State::close_form`] by the person: the focus goes to the form's own `back` element.
+    pub(super) fn dismiss_form(&mut self, tx: &mut Tx) {
+        match self.form.as_ref().and_then(|f| f.spec.back.clone()) {
+            Some(key) => {
+                self.form = None;
+                tx.focus(key, tx.focus_visible());
+            }
+            None => self.close_form(),
+        }
+    }
+
+    /// The pending file the open form edits.
+    pub(super) fn form_file(&self) -> Option<u64> {
+        self.form.as_ref().and_then(|f| f.spec.file)
     }
 
     /// The trimmed text of the second field, empty when there is none.
@@ -234,13 +268,10 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
                 .color(t.text_strong),
         )
         .child(spacer())
-        .child(modal::glyph_button(
-            "form-close",
-            "Cancel",
-            &icons::CLOSE_16,
-            t,
-            |s| s.close_form(),
-        ));
+        .child(
+            modal::glyph_button("form-close", "Cancel", &icons::CLOSE_16, t, |_| {})
+                .on_press(|s: &mut State, tx: &mut Tx| s.dismiss_form(tx)),
+        );
     let label = text(f.spec.label.clone())
         .font(TextStyle::new(MODAL_BODY_FONT, 700.0))
         .color(t.text_strong);
@@ -255,9 +286,9 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
             s.form.as_mut().map(|f| &mut f.field)
         }))
         .on_input_change(|s: &mut State, _: &mut Tx| s.form_input_changed())
-        .on_key_preview(|s: &mut State, ev: &KeyEvent, _: &mut Tx| {
+        .on_key_preview(|s: &mut State, ev: &KeyEvent, tx: &mut Tx| {
             if ev.key == Key::Escape && ev.mods == Mods::NONE {
-                s.close_form();
+                s.dismiss_form(tx);
                 return true;
             }
             false
@@ -270,8 +301,13 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
     // With a second field (a name) the emoji goes with that one.
     let button = f.spec.emoji.is_some().then(|| emoji_button(s, &f.emoji, t));
     let remove = (!f.emoji.is_empty()).then(|| super::switcher::fade_in_out(remove_emoji(t)));
+    let count = f.spec.second_limit.zip(f.field2.as_ref());
+    let count = count
+        .map(|((left, _), e)| left(&e.text))
+        .filter(|n| *n <= COUNT_FROM)
+        .map(|n| counter(n, t));
     let (button, remove, with_second) = match f.field2 {
-        Some(_) => (None, None, (button, remove)),
+        Some(_) => (None, None, (button, remove.or(count))),
         None => (button, remove, (None, None)),
     };
     let boxed = field_frame(f.error.is_some(), t)
@@ -282,16 +318,20 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
                 .color(t.text_tertiary)
         }))
         .child(field)
-        .children(left.map(|n| {
-            text(n.to_string())
-                .key("form-counter")
-                .font(TextStyle::new(SECONDARY_FONT + z(1.0), 400.0))
-                .color(if n < 0 { t.danger } else { t.text_tertiary })
-        }))
+        .children(left.map(|n| counter(n, t)))
         .children(remove);
-    let mut body = col().w_full().gap(z(6.0)).child(label).child(boxed);
+    let thumb = f.spec.file.and_then(|id| pending_edit::thumb(s, t, id));
+    let mut body = col()
+        .w_full()
+        .gap(z(6.0))
+        .children(thumb)
+        .child(label)
+        .child(boxed);
     if let (Some((label, placeholder, _)), Some(e)) = (&f.spec.second, &f.field2) {
         body = body.child(second_field(label, placeholder, e, with_second, t));
+    }
+    if let Some(problem) = f.second_problem() {
+        body = body.child(error_line("form-error-2", problem, t));
     }
     if let Some(hint) = &f.spec.hint {
         body = body.child(
@@ -338,7 +378,7 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
             Kind::Outline,
             modal::MEDIUM,
             t,
-            |s: &mut State, _: &mut Tx| s.close_form(),
+            |s: &mut State, tx: &mut Tx| s.dismiss_form(tx),
         ))
         .child(modal::button_opt(
             "form-submit",
@@ -348,7 +388,7 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
             t,
             primary,
         ));
-    Some(modal::scrim(
+    Some(modal::scrim_tx(
         modal::Frame {
             key: "form-modal".into(),
             scrim_key: "form-scrim".into(),
@@ -360,8 +400,16 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
         },
         t,
         [title, body, footer],
-        |s| s.close_form(),
+        |s, tx| s.dismiss_form(tx),
     ))
+}
+
+/// The characters left, red when there are too many.
+fn counter(n: i64, t: &Theme) -> El {
+    text(n.to_string())
+        .key("form-counter")
+        .font(TextStyle::new(SECONDARY_FONT + z(1.0), 400.0))
+        .color(if n < 0 { t.danger } else { t.text_tertiary })
 }
 
 /// The button before the name: the emoji, or a smiley without one. A press opens the picker.
@@ -454,9 +502,9 @@ fn second_field(
         .on_edit_opt(edit_access_opt(|s: &mut State| {
             s.form.as_mut().and_then(|f| f.field2.as_mut())
         }))
-        .on_key_preview(|s: &mut State, ev: &KeyEvent, _: &mut Tx| {
+        .on_key_preview(|s: &mut State, ev: &KeyEvent, tx: &mut Tx| {
             if ev.key == Key::Escape && ev.mods == Mods::NONE {
-                s.close_form();
+                s.dismiss_form(tx);
                 return true;
             }
             false

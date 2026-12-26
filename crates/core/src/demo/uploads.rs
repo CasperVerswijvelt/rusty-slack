@@ -7,13 +7,23 @@ use super::*;
 use slack_api::{CompletedUpload, FilesShare, UploadSlot};
 use tokio::io::AsyncRead;
 
+/// Your `icons-270.zip` in #design: its delete is refused.
+const KEPT_FILE: &str = "FDEMO270F";
+
 /// How long one file takes in the live demo.
 const LIVE_UPLOAD: Duration = Duration::from_millis(1500);
 /// Progress steps over that time.
 const STEPS: u32 = 15;
 
-/// A slotted file: id, name, length, and the type of a snippet.
-type Slotted = (String, String, u64, Option<String>);
+#[derive(Clone)]
+struct Slotted {
+    id: String,
+    name: String,
+    length: u64,
+    /// The type of a snippet.
+    snippet: Option<String>,
+    alt: Option<String>,
+}
 
 #[derive(Default)]
 pub(super) struct DemoUploads(
@@ -22,6 +32,8 @@ pub(super) struct DemoUploads(
     Mutex<HashMap<String, Vec<u8>>>,
     /// Files completed without a channel, waiting for `files.share`.
     Mutex<Vec<FileRecord>>,
+    /// The ids of deleted files.
+    Mutex<HashSet<String>>,
 );
 
 /// Width and height from a PNG header; `None` for any other bytes.
@@ -39,6 +51,10 @@ pub(super) fn upload_key(file_id: &str) -> String {
 }
 
 impl DemoUploads {
+    pub(super) fn deleted(&self) -> HashSet<String> {
+        self.3.lock().unwrap().clone()
+    }
+
     /// The bytes kept for an uploaded file's media key.
     pub(super) fn bytes(&self, key: &str) -> Option<Vec<u8>> {
         self.1.lock().unwrap().get(key).cloned()
@@ -57,11 +73,17 @@ impl DemoSource {
         filename: &str,
         length: u64,
         snippet: Option<&str>,
+        alt: Option<&str>,
     ) -> UploadSlot {
         let mut files = self.uploads.0.lock().unwrap();
         let file_id = format!("FDEMOUP{}", files.len() + 1);
-        let snippet = snippet.map(Into::into);
-        files.push((file_id.clone(), filename.into(), length, snippet));
+        files.push(Slotted {
+            id: file_id.clone(),
+            name: filename.into(),
+            length,
+            snippet: snippet.map(Into::into),
+            alt: alt.map(Into::into),
+        });
         UploadSlot {
             upload_url: format!("demo:upload/{file_id}"),
             file_id,
@@ -82,7 +104,7 @@ impl DemoSource {
             .lock()
             .unwrap()
             .iter()
-            .any(|f| f.0 == slot.file_id);
+            .any(|f| f.id == slot.file_id);
         let mut bytes = Vec::new();
         tokio::io::AsyncReadExt::read_to_end(&mut Box::pin(reader), &mut bytes)
             .await
@@ -157,9 +179,16 @@ impl DemoSource {
         Ok(ts)
     }
 
-    /// Drops a file kept by a channel-less complete.
-    pub(super) fn upload_delete(&self, file_id: &str) {
+    /// Deletes a file from every message and list, or one kept by a channel-less complete.
+    pub(super) fn upload_delete(&self, file_id: &str) -> slack_api::Result<()> {
+        if file_id == KEPT_FILE {
+            return Err(slack_api::Error::Slack {
+                code: "cant_delete_file".into(),
+            });
+        }
         self.uploads.2.lock().unwrap().retain(|r| r.id != file_id);
+        self.uploads.3.lock().unwrap().insert(file_id.into());
+        self.write(|s| s.drop_file(file_id))
     }
 
     fn file_records(&self, files: &[(String, String)]) -> slack_api::Result<Vec<FileRecord>> {
@@ -167,8 +196,9 @@ impl DemoSource {
         files
             .iter()
             .map(|(id, title)| {
-                let found = slotted.iter().find(|f| f.0 == *id);
-                let (_, name, size, snippet) = found.ok_or_else(demo_error)?;
+                let found = slotted.iter().find(|f| f.id == *id);
+                let file = found.ok_or_else(demo_error)?;
+                let (name, snippet) = (&file.name, &file.snippet);
                 let ext = name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase());
                 let key = upload_key(id);
                 let dims = self
@@ -209,9 +239,10 @@ impl DemoSource {
                     preview_is_truncated: false,
                     is_external: false,
                     id: id.clone(),
-                    alt: None,
+                    user: Some(self.p.self_id().into()),
                     name: Some(name.clone()),
                     title: Some(title.clone()),
+                    alt: file.alt.clone(),
                     mimetype: Some(
                         crate::uploads::image_mime(name)
                             .or(clip)
@@ -220,7 +251,7 @@ impl DemoSource {
                             .into(),
                     ),
                     filetype: snippet.clone().or(ext),
-                    size: Some(*size),
+                    size: Some(file.length),
                     url_private: url.clone(),
                     url_private_download: url,
                     thumbs,
@@ -257,6 +288,7 @@ impl DemoSource {
             latest_reply: None,
             reactions: Vec::new(),
             files: records.to_vec(),
+            files_deleted: false,
             attachments: Vec::new(),
             blocks: Vec::new(),
             pinned_to: Vec::new(),

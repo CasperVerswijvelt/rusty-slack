@@ -26,8 +26,11 @@ fn main_demo_unchanged() {
     // highlighted (intended demo data). The image viewer added `permalink` to files (the demo's
     // images carry one for Copy link to file). Interactive blocks added `bot_id` and `app_id`, and
     // bot avatars `bot`, to messages (all `None`). Clips added `clip` to files (all empty). Text previews added `mode`, `preview` and the
-    // line fields to files (all empty), of which `lines_more` went again. Files got `alt` (all `None`).
-    assert_eq!(digest(&all), 15_108_844_573_690_932_518);
+    // line fields to files (all empty), of which `lines_more` went again.
+    // Files got `alt`: some of #design's pictures have a description (intended demo data).
+    // Files got `user` (`None` here; `decorate::fill` sets the author).
+    // Messages got `files_deleted` (all false).
+    assert_eq!(digest(&all), 17_434_921_430_628_034_636);
 }
 
 /// Each demo workspace mutes a conversation with unreads, and its sidebar row shows it.
@@ -334,7 +337,10 @@ async fn demo_uploaded_image_posts_as_preview() {
     let src = DemoSource::new(&data, false, chrono_tz::UTC);
     let (bytes, _) = media::generate("demo:image-wide").unwrap();
     let len = bytes.len() as u64;
-    let slot = src.get_upload_url("wide.png", len).await.unwrap();
+    let slot = src
+        .get_upload_url("wide.png", len, Some("Low sun"))
+        .await
+        .unwrap();
     src.upload_bytes(&slot, std::io::Cursor::new(bytes.clone()), len, |_| {})
         .await
         .unwrap();
@@ -355,6 +361,8 @@ async fn demo_uploaded_image_posts_as_preview() {
         .find(|m| Some(&m.ts) == done.message_ts.as_ref())
         .unwrap()
         .files[0];
+    assert_eq!(f.title.as_deref(), Some("wide"));
+    assert_eq!(f.alt.as_deref(), Some("Low sun"));
     let key = f.url_private.clone().expect("a media key");
     assert!(key.starts_with("demo:"));
     assert_eq!((f.original_w, f.original_h), (Some(720), Some(405)));

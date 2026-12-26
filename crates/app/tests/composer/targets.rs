@@ -40,6 +40,11 @@ fn pend(rt: &mut Runtime<State>, progress: Option<f32>, failed: Option<&str>) {
     let file = PendingFileRow {
         local_id: 7,
         name: "plan.pdf".into(),
+        title: "plan.pdf".into(),
+        alt: None,
+        can_edit: true,
+        can_describe: false,
+        can_move: false,
         size_label: "12 KB".into(),
         kind_label: "PDF".into(),
         class: FileClass::Pdf,

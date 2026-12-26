@@ -105,6 +105,8 @@ pub struct FilesBar {
     /// The last [`crate::FilesCommand::LoadMore`] failed: offer to retry, do not ask again
     /// by itself.
     pub more_error: Option<String>,
+    /// Counts the loads that ended, so a new value means an answer.
+    pub answered: u64,
     /// The answer to the last [`crate::FilesCommand::People`].
     pub people: Option<FilesPeople>,
 }
@@ -139,6 +141,7 @@ impl Model {
             loading_more: f.loading_more(),
             has_more: !f.loading() && f.next.is_some(),
             more_error: f.more_error.clone(),
+            answered: f.answered,
             people: f.people.clone(),
         }
     }

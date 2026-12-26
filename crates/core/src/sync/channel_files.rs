@@ -185,6 +185,7 @@ async fn run<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, seq: u64, mut pages: Pa
             let wants = fill && (gained < ROWS || f.gaps());
             let go_on = wants && lost.is_none() && asks < PAGES && next != (None, None);
             f.busy = if go_on { Busy::More } else { Busy::Idle };
+            f.answered += u64::from(!go_on);
             f.touch();
             go_on.then_some(next)
         };

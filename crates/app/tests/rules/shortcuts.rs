@@ -165,6 +165,8 @@ fn each_toolkit_chord_does_its_thing_in_a_box() {
             T::MarkUnreadClick | T::FoldAllClick => {}
             // Keys on a focused row: tests/sidebar/arrows.rs.
             T::MoveList | T::FoldSection => {}
+            // `pending_edit.rs` and `viewer/steps.rs`, with tests of their own.
+            T::MoveFile | T::StepPicture => {}
         }
     }
 }

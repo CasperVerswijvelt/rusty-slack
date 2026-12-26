@@ -106,6 +106,7 @@ async fn download_finds_stored_message() {
                 url_private_download: Some(url.into()),
                 ..FileRecord::default()
             }],
+            files_deleted: false,
         }],
     )
     .unwrap();

@@ -70,6 +70,8 @@ pub(crate) struct RowKey {
     pub keywords: Vec<String>,
     /// Changes whenever the way times are written does.
     pub display: u64,
+    /// [`crate::hidden_files::HiddenFiles::generation`].
+    pub hidden_files: u64,
 }
 
 impl RowKey {
@@ -145,6 +147,12 @@ impl Messages {
             }
         }
         found
+    }
+
+    /// The ts of every message with file `id`.
+    pub fn with_file(&self, id: &str) -> Vec<String> {
+        let has = |m: &&MessageRecord| m.files.iter().any(|f| f.id == id);
+        self.recs.iter().filter(has).map(|m| m.ts.clone()).collect()
     }
 
     /// Builds the row of message `ts` again: something it shows besides its message changed.

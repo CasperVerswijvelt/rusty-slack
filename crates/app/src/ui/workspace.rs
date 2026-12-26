@@ -82,6 +82,8 @@ pub struct WsUi {
     pub(super) viewer_pane: Pane,
     /// The key of the list row the viewer was opened from; `None` from a message.
     pub(super) viewer_return: Option<String>,
+    /// Previous and next in the open viewer, when it was opened from a list that has them.
+    pub(super) steps: Option<Box<super::viewer::Steps>>,
     /// The page of the PDF the viewer shows.
     pub(super) pdf_page: super::viewer::PdfPage,
     /// The root of the thread it was opened in, for a video in the thread pane.
@@ -94,6 +96,8 @@ pub struct WsUi {
     pub(super) browser: Option<channel_browser::BrowserUi>,
     /// The message the delete confirm asks about: `(list, channel, ts)`.
     pub(super) confirm_delete: Option<(Pane, String, String)>,
+    /// The "Delete file" confirm that is open.
+    pub(super) confirm_file: Option<super::file_delete::FileConfirm>,
     /// The section the delete-section confirm asks about.
     pub(super) confirm_section: Option<String>,
     /// The scheduled message the delete confirm asks about: `(channel, id)`.
@@ -294,12 +298,14 @@ impl WsUi {
             viewer: None,
             viewer_pane: Pane::Channel,
             viewer_return: None,
+            steps: None,
             pdf_page: Default::default(),
             viewer_thread: None,
             link_dialog: None,
             creating: None,
             browser: None,
             confirm_delete: None,
+            confirm_file: None,
             confirm_section: None,
             confirm_scheduled: None,
             drafts: Default::default(),

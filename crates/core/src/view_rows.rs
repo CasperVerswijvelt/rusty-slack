@@ -2,6 +2,7 @@
 
 use crate::compose::{edit_doc, edit_text};
 use crate::display::HourClock;
+use crate::hidden_files::deletable;
 use crate::interact::uses::Controls;
 use crate::media::MediaKey;
 use crate::mrkdwn::{NameLookup, Span, emoji_ref_with};
@@ -9,7 +10,7 @@ use crate::reactors::reactors;
 use crate::rows::content::{attachment_rows, block_rows, body_spans};
 use crate::view::{FileRow, MessageRow, ReactionRow, RowContext, SendState, file_row};
 use chrono::{DateTime, Datelike, TimeZone, Timelike};
-use slack_store::MessageRecord;
+use slack_store::{FileRecord, MessageRecord};
 use std::borrow::Borrow;
 
 const GROUP_SECS: i64 = 5 * 60;
@@ -223,6 +224,18 @@ fn only_emoji(spans: &[Span]) -> bool {
     rest_is_space && (1..=LARGE_EMOJI_MAX).contains(&count)
 }
 
+const FILE_DELETED: &str = "This file was deleted.";
+
+/// Whether `m`, none of whose files show, had nothing but files and one of them was deleted: a
+/// file still in the record is hidden as this app deletes it.
+fn lost_its_files(m: &MessageRecord) -> bool {
+    let empty = m.text.trim().is_empty()
+        && m.attachments.is_empty()
+        && m.blocks.is_empty()
+        && m.rich_text.is_empty();
+    empty && (m.files_deleted || !m.files.is_empty())
+}
+
 /// The row of `m`, which follows `prev`. `pending`: its local id and state when not sent yet.
 pub(crate) fn build_row(
     m: &MessageRecord,
@@ -261,8 +274,13 @@ pub(crate) fn build_row(
     let controls = Controls::new(m, ctx.uses, tz);
     let attachments = attachment_rows(m, own, names, tz, &controls);
     let blocks = block_rows(&m.blocks, names, &controls, None);
-    let spans = body_spans(m, &blocks, &attachments, names);
-    let mut files: Vec<FileRow> = m.files.iter().map(file_row).collect();
+    let shows = |f: &&FileRecord| ctx.hidden_files.is_none_or(|h| !h.hides(&f.id));
+    let file = |f: &FileRecord| FileRow {
+        can_delete: pending.is_none() && deletable(f, ctx.self_id),
+        ..file_row(f)
+    };
+    let mut files: Vec<FileRow> = m.files.iter().filter(shows).map(file).collect();
+    let spans = body_spans(m, &files, &blocks, &attachments, names);
     crate::text_files::apply(&mut files, ctx.texts);
     let reactions: Vec<ReactionRow> = m
         .reactions
@@ -281,7 +299,7 @@ pub(crate) fn build_row(
         })
         .collect();
     let only_emoji =
-        blocks.is_empty() && attachments.is_empty() && m.files.is_empty() && only_emoji(&spans);
+        blocks.is_empty() && attachments.is_empty() && files.is_empty() && only_emoji(&spans);
     let time_label = clock_label(&m.ts, tz, names.clock());
     MessageRow {
         theme: crate::theme::theme_in_message(&spans, &blocks),
@@ -308,6 +326,8 @@ pub(crate) fn build_row(
             .map(|e| emoji_ref_with(e.trim_matches(':'), |base| names.custom_emoji(base)))
             .filter(|e| e.unicode.is_some() || e.custom.is_some()),
         app: bot.is_some(),
+        deleted_note: (pending.is_none() && files.is_empty() && lost_its_files(m))
+            .then_some(FILE_DELETED),
         files,
         is_own: is_own(m, ctx),
         edit_text: own.then(|| edit_text(&m.text)),

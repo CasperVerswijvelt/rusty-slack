@@ -452,7 +452,7 @@ fn attachment(s: &State, m: &MessageRow, a: &AttachmentRow, t: &Theme, owner: Ow
             s,
             m,
             owner,
-            &format!("a{}", a.id),
+            &slack_core::attachment_picture_id(a.id),
             p,
             a.can_hide.then_some(a.id),
             t,
