@@ -6,6 +6,7 @@ use super::{ADD_KEY, MORE_KEY, chip_key, open_link};
 pub(super) use crate::ui::menu::Anchor;
 use crate::ui::{
     State,
+    channel_header::KEBAB_KEY,
     header_tabs::add_bookmark_items,
     icons,
     menu::{Item, Menu},
@@ -186,6 +187,16 @@ impl State {
             .collect();
         let menu = Menu::new(MORE_MENU_KEY, under(MORE_KEY.into()), items);
         self.open_bookmarks_menu(menu.max_height(MENU_MAX_H));
+    }
+
+    /// The header menu's way to the bookmarks while a low window folds their bar.
+    pub(in crate::ui) fn folded_bookmarks_item(&self) -> Option<Item> {
+        let rows = &self.view.bookmarks;
+        let items: Vec<Item> = rows
+            .iter()
+            .map(|b| listed(b, format!("header-bookmark-{}", b.id), Some(KEBAB_KEY)))
+            .collect();
+        (!items.is_empty()).then(|| Item::new("header-menu-bookmarks", "Bookmarks").submenu(items))
     }
 
     pub(super) fn open_bookmark_add_menu(&mut self) {

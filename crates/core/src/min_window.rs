@@ -1,4 +1,4 @@
-//! The smallest window for a zoom level.
+//! The smallest window for a zoom level, and what makes room in a lower one.
 
 /// Smallest window in view points (width, height) at any zoom, measured: below it the channel
 /// header's tab strip needs more than the card has (728 plus the frame). The rail needs 533 plus
@@ -19,6 +19,29 @@ pub fn min_window(zoom: f32, screen: Option<(f32, f32)>) -> (f32, f32) {
     match screen {
         Some((sw, sh)) => (w.min(sw), h.min(sh)),
         None => (w, h),
+    }
+}
+
+/// What a window too low for its chrome folds away, so the messages keep their room. Only a
+/// window under [`MIN_WINDOW`] in view points is: where the screen caps the minimum size.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct LowWindow {
+    /// The composer's formatting strip, which goes first.
+    pub strip: bool,
+    /// The channel header's tabs and the bookmarks bar.
+    pub tabs: bool,
+}
+
+/// Under this height the tabs and bookmarks go too: without the strip alone, the messages no
+/// longer keep half of the pane.
+const TABS_FOLD_BELOW: f32 = 480.0;
+
+/// What a window `view_h` view points high folds; nothing before it is measured (0).
+pub fn low_window(view_h: f32) -> LowWindow {
+    let under = |limit: f32| view_h > 0.0 && view_h < limit;
+    LowWindow {
+        strip: under(MIN_WINDOW.1),
+        tabs: under(TABS_FOLD_BELOW),
     }
 }
 
@@ -76,6 +99,17 @@ mod tests {
             Some((1200.0, 810.0))
         );
         assert_eq!(grown_to_min((1200.0, 800.0), (732.0, 540.0)), None);
+    }
+
+    #[test]
+    fn a_low_window_folds_the_strip_first_then_the_tabs() {
+        let folds = |h| (low_window(h).strip, low_window(h).tabs);
+        assert_eq!(folds(0.0), (false, false), "not measured yet");
+        assert_eq!(folds(800.0), (false, false));
+        assert_eq!(folds(MIN_WINDOW.1), (false, false));
+        assert_eq!(folds(MIN_WINDOW.1 - 1.0), (true, false));
+        // 1200x800 at 200%.
+        assert_eq!(folds(400.0), (true, true));
     }
 
     #[test]

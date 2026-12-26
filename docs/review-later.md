@@ -493,3 +493,4 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - The system's text size multiplies the zoom, so it scales everything, past the 200% step too; the zoom shown in Preferences stays the chosen step · alt: text only (Rune cannot yet).
 - With "differentiate without colour" every link to a website is underlined; the switch in Preferences keeps showing your own choice · alt: show it as on · cost: small.
 - "Automatically play animations" follows Reduce Motion (the system's or ours) until you flip it; an old saved "on" counts as never chosen · alt: keep it on.
+- A window under 540 view points folds the formatting strip, under 480 also the header tabs and bookmarks; they are then in the header menu (bookmarks as a submenu). Under "Files and links" the tabs stay · alt: fold by the list's measured height · cost: more layout state.

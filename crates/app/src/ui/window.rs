@@ -167,6 +167,8 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .set(s.settings.animations_play(cx.system_reduced_motion()));
     // Before any row asks for its picture.
     s.apply_animations();
+    // Read before any pane is built: a resize rebuilds the view.
+    s.low.set(slack_core::low_window(cx.window_height()));
     let zoom = s.zoom_factor();
     s.track_scale(cx.env().scale, zoom);
     cx.zoom(zoom);
@@ -194,7 +196,11 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .on_focus_within_change(State::window_focus_within)
         .on_window_focus(|s: &mut State, focused, _| s.window_focus(focused))
         // The window in view points: it changes with the window's size and with the zoom.
-        .on_layout(|s: &mut State, r: [f32; 4]| s.view_resized([r[2], r[3]]))
+        .on_layout(|s: &mut State, r: [f32; 4]| {
+            // Grown: the strip Aa brought back counts for the low window only.
+            s.low_strip_shown &= slack_core::low_window(r[3]).strip;
+            s.view_resized([r[2], r[3]])
+        })
 }
 
 fn main_window(

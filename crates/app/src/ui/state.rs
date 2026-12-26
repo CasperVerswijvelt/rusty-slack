@@ -111,6 +111,9 @@ pub struct State {
     pub(super) sent_drafts: Vec<Command>,
     /// Aa hid the formatting strip: for every composer, for the run.
     pub(super) strip_hidden: bool,
+    /// What the window folds for its height, and whether Aa brought the strip back meanwhile.
+    pub(super) low: Cell<slack_core::LowWindow>,
+    pub(super) low_strip_shown: bool,
     /// What the system and the settings say together, as the view last read them.
     pub(super) text_scale: Cell<f32>,
     pub(super) underline_links: Cell<bool>,
@@ -248,6 +251,8 @@ impl State {
             settings_dir: None,
             sent_drafts: Vec::new(),
             strip_hidden: false,
+            low: Cell::default(),
+            low_strip_shown: false,
             text_scale: Cell::new(1.0),
             underline_links: Cell::new(false),
             animations_play: Cell::new(true),

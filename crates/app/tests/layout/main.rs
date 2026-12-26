@@ -4,6 +4,7 @@ mod app_controls;
 mod app_dialog;
 mod app_dialog_controls;
 mod app_dialog_motion;
+mod low_window;
 mod menus;
 mod min_window;
 mod modal_motion;

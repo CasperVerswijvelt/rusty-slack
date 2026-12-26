@@ -235,7 +235,7 @@ fn build(
         )
         .child(bottom_row(
             (s, t),
-            !s.strip_hidden,
+            s.strip_shown(),
             can_send,
             can_schedule,
             with_files,
@@ -339,7 +339,7 @@ fn field_of(id: &str, new: bool) -> Field {
 /// scheduled box, a slot that eases its frame in a composer. The strip is in it while it shows or
 /// is on the move.
 pub(super) fn strip_slot(s: &State, t: &Theme, pane: Pane, field: &Field, edit: &TextEdit) -> El {
-    let shown = !s.strip_hidden;
+    let shown = s.strip_shown();
     let strip = (shown || s.fold_moving(format_strip::FOLD)).then(|| {
         let active = match field {
             Field::Edit | Field::Scheduled => s.edit_active(pane, field, edit),
@@ -348,8 +348,15 @@ pub(super) fn strip_slot(s: &State, t: &Theme, pane: Pane, field: &Field, edit: 
         format_strip::strip(s, t, pane, field, edit, active)
     });
     let key = format!("{}strip-slot", format_strip::scope(pane, field));
+    // Focus on a button of a strip that a low window folded goes to its box.
+    let back = field.clone();
+    let refocus = move |s: &mut State, within: bool, _: &mut Tx| {
+        if !within && s.low.get().strip && !s.strip_shown() {
+            s.focus_field(pane, &back);
+        }
+    };
     if matches!(field, Field::Edit | Field::Scheduled) {
-        return fold(key, shown, col().w_full().children(strip));
+        return fold(key, shown, col().w_full().children(strip)).on_focus_within_change(refocus);
     }
     // A composer eases the frame instead, on the box's own curve: a layout height would land
     // every frame around it, and with them a line added on the way.
@@ -359,6 +366,7 @@ pub(super) fn strip_slot(s: &State, t: &Theme, pane: Pane, field: &Field, edit: 
         .h(if shown { COMPOSER_STRIP_H } else { 0.0 })
         .clip_soft(0.0)
         .frame_motion(Motion::size(Motion::MEDIUM))
+        .on_focus_within_change(refocus)
         .children(strip);
     if shown { slot } else { slot.inert() }
 }
