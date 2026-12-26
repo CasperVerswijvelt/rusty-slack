@@ -179,6 +179,27 @@ fn results_page_appends_on_scroll_end() {
     assert_eq!(searches(&rt).iter().filter(|s| s.1 == 2).count(), 1);
 }
 
+/// A message result is one sentence with a role, a list item when its text has something to
+/// press.
+#[test]
+fn a_message_result_has_a_role_and_a_sentence() {
+    let mut rt = runtime();
+    search_for(&mut rt, "the");
+    settle(&mut rt);
+    let results = &rt.state.view_state().search.as_ref().unwrap().tabs.messages;
+    let mut drawn = 0;
+    for r in results.rows.iter() {
+        let key = format!("{}-{}", r.channel_id, r.ts);
+        let Some(row) = support::info(&rt, &key) else {
+            continue;
+        };
+        drawn += 1;
+        assert_eq!(row.label.as_deref(), Some(r.a11y_label().as_str()), "{key}");
+        assert!(row.role == "button" || row.role == "listitem", "{key}");
+    }
+    assert!(drawn > 0);
+}
+
 #[test]
 fn sidebar_click_closes_results() {
     let mut rt = runtime();

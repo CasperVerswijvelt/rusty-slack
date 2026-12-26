@@ -34,9 +34,7 @@ const Q3: &[Known] = &[];
 const Q4: &[Known] = &[];
 
 #[rustfmt::skip]
-const Q5: &[Known] = &[
-    known(LabelInNameMismatch, "ac-row-*", "autocomplete_commands"),
-];
+const Q5: &[Known] = &[];
 
 #[rustfmt::skip]
 const Q6: &[Known] = &[

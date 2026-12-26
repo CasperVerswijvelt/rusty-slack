@@ -283,7 +283,7 @@ pub(super) fn overlay_button<M>(
         overlay_dark(),
         action,
     );
-    dark_ring(button, t)
+    dark_ring(button, z(6.0), t)
 }
 
 fn card(s: &State, m: &MessageRow, f: &FileRow, t: &Theme, pane: Pane) -> El {

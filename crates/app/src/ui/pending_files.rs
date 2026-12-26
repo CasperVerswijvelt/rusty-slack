@@ -13,7 +13,7 @@ use super::{
     motion::Motion,
     switcher::fade_through_slot,
     theme::*,
-    viewer::dark_ring,
+    viewer::{RING_EDGE, dark_ring},
 };
 use rune::{
     ClipboardContent, Color, El, FileDialogOptions, SurfaceFit, TextStyle, Tx, col, el, icon, row,
@@ -43,6 +43,7 @@ const CARD_GAP: f32 = 10.0;
 const RETRY_LEFT: f32 = 14.0;
 /// What Retry is pressed on above and below: 24 pt, and no further up than the name above it.
 const RETRY_GROW: f32 = 2.0;
+const RETRY_RADIUS: f32 = 10.0;
 /// Slack's dark round remove button.
 const REMOVE_FILL: u32 = 0x1d1c1dff;
 const REMOVE: f32 = 20.0;
@@ -378,7 +379,7 @@ fn tile(s: &State, t: &Theme, pre: &str, id: &str, f: &PendingFileRow, sending: 
     if failed && picture {
         face = face.child(error_mark(t));
         // Over a picture: the ring of the other controls over one.
-        face = face.child(retry(t, pre, id, f, |b| dark_ring(b, t)).pin(
+        face = face.child(retry(t, pre, id, f, |b| dark_ring(b, RETRY_RADIUS, t)).pin(
             Some(RETRY_LEFT),
             None,
             None,
@@ -496,7 +497,7 @@ fn error_mark(t: &Theme) -> El {
 
 /// How far inside a tile a control keeps, so its whole focus ring shows within the 1 px edge.
 fn ring_room(t: &Theme) -> f32 {
-    RING_W + t.ring_offset + 1.0
+    RING_W + RING_EDGE + t.ring_offset + 1.0
 }
 
 /// The remove button at the tile's top right, shown while the pointer is over the tile or, with
@@ -540,7 +541,7 @@ fn remove(
     };
     roomy_inner(
         target,
-        dark_ring(drawn, t),
+        dark_ring(drawn, REMOVE / 2.0, t),
         grow,
         REMOVE / 2.0,
         Color::srgba(0xffffff28),
@@ -572,7 +573,7 @@ fn retry(t: &Theme, pre: &str, id: &str, f: &PendingFileRow, ring: impl FnOnce(E
         target,
         ring(button),
         (0.0, RETRY_GROW),
-        10.0,
+        RETRY_RADIUS,
         t.hover_accent,
         Some(move |s: &mut State| {
             s.command(Command::RetryPending {

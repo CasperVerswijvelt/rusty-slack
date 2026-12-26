@@ -304,7 +304,13 @@ fn a_failed_send_keeps_the_recording_and_send_goes_again() {
     let mut r = preview();
     r.step("a", RecordEvent::Send);
     assert_eq!(phase(&r), Some(RecordPhase::Sending));
-    r.step("a", RecordEvent::SendFailed("Offline".into()));
+    let effects = r.step("a", RecordEvent::SendFailed("Offline".into()));
+    let said = "Couldn't send the recording: Offline".into();
+    assert_eq!(
+        effects,
+        [RecordEffect::Announce(said)],
+        "a screen reader hears it"
+    );
     assert_eq!(phase(&r), Some(RecordPhase::Failed("Offline".into())));
     r.step("a", RecordEvent::Send);
     assert_eq!(phase(&r), Some(RecordPhase::Sending));

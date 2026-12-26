@@ -233,12 +233,20 @@ pub(crate) struct Entry {
 }
 
 impl AcRow {
-    /// The row's name for a screen reader: an emoji's without colons and underscores.
+    /// The row's name for a screen reader: all the row shows, in the order it shows it. An
+    /// emoji's is its name without colons and underscores.
     pub fn spoken(&self) -> Cow<'_, str> {
-        match self.kind {
-            AcKind::Emoji => spoken_emoji(&self.primary).into(),
-            _ => self.primary.as_str().into(),
+        if self.kind == AcKind::Emoji {
+            return spoken_emoji(&self.primary).into();
         }
+        let more = [&self.hint, &self.secondary, &self.context];
+        let mut said = Cow::Borrowed(self.primary.as_str());
+        for part in more.into_iter().flatten() {
+            let said = said.to_mut();
+            said.push_str(", ");
+            said.push_str(part);
+        }
+        said
     }
 
     pub(crate) fn new(key: String, kind: AcKind, primary: String, icon: AcIcon) -> Self {
@@ -545,5 +553,35 @@ impl Autocomplete {
         self.remote = result.people.clone();
         self.remote_query = Some(result.query.clone());
         self.rebuild(data);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A row's name starts with what the row shows and goes on in the order it shows it.
+    #[test]
+    fn a_row_says_all_it_shows() {
+        let mut row = AcRow::new(
+            "command:poll".into(),
+            AcKind::Command,
+            "/poll".into(),
+            AcIcon::Broadcast,
+        );
+        assert_eq!(row.spoken(), "/poll");
+        row.hint = Some("[question]".into());
+        row.secondary = Some("Create a poll".into());
+        row.context = Some("Pollster".into());
+        assert_eq!(row.spoken(), "/poll, [question], Create a poll, Pollster");
+
+        let mut emoji = AcRow::new(
+            "emoji:sweat_smile".into(),
+            AcKind::Emoji,
+            ":sweat_smile:".into(),
+            AcIcon::Broadcast,
+        );
+        emoji.secondary = Some("not drawn".into());
+        assert_eq!(emoji.spoken(), "sweat smile");
     }
 }

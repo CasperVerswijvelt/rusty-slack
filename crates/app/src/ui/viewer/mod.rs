@@ -28,8 +28,8 @@ use std::time::Duration;
 mod controls;
 mod pdf_view;
 mod text_view;
+pub(in crate::ui) use controls::{GLYPH_RADIUS, RING_EDGE, bar_hover, dark_ring, glyph_box};
 use controls::{actions, clip_slot, close_button, controls, header, scrim};
-pub(in crate::ui) use controls::{bar_hover, dark_ring, glyph_box};
 pub(in crate::ui) use pdf_view::PdfPage;
 
 /// Sizes in logical px at 100%, as measured in `docs/reference/viewer.md`: no `z()`.

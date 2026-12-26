@@ -427,18 +427,9 @@ fn footer(v: &TabState, t: &Theme) -> El {
 }
 
 /// One message result (keyed `<channel>-<ts>` by its list): where it was said, then who said it
-/// and what, hits in bold on the tint.
-pub(super) fn message_result(s: &State, r: &SearchRow, t: &Theme) -> El {
-    result_row(s, r, None, t)
-}
-
-/// [`message_result`] as a button named `name`, which says what it shows: its plain text is not
+/// and what, hits in bold on the tint. Its name says what it shows, so its plain text is not
 /// read again.
-pub(super) fn named_result(s: &State, r: &SearchRow, name: String, t: &Theme) -> El {
-    result_row(s, r, Some(name), t)
-}
-
-fn result_row(s: &State, r: &SearchRow, name: Option<String>, t: &Theme) -> El {
+pub(super) fn message_result(s: &State, r: &SearchRow, t: &Theme) -> El {
     let spans = r
         .spans
         .iter()
@@ -484,11 +475,9 @@ fn result_row(s: &State, r: &SearchRow, name: Option<String>, t: &Theme) -> El {
                 t,
             )),
     );
-    let quiet = name.is_some();
-    let hush = |e: El| if quiet { e.a11y_hidden() } else { e };
     let spoken = r.spans.iter().map(|sp| &sp.span);
     let links = has_links(spoken);
-    let body = if links { body } else { hush(body) };
+    let body = if links { body } else { body.a11y_hidden() };
     let (channel, ts, thread_ts) = (r.channel_id.clone(), r.ts.clone(), r.thread_ts.clone());
     let line = col()
         .w_full()
@@ -496,19 +485,22 @@ fn result_row(s: &State, r: &SearchRow, name: Option<String>, t: &Theme) -> El {
         .pt(SEARCH_ROW_PAD_TOP)
         .pb(SEARCH_ROW_PAD_BOTTOM)
         .gap(SEARCH_ROW_GAP)
-        .child(hush(place))
+        .child(place.a11y_hidden())
         .child(
             row()
                 .w_full()
                 .items_start()
                 .gap(AVATAR_GAP)
-                .child(hush(lead))
-                .child(col().grow(1.0).shrink().child(hush(who)).child(body)),
+                .child(lead.a11y_hidden())
+                .child(
+                    col()
+                        .grow(1.0)
+                        .shrink()
+                        .child(who.a11y_hidden())
+                        .child(body),
+                ),
         );
-    let line = match name {
-        Some(name) => super::views::opening_row(line, links).label(name),
-        None => line,
-    };
+    let line = super::views::opening_row(line, links).label(r.a11y_label());
     clickable(
         line,
         t.row_hover,

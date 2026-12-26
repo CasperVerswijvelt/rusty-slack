@@ -55,9 +55,14 @@ pub(super) fn camera(s: &State, t: &Theme, (pre, composer): (&str, &str), view: 
                 Color::WHITE,
                 Color::srgba(0xffffff1f),
             ),
+            clips::PLAY / 2.0,
             t,
         ))
-        .child(dark_ring(stop(t, (pre, composer), view), t));
+        .child(dark_ring(
+            stop(t, (pre, composer), view),
+            clips::PLAY / 2.0,
+            t,
+        ));
     shell(format!("{pre}record-camera"), view)
         // Until the first picture.
         .fill(Color::srgba(0x3b4252ff))
@@ -143,7 +148,7 @@ pub(super) fn preview(
         Color::WHITE,
         Color::srgba(0xffffff1f),
     );
-    let bin = dark_ring(bin, t);
+    let bin = dark_ring(bin, clips::PLAY / 2.0, t);
     let strip = row()
         .key(format!("{pre}record-controls"))
         .pin(Some(BAR_INSET), None, Some(BAR_INSET), Some(BAR_INSET))

@@ -484,9 +484,10 @@ fn row_view(s: &State, t: &Theme, i: usize, r: &AcRow, selected: bool, field_foc
             ROW_GAP
         })
         .center_y()
-        .child(lead)
-        .child(body)
-        .children(r.context.as_deref().map(note));
+        // The row's name says all these show.
+        .child(lead.a11y_hidden())
+        .child(body.a11y_hidden())
+        .children(r.context.as_deref().map(|c| note(c).a11y_hidden()));
     let frame = active_option(frame, selected, field_focused);
     let (frame, hover) = if selected {
         (frame.fill(t.accent_blue), rune::Color::TRANSPARENT)

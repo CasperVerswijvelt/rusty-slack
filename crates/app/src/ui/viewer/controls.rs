@@ -31,13 +31,15 @@ const BOX_H: f32 = 31.5;
 const ROTATE_W: f32 = 35.0;
 const ZOOM_W: f32 = 126.0;
 const BOX_GAP: f32 = 8.0;
-const BOX_RADIUS: f32 = 6.0;
+pub(in crate::ui) const GLYPH_RADIUS: f32 = 6.0;
 const SLIDER_W: f32 = 54.0;
 const KNOB: f32 = 12.5;
 const TRACK_H: f32 = 1.0;
 const MENU_W: f32 = 221.0;
 /// The height of the gradient behind the header and behind the controls.
 const SCRIM_H: f32 = 96.0;
+/// The dark line around the white ring.
+pub(in crate::ui) const RING_EDGE: f32 = 1.0;
 
 /// The wash of a glyph button under the pointer.
 pub(in crate::ui) fn bar_hover() -> Color {
@@ -55,12 +57,24 @@ pub(super) fn glyph_button<M>(
     action: Option<impl rune::IntoPressHandler<M>>,
 ) -> El {
     let b = glyph_box(key, label, icon(glyph, size).color(Color::WHITE));
-    clickable(dark_ring(b.help(label.to_string()), t), bar_hover(), action)
+    clickable(
+        dark_ring(b.help(label.to_string()), GLYPH_RADIUS, t),
+        bar_hover(),
+        action,
+    )
 }
 
-/// The ring on the viewer's dark surfaces and over a picture.
-pub(in crate::ui) fn dark_ring(e: El, t: &Theme) -> El {
+/// The ring on the viewer's dark surfaces and over a picture: white, with a dark line outside
+/// it for a white picture. `radius` is the corner radius of `e`.
+pub(in crate::ui) fn dark_ring(e: El, radius: f32, t: &Theme) -> El {
+    // An element has one ring: the line is a second one, on a part that covers `e`.
+    let edge = el()
+        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .radius(radius)
+        .a11y_hidden()
+        .focus_ring(RING_EDGE, t.ring_offset + RING_W, Color::srgba(0x000000ff));
     e.focus_ring(RING_W, t.ring_offset, Color::WHITE)
+        .child(edge)
 }
 
 /// The box of a glyph button around `glyph`.
@@ -70,7 +84,7 @@ pub(in crate::ui) fn glyph_box(key: &str, label: &str, glyph: El) -> El {
         .role("button")
         .label(label)
         .size(BUTTON, BUTTON)
-        .radius(BOX_RADIUS)
+        .radius(GLYPH_RADIUS)
         .center()
         .child(glyph)
 }
@@ -81,7 +95,7 @@ fn boxed(key: &str, w: f32) -> El {
         .key(key.to_string())
         .w(w)
         .h(BOX_H)
-        .radius(BOX_RADIUS)
+        .radius(GLYPH_RADIUS)
         .border(1.0, white(0x2e))
         .center_y()
 }
@@ -179,7 +193,7 @@ pub(super) fn controls(v: &ImageViewer, room: (f32, f32), t: &Theme) -> El {
         .radius(KNOB / 2.0)
         .fill(Color::srgba(0x1c99ceff));
     let (min, max) = v.zoom.percent_range(room);
-    let slider = dark_ring(el(), t)
+    let slider = dark_ring(el(), 0.0, t)
         .key("viewer-zoom-slider")
         .role("slider")
         .label("Zoom")
