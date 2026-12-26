@@ -68,6 +68,13 @@ pub fn prefs_notifications_sound(rt: &mut Runtime<State>) {
     frames(rt);
 }
 
+/// The menu of the default reminder time, under the sounds.
+pub fn prefs_reminder_menu(rt: &mut Runtime<State>) {
+    prefs_notifications_sound(rt);
+    rt.click("here-remind");
+    frames(rt);
+}
+
 /// A message with your keyword in it, highlighted.
 pub fn keyword_highlight(rt: &mut Runtime<State>) {
     sections_ready(rt);

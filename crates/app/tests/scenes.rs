@@ -247,6 +247,8 @@ const SCENES: &[(&str, Scene)] = &[
     ("view-unreads-empty", view_unreads_empty),
     ("view-unreads-filtered", view_unreads_filtered),
     ("view-unreads-filtered-empty", view_unreads_filtered_empty),
+    ("view-unreads-sort-menu", view_unreads_sort_menu),
+    ("view-unreads-filter-menu", view_unreads_filter_menu),
     ("view-threads", view_threads),
     ("view-loading", view_loading),
     ("view-dms", view_dms),
@@ -384,6 +386,7 @@ const SCENES: &[(&str, Scene)] = &[
         "prefs_notifications_sound",
         notify::prefs_notifications_sound,
     ),
+    ("prefs_reminder_menu", notify::prefs_reminder_menu),
     ("keyword_highlight", notify::keyword_highlight),
     ("search-controls-rest", search_controls::rest),
     ("search-controls-from-picker", search_controls::from_picker),
@@ -613,6 +616,8 @@ const WHOLE_WINDOW: &[&str] = &[
     "view-unreads-empty",
     "view-unreads-filtered",
     "view-unreads-filtered-empty",
+    "view-unreads-sort-menu",
+    "view-unreads-filter-menu",
     "view-threads",
     "view-loading",
     "view-dms",
@@ -686,6 +691,7 @@ const WHOLE_WINDOW: &[&str] = &[
     "rail_paused",
     "prefs_notifications",
     "prefs_notifications_sound",
+    "prefs_reminder_menu",
 ];
 
 /// The app with scene `name` set up and settled.

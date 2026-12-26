@@ -13,7 +13,9 @@ use std::time::{Duration, Instant};
 pub(super) const ON_TOP: &[(&str, &str)] = &[
     ("browser-sort-menu", "the sort menu"),
     ("bulk-menu", "the move menu"),
+    ("details_members_menu", "the member list's menu"),
     ("navigation-drag-row", "a row being dragged"),
+    ("prefs_reminder_menu", "the menu of reminder times"),
     ("snippet-dialog-types", "the menu of types"),
     ("vip-prefs-search", "a typed search"),
     ("vip-prefs-no-match", "a typed search"),

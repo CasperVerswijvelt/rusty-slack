@@ -1,7 +1,8 @@
 //! The toast: core's one-line notice (`ViewState.toast`) as a dark pill at the bottom centre of
-//! the message pane, with an action button (core's `label`: Undo, View) when core offers one. Core clears it on a timer, which
-//! waits while the pointer or the focus is on the pill, or a screen reader is on. The
-//! pill is keyed by `seq`, so a new toast fades in as the old one fades out (over `Motion::SHORT`).
+//! the message pane, with an action button (core's `label`: Undo, View) when core offers one.
+//! Core clears it on a timer, which waits while the pointer or the focus is on the pill. With an
+//! accessibility client on, a toast with an action stays 60 s. The pill is keyed by `seq`, so a
+//! new toast fades in as the old one fades out (over `Motion::SHORT`).
 //! While a dialog is open its scrim covers the pane, so the window draws the pill over it instead,
 //! without the action: the dialog takes every press.
 
