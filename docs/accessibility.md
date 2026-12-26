@@ -1,0 +1,18 @@
+# Accessibility
+
+The bar for every screen:
+
+- What takes a press has a role and a name, and says its state (selected, pressed, expanded, checked, disabled).
+- Everything is reached by keyboard: Tab, the arrows of its group, or a listed shortcut.
+- A focused control shows a ring or an active mark.
+- Contrast is at least 4.5:1 for text and 3:1 for rings, marks and other parts that must be seen.
+- A press target is at least 24 pt.
+- A dialog has a name, keeps Tab inside, closes on Esc and gives the focus back to what opened it or to the message box.
+- With Reduce Motion on nothing moves or scales, fades stay (`docs/motion.md`).
+- Sentences for screen readers are made in `slack-core`, with tests.
+
+The tests that hold it, in `crates/app/tests`: `scenes a11y::` runs over every scene (`scenes/a11y.rs`: Rune's audit, roles and names; `scenes/a11y_reach.rs`: keyboard reach and the ring or mark; `scenes/a11y_dialogs.rs`: dialogs and Reduce Motion), `system dialog_returns::` gives the focus back from each kind of dialog, `settings contrast::` checks the colours and `rules motion_rules::` keeps Reduce Motion from being switched off.
+
+To add a scene, write a function that sets the state up and add it to `SCENES` in `tests/scenes.rs`. The checks then run on it. For Reduce Motion, end the function right after the thing opens, without settling.
+
+To add an exception, give it a reason that stays true, never "later": audit issues go in `scenes/a11y_known.rs`, a dialog with something on top of it in `ON_TOP` in `scenes/a11y_dialogs.rs`, and the reach check keeps its own list in `scenes/a11y_reach.rs`. An entry that no longer matches fails.
