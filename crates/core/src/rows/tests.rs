@@ -7,6 +7,7 @@ use crate::view_rows::rows_with_local;
 use slack_store::{ConversationKind, ConversationRecord, MessageRecord, UserRecord};
 
 mod one_user;
+mod previews;
 mod views;
 
 const CH: &str = "C1";

@@ -142,6 +142,10 @@ pub struct Settings {
     pub emoticons: bool,
     /// Pictures and previews show; off, they start folded.
     pub show_media: bool,
+    /// Links unfurl under a message.
+    pub link_previews: bool,
+    /// Files and pictures show ahead of a press; off, each is a plain card.
+    pub file_previews: bool,
     /// Animated pictures and custom emoji move by themselves.
     pub play_animations: bool,
     /// Links to websites are always underlined.
@@ -202,6 +206,8 @@ impl Default for Settings {
             font: UiFont::default(),
             emoticons: true,
             show_media: true,
+            link_previews: true,
+            file_previews: true,
             play_animations: true,
             underline_links: false,
             reduce_motion: false,
@@ -279,6 +285,12 @@ impl Settings {
             show_media: field("show_media")
                 .and_then(|v| v.as_bool())
                 .unwrap_or(d.show_media),
+            link_previews: field("link_previews")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(d.link_previews),
+            file_previews: field("file_previews")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(d.file_previews),
             play_animations: field("play_animations")
                 .and_then(|v| v.as_bool())
                 .unwrap_or(d.play_animations),

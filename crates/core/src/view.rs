@@ -16,7 +16,7 @@ pub use crate::view_rows::{
 };
 
 mod files;
-pub use files::{FileRow, ImagePreview, size_label};
+pub use files::{FileLook, FileRow, ImagePreview, size_label};
 pub(crate) use files::{INLINE, PREVIEW_MAX, file_row, kind_label};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

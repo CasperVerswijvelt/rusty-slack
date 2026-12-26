@@ -114,10 +114,31 @@ fn pane(s: &State, _: &Prefs, t: &Theme, _: bool) -> El {
         None,
         t,
     );
-    let pictures = section("Pictures", t)
+    let (links, files) = (s.settings.link_previews, s.settings.file_previews);
+    let pictures = section("Pictures and previews", t)
+        .child(switch_row(
+            "prefs-link-previews",
+            "Show link previews",
+            links,
+            Some(move |s: &mut State, tx: &mut Tx| {
+                s.change_row_heights(move |set| set.link_previews = !links, tx)
+            }),
+            None,
+            t,
+        ))
+        .child(switch_row(
+            "prefs-file-previews",
+            "Show file and picture previews",
+            files,
+            Some(move |s: &mut State, tx: &mut Tx| {
+                s.change_row_heights(move |set| set.file_previews = !files, tx)
+            }),
+            (!files).then_some("Files are plain cards. Pictures in app messages stay."),
+            t,
+        ))
         .child(switch_row(
             "prefs-show-media",
-            "Show pictures and previews",
+            "Show pictures unfolded",
             media,
             Some(move |s: &mut State, tx: &mut Tx| s.set_show_media(!media, tx)),
             None,

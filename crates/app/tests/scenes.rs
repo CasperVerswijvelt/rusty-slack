@@ -196,6 +196,7 @@ const SCENES: &[(&str, Scene)] = &[
     ("shortcuts", shortcut_list),
     ("settings-12h-full", twelve_hour_full_names),
     ("settings-folded", pictures_folded),
+    ("files-as-cards", files_as_cards),
     ("theme-aubergine", |rt| theme(rt, "aubergine")),
     ("theme-clementine", |rt| theme(rt, "clementine")),
     ("theme-banana", |rt| theme(rt, "banana")),

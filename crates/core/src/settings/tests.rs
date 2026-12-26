@@ -115,6 +115,8 @@ fn settings_roundtrip() {
         up_arrow: UpArrow::MessageList,
         reminder_time: RemindTime::new(8, 30).unwrap(),
         font: UiFont::System,
+        link_previews: false,
+        file_previews: false,
         emoticons: false,
         show_media: false,
         play_animations: false,
@@ -485,4 +487,18 @@ fn up_reminder_time_and_font_default_roundtrip_and_reset_alone() {
             (UiFont::App, UpArrow::EditLast, 125)
         );
     }
+}
+
+#[test]
+fn previews_are_on_when_absent_and_each_saves() {
+    let (_tmp, d) = scratch();
+    let s = Settings::load(&d);
+    assert!(s.link_previews && s.file_previews);
+    std::fs::write(
+        d.join(FILE),
+        r#"{"link_previews":false,"file_previews":"no"}"#,
+    )
+    .unwrap();
+    let s = Settings::load(&d);
+    assert!(!s.link_previews && s.file_previews);
 }

@@ -1,6 +1,6 @@
 //! The rows of a file attached to a message: its card, preview, size and type.
 
-use crate::clip::ClipRow;
+use crate::clip::{ClipKind, ClipRow};
 use crate::media::MediaKey;
 use crate::text_files::TextPreview;
 use crate::viewer::FullImage;
@@ -32,6 +32,40 @@ pub struct FileRow {
     /// A PDF the large view can show where the system draws it
     /// ([`crate::ViewState::can_view_pdf`]).
     pub pdf: bool,
+}
+
+/// How a file is drawn in a message list.
+#[derive(Debug, PartialEq)]
+pub enum FileLook<'a> {
+    Image(&'a ImagePreview),
+    /// A video, or a voice clip or audio file.
+    Clip(&'a ClipRow),
+    /// The first lines of a text file.
+    Text(&'a TextPreview),
+    /// Name, size and type, with its buttons.
+    Card,
+}
+
+impl FileRow {
+    /// With `previews` off nothing of a file is shown ahead of a press: only sound keeps its
+    /// player, which has no picture.
+    pub fn look(&self, previews: bool) -> FileLook<'_> {
+        if let Some(c) = &self.clip {
+            return match previews || c.kind == ClipKind::Audio {
+                true => FileLook::Clip(c),
+                false => FileLook::Card,
+            };
+        }
+        if !previews {
+            return FileLook::Card;
+        }
+        let lines = |p: &&TextPreview| p.expanded || !p.lines.is_empty();
+        match (&self.preview, self.text.as_ref().filter(lines)) {
+            (Some(p), _) => FileLook::Image(p),
+            (None, Some(text)) => FileLook::Text(text),
+            _ => FileLook::Card,
+        }
+    }
 }
 
 /// An inline image: what to load and the box it is drawn in, in logical px at 100% zoom.

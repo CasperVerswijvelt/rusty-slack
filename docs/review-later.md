@@ -563,3 +563,9 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - With Up on the message list, Shift+Up still focuses the newest message and Cmd+Up still edits.
 - The reminder time is set in half hours. A time a daylight saving change skips reminds an hour later.
 - The system font is the system's on macOS, Segoe UI on Windows and the first of Cantarell, Ubuntu, Noto Sans and DejaVu Sans on Linux; code keeps its monospace font.
+
+## Preferences: previews off
+
+- With file previews off an audio clip keeps its player, sound being no preview; a video clip becomes a card.
+- "Show pictures and previews" is now "Show pictures unfolded". It stays usable with file previews off, as pictures in app messages still fold.
+- The Files view and tab are file lists, not messages, and keep their thumbnails.

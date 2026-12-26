@@ -13,6 +13,7 @@ mod files_large;
 mod files_view;
 mod fold_motion;
 mod media;
+mod previews;
 mod show_media;
 #[path = "../support/mod.rs"]
 mod support;
