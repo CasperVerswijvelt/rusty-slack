@@ -12,6 +12,7 @@ mod editing_parked;
 mod forward;
 mod group;
 mod lost_text;
+mod message_a11y;
 mod message_focus;
 mod message_keys;
 mod message_links;

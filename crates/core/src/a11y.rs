@@ -1,8 +1,11 @@
-//! What a screen reader says for a row: built here once per row, the app only passes it on.
+//! What a screen reader says for a row: the sentence is built here, the app only passes it on.
+
+pub(crate) mod rows;
 
 use crate::mrkdwn::Span;
+use crate::notify_prefs::BellChoice;
 use crate::shortcuts::MessageAction;
-use crate::view::{ChannelKind, ChannelRow, MessageRow, ReactionRow, reply_label};
+use crate::view::{ChannelKind, ChannelRow, MessageRow, SendState, reply_label};
 use slack_api::Presence;
 
 /// A message's text is read up to this many characters.
@@ -28,9 +31,79 @@ pub fn rail_tile_label(name: &str, unread: bool, mentions: u32, signed_out: bool
     s
 }
 
+/// The header's button on a conversation's name: what it shows, then what it opens.
+/// `private`: it has the lock.
+pub fn details_label(title: &str, status: Option<&str>, private: bool) -> String {
+    let private = private.then_some("private");
+    let parts = [Some(title), private, status, Some("conversation details")];
+    parts.into_iter().flatten().collect::<Vec<_>>().join(", ")
+}
+
+/// A sidebar item above the sections: "Threads, 2 unread" for its badge, "Drafts & sent, 3"
+/// for its plain count.
+pub fn top_item_label(title: &str, badge: u32, plain: usize) -> String {
+    let mut s = rail_item_label(title, badge);
+    if plain > 0 {
+        s.push_str(&format!(", {plain}"));
+    }
+    s
+}
+
+/// A button that opens a menu of values: the one it shows, then what it sets.
+pub fn menu_value_label(value: &str, what: &str) -> String {
+    format!("{value}, {what}")
+}
+
+/// What one of the schedule's two times sets, of `day` or of every day allowed:
+/// "Monday from", "Allow notifications to".
+pub fn schedule_time_name(day: Option<&str>, until: bool) -> String {
+    let day = day.unwrap_or("Allow notifications");
+    format!("{day} {}", if until { "to" } else { "from" })
+}
+
+/// The header's bell: "Notifications, Just mentions", with how long a temporary mute lasts.
+pub fn bell_label(choice: BellChoice, muted_until: Option<&str>) -> String {
+    let mut s = format!("Notifications, {}", choice.label());
+    if let Some(until) = muted_until {
+        s.push_str(", ");
+        s.push_str(until);
+    }
+    s
+}
+
+/// A picture: its alt text, else its file name or title.
+pub fn picture_name(alt: Option<&str>, name: Option<&str>) -> String {
+    let said = |s: &&str| !s.trim().is_empty();
+    let found = alt.filter(said).or_else(|| name.filter(said));
+    found.unwrap_or("Image").to_owned()
+}
+
+/// A rail item with its red count: "Activity", "Activity, 3 unread".
+pub fn rail_item_label(label: &str, count: u32) -> String {
+    match count {
+        0 => label.to_owned(),
+        n => format!("{label}, {n} unread"),
+    }
+}
+
+/// Your avatar on the rail: your name, presence and paused notifications.
+pub fn rail_self_label(name: &str, presence: Option<Presence>, paused: bool) -> String {
+    let mut s = name.to_owned();
+    match presence {
+        Some(Presence::Active) => s.push_str(", active"),
+        Some(Presence::Away) => s.push_str(", away"),
+        None => {}
+    }
+    if paused {
+        s.push_str(", notifications paused");
+    }
+    s
+}
+
 impl ChannelRow {
-    /// "Ana, active, unread, 2 mentions, muted, draft": the name, then private (channels),
-    /// presence (direct messages), unread, mentions, muted and draft when they apply. Built
+    /// "Ana, active, In a meeting, unread, 2 mentions, muted, draft": the name, then private
+    /// (channels), presence (direct messages), status, unread, mentions, muted and draft when
+    /// they apply. Built
     /// once into `a11y_label` when the sidebar rows are filled.
     pub fn read_label(&self) -> String {
         let mut s = self.name.clone();
@@ -43,6 +116,10 @@ impl ChannelRow {
                 Some(Presence::Away) => s.push_str(", away"),
                 None => {}
             }
+        }
+        if let Some(c) = &self.status {
+            s.push_str(", ");
+            s.push_str(&c.label);
         }
         if self.unread {
             s.push_str(", unread");
@@ -61,95 +138,164 @@ impl ChannelRow {
     }
 }
 
-/// What a message row says beyond its text.
-pub(crate) struct MessageFlags {
-    pub edited: bool,
-    pub files: usize,
-    pub saved: bool,
-    pub failed: bool,
-}
+/// What a send that failed is announced as.
+pub const SEND_FAILED: &str = "Message not sent";
 
-/// "Ana, 10:42, Shipping today. edited. 2 files. 2 reactions. 3 replies. saved for later.
-/// failed to send". The text is cut at 300 characters.
-pub(crate) fn message_label(
-    author: &str,
-    time: &str,
-    spans: &[Span],
-    reactions: &[ReactionRow],
-    replies: u32,
-    flags: &MessageFlags,
+/// An upload tile: "plan.pdf, uploading, 40%", "plan.pdf, sending", "plan.pdf, uploaded",
+/// "plan.pdf, upload failed". `progress` is 0 to 1 while bytes are still to go.
+pub fn upload_label(
+    name: &str,
+    progress: Option<f32>,
+    failed: bool,
+    completing: bool,
+    sending: bool,
 ) -> String {
-    let mut s = format!("{author}, {time}");
-    let text = spans_text(spans);
-    if !text.is_empty() {
-        s.push_str(", ");
-        s.push_str(text.trim_end_matches('.'));
-    }
-    if flags.edited {
-        s.push_str(". edited");
-    }
-    if flags.files > 0 {
-        s.push_str(". ");
-        s.push_str(&plural(flags.files as u32, "file", "files"));
-    }
-    let total: u32 = reactions.iter().map(|r| r.count).sum();
-    if total > 0 {
-        s.push_str(". ");
-        s.push_str(&plural(total, "reaction", "reactions"));
-    }
-    if replies > 0 {
-        s.push_str(". ");
-        s.push_str(&reply_label(replies));
-    }
-    if flags.saved {
-        s.push_str(". saved for later");
-    }
-    if flags.failed {
-        s.push_str(". failed to send");
-    }
-    s
+    let state = match progress {
+        _ if failed => "upload failed".to_owned(),
+        // Rounded down and held under 100: it is not done yet.
+        Some(p) => format!("uploading, {}%", (p.clamp(0.0, 0.99) * 100.0) as u32),
+        None if completing || sending => "sending".to_owned(),
+        None => "uploaded".to_owned(),
+    };
+    format!("{name}, {state}")
 }
 
-/// The spans as plain text, whitespace collapsed, cut at [`TEXT_LIMIT`].
+/// The name of an upload's progress bar; its number is the progress.
+pub fn upload_bar_label(name: &str) -> String {
+    format!("Upload of {name}")
+}
+
+/// What a row that is not a button says a press does.
+pub const OPENS_CONVERSATION: &str = "Opens the conversation";
+
+/// The name of a message list: the channel's, or a thread's.
+pub fn feed_label(conversation: &str, thread: bool) -> String {
+    let what = if thread { "Thread" } else { "Messages" };
+    format!("{what} in {conversation}")
+}
+
+impl MessageRow {
+    /// "Ana, 10:42, Shipping today. plan.pdf. edited. pinned. saved for later. reactions:
+    /// tada 2. 3 replies". A send says "sending" or "not sent" first of the states. Built when
+    /// the row is drawn.
+    pub fn a11y_label(&self) -> String {
+        let mut s = format!("{}, {}", self.author, self.time_label);
+        let (text, cut) = read_text(&self.spans);
+        if !text.is_empty() {
+            s.push_str(", ");
+            s.push_str(if cut {
+                text.trim_end()
+            } else {
+                text.trim_end_matches('.')
+            });
+        }
+        if cut {
+            s.push_str("… message continues");
+        }
+        let mut part = |p: &str| {
+            s.push_str(". ");
+            s.push_str(p);
+        };
+        if !self.files.is_empty() {
+            let names: Vec<&str> = self.files.iter().map(|f| f.name.as_str()).collect();
+            part(&names.join(", "));
+        }
+        match self.send_state {
+            SendState::Pending => part("sending"),
+            SendState::Failed => part("not sent"),
+            SendState::Sent => {}
+        }
+        if self.edited {
+            part("edited");
+        }
+        if self.pinned_by.is_some() {
+            part("pinned");
+        }
+        if self.saved {
+            part("saved for later");
+        }
+        if !self.reactions.is_empty() {
+            let each: Vec<String> = self
+                .reactions
+                .iter()
+                .map(|r| format!("{} {}", spoken_emoji(&r.emoji.name), r.count))
+                .collect();
+            part(&format!("reactions: {}", each.join(", ")));
+        }
+        if self.reply_count > 0 {
+            part(&reply_label(self.reply_count));
+        }
+        s
+    }
+}
+
+/// The spans as plain text, whitespace collapsed, cut at [`TEXT_LIMIT`] with a "…".
 pub fn spans_text(spans: &[Span]) -> String {
-    let mut raw = String::new();
+    let (text, cut) = read_text(spans);
+    if cut { text + "…" } else { text }
+}
+
+/// [`spans_text`] without its "…", and whether there was more.
+fn read_text<'a>(spans: impl IntoIterator<Item = &'a Span>) -> (String, bool) {
+    let mut read = Reading::default();
     for span in spans {
-        if raw.chars().count() > TEXT_LIMIT {
+        let (mark, text) = match span {
+            Span::Text { text, .. } | Span::CodeBlock(text) | Span::Link { text, .. } => {
+                ("", text.as_str())
+            }
+            Span::UserMention { name, .. }
+            | Span::Broadcast { name, .. }
+            | Span::GroupMention { name, .. } => ("@", name.as_str()),
+            Span::ChannelMention { name, .. } => ("#", name.as_str()),
+            Span::Emoji(e) => match &e.unicode {
+                Some(u) => ("", u.as_str()),
+                None => {
+                    if !(read.push(":") && read.push(&e.name) && read.push(":")) {
+                        break;
+                    }
+                    continue;
+                }
+            },
+        };
+        if !(read.push(mark) && read.push(text)) {
             break;
         }
-        match span {
-            Span::Text { text, .. } | Span::CodeBlock(text) | Span::Link { text, .. } => {
-                raw.push_str(text)
+    }
+    (read.text, read.cut)
+}
+
+/// Text taken in piece by piece, whitespace collapsed, up to [`TEXT_LIMIT`]: what lies beyond
+/// is not copied.
+#[derive(Default)]
+struct Reading {
+    text: String,
+    len: usize,
+    space: bool,
+    cut: bool,
+}
+
+impl Reading {
+    /// Adds `piece`; false once the limit is reached.
+    fn push(&mut self, piece: &str) -> bool {
+        for c in piece.chars() {
+            if c.is_whitespace() {
+                self.space = self.len > 0;
+                continue;
             }
-            Span::UserMention { name, .. } => {
-                raw.push('@');
-                raw.push_str(name);
+            let add = 1 + usize::from(self.space);
+            if self.len + add > TEXT_LIMIT {
+                self.cut = true;
+                return false;
             }
-            Span::ChannelMention { name, .. } => {
-                raw.push('#');
-                raw.push_str(name);
+            if self.space {
+                self.text.push(' ');
+                self.space = false;
             }
-            Span::Broadcast { name, .. } | Span::GroupMention { name, .. } => {
-                raw.push('@');
-                raw.push_str(name);
-            }
-            Span::Emoji(e) => match &e.unicode {
-                Some(u) => raw.push_str(u),
-                None => raw.push_str(&format!(":{}:", e.name)),
-            },
+            self.text.push(c);
+            self.len += add;
         }
+        true
     }
-    let mut out = String::new();
-    for (i, word) in raw.split_whitespace().enumerate() {
-        if i > 0 {
-            out.push(' ');
-        }
-        out.push_str(word);
-    }
-    if out.chars().count() > TEXT_LIMIT {
-        out = out.chars().take(TEXT_LIMIT).collect::<String>() + "…";
-    }
-    out
 }
 
 /// What the rows of a list under a field are: completions, or hits and people.
@@ -244,6 +390,79 @@ mod tests {
     use super::*;
 
     #[test]
+    fn an_upload_says_its_state() {
+        let said = |progress, failed, completing, sending| {
+            upload_label("plan.pdf", progress, failed, completing, sending)
+        };
+        assert_eq!(
+            said(Some(0.0), false, false, false),
+            "plan.pdf, uploading, 0%"
+        );
+        // Never 100% while bytes are still going.
+        assert_eq!(
+            said(Some(0.999), false, false, true),
+            "plan.pdf, uploading, 99%"
+        );
+        assert_eq!(said(None, false, false, false), "plan.pdf, uploaded");
+        assert_eq!(said(None, false, false, true), "plan.pdf, sending");
+        assert_eq!(said(None, false, true, false), "plan.pdf, sending");
+        assert_eq!(said(None, true, false, false), "plan.pdf, upload failed");
+    }
+
+    #[test]
+    fn a_control_says_what_it_shows_first_and_then_what_it_sets() {
+        assert_eq!(
+            details_label("design", None, false),
+            "design, conversation details"
+        );
+        assert_eq!(
+            details_label("Ana", Some("Reading week"), false),
+            "Ana, Reading week, conversation details"
+        );
+        assert_eq!(
+            details_label("design", None, true),
+            "design, private, conversation details"
+        );
+        assert_eq!(top_item_label("Threads", 2, 0), "Threads, 2 unread");
+        assert_eq!(top_item_label("Drafts & sent", 0, 3), "Drafts & sent, 3");
+        assert_eq!(
+            menu_value_label("Ping", "Direct messages"),
+            "Ping, Direct messages"
+        );
+        assert_eq!(schedule_time_name(None, false), "Allow notifications from");
+        assert_eq!(schedule_time_name(Some("Monday"), true), "Monday to");
+        let bell = |until| bell_label(BellChoice::JustMentions, until);
+        assert_eq!(bell(None), "Notifications, Just mentions");
+        assert_eq!(
+            bell(Some("Muted until 5 PM")),
+            "Notifications, Just mentions, Muted until 5 PM"
+        );
+    }
+
+    #[test]
+    fn a_picture_is_its_alt_text_else_its_name() {
+        assert_eq!(
+            picture_name(Some("A red kite"), Some("a.png")),
+            "A red kite"
+        );
+        assert_eq!(picture_name(Some(" "), Some("a.png")), "a.png");
+        assert_eq!(picture_name(None, None), "Image");
+    }
+
+    #[test]
+    fn a_rail_item_says_its_count_and_you_your_state() {
+        assert_eq!(rail_item_label("Activity", 0), "Activity");
+        assert_eq!(rail_item_label("Activity", 3), "Activity, 3 unread");
+        let you = |p, paused| rail_self_label("Sam", p, paused);
+        assert_eq!(you(None, false), "Sam");
+        assert_eq!(you(Some(Presence::Away), false), "Sam, away");
+        assert_eq!(
+            you(Some(Presence::Active), true),
+            "Sam, active, notifications paused"
+        );
+    }
+
+    #[test]
     fn a_count_is_a_sentence() {
         use ListNoun::{Results, Suggestions};
         assert_eq!(count_sentence(0, Suggestions), "No matches");
@@ -289,19 +508,5 @@ mod tests {
     fn an_emoji_is_spoken_with_spaces() {
         assert_eq!(spoken_emoji(":sweat_smile:"), "sweat smile");
         assert_eq!(spoken_emoji("+1"), "+1");
-    }
-
-    #[test]
-    fn message_label_reads_saved_and_failed_send() {
-        let flags = MessageFlags {
-            edited: false,
-            files: 1,
-            saved: true,
-            failed: true,
-        };
-        assert_eq!(
-            message_label("ann", "10:42", &[], &[], 0, &flags),
-            "ann, 10:42. 1 file. saved for later. failed to send"
-        );
     }
 }

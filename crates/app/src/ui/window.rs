@@ -191,7 +191,9 @@ fn main_window(
     (window_w, window_h, lights): (f32, f32, f32),
     size: Option<(f32, f32)>,
 ) -> El {
-    let kit = Kit::neutral(dark);
+    // The split's grips are Rune's own elements: the kit gives them their ring.
+    let mut kit = Kit::neutral(dark);
+    kit.c.border_focus = t.focus_ring;
     let full = s.pane_full();
     let side_label = if side_pane::profile_shown(s).is_some() {
         "Profile"

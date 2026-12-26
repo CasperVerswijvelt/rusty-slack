@@ -45,6 +45,8 @@ pub(crate) fn announcement(msg: &MessageRecord, ctx: &AnnounceCtx) -> Option<Str
 pub(crate) struct Announcements {
     count: u32,
     last: String,
+    /// A send failed since the last take.
+    send_failed: bool,
 }
 
 impl Announcements {
@@ -53,12 +55,22 @@ impl Announcements {
         self.last = text;
     }
 
-    /// The one message, or how many there are; nothing is left.
+    pub fn push_send_failure(&mut self) {
+        self.send_failed = true;
+    }
+
+    /// Whether a send failed; it is said once.
+    pub fn take_send_failure(&mut self) -> bool {
+        std::mem::take(&mut self.send_failed)
+    }
+
+    /// The one message, or how many there are; no message is left.
     pub fn take(&mut self) -> Option<String> {
-        let taken = std::mem::take(self);
-        match taken.count {
+        let count = std::mem::take(&mut self.count);
+        let last = std::mem::take(&mut self.last);
+        match count {
             0 => None,
-            1 => Some(taken.last),
+            1 => Some(last),
             n => Some(format!("{n} new messages")),
         }
     }

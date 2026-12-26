@@ -6,7 +6,7 @@
 use super::{
     Pane, State,
     blocks::Owner,
-    clickable::clickable,
+    clickable::{clickable, roomy_line, tall},
     icons,
     inline::{NO_HITS, content},
     motion::Motion,
@@ -99,9 +99,17 @@ pub(super) fn sized(e: El, w: f32, h: f32) -> El {
 }
 
 /// A preview image in the box core reserved for it.
-pub(super) fn preview(s: &State, key: String, p: &ImagePreview, t: &Theme) -> El {
+pub(super) fn preview(
+    s: &State,
+    key: String,
+    p: &ImagePreview,
+    alt: Option<&str>,
+    t: &Theme,
+) -> El {
     fitted(image_fill(s, el(), &p.key, IMAGE_RADIUS, t), p)
         .key(key)
+        .role("img")
+        .label(slack_core::picture_name(alt, None))
         .mt(z(3.2))
         // Over the image, so the edge shows on a dark one too.
         .child(
@@ -119,14 +127,17 @@ fn link(
     (weight, size, lined): (f32, f32, bool),
     t: &Theme,
 ) -> El {
-    clickable(
-        row().key(key).role("button").radius(z(3.0)).child(
+    roomy_line(
+        row().key(key).role("button"),
+        row().child(
             words(label, lined.then_some(t.link))
                 .font(TextStyle::new(size, weight))
                 .color(t.link)
                 .wrap_anywhere()
                 .shrink(),
         ),
+        tall(),
+        z(3.0),
         t.hover_pane,
         Some(move |s: &mut State, tx: &mut Tx| s.follow_link(&url, tx)),
     )
@@ -305,12 +316,15 @@ fn forward_footer(m: &MessageRow, a: &AttachmentRow, owner: Owner, t: &Theme) ->
     let view = match (&f.channel_id, &f.ts, &f.link) {
         (Some(channel), Some(ts), _) => {
             let (channel, ts) = (channel.clone(), ts.clone());
-            Some(clickable(
-                row().key(key).role("button").radius(z(3.0)).child(
+            Some(roomy_line(
+                row().key(key).role("button"),
+                row().child(
                     text("View message")
                         .font(TextStyle::new(SECONDARY_FONT, 600.0))
                         .color(t.link),
                 ),
+                tall(),
+                z(3.0),
                 t.hover_pane,
                 Some(move |s: &mut State| {
                     s.command(Command::JumpToMessage {
@@ -500,7 +514,7 @@ fn attachment(s: &State, m: &MessageRow, a: &AttachmentRow, t: &Theme, owner: Ow
                 ));
             }
             if !s.is_folded(&fold, pane) {
-                body = body.child(preview(s, format!("attachment-image-{id}"), p, t));
+                body = body.child(preview(s, format!("attachment-image-{id}"), p, None, t));
             }
         }
         body = body.children(footer(s, a, t));

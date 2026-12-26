@@ -499,3 +499,9 @@ pub fn emoji_picker_scrolled(rt: &mut Runtime<State>) {
     );
     rt.frame(1.0 / 60.0);
 }
+
+/// A DM whose other person paused notifications: the line above the box.
+pub fn dm_notice(rt: &mut Runtime<State>) {
+    rt.state.open_channel("DDEMO6");
+    wait(rt, "the notice", |s| s.view_state().dm_notice.is_some());
+}

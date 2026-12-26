@@ -15,6 +15,20 @@ pub struct JoinBar {
     pub button_label: String,
 }
 
+/// The line of a bar in place of a composer, as one sentence.
+pub(crate) fn viewing_sentence(name: &str, private: bool) -> String {
+    match private {
+        true => format!("You are viewing private channel {name}"),
+        false => format!("You are viewing #{name}"),
+    }
+}
+
+impl JoinBar {
+    pub fn a11y_label(&self) -> String {
+        viewing_sentence(&self.name, self.private)
+    }
+}
+
 impl Model {
     /// The bar of `channel`: only for a visited channel you are not in, and that is not
     /// archived. Until Slack says, a public channel the joined list lacks counts as one, so

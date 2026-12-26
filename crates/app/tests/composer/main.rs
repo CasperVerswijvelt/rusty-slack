@@ -26,4 +26,5 @@ mod spellcheck;
 #[path = "../support/mod.rs"]
 mod support;
 mod take_back;
+mod targets;
 mod uploads;

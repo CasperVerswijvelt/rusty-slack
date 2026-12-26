@@ -91,14 +91,6 @@ pub struct DraftRow {
 }
 
 impl DraftRow {
-    /// What a screen reader says of the row's press.
-    pub fn spoken(&self) -> String {
-        match self.failed {
-            Some(_) => format!("{}, not sent", self.title),
-            None => self.title.clone(),
-        }
-    }
-
     /// "1 file", "2 files" or "1 GIF"; `None` with none waiting.
     pub fn files_label(&self) -> Option<String> {
         match (self.files, self.gifs) {

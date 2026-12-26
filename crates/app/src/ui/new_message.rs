@@ -715,32 +715,39 @@ fn person_row(s: &State, p: &PersonRow, (selected, field_focused): (bool, bool),
     let mut line = row()
         .key(format!("new-person-{}", p.id))
         .role("option")
-        .label(p.name.clone())
+        .label(p.a11y_label())
         .w_full()
         .h(z(36.0))
         .px(MENU_ITEM_PAD_X)
         .gap(z(10.0))
         .radius(MENU_ITEM_RADIUS)
         .center_y()
-        .child(avatar::with_presence(
-            &format!("new-person-{}", p.id),
-            tile,
-            AVATAR,
-            p.presence,
-            dot,
-            t,
-        ))
-        .child(fit::name(
-            p.name.clone(),
-            TextStyle::new(SIDEBAR_FONT, 700.0),
-            t.text_strong,
-        ));
+        .child(
+            avatar::with_presence(
+                &format!("new-person-{}", p.id),
+                tile,
+                AVATAR,
+                p.presence,
+                dot,
+                t,
+            )
+            .a11y_hidden(),
+        )
+        .child(
+            fit::name(
+                p.name.clone(),
+                TextStyle::new(SIDEBAR_FONT, 700.0),
+                t.text_strong,
+            )
+            .a11y_hidden(),
+        );
     if !p.second_name.is_empty() {
         line = line.child(
             text(p.second_name.clone())
                 .font(TextStyle::new(SIDEBAR_FONT, 400.0))
                 .color(t.text_tertiary)
-                .truncate(),
+                .truncate()
+                .a11y_hidden(),
         );
     }
     let mut line = pick_list::active_option(line, selected, field_focused);

@@ -9,7 +9,7 @@ use super::{
 };
 use crate::ui::empty;
 use rune::{El, GrowthSpec, ScrollPos, ScrollSpec, Spring, Transition, Tx, col, el, row};
-use slack_core::{ListItem, MessageRow, Status, ViewState, header_items, list_items};
+use slack_core::{ListItem, MessageRow, Status, ViewState, feed_label, header_items, list_items};
 use std::borrow::Cow;
 use std::ops::Range;
 use std::sync::Arc;
@@ -135,6 +135,8 @@ fn body_content(s: &State, v: &ViewState, t: &Theme) -> (&'static str, El) {
         .w_full()
         .grow(1.0)
         .key(LIST_KEY)
+        .role("feed")
+        .label(feed_label(&v.channel_title, false))
         .on_layout(|s: &mut State, r: [f32; 4]| s.list_moved(Pane::Channel, r))
         // A row revealed by the keyboard stops below the stuck chip (and the unread bar), not
         // under it.

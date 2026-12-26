@@ -1,14 +1,18 @@
 //! The keyboard in the Emoji tab: the arrows move the active cell, Enter picks it, and a
 //! screen reader is told how many a search found.
 
-use super::{GridRow, query};
+use super::{GridRow, grid_rows, query, section_at};
 use crate::ui::{
     State,
     announce::say_count,
     theme::{PICKER_COLUMNS, PICKER_LIMIT, PICKER_ROW_H},
 };
 use rune::{Key, KeyEvent, Mods, Tx};
-use slack_core::{EmojiRef, GridAt, GridKey, ListNoun, grid_first, grid_step, search_emoji};
+use slack_core::{
+    EmojiGroup, EmojiRef, GridAt, GridKey, ListNoun, ViewState, emoji_groups, grid_first,
+    grid_step, search_emoji,
+};
+use std::{rc::Rc, sync::Arc};
 
 /// The active cell.
 pub(super) struct Active {
@@ -31,7 +35,49 @@ impl Active {
     }
 }
 
+/// `old` where its emoji is now among `rows`; `None` once it is gone.
+fn moved(old: &Active, groups: &[EmojiGroup], rows: &[GridRow]) -> Option<Active> {
+    rows.iter().enumerate().find_map(|(row, r)| {
+        let GridRow::Cells(g, at) = *r else {
+            return None;
+        };
+        let cells = groups[g].emoji[at..].iter().take(PICKER_COLUMNS);
+        let (col, e) = cells.enumerate().find(|(_, e)| e.name == old.emoji.name)?;
+        Some(Active {
+            at: GridAt { row, col },
+            col,
+            emoji: e.clone(),
+        })
+    })
+}
+
 impl State {
+    /// The custom emoji changed under the open picker: its sections are built again, so a
+    /// removed one is neither drawn nor picked.
+    pub(in crate::ui) fn picker_emoji_taken(&mut self, before: &ViewState) {
+        let custom = self.view.custom_emoji.clone();
+        let Some(p) = self.picker.as_mut() else {
+            return;
+        };
+        if Arc::ptr_eq(&before.custom_emoji, &custom) {
+            return;
+        }
+        let groups = emoji_groups(&custom);
+        let rows = grid_rows(&groups);
+        let there = |e: &EmojiRef| {
+            let mut all = groups.iter().flat_map(|g| g.emoji.iter());
+            all.any(|x| x.name == e.name)
+        };
+        p.hovered = p.hovered.take().filter(there);
+        // A search follows its active emoji by name already.
+        if query(&p.search.text).is_empty() {
+            p.active = p.active.as_ref().and_then(|a| moved(a, &groups, &rows));
+        }
+        p.top = section_at(&rows, p.scroll_y);
+        p.rows = Rc::new(rows);
+        p.groups = Rc::new(groups);
+    }
+
     /// An arrow key in the search field. Up and Down always move between cells; Left and Right
     /// only once one is active, else they move the caret. True when the key was taken.
     pub(super) fn picker_key(&mut self, ev: &KeyEvent, tx: &mut Tx) -> bool {

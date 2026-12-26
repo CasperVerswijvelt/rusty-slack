@@ -6,7 +6,7 @@ use super::{
     pending_files, side_pane, switcher::fade_through, theme::*,
 };
 use rune::{El, GrowthSpec, ScrollSpec, Spring, TextStyle, Tx, col, el, row, text};
-use slack_core::{ListItem, ThreadView, header_items, list_items, reply_label};
+use slack_core::{ListItem, ThreadView, feed_label, header_items, list_items, reply_label};
 use std::borrow::Cow;
 use std::sync::Arc;
 
@@ -109,6 +109,11 @@ fn list(s: &State, root: &str, count: usize, t: &Theme) -> El {
         .w_full()
         .grow(1.0)
         .key(list_key(root))
+        .role("feed")
+        .label(feed_label(
+            s.thread_shown().map_or("", |th| th.title.as_str()),
+            true,
+        ))
         .on_layout(|s: &mut State, r: [f32; 4]| s.list_moved(Pane::Thread, r))
         .scroll_margin(day_chip::CLEAR_OF_CHIP)
         .scroll(ScrollSpec::stick_bottom())

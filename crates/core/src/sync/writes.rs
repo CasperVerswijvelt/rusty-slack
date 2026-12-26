@@ -94,6 +94,7 @@ pub(super) async fn post<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, id: u64) {
             } else if let Some(l) = m.local_mut(id) {
                 l.failed = true;
                 l.echo = None;
+                ctx.announce_send_failure();
             }
             drop(m);
             return ctx.write_failed(e, None);

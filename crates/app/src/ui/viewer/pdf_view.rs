@@ -81,7 +81,7 @@ impl State {
                 .is_none_or(|p| !p.loading && (p.picture.is_none() || self.pdf_page.fitted))
     }
 
-    fn turn_pdf(&mut self, step: i32) {
+    pub(super) fn turn_pdf(&mut self, step: i32) {
         let can = shown(self).is_some_and(|p| match step {
             ..0 => p.has_previous(),
             _ => p.has_next(),
@@ -91,7 +91,8 @@ impl State {
         }
     }
 
-    /// Left and Right, or Page Up and Page Down, turn the page.
+    /// Page Up and Page Down turn the page, and so do Left and Right on a fitted one: on a
+    /// zoomed page they pan.
     pub(super) fn pdf_key(&mut self, ev: &KeyEvent) -> bool {
         if ev.mods != rune::Mods::NONE {
             return false;

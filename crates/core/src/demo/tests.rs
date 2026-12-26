@@ -26,8 +26,8 @@ fn main_demo_unchanged() {
     // highlighted (intended demo data). The image viewer added `permalink` to files (the demo's
     // images carry one for Copy link to file). Interactive blocks added `bot_id` and `app_id`, and
     // bot avatars `bot`, to messages (all `None`). Clips added `clip` to files (all empty). Text previews added `mode`, `preview` and the
-    // line fields to files (all empty), of which `lines_more` went again.
-    assert_eq!(digest(&all), 3_233_744_784_007_811_306);
+    // line fields to files (all empty), of which `lines_more` went again. Files got `alt` (all `None`).
+    assert_eq!(digest(&all), 15_108_844_573_690_932_518);
 }
 
 /// Each demo workspace mutes a conversation with unreads, and its sidebar row shows it.

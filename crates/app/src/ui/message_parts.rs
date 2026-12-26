@@ -3,7 +3,7 @@
 use super::edit_flow::Return;
 use super::{
     Editing, Pane, State,
-    clickable::clickable,
+    clickable::{roomy_line, tall_below},
     composer::{aa_button, emoji_button, strip_slot},
     emoji_picker::Target,
     fit::measured,
@@ -18,6 +18,7 @@ use rune::{
     edit_access_opt, el, icon, row, text, text_input,
 };
 use slack_core::Command;
+use slack_core::failed_action_label;
 
 /// The edit box (D16): the composer's strip, field and bottom row with Cancel and Save inside the
 /// box. Return saves as it sends in the composer (`enter_key`), Esc cancels. It replaces the name line and the
@@ -194,16 +195,17 @@ pub(super) fn edit_frame(s: &State, edit: &TextEdit, spec: EditSpec, t: &Theme) 
 }
 
 /// "Not sent" with Retry and Remove under a message that failed to send (D7).
-pub(super) fn failed_line(local_id: u64, t: &Theme) -> El {
+pub(super) fn failed_line(local_id: u64, place: &str, t: &Theme) -> El {
     let font = TextStyle::new(SECONDARY_FONT, 600.0);
     let action = |label: &'static str, key: String, cmd: Command| {
-        clickable(
+        roomy_line(
             row()
                 .key(key)
                 .role("button")
-                .px(z(4.0))
-                .radius(z(3.0))
-                .child(text(label).font(font).color(t.link)),
+                .label(failed_action_label(label, place)),
+            row().px(z(4.0)).child(text(label).font(font).color(t.link)),
+            tall_below(),
+            z(3.0),
             t.hover_pane,
             Some(move |s: &mut State| s.command(cmd.clone())),
         )
@@ -248,5 +250,10 @@ pub(super) fn new_divider(lead: f32, t: &Theme) -> El {
                         .color(t.new_marker),
                 ),
         );
-    col().w_full().py(NEW_DIVIDER_MARGIN).child(line)
+    col()
+        .role("heading")
+        .label("New")
+        .w_full()
+        .py(NEW_DIVIDER_MARGIN)
+        .child(line)
 }

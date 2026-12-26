@@ -22,7 +22,8 @@ PLATFORM_TOLERANCE = {
     "win32": {"message row, with header": 2.5},
     "linux": {"message row, with header": 1.5},
 }
-SELECTED = ((0x11, 0x64, 0xA3), (0x12, 0x68, 0xA9))  # `sidebar_selected_bg`, light and dark
+# `sidebar_selected_bg`; a file with "dark" in its name is a dark snap.
+SELECTED = {False: (0x11, 0x64, 0xA3), True: (0x12, 0x68, 0xA9)}
 
 # Expected values: (name, regex over docs/reference/slack-ui.md naming the row it reads).
 DOC_VALUES = [
@@ -165,12 +166,10 @@ def sidebar_name_spread(s, row_left, first_y, inset):
     return starts
 
 
-def selected_fill(p):
-    return any(near(p, c, 2) for c in SELECTED)
-
-
 def measure(path, scale, zoom, inp, doc):
     s = Snap(path, scale)
+    selected = SELECTED["dark" in Path(path).stem]
+    selected_fill = lambda p: near(p, selected, 2)
     wpt, hpt = s.w / scale, s.h / scale
     step = 1 / scale
     y = hpt - 130  # between the rail's More item and its Create tile, in a gap between sidebar rows

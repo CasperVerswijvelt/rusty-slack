@@ -544,33 +544,39 @@ fn channel_row(i: usize, r: &BrowserRow, (selected, field_focused): (bool, bool)
         None
     } else if r.joined {
         let (id, name, private) = (id.clone(), r.name.clone(), r.private);
-        Some(modal::button(
-            &format!("browse-leave-{}", r.id),
-            "Leave",
-            Kind::Outline,
-            modal::SMALL,
-            t,
-            move |s: &mut State, tx: &mut Tx| match private {
-                true => s.ask_alone(Confirm::Leave, &id, &name, tx),
-                false => s.command(Command::Leave {
-                    channel: id.clone(),
-                }),
-            },
-        ))
+        Some(
+            modal::button(
+                &format!("browse-leave-{}", r.id),
+                "Leave",
+                Kind::Outline,
+                modal::SMALL,
+                t,
+                move |s: &mut State, tx: &mut Tx| match private {
+                    true => s.ask_alone(Confirm::Leave, &id, &name, tx),
+                    false => s.command(Command::Leave {
+                        channel: id.clone(),
+                    }),
+                },
+            )
+            .label(r.action_label("Leave")),
+        )
     } else {
         let id = id.clone();
-        Some(modal::button(
-            &format!("browse-join-{}", r.id),
-            "Join",
-            Kind::Primary,
-            modal::SMALL,
-            t,
-            move |s: &mut State, _: &mut Tx| {
-                s.command(Command::Join {
-                    channel: id.clone(),
-                })
-            },
-        ))
+        Some(
+            modal::button(
+                &format!("browse-join-{}", r.id),
+                "Join",
+                Kind::Primary,
+                modal::SMALL,
+                t,
+                move |s: &mut State, _: &mut Tx| {
+                    s.command(Command::Join {
+                        channel: id.clone(),
+                    })
+                },
+            )
+            .label(r.action_label("Join")),
+        )
     };
     // One highlighted row, by keyboard or pointer: only it shows its button. The others keep
     // the slot (the text wraps the same on every row) and fade it in when they get the row.
@@ -583,14 +589,14 @@ fn channel_row(i: usize, r: &BrowserRow, (selected, field_focused): (bool, bool)
     let mut line = row()
         .key(format!("browse-{}", r.id))
         .role("button")
-        .label(r.spoken())
+        .label(r.a11y_label())
         .w_full()
         .h(ROW_H)
         .px(ROW_INSET)
         .gap(z(12.0))
         .radius(MODAL_BUTTON_RADIUS)
         .center_y()
-        .child(info)
+        .child(info.a11y_hidden())
         .children(button)
         // Only a moving pointer chooses a row: a still one under changing rows does not.
         .on_pointer_move(move |s: &mut State, _| s.browser_hover(i));

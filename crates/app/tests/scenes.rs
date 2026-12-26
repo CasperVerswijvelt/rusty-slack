@@ -11,6 +11,8 @@ use shell::*;
 use slack_core::{DemoWorkspace, Doc, DocBlock, Inline, SendState, Source, Style};
 use support::step;
 
+#[path = "scenes/a11y.rs"]
+mod a11y;
 #[path = "scenes/add_emoji.rs"]
 mod add_emoji;
 #[path = "scenes/arrange.rs"]
@@ -125,6 +127,8 @@ const SCENES: &[(&str, Scene)] = &[
     ("upload-strip", upload_strip),
     ("upload-strip-failed", upload_strip_failed),
     ("failed-send", failed_send),
+    ("dm-notice", dm_notice),
+    ("channel-preview", channels::preview),
     ("hover-toolbar", hover_toolbar),
     ("more-menu", more_menu),
     ("inline-edit", inline_edit),
@@ -291,6 +295,7 @@ const SCENES: &[(&str, Scene)] = &[
     ("picture-collapsed", pictures::collapsed),
     ("picture-upload", pictures::upload),
     ("picture-viewer", pictures::viewer),
+    ("clips", pictures::clips),
     ("text-cards", viewer_text::cards),
     ("snippet-expanded", snippets::expanded),
     ("snippet-failed", snippets::failed),
@@ -632,7 +637,8 @@ const WHOLE_WINDOW: &[&str] = &[
     "prefs_notifications_sound",
 ];
 
-fn snap(name: &str, setup: Scene, dark: bool) -> (u32, u32, Vec<u8>) {
+/// The app with scene `name` set up and settled.
+fn scene(name: &str, setup: Scene, dark: bool) -> Runtime<State> {
     let state = State::new(
         None,
         Some(Source::Demo {
@@ -671,6 +677,11 @@ fn snap(name: &str, setup: Scene, dark: bool) -> (u32, u32, Vec<u8>) {
             rt.frame(1.0 / 60.0);
         }
     }
+    rt
+}
+
+fn snap(name: &str, setup: Scene, dark: bool) -> (u32, u32, Vec<u8>) {
+    let mut rt = scene(name, setup, dark);
     let root = if WHOLE_WINDOW.contains(&name)
         || name.starts_with("search-controls-")
         || name.starts_with("snippet-dialog-")

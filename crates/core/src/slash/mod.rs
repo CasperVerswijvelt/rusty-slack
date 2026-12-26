@@ -281,6 +281,13 @@ pub struct EphemeralRow {
     pub busy: bool,
 }
 
+impl EphemeralRow {
+    /// [`crate::MessageRow::a11y_label`], saying first that nobody else sees it.
+    pub fn a11y_label(&self) -> String {
+        format!("Only visible to you. {}", self.message.a11y_label())
+    }
+}
+
 /// An ephemeral message as held; the view makes its [`EphemeralRow`].
 pub(crate) struct Ephemeral {
     pub id: u64,
@@ -375,7 +382,6 @@ impl Ephemeral {
         let mut message =
             crate::view::build_row(&rec, None, names, tz, RowContext::default(), false, None);
         self.set_presses(&mut message);
-        message.a11y_label = format!("Only visible to you. {}", message.a11y_label);
         EphemeralRow {
             id: self.id,
             conversation: rec.channel,

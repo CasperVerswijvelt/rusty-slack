@@ -171,6 +171,18 @@ fn an_enlarged_small_image_zooms_by_the_buttons_and_the_slider() {
 }
 
 #[test]
+fn a_page_key_on_the_slider_steps_further_than_an_arrow() {
+    let mut v = viewer_of(NAT);
+    v.zoom.step_key(1, AVAIL);
+    let arrow = v.zoom.percent(AVAIL);
+    v.zoom.step_key(-1, AVAIL);
+    v.zoom.step_key(10, AVAIL);
+    assert!(v.zoom.percent(AVAIL) > arrow);
+    v.zoom.step_key(-10, AVAIL);
+    assert_eq!(v.zoom.percent(AVAIL), 50);
+}
+
+#[test]
 fn the_buttons_step_around_the_centre_and_fit_resets() {
     let mut v = viewer_of(NAT);
     v.zoom.step(1, AVAIL);
@@ -282,6 +294,7 @@ fn the_age_of_a_message_reads_in_the_largest_whole_unit() {
 fn file(full: Option<FullImage>) -> FileRow {
     FileRow {
         id: "F1".into(),
+        alt: None,
         name: "cat.png".into(),
         size_label: String::new(),
         kind_label: String::new(),
@@ -550,4 +563,24 @@ fn only_a_video_opens_as_a_clip() {
     };
     let row = crate::view::file_row(&f);
     assert!(ImageViewer::for_clip(Some("C1"), "1.1", "Ada", true, &row).is_none());
+}
+
+#[test]
+fn arrow_steps_pan_a_zoomed_picture_and_stop_at_its_edges() {
+    let mut z = Zoom::new(NAT, MAX_SCALE);
+    assert!(!z.pan_step((1.0, 0.0), AVAIL), "nothing to pan at fit");
+    // 2000x1000 in 1000x800: 500 to spare each way across, 100 up and down.
+    z.zoom_at(1.0, (0.0, 0.0), AVAIL);
+    assert!(z.pan_step((1.0, 0.0), AVAIL));
+    assert_eq!(z.offset(AVAIL), (-PAN_STEP, 0.0));
+    for _ in 0..100 {
+        assert!(z.pan_step((1.0, 1.0), AVAIL));
+    }
+    assert_eq!(z.offset(AVAIL), (-500.0, -100.0));
+}
+
+#[test]
+fn the_zoom_range_runs_from_fit_to_the_limit() {
+    let z = Zoom::new(NAT, MAX_SCALE);
+    assert_eq!(z.percent_range(AVAIL), (50, 400));
 }

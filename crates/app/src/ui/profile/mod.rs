@@ -12,7 +12,7 @@ pub(super) use full::{edit_dialog, pane};
 use super::{
     Pane, State,
     avatar::{self, Dot, Place},
-    clickable::clickable,
+    clickable::{Grow, clickable, roomy_inner},
     emoji_picker, fit, icons,
     theme::*,
     tooltip,
@@ -95,22 +95,42 @@ pub(super) fn track(e: El, s: &State, key: &str) -> El {
 
 /// `e` as a button that opens `user_id`'s card beside it, keyed `key`.
 pub(super) fn opener(e: El, s: &State, user_id: String, key: String) -> El {
+    roomy_opener(e, (0.0, 0.0), s, user_id, key)
+}
+
+/// [`opener`] pressed on `grow` px around `e`, for one lower or narrower than 24 pt.
+pub(super) fn roomy_opener(
+    e: El,
+    grow: impl Into<Grow>,
+    s: &State,
+    user_id: String,
+    key: String,
+) -> El {
     let anchor = key.clone();
-    clickable(
-        track(row().key(key.clone()).role("button").child(e), s, &key),
+    let drawn = fit::fit(row().child(e)).grow(1.0);
+    roomy_inner(
+        track(row().key(key.clone()).role("button"), s, &key),
+        drawn,
+        grow,
+        0.0,
         Color::TRANSPARENT,
         Some(move |s: &mut State| s.open_profile(&user_id, anchor.clone())),
     )
 }
 
-/// The avatar of a message row; a press opens the author's profile.
+/// Half of what an author's name is pressed on above it, to make 24 pt without reaching into the
+/// text under it.
+const NAME_GROW: f32 = z(1.5);
+
+/// The avatar of a message row; a press opens the author's profile. The name does the same for
+/// the keyboard and a screen reader, so the avatar is neither a Tab stop nor in the tree.
 pub(super) fn avatar_lead(s: &State, m: &MessageRow, pane: Pane, size: f32, t: &Theme) -> El {
     let tile = avatar::of_message(s, m, size, AVATAR_RADIUS, BODY_FONT, t);
     let Some(id) = m.author_id.clone() else {
         return tile;
     };
     let key = author_key("author-avatar", pane, &m.ts);
-    opener(tile, s, id, key).label(m.author.clone())
+    opener(tile, s, id, key).focusable(false).a11y_hidden()
 }
 
 /// `name` with the status emoji after it, if any. A long name truncates, the emoji does not.
@@ -121,25 +141,52 @@ pub(super) fn with_status(
     key: String,
     t: &Theme,
 ) -> El {
+    status_after(name, c.map(|c| name_chip(s, c, key, t)))
+}
+
+fn status_after(name: El, chip: Option<El>) -> El {
     fit::fit(row().gap(NAME_STATUS_GAP).center_y())
         .child(name)
-        .children(c.map(|c| name_chip(s, c, key, t)))
+        .children(chip)
 }
 
 /// A message row's author name (a press opens the profile) and the author's status emoji.
-pub(super) fn author_name(s: &State, m: &MessageRow, pane: Pane, t: &Theme) -> El {
+/// `quiet` (a view row, whose name says the author): the name stays a button, its texts are not
+/// read.
+pub(super) fn author_name(s: &State, m: &MessageRow, pane: Pane, quiet: bool, t: &Theme) -> El {
     let name = fit::name(
         m.author.clone(),
         TextStyle::new(BODY_FONT, 900.0).lh(NAME_LINE_H),
         t.text_strong,
     );
+    let name = if quiet { name.a11y_hidden() } else { name };
     let name = match m.author_id.clone() {
-        Some(id) => fit::fit(opener(name, s, id, author_key("author", pane, &m.ts))),
+        Some(id) => {
+            let key = author_key("author", pane, &m.ts);
+            let grow = Grow {
+                left: 0.0,
+                right: 0.0,
+                top: 2.0 * NAME_GROW,
+                bottom: 0.0,
+            };
+            let open = roomy_opener(name, grow, s, id, key);
+            fit::fit(if quiet {
+                open.label(m.author.clone())
+            } else {
+                open
+            })
+        }
         None => name,
     };
     let key = author_key("author-status", pane, &m.ts);
-    with_status(s, name, m.author_status.as_ref(), key, t)
-        .children(m.app.then(|| avatar::app_badge(t)))
+    let chip = m.author_status.as_ref().map(|c| {
+        let chip = name_chip(s, c, key, t);
+        if quiet { chip.a11y_hidden() } else { chip }
+    });
+    status_after(name, chip).children(m.app.then(|| {
+        let badge = avatar::app_badge(t);
+        if quiet { badge.a11y_hidden() } else { badge }
+    }))
 }
 
 /// A person's picture.

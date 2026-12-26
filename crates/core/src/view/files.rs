@@ -10,6 +10,8 @@ use slack_store::FileRecord;
 #[derive(Debug, Clone, PartialEq)]
 pub struct FileRow {
     pub id: String,
+    /// A picture's alt text, where Slack gave one.
+    pub alt: Option<String>,
     pub name: String,
     /// "1.2 MB"; empty when the size is not known.
     pub size_label: String,
@@ -56,6 +58,7 @@ pub(crate) fn file_row(f: &FileRecord) -> FileRow {
     let clip = crate::clip::clip_row(f);
     FileRow {
         id: f.id.clone(),
+        alt: f.alt.clone(),
         name,
         info: match (size_label.is_empty(), kind_label.is_empty()) {
             (false, false) => format!("{size_label} \u{b7} {kind_label}"),

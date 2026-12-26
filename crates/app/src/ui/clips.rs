@@ -17,7 +17,7 @@ use super::{
     viewer,
 };
 use rune::{Color, El, SurfaceFit, TextStyle, Tx, col, el, row, text};
-use slack_core::clip::{ClipLayout, audio_time, control_name, speed_label, time_label};
+use slack_core::clip::{ClipLayout, audio_time, speed_label, speed_name, time_label};
 use slack_core::{ClipKey, ClipRow, FileRow, MessageRow};
 use std::time::Duration;
 use transport::time_text;
@@ -387,7 +387,7 @@ impl Clip<'_> {
                         t,
                         Some(self.act(State::next_clip_speed)),
                     )
-                    .label(control_name(&format!("Speed {speed}"), &self.f.name)),
+                    .label(speed_name(self.view.speed, &self.f.name)),
                     self.id("speed"),
                 ),
             )

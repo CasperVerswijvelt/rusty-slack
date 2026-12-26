@@ -209,6 +209,7 @@ impl DemoSource {
                     preview_is_truncated: false,
                     is_external: false,
                     id: id.clone(),
+                    alt: None,
                     name: Some(name.clone()),
                     title: Some(title.clone()),
                     mimetype: Some(

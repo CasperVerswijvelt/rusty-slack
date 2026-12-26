@@ -50,6 +50,10 @@ async fn history_parses_files() {
 
     let image = &files[0];
     let url = |u: &Option<String>| u.as_deref().unwrap().to_owned();
+    assert_eq!(
+        image.alt_txt.as_deref(),
+        Some("The settings page with the sidebar open")
+    );
     assert!(url(&image.url_private).ends_with("/mockup.png"));
     assert!(url(&image.url_private_download).ends_with("/download/mockup.png"));
     assert!(url(&image.thumb_480).ends_with("_480.png"));

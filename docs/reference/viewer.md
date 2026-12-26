@@ -65,12 +65,16 @@ Click on the image toggles fit and the larger of 100% and twice the fit (within 
 pointer, a drag pans, the zoom clamps at 400%. The header and both control groups fade out when
 the pointer is not over the viewer. Math in `slack_core::viewer`.
 
+Keys on a zoomed picture or page: the arrows pan. On the focused zoom slider the arrows zoom one
+step, Page Up and Page Down three (on a PDF they turn the page), Home and End go to fit and the
+limit.
+
 ## A PDF (ours, D13)
 
 macOS only. The page is a picture (longest side 2400 px): zoom and pan as for images, up to the
 drawn pixels, no rotate. Bottom centre: Previous, "2 of 14", Next, in a box like the controls
-beside it (150 x 31.5, level with them). Left and Right, Page Up and Page Down turn the page; the
-old page stays until the new one is drawn. Failure: "Can't show this PDF" with Download.
+beside it (150 x 31.5, level with them). Page Up and Page Down turn the page, also from the zoom
+slider. Left and Right turn it on a fitted page and pan a zoomed one; the old page stays until the new one is drawn. Failure: "Can't show this PDF" with Download.
 
 Each open PDF is drawn by a child process: the app started again with a hidden argument
 (`crates/pdf`), ended when the view closes. An answer that takes over 15 s, a child over 1 GB or a

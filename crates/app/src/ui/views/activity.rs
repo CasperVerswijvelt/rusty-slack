@@ -170,7 +170,7 @@ fn line(s: &State, item: &ActivityItem, focused: bool, t: &Theme) -> El {
     side::line(
         Line {
             key: item_key(&item.key),
-            label: item.title.clone(),
+            label: item.a11y_label(),
             face: face(s, item, t),
             lead: unread_dot(item, t),
             title,

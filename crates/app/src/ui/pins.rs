@@ -13,7 +13,7 @@ use super::{
 };
 use rune::{El, TextStyle, Tx, col, icon, row, text};
 use rune_kit::FloatingPlacement;
-use slack_core::{Command, MessageRow, PinsStatus};
+use slack_core::{Command, MessageRow, PinsStatus, has_links};
 
 /// Pixels at 100% (slack-ui.md "Pinned list popover").
 const WIDTH: f32 = 400.0;
@@ -174,12 +174,16 @@ pub(super) fn popover(s: &State, t: &Theme) -> Option<El> {
     Some(appear_now(placed))
 }
 
+/// What a row's picture and name are pressed on beyond what is drawn, to make 24 pt.
+const AVATAR_GROW: f32 = z(2.0);
+const NAME_GROW: f32 = z(3.0);
+
 /// One pinned message: sender and time, then its text on one line. A press jumps to it.
 fn pin_row(s: &State, channel: &str, m: &MessageRow, rule: bool, t: &Theme) -> El {
     let (channel, ts) = (channel.to_string(), m.ts.clone());
     // The sender's picture and name open their card over the list, as in the message list.
-    let opens = |what: &str, e: El| match m.author_id.clone() {
-        Some(id) => profile::opener(e, s, id, format!("pin-{what}-{}", m.ts)),
+    let opens = |what: &str, grow: (f32, f32), e: El| match m.author_id.clone() {
+        Some(id) => profile::roomy_opener(e, grow, s, id, format!("pin-{what}-{}", m.ts)),
         None => e,
     };
     let avatar = avatar::of_message(s, m, ROW_AVATAR, AVATAR_RADIUS, TIME_FONT, t);
@@ -192,7 +196,7 @@ fn pin_row(s: &State, channel: &str, m: &MessageRow, rule: bool, t: &Theme) -> E
         col()
             .key(format!("pin-row-{}", m.ts))
             .role("button")
-            .label(m.author.clone())
+            .label(m.a11y_label())
             .w_full()
             .h(ROW_H)
             .px(PAD_X)
@@ -205,29 +209,48 @@ fn pin_row(s: &State, channel: &str, m: &MessageRow, rule: bool, t: &Theme) -> E
                     .h(ROW_HEADER_H)
                     .gap(8.0)
                     .center_y()
-                    .child(opens("avatar", avatar).label(m.author.clone()))
-                    .child(profile::with_status(
-                        s,
-                        fit::fit(opens("author", name)),
-                        m.author_status.as_ref(),
-                        format!("pin-status-{}", m.ts),
-                        t,
-                    ))
+                    .child(
+                        opens("avatar", (AVATAR_GROW, AVATAR_GROW), avatar.a11y_hidden())
+                            .label(m.author.clone()),
+                    )
+                    .child(
+                        // The row's name says the author; the name stays a button.
+                        profile::with_status(
+                            s,
+                            fit::fit(
+                                opens("author", (0.0, NAME_GROW), name.a11y_hidden())
+                                    .label(m.author.clone()),
+                            ),
+                            None,
+                            format!("pin-status-{}", m.ts),
+                            t,
+                        )
+                        .children(m.author_status.as_ref().map(|c| {
+                            profile::name_chip(s, c, format!("pin-status-{}", m.ts), t)
+                                .a11y_hidden()
+                        })),
+                    )
                     .child(
                         text(m.time_label.clone())
                             .font(TextStyle::new(TIME_FONT, 400.0))
-                            .color(t.text_tertiary),
+                            .color(t.text_tertiary)
+                            .a11y_hidden(),
                     ),
             )
             // The formatted text on one line, cut with an ellipsis.
-            .child(
-                col().w_full().h(ROW_TEXT_H).clip_soft(0.0).children(
+            .child({
+                let body = col().w_full().h(ROW_TEXT_H).clip_soft(0.0).children(
                     attachments::spans(s, &m.spans, t)
                         .into_iter()
                         .take(1)
                         .map(|e| e.max_lines(1)),
-                ),
-            ),
+                );
+                if has_links(&m.spans) {
+                    body
+                } else {
+                    body.a11y_hidden()
+                }
+            }),
         t.hover_pane,
         Some(move |s: &mut State, _: &mut Tx| {
             s.pins_open = None;

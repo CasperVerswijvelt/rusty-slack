@@ -264,7 +264,7 @@ fn link_row(s: &State, l: &LinkItem, t: &Theme) -> El {
     let under = joined(&[&l.host, &l.sender, &l.date_label], DOT);
     let tile = (&icons::LINK_LINE, t.reaction_fill, t.text_tertiary);
     let kind = secondary("Link", t);
-    let content =
-        row_look(key.clone(), tile, l.title.clone(), under, t).child(under_buttons(s, &key, kind));
+    let content = row_look(key.clone(), tile, l.title.clone(), under, t)
+        .child(under_buttons(s, &key, kind).a11y_hidden());
     row_with_actions(s, Listed::Link(l), &key, FILE_ROW_H, content, t)
 }

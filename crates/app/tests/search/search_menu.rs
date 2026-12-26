@@ -38,6 +38,18 @@ fn chips(rt: &Runtime<State>) -> Vec<[f32; 4]> {
 }
 
 #[test]
+fn a_keystroke_builds_the_menu_once() {
+    let mut rt = demo_runtime_keys();
+    cmd_k(&mut rt);
+    type_text(&mut rt, "g");
+    settle(&mut rt);
+    let before = rt.state.search_menu_builds();
+    type_text(&mut rt, "e");
+    settle(&mut rt);
+    assert_eq!(rt.state.search_menu_builds() - before, 1);
+}
+
+#[test]
 fn cmd_k_type_enter_jumps() {
     let mut rt = demo_runtime_keys();
     assert_eq!(focused_key(&rt).as_deref(), Some("composer-input"));

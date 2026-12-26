@@ -5,7 +5,7 @@
 use super::edit_flow::Return;
 use super::{
     Pane, State, checkbox,
-    clickable::{DISABLED, clickable},
+    clickable::{DISABLED, clickable, roomy_line, tall},
     emoji_picker::Target,
     enter_key,
     fit::measured,
@@ -430,23 +430,21 @@ fn also_send_row(checked: bool, label: &str, target: Option<&str>, t: &Theme) ->
     let bold = target.map(|_| Span::new(label.len(), full.len()).bold());
     let boxed = checkbox::checkbox(checked, CHECKBOX, t);
     // The hover covers the box and the label only, not the row.
-    let target = clickable(
+    let target = roomy_line(
         row()
             .key("thread-broadcast")
             .role("checkbox")
             .label(full.clone())
             .checked(checked)
-            .gap(CHECKBOX_GAP)
-            .center_y()
-            .radius(CHECKBOX_RADIUS)
-            .child(boxed)
-            .child(
-                rich(full, bold.into_iter().collect())
-                    .font(TextStyle::new(CHECKBOX_LABEL_FONT, 400.0))
-                    .color(t.text_secondary)
-                    .truncate(),
-            )
             .max_w_full(),
+        row().gap(CHECKBOX_GAP).center_y().child(boxed).child(
+            rich(full, bold.into_iter().collect())
+                .font(TextStyle::new(CHECKBOX_LABEL_FONT, 400.0))
+                .color(t.text_secondary)
+                .truncate(),
+        ),
+        tall(),
+        CHECKBOX_RADIUS,
         t.hover_pane,
         // The focus goes back to the reply field, so Enter still sends. Files go along (#54).
         Some(|s: &mut State| {
@@ -615,10 +613,13 @@ pub(super) fn aa_button(key: String, pane: Pane, field: Field, strip_shown: bool
             .size(COMPOSER_BUTTON, COMPOSER_BUTTON)
             .radius(COMPOSER_BUTTON_RADIUS)
             .center()
+            .expanded(strip_shown)
             .child(
+                // A drawing of the letters, not words the name has to hold.
                 rich("Aa", vec![Span::new(0, 2).underline(t.text_secondary)])
                     .font(TextStyle::new(SIDEBAR_FONT, 600.0))
-                    .color(t.text_secondary),
+                    .color(t.text_secondary)
+                    .a11y_hidden(),
             ),
         t.hover_pane,
         Some(move |s: &mut State, tx: &mut Tx| s.toggle_strip(pane, &field, tx)),

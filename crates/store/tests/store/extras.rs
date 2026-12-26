@@ -9,6 +9,7 @@ fn files_survive_store_roundtrip() {
     m.files = vec![
         FileRecord {
             id: "F1".into(),
+            alt: Some("A shot of the app".into()),
             name: Some("shot.png".into()),
             title: Some("Shot".into()),
             mimetype: Some("image/png".into()),

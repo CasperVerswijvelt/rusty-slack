@@ -171,17 +171,35 @@ pub(super) fn controls(v: &ImageViewer, room: (f32, f32), t: &Theme) -> El {
             s.edit_viewer(tx, true, |v| v.zoom.step(1, room));
         });
     let travel = SLIDER_W - KNOB;
+    let pdf = v.kind == ViewerKind::Pdf;
     let knob = el()
         .key("viewer-zoom-knob")
         .absolute(v.zoom.fraction(room) * travel, (BUTTON - KNOB) / 2.0)
         .size(KNOB, KNOB)
         .radius(KNOB / 2.0)
         .fill(Color::srgba(0x1c99ceff));
-    let slider = el()
+    let (min, max) = v.zoom.percent_range(room);
+    let slider = dark_ring(el(), t)
         .key("viewer-zoom-slider")
         .role("slider")
         .label("Zoom")
         .size(SLIDER_W, BUTTON)
+        .range_value(v.zoom.percent(room).into(), min.into(), max.into())
+        .a11y_value(v.zoom.percent_text(room))
+        // On a PDF Page Up and Page Down turn the page, here as anywhere in the view.
+        .on_step(move |s: &mut State, delta, tx| {
+            if pdf && delta.abs() > 1 {
+                s.turn_pdf(-delta.signum());
+            } else {
+                s.edit_viewer(tx, true, |v| v.zoom.step_key(delta, room));
+            }
+        })
+        .on_step_limit(move |s: &mut State, to_end, tx| {
+            let end = if to_end { 1.0 } else { 0.0 };
+            s.edit_viewer(tx, true, |v| v.zoom.zoom_to_fraction(end, room));
+        })
+        // A drag does not leave the focus on it.
+        .keyboard_focus_only()
         .on_drag(move |s: &mut State, d: &mut Drag, tx: &mut Tx| {
             if d.phase != Phase::Up {
                 let t = ((d.x - KNOB / 2.0) / travel).clamp(0.0, 1.0);
@@ -198,7 +216,7 @@ pub(super) fn controls(v: &ImageViewer, room: (f32, f32), t: &Theme) -> El {
         .key("viewer-controls")
         .pin(Some(EDGE), None, None, Some(BOTTOM))
         .gap(BOX_GAP)
-        .children((v.kind != ViewerKind::Pdf).then(|| {
+        .children((!pdf).then(|| {
             boxed("viewer-rotate-box", ROTATE_W)
                 .center()
                 .child(glyph_button(

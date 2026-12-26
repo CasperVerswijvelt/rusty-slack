@@ -13,6 +13,10 @@ use rune::{Color, El, Icon, Key, Span, TextStyle, Transition, Tx, col, el, icon,
 use slack_core::{
     Command, JumpItem, JumpKind, MenuAction, MenuItem, MenuLead, MenuModifier, MenuRow, SearchMenu,
 };
+use slack_core::{MenuOpen, ViewState};
+use std::cell::RefCell;
+use std::rc::Rc;
+use std::sync::{Arc, Weak};
 use std::time::Duration;
 
 /// Panel width, corner radius and the gap from the window's top edge (pt at 100%).
@@ -62,16 +66,61 @@ static TRI_DOWN: Icon = Icon {
     body: r#"<path d="M12 17 5 8h14z" fill="currentColor"/>"#,
 };
 
+/// The last menu built and what it was built from, so the count, the rows drawn and the keys
+/// share one build and ranking.
+#[derive(Default)]
+pub(super) struct MenuCache {
+    last: RefCell<Option<Built>>,
+    #[cfg(feature = "test-support")]
+    builds: std::cell::Cell<usize>,
+}
+
+struct Built {
+    /// Weak: a view changed in place moves to a new address, and this one is not used again.
+    view: Weak<ViewState>,
+    text: String,
+    caret: usize,
+    open: MenuOpen,
+    menu: Rc<SearchMenu>,
+}
+
 impl State {
+    /// How many search menus were built, for tests.
+    #[cfg(feature = "test-support")]
+    pub fn search_menu_builds(&self) -> usize {
+        self.search.menus.builds.get()
+    }
+
     /// The menu shows while the field has focus, unless dismissed.
     pub(super) fn search_menu_open(&self) -> bool {
         self.search.field.focused && !self.shows_signin()
     }
 
-    fn menu(&self) -> SearchMenu {
+    fn menu(&self) -> Rc<SearchMenu> {
         let f = &self.search.field;
-        self.view
-            .search_menu(&f.text, f.range().1, self.search.open)
+        let (caret, open) = (f.range().1, self.search.open);
+        let mut last = self.search.menus.last.borrow_mut();
+        if let Some(b) = last.as_ref().filter(|b| {
+            std::ptr::eq(b.view.as_ptr(), Arc::as_ptr(&self.view))
+                && (b.caret, b.open) == (caret, open)
+                && b.text == f.text
+        }) {
+            return b.menu.clone();
+        }
+        #[cfg(feature = "test-support")]
+        self.search
+            .menus
+            .builds
+            .set(self.search.menus.builds.get() + 1);
+        let menu = Rc::new(self.view.search_menu(&f.text, caret, open));
+        *last = Some(Built {
+            view: Arc::downgrade(&self.view),
+            text: f.text.clone(),
+            caret,
+            open,
+            menu: menu.clone(),
+        });
+        menu
     }
 
     /// The selected row: the user's choice, else core's start selection.
@@ -334,7 +383,7 @@ fn body(s: &State, t: &Theme) -> El {
         .pb(LIST_BOTTOM)
         .frame_motion(ease());
     let (mut n, mut d, mut first) = (0, 0, true);
-    for item in m.items {
+    for item in &m.items {
         list = list.child(match item {
             MenuItem::Row(r) => {
                 n += 1;
@@ -555,7 +604,7 @@ fn cell_icon(i: &'static Icon, t: &Theme) -> El {
 fn row_el(
     s: &State,
     t: &Theme,
-    r: MenuRow,
+    r: &MenuRow,
     (index, selected): (usize, bool),
     glides: (bool, bool),
 ) -> El {
@@ -613,16 +662,16 @@ fn row_el(
         row()
             .key(format!("sm-{}", r.key))
             .role("option")
-            .label(r.label.clone())
+            .label(r.a11y_label())
             .w_full()
             .h(ROW_H)
             .px(ROW_PAD_X)
             .gap(CELL_GAP)
             .center_y()
             .child(tint)
-            .child(lead_el(s, t, &r.key, &r.lead))
-            .child(content)
-            .child(chip),
+            .child(lead_el(s, t, &r.key, &r.lead).a11y_hidden())
+            .child(content.a11y_hidden())
+            .child(chip.a11y_hidden()),
         glides,
     )
     // Only a moving pointer chooses a row: a still one under changing results does not.

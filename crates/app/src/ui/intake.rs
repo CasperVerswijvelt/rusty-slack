@@ -128,6 +128,7 @@ impl State {
         if let Some(to) = refocus {
             self.restore_focus(to);
         }
+        self.picker_emoji_taken(&before);
         self.snippets_taken(&before);
         // After the focus is back: the box that returns does not take it.
         self.reopen_parked_edit(&before);

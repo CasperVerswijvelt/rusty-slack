@@ -194,6 +194,8 @@ pub(super) struct Menu {
     max_h: Option<f32>,
     /// A letter moves to the next item that starts with it.
     letters: bool,
+    /// What a screen reader calls it.
+    name: Option<&'static str>,
 }
 
 impl Menu {
@@ -220,7 +222,13 @@ impl Menu {
             width: None,
             max_h: None,
             letters: false,
+            name: None,
         }
+    }
+
+    pub(super) fn named(mut self, name: &'static str) -> Menu {
+        self.name = Some(name);
+        self
     }
 
     pub(super) fn width(mut self, w: f32) -> Menu {
@@ -519,6 +527,9 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
         item_el(s, item, (i, None), hot, t)
     });
     let mut surface = bounds::surface(surface(&m.key, t));
+    if let Some(name) = m.name {
+        surface = surface.label(name);
+    }
     if let Some(w) = m.width {
         surface = surface.w(w);
     }
@@ -688,8 +699,12 @@ fn item_el(s: &State, item: &Item, at: (usize, Option<usize>), hot: bool, t: &Th
     }
     // One highlight for keys and pointer: a hover moves the key index. Unsourced, Slack menu item
     // highlight: solid `accent_blue` with white text.
+    if !item.sub.is_empty() {
+        line = line.has_popup(rune::HasPopup::Menu);
+    }
+    // The keys stay with the menu: a screen reader is on the highlighted item.
     if hot {
-        line = line.fill(t.accent_blue);
+        line = line.fill(t.accent_blue).a11y_focused();
     }
     if !item.enabled() {
         let line = clickable(line, Color::TRANSPARENT, DISABLED);
