@@ -31,6 +31,8 @@ pub struct Message {
     pub thread_ts: Option<String>,
     /// Ts of the newest reply, on a thread parent.
     pub latest_reply: Option<String>,
+    /// Up to five ids of who replied, on a thread parent.
+    pub reply_users: Vec<String>,
     /// `channel_join`, `bot_message` and so on. `None` for a plain message.
     pub subtype: Option<String>,
     pub bot_id: Option<String>,
@@ -217,6 +219,8 @@ struct RawMessage {
     #[serde(default, deserialize_with = "opt_ts")]
     latest_reply: Option<String>,
     #[serde(default)]
+    reply_users: Option<serde_json::Value>,
+    #[serde(default)]
     subtype: Option<String>,
     #[serde(default)]
     bot_id: Option<String>,
@@ -260,6 +264,7 @@ impl From<RawMessage> for Message {
             reply_count: raw.reply_count,
             thread_ts: raw.thread_ts,
             latest_reply: raw.latest_reply,
+            reply_users: raw.reply_users.as_ref().map(strs_of).unwrap_or_default(),
             subtype: raw.subtype,
             bot_id: raw.bot_id,
             app_id: raw

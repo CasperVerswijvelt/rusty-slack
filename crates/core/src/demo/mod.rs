@@ -39,6 +39,7 @@ pub(crate) use decorate::{BROADCAST, decorate, drafts, fill, reaction};
 use decorate::{
     DESIGN, DESIGN_COUNT, DRAFTS, DemoDraft, GENERAL, GENERAL_COUNT, add_custom_emoji, attach_files,
 };
+use decorate::{MANY_REPLIES, join};
 pub(crate) use dialogs::open as open_dialog;
 #[cfg(feature = "test-support")]
 pub use dialogs::submits as dialog_submits;
@@ -324,6 +325,7 @@ pub(crate) fn messages(
             bot: None,
             thread_ts: None,
             latest_reply: None,
+            reply_users: Vec::new(),
             reactions: Vec::new(),
             files: Vec::new(),
             files_deleted: false,
@@ -430,6 +432,14 @@ pub(crate) fn build() -> Data {
                 reaction("+1", &["UDEMO1", SELF]),
                 reaction("party_parrot", &["UDEMO2"]),
             ];
+        }
+        if c.id == "CDEMOENG" {
+            // Threads of one and of more repliers than a bar pictures, in view beside each
+            // other with one of three, above the unread rows.
+            let n = top.len();
+            top[n - 11].reply_count = MANY_REPLIES;
+            top[n - 9].reply_count = 3;
+            top[n - 7].reply_count = 1;
         }
         if c.id == FIREHOSE {
             // The default view shows a mention of you and a broadcast, beside the others'.

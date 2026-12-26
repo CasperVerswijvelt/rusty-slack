@@ -9,7 +9,7 @@ use slack_store::{ConversationKind, ConversationRecord};
 use std::sync::Arc;
 
 pub(crate) use crate::view_rows::{
-    build_row, clock_label, divider_index, ts_key, ts_num, unread_of,
+    build_row, clock_label, divider_index, local_time, ts_key, ts_num, unread_of,
 };
 pub use crate::view_rows::{
     day_neighbour, message_neighbours, message_rows, newest_message, oldest_message, page_neighbour,
@@ -155,6 +155,10 @@ pub struct MessageRow {
     pub only_emoji: bool,
     pub edited: bool,
     pub reply_count: u32,
+    /// Who replied, on a thread parent with replies.
+    pub repliers: Vec<crate::Replier>,
+    /// The newest reply of that thread.
+    pub last_reply: Option<crate::LastReply>,
     pub reactions: Vec<ReactionRow>,
     /// The author's profile image.
     pub avatar: Option<MediaKey>,

@@ -244,11 +244,11 @@ fn short_older_page_keeps_loading() {
         rt.invalidate();
         settle(rt);
     };
-    // Eighteen rows, scrolled to the bottom: within one screen of the top.
-    publish(&mut rt, n - 18);
+    // Sixteen rows, scrolled to the bottom: within one screen of the top.
+    publish(&mut rt, n - 16);
     assert_eq!(count_sent(&rt, is_older), 1);
     // A page of two rows lands above them: still within one screen, so Rune reports no change
     // and the next page has to be asked for from the new position.
-    publish(&mut rt, n - 20);
+    publish(&mut rt, n - 18);
     assert_eq!(count_sent(&rt, is_older), 2);
 }

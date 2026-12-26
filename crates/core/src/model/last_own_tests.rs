@@ -15,6 +15,7 @@ fn rec(ts: &str, user: &str, text: &str) -> MessageRecord {
         app_id: None,
         thread_ts: None,
         latest_reply: None,
+        reply_users: Vec::new(),
         reactions: Vec::new(),
         files: Vec::new(),
         files_deleted: false,

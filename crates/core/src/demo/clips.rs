@@ -172,6 +172,7 @@ pub(super) fn extend(data: &mut Data) {
     top[0].thread_ts = Some(top[0].ts.clone());
     top[0].latest_reply = Some(reply.ts.clone());
     top[0].reply_count = 1;
+    top[0].reply_users = reply.user.iter().cloned().collect();
     let c = data.convs.iter_mut().find(|c| c.id == HELP_DESK);
     c.expect("#help-desk").latest_ts = top.last().map(|m| m.ts.clone());
     data.messages.push(reseat);

@@ -14,6 +14,7 @@ mod left_off;
 mod messages;
 mod own_presence;
 mod presence;
+mod reply_bar;
 mod sidebar_filter;
 mod take_back;
 mod threads;

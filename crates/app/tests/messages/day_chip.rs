@@ -129,7 +129,8 @@ fn chips_hand_over_with_the_scroll_and_never_double() {
             Some(b) => {
                 let bottom = a.rect[1] + a.rect[3];
                 assert!(
-                    (bottom - b.rect[1]).abs() < 0.5,
+                    // Half a point is one pixel of rounding at 1x.
+                    (bottom - b.rect[1]).abs() <= 0.5,
                     "pushed at {y}: {bottom} vs {}",
                     b.rect[1]
                 );

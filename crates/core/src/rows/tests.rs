@@ -85,6 +85,7 @@ fn rec(secs: i64, user: &str, text: &str) -> MessageRecord {
         bot: None,
         thread_ts: None,
         latest_reply: None,
+        reply_users: Vec::new(),
         reactions: Vec::new(),
         files: vec![],
         files_deleted: false,
@@ -246,7 +247,7 @@ fn step(rng: &mut Rng, m: &mut Model, removed: &mut Vec<MessageRecord>) {
                     if let Some(t) = m.thread.as_mut() {
                         insert_sorted(&mut t.messages, r.clone());
                     }
-                    m.reply_added(CH, &root, &r.ts);
+                    m.reply_added(CH, &root, &r.ts, r.user.as_deref());
                 }
                 _ => {}
             }

@@ -186,6 +186,7 @@ fn fill(dir: &Path) -> slack_store::Result<()> {
                 bot: None,
                 thread_ts: None,
                 latest_reply: None,
+                reply_users: Vec::new(),
                 reactions: Vec::new(),
                 files: Vec::new(),
                 files_deleted: false,

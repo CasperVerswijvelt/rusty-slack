@@ -431,6 +431,8 @@ mod tests {
             spans: vec![],
             edited: false,
             reply_count: 0,
+            repliers: Vec::new(),
+            last_reply: None,
             reactions: vec![],
             avatar: None,
             avatar_emoji: None,

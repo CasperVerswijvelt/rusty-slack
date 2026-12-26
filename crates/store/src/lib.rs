@@ -82,7 +82,7 @@ const TOP_LEVEL: &str = "(thread_ts IS NULL OR thread_ts = ts OR subtype = 'thre
 
 const MESSAGE_COLS: &str = "channel, ts, user, text, edited, reply_count, subtype, author_name, \
                             thread_ts, latest_reply, reactions, files, attachments, blocks, pinned_to, rich_text, \
-                            bot, bot_id, app_id";
+                            bot, bot_id, app_id, reply_users";
 
 /// The message `?2` of channel `?1` and its replies. Not an OR of the two: SQLite would read
 /// the whole channel for it.
@@ -123,6 +123,7 @@ fn message_from_row(r: &rusqlite::Row) -> rusqlite::Result<MessageRecord> {
         author_name: r.get(7)?,
         thread_ts: r.get(8)?,
         latest_reply: r.get(9)?,
+        reply_users: json_col(r, 19)?,
         reactions: json_col(r, 10)?,
         files,
         files_deleted,

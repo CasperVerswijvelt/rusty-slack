@@ -11,6 +11,7 @@ pub(crate) fn api_message(m: MessageRecord) -> Message {
         reply_count: m.reply_count,
         thread_ts: m.thread_ts,
         latest_reply: m.latest_reply,
+        reply_users: m.reply_users,
         subtype: m.subtype,
         bot_id: m.bot_id,
         app_id: m.app_id,

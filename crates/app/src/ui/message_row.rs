@@ -1,22 +1,18 @@
 //! One message row: of the open conversation's lists, and of the views.
 
 use super::{
-    Pane, State,
-    clickable::{roomy_line, tall_below},
-    compact_row, day_chip, files, icons,
+    Pane, State, compact_row, day_chip, files, icons,
     inline::{NO_HITS, content, keyword_ranges, large, named},
     message_actions,
     message_parts::{edit_box, failed_line, new_divider},
     motion::Motion,
-    profile, reactions,
+    profile, reactions, reply_bar,
     switcher::{fade_through, fade_through_slot},
     theme::*,
     theme_offer,
 };
 use rune::{Color, El, Mods, TextStyle, Transition, Tx, col, el, icon, row, text};
-use slack_core::{
-    MessageLayout, MessageRow, SendState, has_links, reply_label, starts_with_paragraph,
-};
+use slack_core::{MessageLayout, MessageRow, SendState, has_links, starts_with_paragraph};
 use std::time::Duration;
 
 /// One message row of `pane`'s list.
@@ -166,7 +162,7 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
     }
     // In a thread the root's count is the separator row under it instead.
     if m.reply_count > 0 && list == Some(Pane::Channel) {
-        text_col = text_col.child(replies_link(m, t));
+        text_col = text_col.child(reply_bar::bar(s, m, t));
     }
     if let (SendState::Failed, Some(id), Some(_)) = (m.send_state, m.local_id, list) {
         let place = match (pane, s.thread_shown()) {
@@ -273,7 +269,7 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
         .child(eased(message_line, glide))
         .children(toolbar);
     if !quiet {
-        line = line.role("article").label(m.a11y_label());
+        line = line.role("article").label(m.a11y_label(s.today));
     }
     if m.pinned_by.is_some() {
         line = line.fill(t.pinned_row);
@@ -443,21 +439,4 @@ fn saved_label(m: &MessageRow, list: Option<Pane>, inset: f32, t: &Theme) -> El 
                 .font(TextStyle::new(SAVED_LABEL_FONT, 400.0))
                 .color(t.text_tertiary),
         )
-}
-
-/// "N replies" under a thread's root: opens the thread pane.
-fn replies_link(m: &MessageRow, t: &Theme) -> El {
-    let ts = m.ts.clone();
-    roomy_line(
-        row().key(format!("replies-{}", m.ts)).role("button"),
-        row().child(
-            text(reply_label(m.reply_count))
-                .font(TextStyle::new(SECONDARY_FONT, 600.0))
-                .color(t.link),
-        ),
-        tall_below(),
-        z(3.0),
-        t.hover_pane,
-        Some(move |s: &mut State| s.open_thread(&ts)),
-    )
 }

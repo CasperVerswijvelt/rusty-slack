@@ -143,7 +143,7 @@ fn a_day_jump_lands_below_the_bar() {
     // All 300 unread are of the newest day: mark one of the day before unread.
     jump_days(&mut rt, -1);
     let list = info(&rt, "message-list").unwrap().rect;
-    let (ts, [x, y, w, h]) = rt
+    let (ts, [x, y, _, h]) = rt
         .state
         .view_state()
         .messages
@@ -154,9 +154,10 @@ fn a_day_jump_lands_below_the_bar() {
         .expect("a row in view");
     rt.state.record_commands();
     rt.physical_input(PhysicalInput::Modifiers(Mods::ALT));
-    rt.pointer_move(x + w / 2.0, y + h / 2.0);
-    rt.pointer_down(x + w / 2.0, y + h / 2.0);
-    rt.pointer_up(x + w / 2.0, y + h / 2.0);
+    // In the gutter: a link or a reply bar in the row takes its own press.
+    rt.pointer_move(x + 4.0, y + h / 2.0);
+    rt.pointer_down(x + 4.0, y + h / 2.0);
+    rt.pointer_up(x + 4.0, y + h / 2.0);
     rt.physical_input(PhysicalInput::Modifiers(Mods::NONE));
     rt.frame(1.0 / 60.0);
     let marked = Command::MarkUnread {

@@ -5,7 +5,7 @@ pub(crate) mod rows;
 use crate::mrkdwn::Span;
 use crate::notify_prefs::BellChoice;
 use crate::shortcuts::MessageAction;
-use crate::view::{ChannelKind, ChannelRow, MessageRow, SendState, reply_label};
+use crate::view::{ChannelKind, ChannelRow, MessageRow, SendState};
 use slack_api::Presence;
 
 /// A message's text is read up to this many characters.
@@ -186,8 +186,8 @@ pub fn feed_label(conversation: &str, thread: bool) -> String {
 impl MessageRow {
     /// "Ana, 10:42, Shipping today. plan.pdf. edited. pinned. saved for later. reactions:
     /// tada 2. 3 replies". A send says "sending" or "not sent" first of the states. Built when
-    /// the row is drawn.
-    pub fn a11y_label(&self) -> String {
+    /// the row is drawn. `today` words the thread's last reply.
+    pub fn a11y_label(&self, today: chrono::NaiveDate) -> String {
         let mut s = format!("{}, {}", self.author, self.time_label);
         let (text, cut) = read_text(&self.spans);
         if !text.is_empty() {
@@ -235,7 +235,7 @@ impl MessageRow {
             part(&format!("reactions: {}", each.join(", ")));
         }
         if self.reply_count > 0 {
-            part(&reply_label(self.reply_count));
+            part(&self.replies_sentence(today));
         }
         s
     }

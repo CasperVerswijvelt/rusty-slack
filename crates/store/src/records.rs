@@ -95,6 +95,8 @@ pub struct MessageRecord {
     pub thread_ts: Option<String>,
     /// Ts of the newest reply, on a thread parent.
     pub latest_reply: Option<String>,
+    /// Who replied, on a thread parent: up to five user ids.
+    pub reply_users: Vec<String>,
     pub reactions: Vec<ReactionRecord>,
     pub files: Vec<FileRecord>,
     /// It had a file that was deleted. Kept as a file without an id in the same column.

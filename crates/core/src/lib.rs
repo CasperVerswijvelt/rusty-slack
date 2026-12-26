@@ -77,6 +77,7 @@ mod realtime;
 mod realtime_messages;
 mod realtime_sections;
 pub mod record;
+mod replies;
 mod richtext;
 mod rows;
 mod saved;
@@ -252,6 +253,7 @@ pub use profile::full::{AboutGroup, Contact, FieldView, FullProfileView};
 pub use rail_tab::RailTab;
 pub use read_state::ts_before;
 pub use realtime::Realtime;
+pub use replies::{LastReply, Replier};
 pub use richtext::{
     Broadcast, Doc, DocBlock, Inline, MarkdownConversion, PillNames, Style, fence_trigger,
     link_url, markdown_trigger, pasted_url, quote_trigger,

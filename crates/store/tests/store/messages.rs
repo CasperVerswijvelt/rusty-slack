@@ -269,3 +269,12 @@ fn an_arrival_writes_the_message_and_the_conversation() {
     assert_eq!(texts(&s, "C1"), ["a"]);
     assert_eq!(s.conversations().unwrap(), [conv]);
 }
+
+#[test]
+fn a_parent_keeps_its_repliers() {
+    let s = Store::open_in_memory().unwrap();
+    let mut root = parent("200.000001", "parent");
+    root.reply_users = vec!["U2".into(), "U1".into()];
+    s.put_messages("C1", std::slice::from_ref(&root)).unwrap();
+    assert_eq!(s.thread_messages("C1", "200.000001").unwrap(), [root]);
+}

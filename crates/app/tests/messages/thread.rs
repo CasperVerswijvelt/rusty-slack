@@ -390,3 +390,63 @@ fn clicking_a_reply_notification_opens_the_thread() {
             .is_some_and(|t| t.root_ts == root)
     });
 }
+
+/// The bar under the root: who replied, how often and when last.
+#[test]
+fn the_reply_bar_swaps_its_words_on_hover_and_nothing_moves() {
+    let mut rt = demo_runtime_keys();
+    rt.click("CDEMOGEN");
+    wait(&mut rt, "the channel", |s| {
+        s.view_state().selected.as_deref() == Some("CDEMOGEN")
+    });
+    settle(&mut rt);
+    let root = (rt.state.view_state().messages.iter())
+        .find(|m| m.reply_count > 0)
+        .expect("a thread root")
+        .ts
+        .clone();
+    let key = |part: &str| format!("replies-{part}{root}");
+    let parts = ["", "count-", "last-", "view-"];
+    let rects = |rt: &Runtime<State>| {
+        parts.map(|p| info(rt, &key(p)).unwrap_or_else(|| panic!("{p}")).rect)
+    };
+    let shown = |rt: &Runtime<State>, p: &str| info(rt, &key(p)).unwrap().opacity > 0.5;
+    let before = rects(&rt);
+    assert!(shown(&rt, "last-") && !shown(&rt, "view-"));
+
+    hover(&mut rt, &key(""));
+    settle(&mut rt);
+    assert!(!shown(&rt, "last-") && shown(&rt, "view-"));
+    assert_eq!(rects(&rt), before);
+}
+
+/// In the smallest window, zoomed, the words after the count give way and the count does not.
+#[test]
+fn a_narrow_column_keeps_the_reply_count_whole() {
+    let mut rt = demo_runtime_keys();
+    rt.click("CDEMOENG");
+    wait(&mut rt, "the channel", |s| {
+        s.view_state().selected.as_deref() == Some("CDEMOENG")
+    });
+    settle(&mut rt);
+    // The thread of more repliers than the bar pictures: the widest.
+    let root = (rt.state.view_state().messages.iter())
+        .max_by_key(|m| m.reply_count)
+        .expect("a thread root")
+        .ts
+        .clone();
+    let count = format!("replies-count-{root}");
+    let whole = info(&rt, &count).expect("the count").rect[2];
+    rt.set_viewport((theme::MIN_WINDOW.0, 1600.0), 1.0);
+    while rt.state.zoom_percent() < 150 {
+        press(&mut rt, Key::Command('='), Mods::CMD);
+    }
+    settle(&mut rt);
+    let count = info(&rt, &count).expect("the count, zoomed");
+    let bar = info(&rt, &format!("replies-{root}")).unwrap().rect;
+    assert_eq!(count.rect[2], whole);
+    assert!(
+        count.rect[0] + count.rect[2] <= bar[0] + bar[2],
+        "{count:?} {bar:?}"
+    );
+}

@@ -110,7 +110,7 @@ fn line(s: &State, r: &EphemeralRow, pane: Pane, t: &Theme) -> El {
     col()
         .key(format!("{pre}ephemeral-{id}"))
         .w_full()
-        .label(r.a11y_label())
+        .label(r.a11y_label(s.today))
         .child(label)
         .child(
             row()

@@ -89,6 +89,7 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 
 ## Threads
 
+- The reply bar words an old last reply as "N days ago", then months from 30 days and years from 365; a repliers list is only what Slack or a live reply names, so a deleted reply's author stays until Slack sends the parent again · alt: a date after a week.
 - A long thread keeps the newest 1000 replies and drops older cached ones · alt: keep them.
 - Thread pane width 400, 320 to 720 (derived) · alt: measure Slack.
 - Opening another conversation closes the thread or profile pane · alt: keep it open.

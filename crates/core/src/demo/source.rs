@@ -221,9 +221,16 @@ impl DemoSource {
 }
 
 impl DemoSource {
-    /// A reply `ts` joins the thread of `root`.
-    pub(super) fn add_reply(&self, channel: &str, root: &str, ts: &str) -> slack_api::Result<()> {
+    /// A reply `ts` by `user` joins the thread of `root`.
+    pub(super) fn add_reply(
+        &self,
+        channel: &str,
+        root: &str,
+        ts: &str,
+        user: Option<&str>,
+    ) -> slack_api::Result<()> {
         self.change(channel, root, |p| {
+            join(&mut p.reply_users, user);
             p.reply_count += 1;
             p.thread_ts = Some(root.into());
             p.latest_reply = Some(ts.into());
@@ -402,6 +409,7 @@ impl DemoSource {
             bot: None,
             thread_ts: thread.map(|t| t.0.into()),
             latest_reply: None,
+            reply_users: Vec::new(),
             reactions: Vec::new(),
             files: Vec::new(),
             files_deleted: false,
@@ -413,7 +421,8 @@ impl DemoSource {
         self.write(|s| s.put_messages(&conv.id, std::slice::from_ref(&rec)))
             .ok()?;
         if let Some((root, _)) = thread {
-            self.add_reply(&conv.id, root, &rec.ts).ok()?;
+            self.add_reply(&conv.id, root, &rec.ts, rec.user.as_deref())
+                .ok()?;
         }
         // The sidebar counts it as the core does (D8), unless it is only in a thread.
         if thread.is_none_or(|t| t.1) {

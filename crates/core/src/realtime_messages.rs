@@ -100,7 +100,7 @@ pub(super) fn on_message<S: SlackSource + 'static>(
             if let Some(t) = m.thread.as_mut().filter(|t| t.is(channel, root)) {
                 insert_sorted(&mut t.messages, rec.clone());
             }
-            to_store.extend(m.reply_added(channel, root, &rec.ts));
+            to_store.extend(m.reply_added(channel, root, &rec.ts, rec.user.as_deref()));
         }
         let mentions = m.convs.iter().find(|c| c.id == channel).map(|c| c.mentions);
         // A reply only in its thread leaves the conversation's read state alone.
@@ -368,6 +368,10 @@ pub(super) fn on_changed<S: SlackSource + 'static>(
         r.reply_count = new.reply_count;
         if new.latest_reply.is_some() {
             r.latest_reply = new.latest_reply.clone();
+        }
+        // A version without the list keeps the known repliers, unless no reply is left.
+        if !new.reply_users.is_empty() || new.reply_count == 0 {
+            r.reply_users = new.reply_users.clone();
         }
         if new.thread_ts.is_some() {
             r.thread_ts = new.thread_ts.clone();

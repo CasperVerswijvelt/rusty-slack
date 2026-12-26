@@ -272,7 +272,7 @@ fn line(s: &State, groups: &[UnreadGroup], e: Entry, t: &Theme) -> El {
                     messages::view_message(s, m, t),
                     has_links(&m.spans) || s.settings.layout == MessageLayout::Compact,
                 )
-                .label(m.a11y_label()),
+                .label(m.a11y_label(s.today)),
                 t.row_hover,
                 Some(move |s: &mut State| {
                     s.jump_to_message(channel.clone(), ts.clone(), thread.clone())

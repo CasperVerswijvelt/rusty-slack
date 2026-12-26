@@ -157,7 +157,7 @@ impl UnreadGroup {
 
 impl ThreadItem {
     /// "Thread in #dev, 2 unread replies. Ana, 10:42, the root. 3 replies. Bo, 10:50, ..".
-    pub fn a11y_label(&self, recording: bool) -> String {
+    pub fn a11y_label(&self, recording: bool, today: chrono::NaiveDate) -> String {
         let mut out = sentence([
             format!("Thread in {}", self.title).as_str(),
             &counted(self.unread, "unread reply", "unread replies"),
@@ -165,7 +165,7 @@ impl ThreadItem {
         ]);
         for m in std::iter::once(&self.root).chain(&self.replies) {
             out.push_str(". ");
-            out.push_str(&m.a11y_label());
+            out.push_str(&m.a11y_label(today));
         }
         out
     }

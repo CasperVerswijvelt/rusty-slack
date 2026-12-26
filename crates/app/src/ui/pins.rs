@@ -196,7 +196,7 @@ fn pin_row(s: &State, channel: &str, m: &MessageRow, rule: bool, t: &Theme) -> E
         col()
             .key(format!("pin-row-{}", m.ts))
             .role("button")
-            .label(m.a11y_label())
+            .label(m.a11y_label(s.today))
             .w_full()
             .h(ROW_H)
             .px(PAD_X)

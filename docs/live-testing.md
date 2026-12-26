@@ -12,6 +12,7 @@ confirm (see "The press").
 
 By hand in the app (`scripts/run`), writing only in a test channel or the self-DM.
 
+- Reply bar: `reply_users` of a real parent gives the right pictures, a reply from another device adds its picture once, and deleting a reply updates the bar.
 - VoiceOver pass over the rail, sidebar, messages, composer, a dialog and a toast.
 - F6 and Shift+F6 order, and Tab order inside each section; the avatar menu by keyboard.
 - Increase Contrast on and off.

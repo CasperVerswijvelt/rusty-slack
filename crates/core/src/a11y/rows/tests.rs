@@ -34,6 +34,8 @@ fn message(author: &str, text: &str) -> Arc<MessageRow> {
         only_emoji: false,
         edited: false,
         reply_count: 0,
+        repliers: Vec::new(),
+        last_reply: None,
         reactions: Vec::new(),
         avatar: None,
         avatar_emoji: None,
@@ -158,7 +160,7 @@ fn a_thread_card_says_its_messages() {
     };
     // Without the root's count only the newest replies are known: no count is said.
     assert_eq!(
-        item.a11y_label(false),
+        item.a11y_label(false, Default::default()),
         "Thread in #dev, 1 unread reply. Ana, 10:42, Release?. Bo, 10:42, Friday. Cy, 10:42, Ok"
     );
 }

@@ -201,7 +201,7 @@ pub(crate) fn clock_label(ts: &str, tz: chrono_tz::Tz, clock: HourClock) -> Stri
 }
 
 /// The local time of a ts.
-fn local_time(ts: &str, tz: chrono_tz::Tz) -> DateTime<chrono_tz::Tz> {
+pub(crate) fn local_time(ts: &str, tz: chrono_tz::Tz) -> DateTime<chrono_tz::Tz> {
     tz.timestamp_opt(ts_secs(ts), 0)
         .single()
         .unwrap_or_else(|| tz.timestamp_opt(0, 0).unwrap())
@@ -309,6 +309,8 @@ pub(crate) fn build_row(
         only_emoji,
         edited: m.edited,
         reply_count: m.reply_count,
+        repliers: crate::replies::repliers(m, names),
+        last_reply: crate::replies::last_reply(m, tz, names.clock()),
         reactions,
         avatar: bot
             .and_then(|b| b.image.as_deref())

@@ -63,7 +63,10 @@ async fn refused(r: &Run, channel: &str, doc: Doc) -> String {
     assert_eq!((back.key.as_str(), &back.doc), (channel, &Some(doc)));
     r.settle().await;
     let v = r.core.view();
-    let row = v.ephemerals.last().map(|e| e.message.a11y_label());
+    let row = v
+        .ephemerals
+        .last()
+        .map(|e| e.message.a11y_label(Default::default()));
     let toast = v.toast.as_ref().map(|t| t.text.clone());
     row.or(toast).unwrap_or_default()
 }

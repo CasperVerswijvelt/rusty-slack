@@ -222,6 +222,7 @@ fn message(channel: &str, i: usize, users: usize) -> MessageRecord {
         bot: None,
         thread_ts: None,
         latest_reply: None,
+        reply_users: Vec::new(),
         reactions: if i.is_multiple_of(10) {
             vec![ReactionRecord {
                 name: "eyes".into(),

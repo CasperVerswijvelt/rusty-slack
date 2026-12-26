@@ -1,6 +1,7 @@
 //! `Model` methods: messages.
 
 use super::*;
+use crate::replies::MAX_REPLIERS;
 
 impl Model {
     /// Adds a pending message; returns its local id. `rich` for a document send.
@@ -33,6 +34,7 @@ impl Model {
                 bot: None,
                 thread_ts,
                 latest_reply: None,
+                reply_users: Vec::new(),
                 reactions: Vec::new(),
                 files: Vec::new(),
                 files_deleted: false,
@@ -124,24 +126,37 @@ impl Model {
         if let Some(t) = self.thread.as_mut().filter(|t| t.is(&channel, &root)) {
             insert_sorted(&mut t.messages, rec.clone());
         }
-        self.reply_added(&channel, &root, &rec.ts)
+        self.reply_added(&channel, &root, &rec.ts, rec.user.as_deref())
     }
 
     /// Counts reply `ts` on the loaded copies of parent `root`, once: only a reply newer than
-    /// the parent's latest raises its count. Returns the updated parent, as the cache may
-    /// keep it.
-    pub fn reply_added(&mut self, channel: &str, root: &str, ts: &str) -> Option<MessageRecord> {
+    /// the parent's latest raises its count. Its `author` joins the repliers once, while there
+    /// is room. Returns the updated parent, as the cache may keep it.
+    pub fn reply_added(
+        &mut self,
+        channel: &str,
+        root: &str,
+        ts: &str,
+        author: Option<&str>,
+    ) -> Option<MessageRecord> {
         let mut parent = None;
         self.update(channel, root, |p| {
-            if p.latest_reply
-                .as_deref()
-                .is_some_and(|l| ts_num(l) >= ts_num(ts))
-            {
+            let latest = p.latest_reply.as_deref();
+            let newer = latest.is_none_or(|l| ts_num(l) < ts_num(ts));
+            let joins = author.filter(|a| {
+                p.reply_users.len() < MAX_REPLIERS && !p.reply_users.iter().any(|u| u == a)
+            });
+            if !newer && joins.is_none() {
                 return;
             }
-            p.reply_count += 1;
-            p.thread_ts = Some(root.to_string());
-            p.latest_reply = Some(ts.to_string());
+            if let Some(a) = joins {
+                p.reply_users.push(a.to_string());
+            }
+            if newer {
+                p.reply_count += 1;
+                p.thread_ts = Some(root.to_string());
+                p.latest_reply = Some(ts.to_string());
+            }
             parent = Some(p.clone());
         });
         parent.map(|p| self.pending_edits.cached(p))

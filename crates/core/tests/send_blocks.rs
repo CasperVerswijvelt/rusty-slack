@@ -556,6 +556,7 @@ fn message_record_keeps_rich_text() {
         bot: None,
         thread_ts: None,
         latest_reply: None,
+        reply_users: Vec::new(),
         reactions: vec![],
         files: vec![],
         files_deleted: false,

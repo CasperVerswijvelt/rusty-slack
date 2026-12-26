@@ -289,6 +289,7 @@ pub fn cached_msg(channel: &str, ts: &str, text: &str) -> MessageRecord {
         bot: None,
         thread_ts: None,
         latest_reply: None,
+        reply_users: Vec::new(),
         reactions: vec![],
         files: vec![],
         files_deleted: false,

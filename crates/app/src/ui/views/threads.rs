@@ -123,7 +123,7 @@ fn card(s: &State, item: &ThreadItem, index: usize, t: &Theme) -> El {
             .chain(&item.replies)
             .any(|m| has_links(&m.spans));
     let card = super::opening_row(col(), readable)
-        .label(item.a11y_label(recording))
+        .label(item.a11y_label(recording, s.today))
         .w_full()
         .pb(CARD_BOTTOM_PAD)
         .child(title.a11y_hidden())

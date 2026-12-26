@@ -283,8 +283,8 @@ pub struct EphemeralRow {
 
 impl EphemeralRow {
     /// [`crate::MessageRow::a11y_label`], saying first that nobody else sees it.
-    pub fn a11y_label(&self) -> String {
-        format!("Only visible to you. {}", self.message.a11y_label())
+    pub fn a11y_label(&self, today: chrono::NaiveDate) -> String {
+        format!("Only visible to you. {}", self.message.a11y_label(today))
     }
 }
 

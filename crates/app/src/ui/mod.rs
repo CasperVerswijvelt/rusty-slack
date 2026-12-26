@@ -93,6 +93,7 @@ mod read_keys;
 mod read_report;
 mod record;
 mod recorder;
+mod reply_bar;
 mod rich_input;
 mod richtext_edit;
 mod right_click;

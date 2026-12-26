@@ -38,6 +38,7 @@ pub(crate) fn records(channel: &str, msgs: Vec<slack_api::Message>) -> Vec<Messa
             app_id: m.app_id,
             thread_ts: m.thread_ts,
             latest_reply: m.latest_reply,
+            reply_users: m.reply_users,
             reactions: m
                 .reactions
                 .into_iter()
@@ -209,7 +210,10 @@ pub(crate) fn authors(msgs: &[MessageRecord]) -> BTreeSet<String> {
         .flat_map(message_controls)
         .flat_map(|(_, e)| initial_users(e));
     let wrote = msgs.iter().filter_map(|m| m.user.clone());
-    wrote.chain(chosen).collect()
+    // Only a parent with replies names its repliers.
+    let threads = msgs.iter().filter(|m| m.reply_count > 0);
+    let repliers = threads.flat_map(|m| m.reply_users.iter().cloned());
+    wrote.chain(chosen).chain(repliers).collect()
 }
 
 /// DM peers and group DM members.
