@@ -10,11 +10,13 @@ fn open(kind: ViewKind) -> Runtime<State> {
     let mut rt = demo_runtime_keys();
     wait_synced(&mut rt);
     rt.state.send(Command::OpenView(kind));
+    // Ready, not only shown: a list still loading has no row for an arrow to reach.
     wait(&mut rt, "the view", |s| {
         let v = s.view_state();
-        v.view.as_ref().is_some_and(|d| d.kind == kind)
-            || (v.side.as_ref())
-                .is_some_and(|d| d.kind == kind && d.state == slack_core::ViewStatus::Ready)
+        [&v.view, &v.side]
+            .into_iter()
+            .flatten()
+            .any(|d| d.kind == kind && d.state == slack_core::ViewStatus::Ready)
     });
     // The box lets go of the keys.
     rt.update(|_, tx| tx.blur());
