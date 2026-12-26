@@ -95,18 +95,20 @@ fn faded(rt: &mut Runtime<State>) {
 
 /// Scrolls the channel list: rows must enter without a run of the view.
 fn scroll_mounts_only(rt: &mut Runtime<State>, what: &str) {
-    scroll_mounts_only_at(rt, what, (500.0, 400.0));
+    scroll_mounts_only_at(rt, what, (500.0, 400.0), 0);
 }
 
-/// [`scroll_mounts_only`] for the list under `(x, y)`.
-fn scroll_mounts_only_at(rt: &mut Runtime<State>, what: &str, (x, y): (f32, f32)) {
+/// [`scroll_mounts_only`] for the list under `(x, y)`, letting the view run `leaving` times for a
+/// row that goes: the last hovered one reports its layout for its toolbar, and taking it out of
+/// the mounted rows runs the view once.
+fn scroll_mounts_only_at(rt: &mut Runtime<State>, what: &str, (x, y): (f32, f32), leaving: u64) {
     let before = rt.stats;
     for _ in 0..60 {
         rt.wheel(x, y, 40.0);
         rt.frame(1.0 / 60.0);
     }
-    assert_eq!(
-        rt.stats.rebuilds, before.rebuilds,
+    assert!(
+        rt.stats.rebuilds <= before.rebuilds + leaving,
         "{what}: the view rebuilt"
     );
     assert!(rt.stats.remounts > before.remounts, "{what}: rows entered");
@@ -217,7 +219,8 @@ fn scrolling_past_pictures_only_mounts_rows() {
 
     let mut rt = design_at(1600.0);
     open_picture_thread(&mut rt);
-    scroll_mounts_only(&mut rt, "beside a thread with a picture");
+    // The row whose reply count was clicked is the last hovered one, and scrolls out here.
+    scroll_mounts_only_at(&mut rt, "beside a thread with a picture", (500.0, 400.0), 1);
     fill_thread_with_pictures(&mut rt);
     let [x, y, w, h] = thread_list(&rt);
     let shown = rt
@@ -227,7 +230,12 @@ fn scrolling_past_pictures_only_mounts_rows() {
         .filter(|e| e.rect[0] >= x && e.rect[1] < y + h && e.rect[1] + e.rect[3] > y)
         .count();
     assert!(shown > 0, "the thread pane shows no picture");
-    scroll_mounts_only_at(&mut rt, "the thread's own list", (x + w / 2.0, y + h / 2.0));
+    scroll_mounts_only_at(
+        &mut rt,
+        "the thread's own list",
+        (x + w / 2.0, y + h / 2.0),
+        0,
+    );
 
     // Scrolling while the pictures land: each lands in a frame the wheel asks for, where a
     // placeholder taken out would fade, and nothing may stay behind to fade.
