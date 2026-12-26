@@ -71,9 +71,9 @@ mod snippet_dialog;
 #[path = "scenes/snippets.rs"]
 mod snippets;
 mod support;
-#[cfg(target_os = "macos")]
 #[path = "scenes/unreads.rs"]
 mod unreads;
+#[cfg(target_os = "macos")]
 #[path = "scenes/viewer_pdf.rs"]
 mod viewer_pdf;
 #[path = "scenes/viewer_text.rs"]

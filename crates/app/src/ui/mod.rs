@@ -132,8 +132,8 @@ mod workspaces;
 
 use crate::notify::{NoopNotifier, Notifier};
 use crate::startup::RunMode;
-pub use app_menu::settings_menu_item;
 #[cfg(target_os = "macos")]
+pub use app_menu::settings_menu_item;
 pub use font::font_families;
 pub use keys::on_key;
 use keys::{global_keys, hide_right_sidebar};
