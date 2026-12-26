@@ -15,6 +15,7 @@ mod channels;
 pub mod clip;
 mod compose;
 mod composer_bar;
+mod copy_image;
 mod custom_emoji;
 mod date_token;
 mod day_chip;
@@ -167,6 +168,7 @@ pub use compose::{
     EmojiGroup, edit_changed, edit_doc, edit_text, emoji_groups, encode_outgoing, search_emoji,
 };
 pub use composer_bar::{ArchivedBar, ComposerBar};
+pub use copy_image::{CopyImage, IMAGE_COPIED, IMAGE_COPY_FAILED, IMAGE_TOO_BIG};
 pub use custom_emoji::{CustomEmoji, CustomTarget};
 pub use day_chip::{
     JumpPoint, JumpTarget, ListItem, day_chip_label, day_in, header_items, jump_point, list_items,

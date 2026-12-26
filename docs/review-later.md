@@ -693,3 +693,9 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - Kept in the app's own settings through Rune's window placement, not with `rune-mac`'s `remember_frame`: that names every window of the app, not only the main one, and does not return after closing the window.
 - Written when the window is hidden or closed and at quit, so a forced quit loses the last move · alt: also a moment after each move.
 - Full screen and maximised keep the last normal frame and open full screen or maximised again.
+
+## Copy image
+
+- In the menu of a picture in Files and the Files tab, and in the large view's More menu. The right click menu of a message does not have it.
+- No Cmd+C in the large view: no source found that Slack copies the picture with it · alt: add it.
+

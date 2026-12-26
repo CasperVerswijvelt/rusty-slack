@@ -1505,3 +1505,7 @@ quote).
 
 Window: only a real window shows that it opens where and as large as it was quit, also after the
 display it was on is gone, and after quitting in full screen.
+
+Copy image: only a real window shows that the picture pastes into another app, full size, also
+for a large one (a headless run has no GPU, which Rune's decode waits for).
+

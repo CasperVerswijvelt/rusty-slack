@@ -34,6 +34,7 @@ fn viewer_of(natural: (u32, u32)) -> ImageViewer {
         h: natural.1,
         natural,
         original: None,
+        copy: None,
     }));
     ImageViewer::open(Some("C1"), "1.1", "Ada", true, &f).unwrap()
 }
@@ -317,6 +318,7 @@ fn some_full() -> Option<FullImage> {
         h: 480,
         natural: (720, 480),
         original: None,
+        copy: None,
     })
 }
 

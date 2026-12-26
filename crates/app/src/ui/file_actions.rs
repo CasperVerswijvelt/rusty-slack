@@ -49,6 +49,8 @@ struct Actions {
     reveal: Option<Run>,
     share: Option<Run>,
     copy: Option<Run>,
+    /// Only a picture has the item.
+    copy_image: Option<Run>,
     jump: Option<Run>,
     /// The file's id and name, when it is yours.
     delete: Option<(String, String)>,
@@ -141,6 +143,10 @@ fn file_actions(s: &State, f: &FileItem, channel: Option<&str>, row_key: &str) -
         reveal: open_saved(true),
         share: (f.permalink.as_deref()).map(|url| share("Share this file", url, &f.name, row_key)),
         copy: f.permalink.as_deref().map(copy),
+        copy_image: f
+            .copy
+            .clone()
+            .map(|image| run(move |s, tx| s.copy_image(image.clone(), tx))),
         jump,
         delete: f.can_delete.then(|| (f.id.clone(), f.name.clone())),
     }
@@ -159,6 +165,7 @@ fn link_actions(l: &LinkItem, row_key: &str) -> Actions {
         reveal: None,
         share: Some(share("Share this link", &l.url, &l.title, row_key)),
         copy: Some(copy(&l.url)),
+        copy_image: None,
         jump: Some(send(Command::JumpToMessage {
             channel: l.channel.clone(),
             ts: l.ts.clone(),
@@ -185,8 +192,11 @@ fn menu(a: &Actions, anchor: Anchor, row_key: &str) -> Menu {
         Item::separator(),
         item("share", "Share", &a.share),
         item("copy", "Copy link", &a.copy),
-        item("jump", "Jump to message", &a.jump),
     ]);
+    if a.copy_image.is_some() {
+        items.push(item("copy-image", "Copy image", &a.copy_image));
+    }
+    items.push(item("jump", "Jump to message", &a.jump));
     if let Some((id, name)) = &a.delete {
         items.push(Item::separator());
         items.push(delete_item(id, name, row_key));
@@ -280,7 +290,7 @@ pub(in crate::ui) fn row_with_actions(
     let build = {
         let listed = match listed {
             Listed::File { file, channel } => {
-                Owned::File(file.clone(), channel.map(str::to_string))
+                Owned::File(Box::new(file.clone()), channel.map(str::to_string))
             }
             Listed::Link(l) => Owned::Link(l.clone()),
         };
@@ -375,6 +385,6 @@ pub(in crate::ui) fn row_with_actions(
 
 /// [`Listed`] kept for the menu.
 enum Owned {
-    File(FileItem, Option<String>),
+    File(Box<FileItem>, Option<String>),
     Link(LinkItem),
 }

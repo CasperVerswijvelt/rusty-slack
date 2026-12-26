@@ -175,6 +175,8 @@ pub struct State {
     pub(super) fit_window: bool,
     /// The place as last written.
     pub(super) saved_window: Option<slack_core::SavedWindow>,
+    /// The picture "Copy image" is loading; a newer copy replaces it.
+    pub(super) copying: Option<super::copy_image::Copying>,
 }
 
 impl Deref for State {
@@ -308,6 +310,7 @@ impl State {
             keeps_window: false,
             fit_window: false,
             saved_window: None,
+            copying: None,
         };
         if let Some(source) = source {
             s.start_core(source, tz);

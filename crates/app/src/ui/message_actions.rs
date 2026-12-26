@@ -617,6 +617,8 @@ impl State {
 
     /// `text` on the clipboard, and a toast saying so.
     pub(super) fn copy_confirmed(&mut self, text: String, toast: &str, tx: &mut Tx) {
+        // The newest copy wins: a picture still loading gives way.
+        self.copying = None;
         tx.copy(text);
         self.command(Command::ShowToast { text: toast.into() });
     }

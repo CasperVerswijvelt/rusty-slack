@@ -29,6 +29,7 @@ mod clips;
 mod compact_row;
 mod composer;
 mod controls;
+mod copy_image;
 mod day_chip;
 mod day_jump;
 mod details;
