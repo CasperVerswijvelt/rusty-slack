@@ -72,7 +72,7 @@ pub enum Command {
         ts: String,
         doc: Doc,
     },
-    /// The open edit of `ts` holds `doc`, kept as [`Command::SaveDraft`] keeps a draft.
+    /// The open edit of `ts` holds `doc` (`None`: nothing to keep), saved as a draft is.
     KeepEdit {
         channel: String,
         ts: String,
