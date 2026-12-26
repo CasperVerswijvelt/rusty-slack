@@ -186,6 +186,21 @@ pub fn feed_label(conversation: &str, thread: bool) -> String {
     format!("{what} in {conversation}")
 }
 
+/// What the line over a reply also sent to the channel says of its thread's parent. A final
+/// full stop goes: what follows brings its own.
+fn replied_to(parent: Option<&str>) -> String {
+    match parent {
+        Some(parent) => format!("replied to a thread: {}", parent.trim_end_matches('.')),
+        None => "replied to a thread".into(),
+    }
+}
+
+/// The name of that line, which opens the thread.
+pub fn thread_line_label(parent: Option<&str>) -> String {
+    let said = replied_to(parent);
+    format!("R{}. Open thread", &said[1..])
+}
+
 impl MessageRow {
     /// [`MessageRow::a11y_label`] in the channel, where a reply also sent there says so first:
     /// "Ana, 10:42, replied to a thread: the parent, the reply".
@@ -195,10 +210,7 @@ impl MessageRow {
             return label;
         }
         let at = format!("{}, {}", self.author, self.time_label).len();
-        let said = match &self.root_preview {
-            Some(parent) => format!("replied to a thread: {}", parent.trim_end_matches('.')),
-            None => "replied to a thread".into(),
-        };
+        let said = replied_to(self.root_preview.as_deref());
         format!("{}, {said}{}", &label[..at], &label[at..])
     }
 
@@ -439,6 +451,15 @@ pub fn row_actions<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_thread_line_ends_its_parent_with_one_stop() {
+        assert_eq!(
+            thread_line_label(Some("Ship it.")),
+            "Replied to a thread: Ship it. Open thread"
+        );
+        assert_eq!(thread_line_label(None), "Replied to a thread. Open thread");
+    }
 
     #[test]
     fn an_upload_says_its_state() {

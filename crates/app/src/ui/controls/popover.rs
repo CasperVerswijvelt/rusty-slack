@@ -434,7 +434,7 @@ fn option_row(
     t: &Theme,
 ) -> El {
     let one_line = |list: &[slack_core::Span], size: f32, weight: f32, color| {
-        let lines = spans(s, list, t).into_iter();
+        let lines = spans(s, &slack_core::one_line(list), t).into_iter();
         lines.map(move |e| {
             e.font(TextStyle::new(size, weight))
                 .color(color)

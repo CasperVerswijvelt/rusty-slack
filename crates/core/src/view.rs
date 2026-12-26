@@ -145,7 +145,7 @@ pub struct MessageRow {
     pub ts: String,
     pub author: String,
     pub time_label: String,
-    /// "Monday, December 14, 2026 at 16:28:05": the time's tooltip.
+    /// "Monday, 14 December 2026 at 16:28:05": the time's tooltip.
     pub full_time: String,
     /// "Nov 14th, 2023": the forward modal's "Posted in #channel | date" line.
     pub date_label: String,

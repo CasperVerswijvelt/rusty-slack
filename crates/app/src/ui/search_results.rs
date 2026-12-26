@@ -452,11 +452,13 @@ pub(super) fn message_result(s: &State, r: &SearchRow, t: &Theme) -> El {
             TextStyle::new(SECONDARY_FONT, 700.0),
             t.text_secondary,
         ))
-        .child(
+        .child(super::tooltip::tip(
             text(r.stamp_label.clone())
                 .font(TextStyle::new(SECONDARY_FONT, 400.0))
                 .color(t.text_tertiary),
-        );
+            r.full_time.clone(),
+            Vec::new(),
+        ));
     let who = fit::fit(
         row()
             .w_full()

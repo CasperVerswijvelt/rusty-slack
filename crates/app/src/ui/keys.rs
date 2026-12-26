@@ -243,13 +243,15 @@ impl State {
 impl State {
     /// Home, End and the page and day keys: the focus goes further than a neighbour.
     fn focus_far(&mut self, action: MessageAction, pane: Pane, ts: &str, tx: &mut Tx) {
-        let in_sight = match pane {
-            Pane::Channel => self.shown_rows.len(),
-            Pane::Thread => self.shown_replies.len(),
+        let shown = match pane {
+            Pane::Channel => &self.shown_rows,
+            Pane::Thread => &self.shown_replies,
         };
         let Some(rows) = pane_info(&self.view, pane).map(|p| p.rows) else {
             return;
         };
+        // Rows, not messages: a run's row is in sight once, with all of its ts.
+        let in_sight = rows.iter().filter(|m| shown.contains(&m.ts)).count();
         let to = match action {
             MessageAction::First => slack_core::oldest_message(rows),
             MessageAction::Last => slack_core::newest_message(rows),

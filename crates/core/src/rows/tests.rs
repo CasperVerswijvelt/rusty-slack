@@ -533,7 +533,7 @@ fn a_time_is_written_out_in_full_in_the_users_zone_and_clock() {
     ] {
         assert_eq!(
             full_stamp(&t, clock),
-            format!("Monday, December 14, 2026 at {want}")
+            format!("Monday, 14 December 2026 at {want}")
         );
     }
 }

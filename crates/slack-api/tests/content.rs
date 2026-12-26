@@ -642,6 +642,13 @@ fn text_file_fields_parse_and_odd_ones_read_as_missing() {
 }
 
 #[test]
+fn a_deleted_parent_of_a_broadcast_is_no_root() {
+    let json = r#"{"ts":"2.0","text":"hi","root":{"ts":"1.0","subtype":"tombstone",
+        "text":"This message was deleted."}}"#;
+    assert_eq!(serde_json::from_str::<Message>(json).unwrap().root, None);
+}
+
+#[test]
 fn a_broadcast_root_parses_leniently() {
     let read = |root: &str| {
         let json = format!(r#"{{"ts":"2.0","text":"hi","root":{root}}}"#);

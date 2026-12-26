@@ -89,10 +89,15 @@ impl State {
                 self.composer_with(id, &view).focused = self.new_msg.is_none();
             }
         }
-        // Older rows arrived above: the list keeps the same message in place, so it is no longer
-        // near the top, whatever it last reported (it reports again only on a change).
+        // Older rows arrived above: the list keeps the same message in place, so it may no
+        // longer be near the top. It reports again only on a change, so once they are drawn
+        // without a report it still is (`recheck_top`).
         let oldest = |v: &ViewState| v.messages.first().map(|m| m.oldest_ts().to_string());
-        if oldest(&self.view) != oldest(&view) && self.view.selected == view.selected {
+        if oldest(&self.view) != oldest(&view)
+            && self.view.selected == view.selected
+            && self.near_top
+        {
+            self.top_recheck = Some(self.top_reports);
             self.near_top = false;
         }
         self.restore_new_message(&view);
@@ -329,6 +334,7 @@ impl State {
         // A jump scrolls the list to its row first: the offset it mounts at is not the user's.
         let near = near && !self.flash_centring();
         self.near_top = near;
+        self.top_reports += 1;
         if !near {
             self.older_asked = None;
         }
@@ -414,13 +420,34 @@ impl State {
         }
     }
 
-    /// Near the top with older messages out there: asks for the page, once per row count (D20).
+    /// Near the top with older messages out there: asks for the page, once per oldest loaded
+    /// message (D20). Not per row count: a page of join lines can add no row.
     pub(super) fn load_older_if_needed(&mut self) {
-        let rows = self.view.messages.len();
-        if self.near_top && self.view.has_older && self.older_asked != Some(rows) {
-            self.older_asked = Some(rows);
+        if !self.near_top || !self.view.has_older {
+            return;
+        }
+        let Some(oldest) = self.view.messages.first().map(|m| m.oldest_ts()) else {
+            return;
+        };
+        if self.older_asked.as_deref() != Some(oldest) {
+            self.older_asked = Some(oldest.to_string());
             self.command(Command::LoadOlder);
         }
+    }
+
+    /// An older page that changed nothing the list measures (all of it merged into a run, or
+    /// rows that still do not fill the window) brings no scroll report: the list is still
+    /// near its top, so the next page is asked for.
+    fn recheck_top(&mut self, tx: &mut Tx) {
+        let Some(reports) = self.top_recheck.take() else {
+            return;
+        };
+        tx.after_presented(move |s: &mut State, _, _| {
+            if s.top_reports == reports {
+                s.near_top = true;
+                s.load_older_if_needed();
+            }
+        });
     }
 
     /// Wakes the UI through `AppHandle` (callable from any thread) to take `Core`'s latest view.
@@ -477,6 +504,7 @@ impl State {
         let held = self.hold.rows.clone();
         let side_held = self.side_held();
         take(self);
+        self.recheck_top(tx);
         self.announce_emoji_picture(&before_view, tx);
         self.answer_rows_asked(tx);
         // Also with no window to draw: what was sent must not come back at the next launch.

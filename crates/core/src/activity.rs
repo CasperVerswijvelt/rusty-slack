@@ -79,6 +79,8 @@ pub struct ActivityItem {
     pub thread_ts: Option<String>,
     /// When it happened, such as "Dec 14th at 16:28".
     pub time_label: String,
+    /// The tooltip of the row's time.
+    pub full_time: String,
     /// When it happened, short as in the DMs list: "16:28", "Yesterday", "Dec 14".
     pub time_short: String,
     /// `None` while Slack did not give the body.
@@ -525,6 +527,7 @@ impl Model {
                 .or_else(|| e.msg.as_ref().and_then(|m| m.thread_ts.clone())),
             ts,
             time_label: crate::search_state::stamp(&local, names.clock()),
+            full_time: crate::search_state::full_stamp(&local, names.clock()),
             time_short: crate::views::dm_time_label(&i.feed_ts, now, tz, names.clock()),
             preview: e
                 .msg
@@ -559,6 +562,7 @@ mod tests {
             ts: "1.0".into(),
             thread_ts: None,
             time_label: String::new(),
+            full_time: String::new(),
             time_short: String::new(),
             message: None,
             preview: String::new(),

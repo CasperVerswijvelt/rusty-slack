@@ -253,7 +253,7 @@ fn pin_row(s: &State, channel: &str, m: &MessageRow, rule: bool, t: &Theme) -> E
             // The formatted text on one line, cut with an ellipsis.
             .child({
                 let body = col().w_full().h(ROW_TEXT_H).clip_soft(0.0).children(
-                    attachments::spans(s, &m.spans, t)
+                    attachments::spans(s, &slack_core::one_line(&m.spans), t)
                         .into_iter()
                         .take(1)
                         .map(|e| e.max_lines(1)),

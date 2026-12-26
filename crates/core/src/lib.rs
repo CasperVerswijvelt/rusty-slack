@@ -135,7 +135,7 @@ pub use a11y::{
     ListCount, ListNoun, OPENS_CONVERSATION, SEND_FAILED, TAB_IS_TEXT, bell_label, card_open_label,
     details_label, feed_label, menu_value_label, option_label, person_label, picture_name,
     rail_item_label, rail_self_label, rail_tile_label, row_actions, schedule_time_name, spans_text,
-    spoken_emoji, top_item_label, upload_bar_label, upload_label,
+    spoken_emoji, thread_line_label, top_item_label, upload_bar_label, upload_label,
 };
 pub use absent::{
     Absent, AbsentInvite, AbsentPerson, AbsentWords, InviteState, Roster, mentioned_people,
@@ -228,7 +228,7 @@ pub use min_window::{
     LowWindow, MIN_WINDOW, grown_to_min, low_window, min_window, screen_points, zoom_factor,
 };
 pub use mrkdwn::{
-    EmojiRef, NameLookup, Span, TextStyle, emoji_ref, parse_mrkdwn, starts_with_paragraph,
+    EmojiRef, NameLookup, Span, TextStyle, emoji_ref, one_line, parse_mrkdwn, starts_with_paragraph,
 };
 pub use nav::{
     HISTORY_CAP, History, NavDir, NavTarget, Place, first_unread_ts, next_row, next_unread,

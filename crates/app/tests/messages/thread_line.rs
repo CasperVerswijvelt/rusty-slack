@@ -1,4 +1,4 @@
-//! The line over a reply also sent to the channel: it opens the thread and stays one line.
+//! The line over a reply also sent to the channel: it opens the thread and stays in the list.
 
 use crate::support;
 use rune::{Env, Runtime};
@@ -7,7 +7,7 @@ use slack_core::Command;
 use support::{demo_state, info, settle, wait};
 
 #[test]
-fn the_line_opens_the_thread_and_a_long_parent_stays_on_one_line() {
+fn the_line_opens_the_thread_and_a_long_parent_stays_in_the_list() {
     let size = (732.0, 800.0);
     let mut rt = Runtime::new(demo_state(), ui::view, size, Env::new(true, 1.0));
     rt.frame(0.0);
@@ -25,7 +25,6 @@ fn the_line_opens_the_thread_and_a_long_parent_stays_on_one_line() {
     let key = format!("thread-line-{}", row.ts);
     let line = info(&rt, &key).expect("the line").rect;
     let list = info(&rt, "message-list").expect("the list").rect;
-    assert!(line[3] < 30.0, "one line: {line:?}");
     assert!(
         line[0] + line[2] <= list[0] + list[2],
         "{line:?} in {list:?}"

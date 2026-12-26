@@ -3,9 +3,9 @@
 use crate::support;
 use rune::{Key, Mods, Runtime};
 use rusty_slack::ui::State;
-use slack_core::{Command, MessageRow};
+use slack_core::{Command, MessageRow, UnreadBar, ViewState};
 use std::sync::Arc;
-use support::{demo_runtime_keys, has_key, info, press, settle, wait};
+use support::{count, demo_runtime_keys, has_key, info, press, settle, wait};
 
 const CH: &str = "CDEMOANN";
 
@@ -117,4 +117,89 @@ fn a_live_join_extends_the_row_in_place() {
     );
     let three = join(&mut rt, 3);
     assert_eq!(three.key(), one.key());
+}
+
+fn lands(rt: &mut Runtime<State>, view: ViewState) {
+    rt.update(|s, tx| s.wake_with(view, tx));
+    settle(rt);
+}
+
+/// `row`, a run, with `n` more hidden messages before its oldest.
+fn with_older(row: &MessageRow, n: usize) -> Arc<MessageRow> {
+    let mut row = row.clone();
+    let run = row.run.as_mut().expect("a run");
+    let oldest: f64 = run.older.first().expect("hidden").parse().expect("a ts");
+    let more = (1..=n).rev().map(|i| format!("{:.6}", oldest - i as f64));
+    run.older.splice(0..0, more);
+    Arc::new(row)
+}
+
+/// The open channel as one short run row with older history out there.
+fn one_run(rt: &Runtime<State>) -> ViewState {
+    let mut view = rt.state.view_state().clone();
+    let run = view.messages[last_run(&view.messages)].clone();
+    view.messages = vec![run];
+    view.has_older = true;
+    view
+}
+
+#[test]
+fn older_history_keeps_loading_while_pages_collapse_into_a_run() {
+    let mut rt = open();
+    rt.state.record_commands();
+    let older = |rt: &Runtime<State>| count(rt, |c| matches!(c, Command::LoadOlder));
+    let mut view = one_run(&rt);
+    lands(&mut rt, view.clone());
+    let first = older(&rt);
+    assert!(first >= 1, "the window is not filled");
+    // Each page merges into the run: as many rows, the same geometry.
+    for n in 1..=3 {
+        view.messages = vec![with_older(&view.messages[0], 100)];
+        lands(&mut rt, view.clone());
+        assert_eq!(older(&rt), first + n, "page {n}");
+        // The same view again asks nothing: one request per oldest message.
+        lands(&mut rt, view.clone());
+        assert_eq!(older(&rt), first + n, "no request loop");
+    }
+}
+
+#[test]
+fn the_unread_bar_goes_when_its_message_is_hidden_in_a_run_on_screen() {
+    let mut rt = open();
+    let mut view = one_run(&rt);
+    let hidden = view.messages[0].oldest_ts().to_string();
+    view.unread_bar = Some(UnreadBar {
+        first: Some(hidden.clone()),
+        count: 2,
+        more: false,
+        since: hidden,
+    });
+    lands(&mut rt, view);
+    assert!(!has_key(&rt, "unread-bar"));
+}
+
+#[test]
+fn page_up_counts_rows_not_the_messages_of_a_run() {
+    let landing = |hidden: usize| {
+        let mut rt = open();
+        let mut view = rt.state.view_state().clone();
+        let run = last_run(&view.messages);
+        view.messages[run] = with_older(&view.messages[run], hidden);
+        // More rows than a page, all older than the loaded ones.
+        let plain = view.messages.last().expect("a row").clone();
+        let filler = (0..60).map(|i| {
+            let mut row = (*plain).clone();
+            (row.ts, row.run, row.day) = (format!("{i}.000000"), None, None);
+            Arc::new(row)
+        });
+        view.messages.splice(0..0, filler);
+        lands(&mut rt, view);
+        press(&mut rt, Key::Up, Mods::SHIFT);
+        settle(&mut rt);
+        key(&mut rt, Key::PageUp);
+        focused(&rt)
+    };
+    let plain = landing(0);
+    assert_ne!(plain, "0.000000", "a page does not reach the top");
+    assert_eq!(landing(200), plain);
 }

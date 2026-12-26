@@ -176,6 +176,7 @@ fn line(s: &State, item: &ActivityItem, focused: bool, t: &Theme) -> El {
             title,
             mark: None,
             time: item.time_short.clone(),
+            full_time: item.full_time.clone(),
             middle,
             preview: item.preview.clone(),
             badge: None,

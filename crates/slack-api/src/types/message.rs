@@ -87,6 +87,10 @@ pub struct Root {
 }
 
 fn root_of(v: &serde_json::Value) -> Option<Root> {
+    // A deleted parent says nothing.
+    if str_at(v, "subtype").as_deref() == Some("tombstone") {
+        return None;
+    }
     let files = v.get("files").and_then(|f| f.as_array());
     Some(Root {
         ts: str_at(v, "ts")?,

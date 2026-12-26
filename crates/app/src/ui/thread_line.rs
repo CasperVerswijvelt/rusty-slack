@@ -16,16 +16,11 @@ pub(super) fn line(m: &MessageRow, t: &Theme) -> El {
             .font(TextStyle::new(SECONDARY_FONT, 400.0))
             .color(color)
     };
-    let (lead, label) = match &m.root_preview {
-        Some(parent) => (
-            "replied to a thread: ",
-            format!("Replied to a thread: {parent}. Open thread"),
-        ),
-        None => (
-            "replied to a thread",
-            "Replied to a thread. Open thread".to_string(),
-        ),
+    let lead = match m.root_preview {
+        Some(_) => "replied to a thread: ",
+        None => "replied to a thread",
     };
+    let label = slack_core::thread_line_label(m.root_preview.as_deref());
     // Without a parent to name, the words themselves are the link.
     let lead_color = match m.root_preview {
         Some(_) => t.text_tertiary,

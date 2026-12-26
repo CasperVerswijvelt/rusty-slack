@@ -26,10 +26,10 @@ fn message(author: &str, text: &str) -> Arc<MessageRow> {
         ts: "1.0".into(),
         author: author.into(),
         time_label: "10:42".into(),
+        full_time: String::new(),
         date_label: String::new(),
         day: None,
         show_header: true,
-        full_time: String::new(),
         spans: spans(text),
         only_emoji: false,
         edited: false,
@@ -118,6 +118,7 @@ fn an_activity_item_says_what_happened() {
         ts: "1.0".into(),
         thread_ts: None,
         time_label: "Dec 14th at 16:28".into(),
+        full_time: String::new(),
         time_short: "Dec 14".into(),
         message: None,
         preview: "Shipping".into(),
@@ -197,6 +198,7 @@ fn draft(title: &str) -> DraftRow {
         text: "Notes".into(),
         full: None,
         time: "12:03".into(),
+        full_time: String::new(),
         can_send: true,
     }
 }
@@ -298,6 +300,7 @@ fn a_sent_row_says_where_it_went() {
         ts: "1.0".into(),
         thread_ts: None,
         stamp_label: "Dec 14th at 16:28".into(),
+        full_time: String::new(),
         spans: spans("Done")
             .into_iter()
             .map(|span| SearchSpan {

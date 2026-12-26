@@ -13,6 +13,7 @@ use crate::ui::{
     motion::Motion,
     switcher, tabs,
     theme::*,
+    tooltip,
 };
 use rune::{El, Key, TextStyle, Tx, col, el, row, text};
 use rune_kit::Placement;
@@ -111,7 +112,11 @@ fn item(s: &State, r: &DraftRow, rule: bool, focused: bool, t: &Theme) -> El {
         .gap(z(8.0))
         .center_y()
         .child(conversation_name(s, r.kind, &r.title, r.avatar.as_ref(), t))
-        .child(text(r.time.clone()).font(line_font).color(t.text_tertiary));
+        .child(tooltip::tip(
+            text(r.time.clone()).font(line_font).color(t.text_tertiary),
+            r.full_time.clone(),
+            Vec::new(),
+        ));
     let mut lines = col().w_full().min_w(0.0).gap(z(3.0)).child(header);
     let body = |words: &str| {
         text(words.to_string())
