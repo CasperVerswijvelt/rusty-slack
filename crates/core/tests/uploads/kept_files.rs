@@ -403,13 +403,26 @@ impl slack_auth::SessionStore for NoSessions {
 async fn workspaces_keep_their_files_apart_and_a_sign_out_forgets_them() {
     let (_tmp, dir) = scratch();
     let cache = |team: &str| dir.join(format!("cache-{team}.sqlite"));
-    for (team, name) in [("T1", "one.txt"), ("T2", "two.txt")] {
-        let store = with_workspace(Store::open(&cache(team)).unwrap());
-        let run = Run::start_on(store, Fake::default(), MediaOptions::default()).await;
-        run.attach("C1", vec![write(&dir, name, b"abc")]);
-        uploaded(&run, "C1", 1).await;
-        run.settle().await;
-    }
+    // On a runtime of their own: its end drops these runs' tasks, which hold the cache files
+    // open. Windows cannot delete an open file.
+    let setup = async {
+        for (team, name) in [("T1", "one.txt"), ("T2", "two.txt")] {
+            let store = with_workspace(Store::open(&cache(team)).unwrap());
+            let run = Run::start_on(store, Fake::default(), MediaOptions::default()).await;
+            run.attach("C1", vec![write(&dir, name, b"abc")]);
+            uploaded(&run, "C1", 1).await;
+            run.settle().await;
+        }
+    };
+    std::thread::scope(|s| {
+        let own = || {
+            let rt = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build();
+            rt.unwrap().block_on(setup);
+        };
+        s.spawn(own).join().unwrap();
+    });
     let start = |team: &str| {
         let n = Arc::new(Notify::new());
         let wake = n.clone();
