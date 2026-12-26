@@ -703,3 +703,8 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 ## Typed lists
 
 - `- `, `* ` and `1. ` alone before the caret on a plain line start a list, always, as quotes do (no preference for it exists). `1) ` and other numbers do not.
+
+## `+:emoji:`
+
+- Reacts to the newest message shown that someone or an app wrote, also after a jump into history · alt: send it as text there.
+- Only alone in the box with nothing attached. An unknown emoji is sent as text; a reaction you have stays.

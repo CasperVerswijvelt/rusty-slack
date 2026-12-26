@@ -267,12 +267,13 @@ pub(super) async fn send_delete<S: SlackSource + 'static>(
 }
 
 /// Adds or removes the signed-in user's reaction at once; stores it once Slack confirms,
-/// undoes it if not.
+/// undoes it if not. `only_add`: a reaction you have stays, with no request.
 pub(super) fn toggle_reaction<S: SlackSource + 'static>(
     ctx: &Arc<Ctx<S>>,
     channel: String,
     ts: String,
     name: String,
+    only_add: bool,
 ) {
     // `name` goes to Slack; `local` is how the message spells the same emoji.
     let (me, add, name, local) = {
@@ -290,6 +291,9 @@ pub(super) fn toggle_reaction<S: SlackSource + 'static>(
         }) else {
             return;
         };
+        if only_add && !add {
+            return;
+        }
         m.update(&channel, &ts, |r| {
             toggle(&mut r.reactions, &local, &me, add)
         });

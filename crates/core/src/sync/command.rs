@@ -89,6 +89,8 @@ pub enum Command {
         channel: String,
         ts: String,
     },
+    /// `+:emoji:`: adds reaction `.2` to message `.1` of `.0`; yours stays, with no request.
+    AddReaction(String, String, String),
     /// Cmd+Z in empty composer `.0`: rules in `take_back.rs`.
     TakeBack(String),
     /// Adds the signed-in user's reaction `name` to message `ts`, or removes it.
@@ -260,8 +262,7 @@ pub enum Command {
         channels: Vec<String>,
         section: String,
     },
-    /// Takes conversations out of their sections and Starred, back to Channels, Direct
-    /// messages or Apps.
+    /// Takes conversations out of their sections and Starred, back to their own lists.
     MoveHome {
         channels: Vec<String>,
     },
@@ -293,8 +294,7 @@ pub enum Command {
     SetSort(crate::view_sidebar::Sort),
     /// How labels are written. A core is given it at its start; this changes it.
     SetDisplay(crate::Display),
-    /// What viewing a conversation does. A core is given it at its start; this changes it,
-    /// also while signed out.
+    /// Changes what viewing a conversation does, also while signed out.
     SetChoices(crate::Choices),
     /// Filters the whole sidebar; kept on this computer.
     SetSidebarShow {

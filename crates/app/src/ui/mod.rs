@@ -86,6 +86,7 @@ mod pending_files;
 mod pick_list;
 mod picture;
 mod pins;
+mod plus_react;
 mod prefs;
 mod profile;
 mod rail;

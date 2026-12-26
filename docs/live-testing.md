@@ -1509,3 +1509,6 @@ display it was on is gone, and after quitting in full screen.
 Copy image: only a real window shows that the picture pastes into another app, full size, also
 for a large one (a headless run has no GPU, which Rune's decode waits for).
 
+
+`+:emoji:`: only a real account shows that `reactions.add` takes the name the box gives, with a skin
+tone (`wave::skin-tone-3`) and for a custom emoji alias.

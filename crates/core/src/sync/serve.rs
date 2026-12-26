@@ -260,7 +260,10 @@ pub(super) async fn serve<S: SlackSource + 'static>(
                 attachment_id,
             } => unfurl::hide(&ctx, channel, ts, attachment_id),
             Command::ToggleReaction { channel, ts, name } => {
-                toggle_reaction(&ctx, channel, ts, name)
+                toggle_reaction(&ctx, channel, ts, name, false)
+            }
+            Command::AddReaction(channel, ts, name) => {
+                toggle_reaction(&ctx, channel, ts, name, true)
             }
             Command::NameReactors { channel, ts, name } => {
                 name_reactors(&ctx, &channel, &ts, &name)

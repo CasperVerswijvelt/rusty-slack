@@ -428,6 +428,15 @@ fn editable(m: &MessageRecord) -> bool {
         && !(m.text.trim().is_empty() && m.rich_text.is_empty())
 }
 
+/// The newest message among `msgs` (oldest first) that `+:emoji:` reacts to: one someone or
+/// an app wrote, not a join or topic line.
+fn newest_said(msgs: &[MessageRecord]) -> Option<String> {
+    let said = |m: &&MessageRecord| {
+        written(m.subtype.as_deref()) || m.subtype.as_deref() == Some("bot_message")
+    };
+    msgs.iter().rev().find(said).map(|m| m.ts.clone())
+}
+
 #[cfg(test)]
 mod last_own_tests;
 

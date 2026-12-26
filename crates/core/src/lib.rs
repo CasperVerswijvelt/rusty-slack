@@ -168,6 +168,8 @@ pub use compose::{
     EmojiGroup, edit_changed, edit_doc, edit_text, emoji_groups, encode_outgoing, search_emoji,
 };
 pub use composer_bar::{ArchivedBar, ComposerBar};
+mod composer_assist;
+pub use composer_assist::{plus_reaction, plus_reaction_said};
 pub use copy_image::{CopyImage, IMAGE_COPIED, IMAGE_COPY_FAILED, IMAGE_TOO_BIG};
 pub use custom_emoji::{CustomEmoji, CustomTarget};
 pub use day_chip::{

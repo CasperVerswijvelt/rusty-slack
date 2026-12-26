@@ -89,6 +89,8 @@ pub struct ViewState {
     pub older: crate::PageState,
     /// The newest sent message of the signed-in user among `messages`.
     pub last_own_ts: Option<String>,
+    /// The newest shown message `+:emoji:` in the box reacts to.
+    pub latest_ts: Option<String>,
     /// "Message #name" or "Message <name>"; empty when nothing is selected.
     pub composer_placeholder: String,
     /// What VoiceOver calls the message pane: the title, or "Messages" when nothing is open.

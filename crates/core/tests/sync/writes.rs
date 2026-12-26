@@ -680,3 +680,28 @@ fn mark_read_error_toasts() {
     assert!(!c2_row(&v).unread);
     assert!(!matches!(v.status, Status::Error(_)), "{:?}", v.status);
 }
+
+/// `+:emoji:`: your own reaction stays, and nothing goes to Slack for it.
+#[test]
+fn add_reaction_never_takes_one_off() {
+    let f = writes_fake();
+    let writes = writes_of(&f);
+    let (core, rx) = ready_on(Store::open_in_memory().unwrap(), f, "C1", 2);
+    let add = |name: &str| Command::AddReaction("C1".into(), HELLO.into(), name.into());
+    core.send(add("+1"));
+    wait_for(&core, &rx, |v| v.messages[0].reactions[0].count == 2);
+    core.send(add("thumbsup"));
+    core.send(add("tada"));
+    let v = wait_for(&core, &rx, |v| v.messages[0].reactions.len() == 2);
+    assert!(v.messages[0].reactions[0].mine);
+    wait_for(&core, &rx, |_| writes.lock().unwrap().len() == 2);
+    let mut calls = writes.lock().unwrap().clone();
+    calls.sort();
+    assert_eq!(
+        calls,
+        [
+            format!("react C1 {HELLO} +1"),
+            format!("react C1 {HELLO} tada")
+        ]
+    );
+}
