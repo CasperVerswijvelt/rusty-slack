@@ -165,7 +165,7 @@ async fn demo_upload_posts_message_with_files() {
         Core::start_demo_in_runtime(false, DemoWorkspace::Second, chrono_tz::UTC, move || {
             notify.notify_one()
         });
-    let run = Run { core, n };
+    let run = Run::of(core, n);
     run.until(|v| v.status == Status::Ready && v.selected.is_some() && !v.messages.is_empty())
         .await;
     let channel = run.core.view().selected.clone().unwrap();

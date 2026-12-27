@@ -182,7 +182,7 @@ async fn without_a_session_restored_files_are_edited_moved_and_removed() {
         Default::default(),
         move || wake.notify_one(),
     );
-    let run = Run { core, n };
+    let run = Run::of(core, n);
     run.until(|v| v.status == Status::NoSession).await;
     let (a, b) = (id_of(&run, "C1", 0), id_of(&run, "C1", 1));
     let c = id_of(&run, "C1", 2);

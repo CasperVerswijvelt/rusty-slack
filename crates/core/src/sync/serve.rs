@@ -3,7 +3,7 @@
 pub(super) use super::ctx::user_message;
 pub(crate) use super::ctx::{Ctx, SyncError};
 use super::full::sync;
-use super::history::{load_older, open_channel, open_thread};
+use super::history::{load_older, open_channel, open_thread, refresh_channel, show_cached};
 use super::writes::{delete, edit, mark, mark_after_delay, toggle_reaction};
 use super::{Command, FlushTicket, display};
 use super::{
@@ -441,16 +441,37 @@ pub(super) async fn serve<S: SlackSource + 'static>(
 
 /// [`Command::OpenChannel`]: records and opens `id`; false when this sidebar lacks it.
 pub(super) fn open_recorded<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: String) -> bool {
-    // Only a row of this sidebar: a click on another team's preview never lands here.
-    if !ctx.has_conversation(&id) {
+    if !record_open(ctx, &id) {
         return false;
     }
-    ctx.model
-        .lock()
-        .unwrap()
-        .record(NavTarget::Conversation(id.clone()));
     open(ctx, id);
     true
+}
+
+/// [`open_recorded`] with `id` selected in the next view published, not in one a task makes
+/// later. For the end of a New message page: the app closes the page on the view that says
+/// so, and drops one opened before the selection follows.
+pub(super) fn open_recorded_now<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: String) -> bool {
+    if !record_open(ctx, &id) {
+        return false;
+    }
+    ctx.model.lock().unwrap().show_messages();
+    // A closed search needs no publish of its own: showing the rows publishes.
+    uncover_unpublished(ctx, &id);
+    if show_cached(ctx, &id) {
+        ctx.spawn_pending(refresh_channel(ctx.clone(), id));
+    }
+    true
+}
+
+fn record_open<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: &str) -> bool {
+    // Only a row of this sidebar: a click on another team's preview never lands here.
+    let known = ctx.has_conversation(id);
+    if known {
+        let to = NavTarget::Conversation(id.to_owned());
+        ctx.model.lock().unwrap().record(to);
+    }
+    known
 }
 
 /// [`Command::OpenThread`] of a conversation this sidebar has.
@@ -480,6 +501,13 @@ fn open<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: String) {
 
 /// Closes what covers conversation `id` as it opens: a pane view and the search.
 pub(super) fn uncover<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: &str) {
+    if uncover_unpublished(ctx, id) {
+        ctx.publish();
+    }
+}
+
+/// [`uncover`] without the publish; true when a search closed.
+fn uncover_unpublished<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: &str) -> bool {
     let search = {
         let mut m = ctx.model.lock().unwrap();
         views::close(&mut m);
@@ -487,10 +515,10 @@ pub(super) fn uncover<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: &str) {
     };
     if search {
         search_state::close(&mut ctx.model.lock().unwrap());
-        ctx.publish();
     }
     drafts::opened(ctx, id);
     closed_dms::opening(ctx, id);
+    search
 }
 
 /// Asks the source for live events once the team is known, unless signed out.
