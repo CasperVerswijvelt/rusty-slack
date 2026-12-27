@@ -221,7 +221,8 @@ fn image(
         .matched_motion(Motion::viewer_flight())
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
         .radius(IMAGE_RADIUS);
-    let picture = match s.message_image(&p.preview.key) {
+    let pt = super::attachments::long_side(p.preview.display_w, p.preview.display_h);
+    let picture = match s.message_image(&p.preview.key, pt) {
         Some(img) => picture.pixels_fit(img.pixels(), super::attachments::preview_fit(&p.preview)),
         None => picture.fill(t.pane_bg_raised),
     };

@@ -214,6 +214,12 @@ impl Core {
         self.shared.sent.load(Ordering::SeqCst)
     }
 
+    /// Drops the encoded bytes of `key`, as the memory cap would (tests).
+    #[cfg(feature = "test-support")]
+    pub fn forget_media(&self, key: &MediaKey) {
+        self.shared.media.forget(key);
+    }
+
     /// The media fetches waiting for a slot (tests).
     #[cfg(feature = "test-support")]
     pub fn media_waiting(&self) -> usize {

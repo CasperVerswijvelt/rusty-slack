@@ -7,13 +7,14 @@ use rune::{El, Image, Tx};
 use slack_core::MediaKey;
 
 impl State {
-    /// The picture of `key` in a message or a picker tile: moving, or on its first frame.
-    pub(super) fn message_image(&self, key: &MediaKey) -> Option<Image> {
+    /// The picture of `key` in a message or a picker tile: moving, or on its first frame,
+    /// decoded for a draw `pt` view points long (0: its own size).
+    pub(super) fn message_image(&self, key: &MediaKey, pt: f32) -> Option<Image> {
         let moves = self.animations_play.get() || self.hovered_picture.as_ref() == Some(key);
         if moves {
-            self.image(key)
+            self.image_sized(key, pt)
         } else {
-            self.still_sized(key, 0.0)
+            self.still_sized(key, pt)
         }
     }
 
@@ -63,6 +64,6 @@ impl State {
     /// Whether what a message draws of `key` moves; `None` while it decodes. For tests.
     #[cfg(feature = "test-support")]
     pub fn message_picture_moves(&self, key: &MediaKey) -> Option<bool> {
-        Some(self.message_image(key)?.is_animated())
+        Some(self.message_image(key, 0.0)?.is_animated())
     }
 }

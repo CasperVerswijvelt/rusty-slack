@@ -73,13 +73,21 @@ fn color_of(c: Rgb) -> Color {
 
 /// A decoded image of `key` filling `w` x `h`, an empty rounded box until it is decoded.
 pub(super) fn image_box(s: &State, key: &MediaKey, w: f32, h: f32, radius: f32, t: &Theme) -> El {
-    image_fill(s, el().size(w, h), key, SurfaceFit::Fill, radius, t)
+    // Source size: the picture is stretched into the box, whose shape need not be its own.
+    image_fill(s, el().size(w, h), key, (SurfaceFit::Fill, 0.0), radius, t)
 }
 
 /// Draws [`image_box`]'s picture in `e`, which the caller sizes, before or after.
-fn image_fill(s: &State, e: El, key: &MediaKey, fit: SurfaceFit, radius: f32, t: &Theme) -> El {
+fn image_fill(
+    s: &State,
+    e: El,
+    key: &MediaKey,
+    (fit, pt): (SurfaceFit, f32),
+    radius: f32,
+    t: &Theme,
+) -> El {
     let b = s.plays_on_hover(e.radius(radius), key);
-    match s.message_image(key) {
+    match s.message_image(key, pt) {
         Some(img) => b.pixels_fit(img.pixels(), fit),
         None => b.fill(t.pane_bg_raised),
     }
@@ -92,6 +100,12 @@ pub(super) fn preview_fit(p: &ImagePreview) -> SurfaceFit {
     } else {
         SurfaceFit::Fill
     }
+}
+
+/// The long side, in view points, of the box reserved for a `w` x `h` picture: what it is decoded
+/// for. Not the laid out size, so a narrow pane or a resize never decodes it again.
+pub(super) fn long_side(w: u32, h: u32) -> f32 {
+    z(w.max(h) as f32)
 }
 
 /// Sizes `e` as the image `p`.
@@ -117,7 +131,8 @@ pub(super) fn preview(
     alt: Option<&str>,
     t: &Theme,
 ) -> El {
-    let picture = image_fill(s, el(), &p.key, preview_fit(p), IMAGE_RADIUS, t);
+    let draw = (preview_fit(p), long_side(p.display_w, p.display_h));
+    let picture = image_fill(s, el(), &p.key, draw, IMAGE_RADIUS, t);
     fitted(picture, p)
         .key(key)
         .data(ClickedPicture(CopyImage::for_preview(p)))

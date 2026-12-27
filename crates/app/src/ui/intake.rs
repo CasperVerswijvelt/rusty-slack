@@ -729,6 +729,14 @@ impl State {
         self.media.size_of(key)
     }
 
+    /// Core drops the encoded bytes of `key`. For tests.
+    #[cfg(feature = "test-support")]
+    pub fn forget_encoded(&self, key: &MediaKey) {
+        if let Some(w) = self.ws() {
+            w.core.forget_media(key);
+        }
+    }
+
     /// The active workspace's decoded bytes and handles. For benches.
     #[cfg(feature = "test-support")]
     pub fn held_images(&self) -> (usize, Vec<super::HeldImage>) {

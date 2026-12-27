@@ -149,6 +149,8 @@ impl Clip<'_> {
     fn picture(&self, c: &ClipRow) -> El {
         let (w, h) = c.video_box();
         let (w, h) = (w as f32, h as f32);
+        // The whole box: a smaller still is fitted up to fill it.
+        let pt = super::attachments::long_side(c.video_box().0, c.video_box().1);
         // A box wider or taller than the video shows it whole, on a dark ground.
         let fit = if c.padded() {
             SurfaceFit::Fit
@@ -160,7 +162,7 @@ impl Clip<'_> {
             let e = full().radius(IMAGE_RADIUS);
             match &c.poster {
                 None => e.fill(overlay_dark()),
-                Some(p) => match self.s.image(&p.key) {
+                Some(p) => match self.s.image_sized(&p.key, pt) {
                     Some(img) => e.pixels_fit(img.pixels(), fit),
                     None => e.fill(self.t.pane_bg_raised),
                 },

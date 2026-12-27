@@ -204,6 +204,15 @@ impl MediaCache {
         idle
     }
 
+    /// Drops the bytes held for `key`, as the memory cap would (tests).
+    #[cfg(feature = "test-support")]
+    pub fn forget(&self, key: &MediaKey) {
+        let mut s = self.slots.lock().unwrap();
+        if let Some(Slot::Ready { bytes, .. }) = s.map.remove(key) {
+            s.bytes -= bytes.len();
+        }
+    }
+
     /// The fetches waiting for a slot (tests).
     #[cfg(feature = "test-support")]
     pub fn fetches_waiting(&self) -> usize {
