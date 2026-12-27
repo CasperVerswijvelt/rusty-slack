@@ -18,9 +18,14 @@ pub fn scratch() -> (tempfile::TempDir, std::path::PathBuf) {
     (tmp, dir)
 }
 
-/// How long a wait for the core lasts before the test fails: longer for a core slowed on purpose.
+/// `normal` as the limit of a wait for the core: longer for a core slowed on purpose.
+pub fn scaled(normal: Duration) -> Duration {
+    normal + slack_core::core_delay() * 200
+}
+
+/// How long a wait for the core lasts before the test fails.
 fn wait_limit() -> Duration {
-    Duration::from_secs(20) + slack_core::core_delay() * 200
+    scaled(Duration::from_secs(20))
 }
 
 /// The document of a field holding `text` and then emoji `name` as a pill.

@@ -35,7 +35,7 @@ fn runtime_at(scale: f32) -> Runtime<State> {
 }
 
 fn settle(rt: &mut Runtime<State>) {
-    let deadline = Instant::now() + Duration::from_secs(10);
+    let deadline = Instant::now() + support::scaled(Duration::from_secs(10));
     while !rt.state.images_settled() {
         assert!(Instant::now() < deadline, "timed out waiting for images");
         std::thread::sleep(Duration::from_millis(10));
@@ -49,7 +49,7 @@ fn settle(rt: &mut Runtime<State>) {
 
 fn open_design(rt: &mut Runtime<State>) {
     rt.click(DESIGN);
-    let deadline = Instant::now() + Duration::from_secs(10);
+    let deadline = Instant::now() + support::scaled(Duration::from_secs(10));
     while rt.state.view_state().selected.as_deref() != Some(DESIGN) {
         assert!(Instant::now() < deadline, "timed out opening #design");
         std::thread::sleep(Duration::from_millis(10));
@@ -229,7 +229,7 @@ fn failed_custom_emoji_keeps_name_during_retry() {
             .any(|e| e.text.as_deref().is_some_and(|t| t.contains(":broken:")))
     };
     draw(&mut rt);
-    let deadline = Instant::now() + Duration::from_secs(10);
+    let deadline = Instant::now() + support::scaled(Duration::from_secs(10));
     while rt.state.image_counts().1 == 0 {
         assert!(
             Instant::now() < deadline,
@@ -304,7 +304,7 @@ fn picker_custom_emoji_cell_draws_image() {
     rt.state.set_image_cache(ImageCache::new(Arc::new(|| {})));
     rt.click("composer-emoji");
     // Frames send the requests, refresh takes the answers.
-    let deadline = Instant::now() + Duration::from_secs(10);
+    let deadline = Instant::now() + support::scaled(Duration::from_secs(10));
     while !rt
         .elements()
         .iter()

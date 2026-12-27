@@ -60,3 +60,33 @@ The support wait limits grow only when that variable is set.
 
 - A test that fails only because the delays add up past a support limit is not a finding: the limit scales with the delay.
 - New follow-up work goes to one GitHub issue each.
+
+## Slow run failures
+
+App suite (1758 tests) at 2c9a674d: 50 ms took 29 min with 5 failures, 300 ms (20 test threads)
+39 min with 22. Support limits are 20 s + 200 delays. Classes: a acts or judges at the wrong
+moment, b about an in-between state, c app bug, d only the summed delay passes a limit. "?" is a
+guess that was not traced.
+
+- [x] media::avatar_requests_media_once, 300, own 10 s limit, d
+- [x] media::evicted_image_reloads_without_extra_wake, 300, own 10 s limit, d
+- [x] media::image_handles_are_evicted, 300, own 10 s limit, d
+- [x] media::image_preview_reserves_final_size, 300, own 10 s limit, d
+- [x] media::scrolling_past_pictures_only_mounts_rows, 300, own 10 s limit, d
+- [x] media::undecodable_image_keeps_the_placeholder, 300, own 10 s limit, d
+- [x] media::visible_images_are_never_evicted, 300, own 10 s limit, d
+- [x] custom_emoji::copying_custom_emoji_keeps_name, 300, own 10 s limit, d
+- [x] custom_emoji::custom_emoji_decodes_for_what_is_drawn, 300, own 10 s limit, d
+- [x] custom_emoji::custom_emoji_renders_image_when_ready, 300, own 10 s limit, d
+- [x] custom_emoji::failed_custom_emoji_keeps_name_during_retry, 300, own 10 s limit, d
+- [x] custom_emoji::picker_custom_emoji_cell_draws_image, 300, own 10 s limit, d
+- [x] background::a_message_in_the_open_channel_notifies_while_closed, 300, own 10 s limit, d
+- [x] settle::settle_waits_for_the_pause_of_a_dm, 300, own 10 s limit, d
+- [x] workspaces::hidden_workspace_selected_conversation_still_notifies, 50 and 300, ticks queue up against a 10 s limit, d
+- [x] prefs::a_full_vip_list_takes_no_more, 50 and 300, 300 commands in one wait, d
+- [x] zoom::a_failed_save_shows_a_toast, 300, the toast times out while `wait` settles, a
+- [ ] compact::switching_layout_keeps_the_top_message_of_a_view, 50 and 300, top row moves 33 px (Unreads, 700 px down), a?
+- [ ] saved_motion::opening_a_channel_with_saved_rows_is_instant, 50 and 300, a row of #general changes height after the first view, b?
+- [ ] search_menu::a_keystroke_builds_the_menu_once, 50 and 300, the menu is built twice for one key, a?
+- [ ] kept::a_failed_restore_says_so_and_recording_works, 300, toast in the view but not drawn after settle, a?
+- [ ] animations::off_stills_custom_emoji_and_gif_picker_tiles_play_on_hover, 300, GIF picker passes settle's five rounds, a?
