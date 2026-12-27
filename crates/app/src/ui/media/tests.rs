@@ -252,6 +252,19 @@ fn a_gif_in_a_message_is_decoded_at_source() {
     assert_eq!(still.wait(), Ok([44, 44]));
 }
 
+/// The mark of a picture drawn in a message goes with its handle, so the marks do not pile up.
+#[test]
+fn an_evicted_handle_takes_its_message_mark_with_it() {
+    let (media, bytes) = media_with(gif(128, 3, 0));
+    let key = MediaKey("k".into());
+    media.in_message(&key);
+    ask(&media, &bytes, 44);
+    media.epoch.set(media.epoch.get() + 2);
+    media.set_budget(0);
+    assert_eq!(media.handles(), 0);
+    assert!(media.in_messages.borrow().is_empty());
+}
+
 /// What core holds for a key, and how often it was asked for it.
 struct Held<'a> {
     media: &'a Media,

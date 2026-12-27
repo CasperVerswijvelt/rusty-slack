@@ -1,7 +1,8 @@
 //! Images for the UI: avatars and previews. Maps a core `MediaKey` to a `rune::Image` handle.
 //!
 //! The view builds from `&State`, so the maps sit in `RefCell`s. A key that is needed and not
-//! known is asked for once (`Command::LoadMedia`); `refresh` (every wake) turns the bytes that
+//! known is asked for once (`Command::LoadMedia`), and every later draw asks core its state, which
+//! moves a fetch still waiting to the front; `refresh` (every wake) turns the bytes that
 //! arrived into images and forgets a request that core no longer knows (evicted, or dropped
 //! before launch), so the next build asks again. A key that failed (core, or the decode) stays a
 //! placeholder while core says `Failed`; core forgets the failure once its retry interval has
@@ -10,8 +11,8 @@
 //! when it has none. A handle drawn in the last two draw epochs is never evicted: if the visible
 //! set alone is over the budget, it stays over.
 //!
-//! A draw may give the size it needs in device pixels (`px`; 0 is the source's own size, for
-//! attachments and the viewer). The decode is downscaled to the largest `px` asked for so far,
+//! A draw may give the size it needs in device pixels (`px`; 0 is the source's own size, as the
+//! large view and the icons ask). The decode is downscaled to the largest `px` asked for so far,
 //! frames of an animation too, and a larger ask decodes again from the bytes core holds, or asks
 //! core for them once when it dropped them; the smaller picture shows until the larger one lands.
 //! A source smaller than `px` is never upscaled. A GIF playing in a message is the exception: it
@@ -32,7 +33,7 @@ const GPU_VOLATILE: u64 = 64 * 1024 * 1024;
 /// Decoded bytes (every animation frame and mip level, see `Loaded::bytes`) kept as handles
 /// before the least recently drawn go. One image over the budget on its own stays while drawn.
 /// Less would lower the footprint a long scroll leaves (48 MB: a second pass through a picture
-/// channel costs 25% more instructions; 32 MB: 35%), see docs/measurements.md.
+/// channel costs 22% more instructions; 32 MB: 31%), see docs/measurements.md.
 const IMAGE_BUDGET: usize = 64 * 1024 * 1024;
 /// An animation whose decoded frames pass this streams (first frame, the encoded bytes and two
 /// decoded frames) instead of holding every frame.
@@ -148,7 +149,8 @@ pub(super) struct Media {
     images: RefCell<HashMap<Slot, Loaded>>,
     /// Keys asked for, with the `px` they were asked at.
     pending: RefCell<HashMap<Slot, u32>>,
-    /// Keys drawn playing in a message: a GIF among them is decoded at source size.
+    /// Keys drawn playing in a message: a GIF among them is decoded at source size. Kept while
+    /// the key has a handle or is waited for.
     in_messages: RefCell<HashSet<MediaKey>>,
     /// Keys that failed and have not loaded since, also while a retry runs.
     failed: RefCell<HashSet<MediaKey>>,
@@ -449,6 +451,7 @@ impl Media {
         let keep_from = self.epoch.get().saturating_sub(1);
         let mut images = self.images.borrow_mut();
         let mut total = held(&images);
+        let held_before = images.len();
         while total > self.budget.get() {
             let Some(key) = images
                 .iter()
@@ -460,6 +463,15 @@ impl Media {
             };
             images.remove(&key);
             total = held(&images);
+        }
+        if images.len() < held_before {
+            let pending = self.pending.borrow();
+            self.in_messages.borrow_mut().retain(|key| {
+                [false, true].iter().any(|still| {
+                    let slot = (key.clone(), *still);
+                    images.contains_key(&slot) || pending.contains_key(&slot)
+                })
+            });
         }
     }
 

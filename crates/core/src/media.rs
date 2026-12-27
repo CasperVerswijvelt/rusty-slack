@@ -134,7 +134,7 @@ pub(crate) struct MediaCache {
     slots: Mutex<Slots>,
     generation: AtomicU64,
     fetches: Arc<queue::FetchQueue>,
-    /// Numbers the asks: the newest waiting one fetches next.
+    /// Numbers the asks and the draws of waiting keys: the highest one fetches next.
     asks: AtomicU64,
     memory_cap: usize,
     disk: Option<Arc<DiskCache>>,
@@ -223,7 +223,29 @@ impl MediaCache {
     /// The fetches waiting for a slot (tests).
     #[cfg(feature = "test-support")]
     pub fn fetches_waiting(&self) -> usize {
-        self.fetches.waiting()
+        self.fetches.queued().len()
+    }
+
+    /// The keys waiting for a fetch slot, the next one first (tests).
+    #[cfg(feature = "test-support")]
+    pub fn fetch_queue(&self) -> Vec<MediaKey> {
+        self.fetches.queued()
+    }
+
+    /// Takes every free fetch slot until the answer is dropped (tests).
+    #[cfg(feature = "test-support")]
+    pub fn hold_fetches(&self) -> Box<dyn std::any::Any + Send> {
+        Box::new(self.fetches.hold())
+    }
+
+    /// [`MediaCache::get`] for a draw of `key`: one still waiting for a fetch slot goes next.
+    pub fn draw(&self, key: &MediaKey) -> Option<MediaState> {
+        let state = self.get(key);
+        if state == Some(MediaState::Loading) {
+            let ask = self.asks.fetch_add(1, Ordering::Relaxed);
+            self.fetches.renew(key, ask);
+        }
+        state
     }
 
     /// Records that the UI could not decode the bytes held for `key`: it fails like a fetch.
@@ -397,7 +419,7 @@ async fn load<S: SlackSource + 'static>(
         }
     }
     let fetched = {
-        let _turn = media.fetches.turn(ask).await?;
+        let _turn = media.fetches.turn(key, ask).await?;
         ctx.source.get_media(&key.0, MEDIA_MAX).await.ok()?
     };
     if fetched.bytes.is_empty() || is_html(fetched.content_type.as_deref()) {

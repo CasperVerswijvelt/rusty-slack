@@ -169,6 +169,12 @@ impl Core {
         self.shared.media.get(key)
     }
 
+    /// [`Core::media`] for a draw of `key`: one still waiting to be fetched goes next, so what is
+    /// on screen comes first.
+    pub fn media_drawn(&self, key: &MediaKey) -> Option<MediaState> {
+        self.shared.media.draw(key)
+    }
+
     /// The UI could not decode the bytes of `key`: it counts as failed, and is asked for
     /// again only after the retry interval, like a failed fetch.
     pub fn media_decode_failed(&self, key: &MediaKey) {
@@ -224,6 +230,18 @@ impl Core {
     #[cfg(feature = "test-support")]
     pub fn media_waiting(&self) -> usize {
         self.shared.media.fetches_waiting()
+    }
+
+    /// The keys waiting for a fetch slot, the next one first (tests).
+    #[cfg(feature = "test-support")]
+    pub fn media_queue(&self) -> Vec<MediaKey> {
+        self.shared.media.fetch_queue()
+    }
+
+    /// Takes every free fetch slot until the answer is dropped (tests).
+    #[cfg(feature = "test-support")]
+    pub fn hold_media_fetches(&self) -> Box<dyn std::any::Any + Send> {
+        self.shared.media.hold_fetches()
     }
 
     /// Bumped each time an image finishes loading or fails.

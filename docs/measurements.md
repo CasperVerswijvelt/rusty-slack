@@ -236,11 +236,20 @@ The decoded budget was tried at three sizes, with 16 MB of encoded bytes:
 - Decodes run off the UI thread.
 - No row changes height when its pictures arrive (0 of 420).
 - Idle for 20 s: a GIF scrolled out of view, a hidden window and Reduce Motion draw 0 frames. A GIF in view draws 466 to 491.
+- A GIF playing in view for 5 s takes 3.2 billion instructions at source size and 4.1 billion scaled to its box, so it keeps its source size.
 - In an 1800 x 1200 pt window at 2x, the view is 12 MB of pixels, and scrolling 5 screens back and up again shows no placeholder.
 
 ### Flick
 
-From the newest message to the oldest loaded one in about a second. Before, 136 fetches ended before the pictures in view were in (200 ms each, no disk cache). Now 7 of the 8 in view are in by the 18th, as the newest ask is fetched next. From the disk cache they are decoded 13 to 21 ms after the stop.
+From the newest message to the oldest loaded one in about a second, 200 ms a fetch, no disk cache. Fetches that ended after the stop before all 8 pictures in view were in (`slow_source::pictures_flick_fetch`):
+
+| A free slot goes to | Fetches |
+|---|---|
+| the oldest ask (one run) | 136 |
+| the newest ask | 126 |
+| the waiting picture drawn last (now; 3 runs, 502 to 515 ms) | 18 |
+
+From the disk cache they are decoded 10 to 21 ms after the stop.
 
 ### Repeat
 

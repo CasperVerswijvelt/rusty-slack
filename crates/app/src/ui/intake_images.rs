@@ -47,7 +47,8 @@ impl State {
             key,
             px,
             still,
-            || w.core.media(key),
+            // Says it is drawn too: one still waiting to be fetched goes next.
+            || w.core.media_drawn(key),
             || {
                 w.core.send(Command::LoadMedia(key.clone()));
                 if let Some(sent) = self.media_sent.borrow_mut().as_mut() {
@@ -55,6 +56,19 @@ impl State {
                 }
             },
         )
+    }
+
+    /// Takes every free fetch slot of the active workspace until dropped. For tests.
+    #[cfg(feature = "test-support")]
+    pub fn hold_media_fetches(&self) -> Box<dyn std::any::Any + Send> {
+        let w = self.ws().expect("a workspace");
+        w.core.hold_media_fetches()
+    }
+
+    /// The keys waiting for a fetch slot, the next one first. For tests.
+    #[cfg(feature = "test-support")]
+    pub fn media_queue(&self) -> Vec<MediaKey> {
+        self.ws().map_or_else(Vec::new, |w| w.core.media_queue())
     }
 
     /// Core says `key` failed and is not due a retry: its placeholder stays.
