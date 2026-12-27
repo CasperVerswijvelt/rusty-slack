@@ -111,21 +111,22 @@ pub enum PlusTarget {
 
 /// The message `+:name:` reacts to in the conversation of `view`, or in its open thread.
 pub fn plus_target(view: &ViewState, thread: bool, name: &str) -> PlusTarget {
-    let (channel, latest, rows, partial) = if thread {
+    let (channel, latest, rows, known) = if thread {
         let Some(t) = &view.thread else {
             return PlusTarget::Nothing;
         };
-        (&t.channel, &t.latest_ts, &t.rows, true)
+        (&t.channel, &t.latest_ts, &t.rows, false)
     } else {
         let Some(channel) = &view.selected else {
             return PlusTarget::Nothing;
         };
-        (channel, &view.latest_ts, &view.messages, view.has_newer)
+        (channel, &view.latest_ts, &view.messages, view.latest_known)
     };
     let Some(ts) = latest else {
-        return match partial {
-            true => PlusTarget::Unknown,
-            false => PlusTarget::Nothing,
+        // Only a conversation Slack sent in full up to now can have nothing to react to.
+        return match known {
+            true => PlusTarget::Nothing,
+            false => PlusTarget::Unknown,
         };
     };
     // Slack and the box may spell one emoji differently.

@@ -343,10 +343,12 @@ impl Model {
                 answered: self.older.answered,
             },
             last_own_ts,
-            latest_ts: match self.window.newer {
-                true => self.latest_beyond_window(),
-                false => newest_said(&self.messages),
-            },
+            latest_known: self.window.latest_known,
+            latest_ts: self
+                .window
+                .latest_known
+                .then(|| newest_said(&self.messages))
+                .flatten(),
             composer_placeholder,
             pane_label,
             thread,

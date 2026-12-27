@@ -674,48 +674,7 @@ fn no_last_own_in_a_window_that_misses_the_latest() {
     panic!("never reached the latest");
 }
 
-/// `+:emoji:` after a jump into history: the conversation's latest, never the newest shown.
-#[test]
-fn a_reaction_in_a_jumped_window_goes_to_slacks_latest() {
-    let mut f = fake(AuthResult::Ok);
-    f.full.insert("C1".into(), history_of(100));
-    f.counts = Counts {
-        channels: vec![ConversationCounts {
-            id: "C1".into(),
-            has_unreads: false,
-            mention_count: 0,
-            latest: Some(ts_at(99)),
-            last_read: Some(ts_at(99)),
-        }],
-        mpims: vec![],
-        ims: vec![],
-        threads: Default::default(),
-    };
-    let writes = writes_of(&f);
-    let (core, rx) = ready(f);
-    jump_to(&core, "C1", &ts_at(50), None);
-    let v = wait_for(&core, &rx, |v| window_loaded(v, "C1"));
-    assert!(v.has_newer);
-    let latest = PlusTarget::Message {
-        channel: "C1".into(),
-        ts: ts_at(99),
-        already: false,
-    };
-    assert_eq!(plus_target(&v, false, "tada"), latest);
-
-    // The message is not loaded: the reaction still goes out.
-    core.send(Command::AddReaction("C1".into(), ts_at(99), "tada".into()));
-    let deadline = Instant::now() + Duration::from_secs(10);
-    while writes.lock().unwrap().is_empty() {
-        assert!(Instant::now() < deadline, "no reaction was sent");
-        std::thread::sleep(Duration::from_millis(5));
-    }
-    assert_eq!(
-        *writes.lock().unwrap(),
-        [format!("react C1 {} tada", ts_at(99))]
-    );
-}
-
+/// `+:emoji:` after a jump into history: the newest message is not loaded.
 #[test]
 fn a_reaction_with_the_latest_unknown_has_no_target() {
     let mut f = fake(AuthResult::Ok);

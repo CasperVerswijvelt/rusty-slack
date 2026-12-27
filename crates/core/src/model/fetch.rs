@@ -109,6 +109,7 @@ impl Model {
         arrived: Vec<MessageRecord>,
     ) -> Vec<MessageRecord> {
         let mut joined = Vec::new();
+        self.window.latest_known = true;
         if !has_more {
             // The whole history.
             self.messages.set(page);

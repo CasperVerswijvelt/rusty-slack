@@ -13,6 +13,7 @@ mod left;
 mod left_off;
 mod messages;
 mod own_presence;
+mod plus_target;
 mod presence;
 mod reply_bar;
 mod sidebar_filter;

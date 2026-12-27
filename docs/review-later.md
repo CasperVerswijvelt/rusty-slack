@@ -722,7 +722,7 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 
 ## `+:emoji:`
 
-- Reacts to the newest message someone or an app wrote: after a jump into history Slack's latest, and with that or a thread's replies not loaded the text stays in the box · alt: jump to the newest messages first.
+- Reacts to the newest message someone or an app wrote: until Slack has sent the newest messages or the thread's replies, and after a jump into history, the text stays in the box · alt: react to Slack's latest or the cached one.
 - Only alone in the box with nothing attached. An unknown emoji is sent as text; a reaction you have stays.
 
 ## Long paste offer

@@ -89,7 +89,9 @@ pub struct ViewState {
     pub older: crate::PageState,
     /// The newest sent message of the signed-in user among `messages`.
     pub last_own_ts: Option<String>,
-    /// The newest shown message `+:emoji:` in the box reacts to.
+    /// Slack sent the newest messages of the open conversation, and `messages` reach them.
+    pub latest_known: bool,
+    /// The newest message `+:emoji:` in the box reacts to; `None` while `latest_known` is not.
     pub latest_ts: Option<String>,
     /// "Message #name" or "Message <name>"; empty when nothing is selected.
     pub composer_placeholder: String,
