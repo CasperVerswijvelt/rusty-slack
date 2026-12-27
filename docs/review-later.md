@@ -686,3 +686,7 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 
 - The Mac app menu says "Settings…", the rest "Preferences" · alt: one name.
 - Dialog titles stay "Create a channel" and "Create a section" while the menu items say "Create channel" and "Create section" · alt: one name.
+
+## Memory
+
+- A closed window keeps its decoded pictures, up to the 64 MB budget (24 MB after a session with GIFs and the viewer, demo) · alt: drop them on close · pictures load again from memory on reopen, with a flash.
