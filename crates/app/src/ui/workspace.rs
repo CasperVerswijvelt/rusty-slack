@@ -173,6 +173,8 @@ pub struct WsUi {
     pub(super) reported: Option<(String, Option<String>)>,
     /// The conversation core was last told is in sight.
     pub(super) seen_sent: Option<String>,
+    /// The thread, and how far in it, last told as seen.
+    pub(super) thread_seen_sent: Option<(String, String, String)>,
     /// The message list is within one screen of its top.
     pub(super) near_top: bool,
     /// Scroll reports of the channel list near its top, or away from it.
@@ -361,6 +363,7 @@ impl WsUi {
             thread_bottoms: HashMap::new(),
             reported: None,
             seen_sent: None,
+            thread_seen_sent: None,
             near_top: false,
             top_reports: 0,
             top_recheck: None,

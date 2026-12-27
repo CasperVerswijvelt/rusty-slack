@@ -111,8 +111,8 @@ impl State {
         self.closed
     }
 
-    /// The app icon badge now: mentions and unread direct messages over every signed-in
-    /// workspace, the open one included.
+    /// The app icon badge now: mentions, unread direct messages and due reminders over every
+    /// signed-in workspace, the open one included.
     pub fn dock_badge(&self) -> DockBadge {
         dock_badge(
             self.workspaces

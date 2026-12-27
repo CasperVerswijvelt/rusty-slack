@@ -5,7 +5,7 @@ pub(crate) use super::ctx::{Ctx, SyncError};
 use super::full::sync;
 use super::history::{load_older, open_channel, open_thread};
 use super::writes::{delete, edit, mark, mark_after_delay, toggle_reaction};
-use super::{Command, FlushTicket, display};
+use super::{Command, FlushTicket, NoticeCommand, display};
 use super::{
     absent, ac, activity, attach, availability, back, bookmarks, channel_admin, channel_files,
     channels, closed_dms, details, dialogs, dnd, emoji, files, gifs, groups, interact, kept_files,
@@ -274,6 +274,9 @@ pub(super) async fn serve<S: SlackSource + 'static>(
                     ctx.publish();
                 }
             }
+            Command::Notices(NoticeCommand::ThreadSeen { channel, root, ts }) => {
+                ctx.withdraw(|n| n.thread_read(&channel, &root, Some(&ts)));
+            }
             Command::RowsShown { ask, shown } => {
                 if ctx.model.lock().unwrap().rows_shown(ask, &shown) {
                     ctx.publish();
@@ -309,7 +312,7 @@ pub(super) async fn serve<S: SlackSource + 'static>(
                 attach::delete_orphans(&ctx, super::FLUSH_WAIT / 2).await;
                 ctx.shared.flushed(ticket);
             }
-            Command::AdoptNotices(ids) => {
+            Command::Notices(NoticeCommand::Adopt(ids)) => {
                 let team = ctx.model.lock().unwrap().team_key();
                 ctx.shared.notices.lock().unwrap().adopt(&team, &ids);
                 reminders::changed(&ctx);

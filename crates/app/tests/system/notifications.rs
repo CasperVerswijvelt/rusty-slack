@@ -8,12 +8,14 @@ use rusty_slack::notify::RecordingNotifier;
 use rusty_slack::sound::RecordingPlayer;
 use rusty_slack::ui::State;
 use slack_core::{
-    Command, DemoWorkspace, LaterTab, NoticeTarget, Notification, NotifyKind, Sound, Source,
-    ViewKind,
+    Command, DemoWorkspace, LaterTab, NoticeCommand, NoticeTarget, Notification, NotifyKind, Sound,
+    Source, ViewKind,
 };
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use support::{demo_runtime_keys, press, settle, wait_state, wait_synced};
+use support::{
+    click, demo_runtime_keys, hover, info, press, settle, wait, wait_state, wait_synced,
+};
 
 fn state(notes: &RecordingNotifier) -> State {
     let mut s = State::new(
@@ -269,4 +271,48 @@ fn reading_takes_the_right_notifications_back() {
             assert!(!removed.contains(&n.id()), "{}", n.channel);
         }
     }
+}
+
+#[test]
+fn a_thread_on_screen_in_a_focused_window_is_reported_seen() {
+    let mut rt = demo_runtime_keys();
+    settle(&mut rt);
+    let list = info(&rt, "message-list").expect("the list").rect;
+    let shows = |ts: &String| {
+        info(&rt, ts).is_some_and(|e| {
+            e.rect[1] > list[1] + 60.0 && e.rect[1] + e.rect[3] < list[1] + list[3]
+        })
+    };
+    let ts = rt.state.view_state().messages.iter().rev();
+    let ts = (ts.map(|m| m.ts.clone()).find(shows)).expect("a message that shows");
+    hover(&mut rt, &ts);
+    click(&mut rt, &format!("reply-{ts}"));
+    wait(&mut rt, "the replies", |s| {
+        (s.view_state().thread.as_ref()).is_some_and(|t| t.latest_ts.is_some())
+    });
+    settle(&mut rt);
+    let seen = |s: &State| {
+        let all = s.sent_seen().iter();
+        all.filter_map(|c| match c {
+            Command::Notices(NoticeCommand::ThreadSeen { ts, .. }) => Some(ts.clone()),
+            _ => None,
+        })
+        .collect::<Vec<_>>()
+    };
+    let latest = rt
+        .state
+        .view_state()
+        .thread
+        .as_ref()
+        .unwrap()
+        .latest_ts
+        .clone();
+    assert_eq!(seen(&rt.state).last(), latest.as_ref());
+    let told = seen(&rt.state).len();
+    rt.window_focus(false);
+    settle(&mut rt);
+    assert_eq!(seen(&rt.state).len(), told, "nothing while away");
+    rt.window_focus(true);
+    settle(&mut rt);
+    assert_eq!(seen(&rt.state).len(), told + 1, "told again on return");
 }

@@ -91,7 +91,11 @@ fn long_paste_is_counted_in_characters() {
 #[test]
 fn the_pasted_part_is_found_only_unchanged() {
     // Over a selection of "XX" in "a XX b".
-    assert_eq!(inserted_range((2, 4), 6, 9), 2..7);
+    let found = |after: &str, pasted: &str| inserted_range((2, 4), 6, after, pasted);
+    assert_eq!(found("a hello b", "hello"), Some(2..7));
+    assert_eq!(found("a x\ny b", "x\r\ny"), Some(2..5));
+    // The box holds something else there: the selected words stayed, or the paste changed.
+    assert_eq!(found("a XX b", "hello"), None);
     assert_eq!(find_part("ab cd ab", "ab", 6), Some(6..8));
     assert_eq!(find_part("ab cd ab", "ab", 1), Some(0..2));
     assert_eq!(find_part("aaaa", "aa", 1), Some(1..3));

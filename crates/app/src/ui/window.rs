@@ -73,7 +73,7 @@ impl State {
     }
 
     /// Notes where the window is. Written when it is hidden or closed, and at quit: a drag
-    /// reports many places. A window restored larger than its screen is brought inside, once.
+    /// reports many places. A window restored larger than its screen or off it is brought inside, once.
     fn window_placed(&mut self, p: &rune::WindowPlacement, tx: &mut Tx) {
         if !self.keeps_window {
             return;
@@ -89,16 +89,35 @@ impl State {
         };
         self.settings.window = SavedWindow::remember(self.settings.window, now, p.minimized);
         let fit = std::mem::take(&mut self.fit_window);
-        if let Some((_, screen)) = p
-            .work_area
-            .filter(|_| fit && !p.full_screen && !p.maximized && !p.minimized)
-        {
-            let screen = slack_core::screen_points(screen, p.scale);
-            let min = slack_core::min_window(self.zoom_factor(), Some(screen));
-            let size = slack_core::screen_points(p.content_size, p.scale);
-            if let Some(to) = slack_core::fitted_to_screen(size, screen, min) {
-                tx.resize_window_instant(to);
-            }
+        if fit && !p.full_screen && !p.maximized && !p.minimized {
+            self.fit_to_screen(p, tx);
+        }
+    }
+
+    /// Fits the size, then the place, to the screen holding most of the window, else the
+    /// primary one.
+    fn fit_to_screen(&mut self, p: &rune::WindowPlacement, tx: &mut Tx) {
+        let primary = || {
+            let d = rune::displays().into_iter().find(|d| d.primary)?;
+            let ((x, y), size) = d.work_area();
+            let at = (f64::from(x) / d.scale, f64::from(y) / d.scale);
+            Some((at, slack_core::screen_points(size, d.scale)))
+        };
+        let Some((corner, screen)) = p.logical_work_area().or_else(primary) else {
+            return;
+        };
+        let min = slack_core::min_window(self.zoom_factor(), Some(screen));
+        let mut size = p.logical_content_size();
+        if let Some(to) = slack_core::fitted_to_screen(size, screen, min) {
+            tx.resize_window_instant(to);
+            size = to;
+        }
+        let title = f64::from(p.content_position.1 - p.position.1) / p.scale;
+        let outer = (f64::from(size.0), f64::from(size.1) + title.max(0.0));
+        let area = (corner, (f64::from(screen.0), f64::from(screen.1)));
+        let to = slack_core::moved_onto_screen(p.logical_position(), outer, area);
+        if let (Some(to), Some(app)) = (to, &self.app) {
+            app.set_logical_position(to);
         }
     }
 
@@ -386,6 +405,8 @@ fn main_window(
         // Whatever has focus, Cmd+. closes the right pane and the global keys work. A running
         // recording takes Esc before what Esc does otherwise.
         .on_key_preview(|s: &mut State, ev: &KeyEvent, tx: &mut Tx| {
+            // Only noted: the field still takes the key.
+            s.note_copy_key(ev);
             s.esc_stops_recording(ev, tx)
                 || s.esc_closes_profile(ev)
                 || hide_right_sidebar(s, ev)

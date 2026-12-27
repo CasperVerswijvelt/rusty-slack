@@ -394,6 +394,8 @@ pub(crate) struct Thread {
     pub channel: String,
     pub root_ts: String,
     pub messages: Messages,
+    /// The replies came from Slack, so the newest one is known.
+    pub complete: bool,
 }
 
 impl Thread {
@@ -439,6 +441,17 @@ fn newest_said(msgs: &[MessageRecord]) -> Option<String> {
 
 #[cfg(test)]
 mod last_own_tests;
+
+impl Model {
+    /// The selected conversation's newest message when the rows end before it: Slack's
+    /// latest, `None` when that is not known to be past them.
+    fn latest_beyond_window(&self) -> Option<String> {
+        let id = self.selected.as_deref()?;
+        let latest = self.convs.iter().find(|c| c.id == id)?.latest_ts.clone()?;
+        let shown = self.messages.last().map_or((0, 0), |m| ts_num(&m.ts));
+        (ts_num(&latest) > shown).then_some(latest)
+    }
+}
 
 /// Older history of the selected conversation, before the oldest shown message.
 #[derive(Debug, Clone, Copy, Default)]

@@ -286,6 +286,8 @@ impl State {
             self.wake(),
         );
         let i = self.add_or_replace_core(core, team);
+        // A session Slack ended took its core's record of what is delivered with it.
+        self.notifier.adopt_delivered();
         if i == self.active {
             self.sync_focus();
             self.report_read();

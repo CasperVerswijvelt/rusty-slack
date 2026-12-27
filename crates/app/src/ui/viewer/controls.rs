@@ -364,8 +364,7 @@ fn more_menu(s: &State, v: &ImageViewer, placement: Placement) -> Menu {
     let mut copy = Item::new("viewer-menu-copy", "Copy link to file");
     if let Some(link) = v.permalink.clone().filter(|_| !s.viewer_deleted(v)) {
         copy = copy.on(move |s: &mut State, tx: &mut Tx| {
-            s.copying = None;
-            tx.copy(link.clone());
+            s.copy_text(link.clone(), tx);
             s.command(Command::ShowToast {
                 text: "Link copied".into(),
             });

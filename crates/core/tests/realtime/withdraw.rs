@@ -1,6 +1,7 @@
 //! Which posted notifications are taken back.
 
 use crate::realtime_support::*;
+use slack_core::NoticeCommand;
 
 const ROOT: &str = "1700000100.000100";
 
@@ -87,6 +88,18 @@ async fn one_read_before_it_is_posted_is_not_posted() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_thread_seen_on_screen_takes_back_its_replies() {
+    let r = run().await;
+    let ids = posted(&r, vec![answer(C), answer(E)]).await;
+    r.send(Command::Notices(NoticeCommand::ThreadSeen {
+        channel: "D1".into(),
+        root: ROOT.into(),
+        ts: D.into(),
+    }));
+    assert_eq!(gone(&r, vec![]).await, ids[..1]);
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_thread_reply_needs_the_thread_read() {
     let r = run().await;
     let ids = posted(&r, vec![answer(C), answer(E)]).await;
@@ -161,7 +174,7 @@ async fn an_earlier_runs_notifications_go_once_read() {
     let r = run().await;
     let ids = posted(&r, vec![new_message("D1", msg(C, "U1", "one"))]).await;
     let other = run().await;
-    other.send(Command::AdoptNotices(ids.clone()));
+    other.send(Command::Notices(NoticeCommand::Adopt(ids.clone())));
     assert!(gone(&other, vec![]).await.is_empty());
     assert_eq!(gone(&other, vec![marked("D1", C)]).await, ids);
 }

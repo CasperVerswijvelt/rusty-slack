@@ -17,6 +17,8 @@ pub trait Notifier: Send + Sync {
     /// Takes the posted ones with these ids ([`Notification::id`]) out of the system's list.
     /// Never blocks.
     fn remove(&self, ids: &[String]);
+    /// Reads what the system still lists and hands it to [`State::adopt_notifications`].
+    fn adopt_delivered(&self) {}
     /// Whether this posts to the system.
     fn is_real(&self) -> bool {
         false
@@ -37,12 +39,18 @@ impl Notifier for NoopNotifier {
 pub struct RecordingNotifier {
     posted: Arc<Mutex<Vec<Notification>>>,
     removed: Arc<Mutex<Vec<String>>>,
+    listed: Arc<Mutex<usize>>,
 }
 
 #[cfg(feature = "test-support")]
 impl RecordingNotifier {
     pub fn posted(&self) -> Vec<Notification> {
         self.posted.lock().unwrap().clone()
+    }
+
+    /// How often the delivered list was asked for.
+    pub fn listed(&self) -> usize {
+        *self.listed.lock().unwrap()
     }
 
     /// The ids taken back, oldest first.
@@ -60,10 +68,14 @@ impl Notifier for RecordingNotifier {
     fn remove(&self, ids: &[String]) {
         self.removed.lock().unwrap().extend_from_slice(ids);
     }
+
+    fn adopt_delivered(&self) {
+        *self.listed.lock().unwrap() += 1;
+    }
 }
 
 /// Posts through `rune-notify`. Only [`notifier_for`] builds one.
-struct RealNotifier;
+struct RealNotifier(AppHandle<State>);
 
 impl RealNotifier {
     /// Routes clicks to the UI thread: bring the window forward, open the conversation.
@@ -77,15 +89,8 @@ impl RealNotifier {
         }
         #[cfg(target_os = "linux")]
         crate::linux::name_notifications();
-        // What an earlier run left there is taken back too, once read. Linux lists only this
-        // run's own.
-        let listing = app.clone();
-        rune_notify::delivered(move |list| {
-            let ids: Vec<String> = list.into_iter().map(|d| d.id).collect();
-            if !ids.is_empty() {
-                listing.update(move |s, _| s.adopt_notifications(&ids));
-            }
-        });
+        let notifier = RealNotifier(app.clone());
+        notifier.adopt_delivered();
         rune_notify::on_click(move |click| {
             let info = |key: &str| click.get(key).map(str::to_string);
             let Some(target) = click_target(info) else {
@@ -102,7 +107,7 @@ impl RealNotifier {
                 s.dialog_focus(tx);
             });
         });
-        RealNotifier
+        notifier
     }
 }
 
@@ -123,6 +128,18 @@ impl Notifier for RealNotifier {
         // Queued by the library on every platform, and a no-op without a notification centre.
         let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
         rune_notify::remove(&ids);
+    }
+
+    // What an earlier run or session left there is taken back too, once read. Linux lists
+    // only this run's own.
+    fn adopt_delivered(&self) {
+        let listing = self.0.clone();
+        rune_notify::delivered(move |list| {
+            let ids: Vec<String> = list.into_iter().map(|d| d.id).collect();
+            if !ids.is_empty() {
+                listing.update(move |s, _| s.adopt_notifications(&ids));
+            }
+        });
     }
 
     fn is_real(&self) -> bool {

@@ -269,3 +269,16 @@ fn in_a_thread_box_the_reaction_goes_to_the_threads_latest_message() {
     assert_eq!(added(&rt), vec![(last, "tada".to_string())]);
     assert_eq!(rt.state.thread_composer_text(), "");
 }
+
+/// The address becomes a link on the selected words, which are the writer's own: nothing
+/// offers to take them out.
+#[test]
+fn a_long_address_over_a_selection_links_it_and_offers_nothing() {
+    let mut rt = open();
+    keys(&mut rt, "my own words");
+    press(&mut rt, Key::Command('a'), primary());
+    rt.paste(format!("https://example.com/{}", "a".repeat(4000)));
+    settle(&mut rt);
+    assert_eq!(rt.state.composer_text(), "my own words");
+    assert!(!has_key(&rt, OFFER));
+}

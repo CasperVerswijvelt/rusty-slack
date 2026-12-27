@@ -18,7 +18,7 @@ use rune::{
 use rune_kit::Placement;
 use slack_core::{
     Presence, RailTab, ViewKind, ViewState, count_label, hidden_tabs, initial, later_item_label,
-    rail_item_label, rail_self_label, shown_tabs, tile_badge,
+    more_item_label, rail_item_label, rail_self_label, shown_tabs, tile_badge,
 };
 use std::time::Duration;
 
@@ -219,6 +219,7 @@ pub(super) fn view(
         RailPress::More,
     )
     .badge(nav.hidden.iter().map(|&tab| nav.count(tab)).sum())
+    .due((nav.hidden.contains(&RailTab::Later)).then(|| nav.count(RailTab::Later)))
     .opens_menu()
     .current(hidden_on);
     more.pressable = !nav.more_open;
@@ -554,6 +555,8 @@ struct RailItem {
     press: RailPress,
     /// A red count at the icon's top right; 0 draws none.
     badge: u32,
+    /// How much of More's count is reminders due.
+    due: u32,
     /// A press opens a menu.
     opens_menu: bool,
 }
@@ -574,12 +577,18 @@ impl RailItem {
             pressable: !selected,
             press,
             badge: 0,
+            due: 0,
             opens_menu: false,
         }
     }
 
     fn badge(mut self, count: u32) -> Self {
         self.badge = count;
+        self
+    }
+
+    fn due(mut self, due: Option<u32>) -> Self {
+        self.due = due.unwrap_or(0);
         self
     }
 
@@ -602,6 +611,7 @@ impl RailItem {
             pressable,
             press,
             badge,
+            due,
             opens_menu,
         } = self;
         let action = move |s: &mut State, tx: &mut Tx| match press {
@@ -614,6 +624,7 @@ impl RailItem {
         };
         let name = match press {
             RailPress::Tab(RailTab::Later) => later_item_label(label, badge),
+            RailPress::More => more_item_label(badge, due),
             _ => rail_item_label(label, badge),
         };
         let mut tile = el()

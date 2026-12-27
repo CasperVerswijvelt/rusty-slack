@@ -689,7 +689,7 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 ## Messages with only files, and notifications taken back
 
 - A preview reads "Sent a picture: name.png", your own "You sent a picture: name.png". A voice message is Slack's recorded audio only; other audio is "a file".
-- A thread reply's notification stays until the thread is marked read, from the Threads view or another client: opening the pane from the conversation marks nothing · alt: take it when the pane shows the reply.
+- A thread reply's notification goes once the focused window shows the reply in the thread pane, with nothing marked read at Slack · alt: keep it until the thread is marked read.
 - A session Slack ends keeps its notifications; only signing out takes them.
 
 ## Reminders that fall due
@@ -708,10 +708,12 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - Kept in the app's own settings through Rune's window placement, not with `rune-mac`'s `remember_frame`: that names every window of the app, not only the main one, and does not return after closing the window.
 - Written when the window is hidden or closed and at quit, so a forced quit loses the last move · alt: also a moment after each move.
 - Full screen and maximised keep the last normal frame and open full screen or maximised again.
+- A restored window reaching past its screen is resized and moved inside, once at start · alt: only when mostly off it.
 
 ## Copy image
 
 - In the menu of a picture in Files and the Files tab, in the large view's More menu, and first in the message menu when the right click was on a picture. A link's picture is copied from its own address, the one drawn.
+- From More or the keys the message menu lists every picture drawn, by name when there are several; Copy from a text field's own menu does not cancel a picture still loading.
 - No Cmd+C in the large view: no source found that Slack copies the picture with it · alt: add it.
 
 ## Typed lists
@@ -720,12 +722,13 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 
 ## `+:emoji:`
 
-- Reacts to the newest message shown that someone or an app wrote, also after a jump into history · alt: send it as text there.
+- Reacts to the newest message someone or an app wrote: after a jump into history Slack's latest, and with that or a thread's replies not loaded the text stays in the box · alt: jump to the newest messages first.
 - Only alone in the box with nothing attached. An unknown emoji is sent as text; a reaction you have stays.
 
 ## Long paste offer
 
 - 4000 characters or more in one paste. The offer goes when its pasted part is edited or deleted, on send, on dismissing and on leaving the conversation or thread. No offer in New message or the edit box.
+- No offer for a link pasted over selected words, or when the box holds other text than the clipboard's plain text (some formatted pastes) · alt: offer the inserted text.
 - The snippet takes the clipboard's text. A dialog holding text written in it keeps that text instead.
 - A message over Slack's limit (`msg_too_long`) stays as a "not sent" row with its text; no own wording for it.
 

@@ -43,6 +43,52 @@ impl CopyImage {
     }
 }
 
+/// The "Copy image" entries of the More menu of `m`: one per picture drawn, files first, then
+/// link previews and block pictures, each named when there are several.
+pub fn copy_image_items(m: &crate::MessageRow, link_previews: bool) -> Vec<(String, CopyImage)> {
+    let mut found: Vec<(String, CopyImage)> = m
+        .files
+        .iter()
+        .filter_map(|f| Some((f.name.clone(), f.full.as_ref()?.copy.clone()?)))
+        .collect();
+    let mut add = |preview: &crate::ImagePreview, alt: Option<&str>, title: Option<String>| {
+        let name = crate::a11y::picture_name(alt, title.as_deref());
+        found.push((name, CopyImage::for_preview(preview)));
+    };
+    let attached = m.attachments.iter().filter(|a| a.drawn(link_previews));
+    for a in attached {
+        if let Some(p) = &a.picture {
+            add(&p.preview, p.alt.as_deref(), p.title_text());
+        } else {
+            if let Some(p) = &a.image {
+                add(p, None, a.title.as_ref().map(|t| t.0.clone()));
+            }
+            for p in a.blocks.iter().filter_map(crate::BlockRow::picture) {
+                add(&p.preview, p.alt.as_deref(), p.title_text());
+            }
+        }
+    }
+    for p in m.blocks.iter().filter_map(crate::BlockRow::picture) {
+        add(&p.preview, p.alt.as_deref(), p.title_text());
+    }
+    let several = found.len() > 1;
+    let mut seen = std::collections::HashMap::new();
+    found
+        .into_iter()
+        .map(|(name, copy)| {
+            if !several {
+                return ("Copy image".into(), copy);
+            }
+            let n = seen.entry(name.clone()).or_insert(0);
+            *n += 1;
+            match *n {
+                1 => (format!("Copy image {name}"), copy),
+                n => (format!("Copy image {name} {n}"), copy),
+            }
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

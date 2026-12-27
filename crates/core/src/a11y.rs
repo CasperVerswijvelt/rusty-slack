@@ -108,6 +108,13 @@ pub fn later_item_label(label: &str, due: u32) -> String {
     }
 }
 
+/// The rail's More item: its red count holds what the hidden tabs count, `due` of it reminders:
+/// "More, 1 unread, 2 reminders due".
+pub fn more_item_label(count: u32, due: u32) -> String {
+    let s = rail_item_label("More", count.saturating_sub(due));
+    later_item_label(&s, due)
+}
+
 /// Your avatar on the rail: your name, presence and paused notifications.
 pub fn rail_self_label(name: &str, presence: Option<Presence>, paused: bool) -> String {
     let mut s = name.to_owned();
@@ -539,6 +546,10 @@ mod tests {
         assert_eq!(later_item_label("Later", 0), "Later");
         assert_eq!(later_item_label("Later", 1), "Later, 1 reminder due");
         assert_eq!(later_item_label("Later", 3), "Later, 3 reminders due");
+        assert_eq!(more_item_label(0, 0), "More");
+        assert_eq!(more_item_label(1, 0), "More, 1 unread");
+        assert_eq!(more_item_label(2, 2), "More, 2 reminders due");
+        assert_eq!(more_item_label(3, 2), "More, 1 unread, 2 reminders due");
     }
 
     #[test]

@@ -23,7 +23,8 @@ use super::{
 use rune::{Color, El, Icon, Transition, Tx, icon, row};
 use rune_kit::Placement;
 use slack_core::{
-    Block, Command, ComposerBar, CopyImage, MessageLayout, MessageRow, VSpan, emoji_base,
+    Block, Command, ComposerBar, CopyImage, MessageLayout, MessageRow, VSpan, copy_image_items,
+    emoji_base,
 };
 use std::time::Duration;
 
@@ -443,7 +444,8 @@ pub(super) fn reader_actions(s: &State, m: &MessageRow, pane: Pane, mut line: El
 
 /// "Copy": the text selected when the menu opened.
 fn copy_item(text: String) -> Item {
-    Item::new("menu-copy", "Copy").on(move |_: &mut State, tx: &mut Tx| tx.copy(text.clone()))
+    Item::new("menu-copy", "Copy")
+        .on(move |s: &mut State, tx: &mut Tx| s.copy_text(text.clone(), tx))
 }
 
 /// The More menu of message `ts`: Remind me about this and Save for later (Remove from Later when
@@ -465,9 +467,18 @@ fn more_menu(
         .message_in(pane, ts)
         .and_then(|m| files::download_all(s, m, pane));
     let mut items: Vec<Item> = copy.map(copy_item).into_iter().collect();
-    items.extend(picture.map(|image| {
-        Item::new("menu-copy-image", "Copy image")
-            .on(move |s: &mut State, tx: &mut Tx| s.copy_image(image.clone(), tx))
+    // The clicked picture, else (from More and the keys) every picture of the message.
+    let pictures = match picture {
+        Some(image) => vec![("Copy image".to_string(), image)],
+        None => (s.message_in(pane, ts))
+            .map_or_else(Vec::new, |m| copy_image_items(m, s.settings.link_previews)),
+    };
+    items.extend(pictures.into_iter().enumerate().map(|(i, (label, image))| {
+        let key = match i {
+            0 => "menu-copy-image".to_string(),
+            i => format!("menu-copy-image-{i}"),
+        };
+        Item::new(key, label).on(move |s: &mut State, tx: &mut Tx| s.copy_image(image.clone(), tx))
     }));
     items.extend([
         Item::new("menu-remind", "Remind me about this")
@@ -620,7 +631,7 @@ impl State {
             Item::new("menu-link-open", "Open link")
                 .on(move |s: &mut State, tx: &mut Tx| s.follow_link(&open, tx)),
             Item::new("menu-link-copy", "Copy link")
-                .on(move |_: &mut State, tx: &mut Tx| tx.copy(copy.clone())),
+                .on(move |s: &mut State, tx: &mut Tx| s.copy_text(copy.clone(), tx)),
         ]);
         self.open_menu(Menu::new("link-menu", anchor, items).owned_by(pane, ts));
     }
@@ -642,9 +653,7 @@ impl State {
 
     /// `text` on the clipboard, and a toast saying so.
     pub(super) fn copy_confirmed(&mut self, text: String, toast: &str, tx: &mut Tx) {
-        // The newest copy wins: a picture still loading gives way.
-        self.copying = None;
-        tx.copy(text);
+        self.copy_text(text, tx);
         self.command(Command::ShowToast { text: toast.into() });
     }
 }

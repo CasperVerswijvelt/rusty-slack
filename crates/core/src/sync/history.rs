@@ -316,6 +316,7 @@ pub(crate) async fn open_thread<S: SlackSource + 'static>(
             channel: channel.clone(),
             root_ts: ts.clone(),
             messages: msgs.into(),
+            complete: false,
         });
         Ok(true)
     })();
@@ -438,6 +439,7 @@ async fn fetch_thread_inner<S: SlackSource + 'static>(
         for rec in arrived {
             insert_sorted(&mut t.messages, rec);
         }
+        t.complete = true;
     }
     Ok(())
 }

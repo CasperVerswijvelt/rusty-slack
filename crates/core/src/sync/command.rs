@@ -789,8 +789,8 @@ pub enum Command {
     /// in the strips (once each), then acknowledges the ticket. Only the core can make a ticket.
     #[doc(hidden)]
     FlushDrafts(FlushTicket),
-    /// Ids an earlier run left delivered: this workspace's are taken back once read.
-    AdoptNotices(Vec<String>),
+    /// What the app knows of posted notifications.
+    Notices(crate::NoticeCommand),
     /// Demo only: the next simulated event at once, live or not (tests and scene snaps).
     #[cfg(feature = "test-support")]
     DemoTick,

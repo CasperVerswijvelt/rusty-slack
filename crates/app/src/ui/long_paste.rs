@@ -2,8 +2,8 @@
 //! it as a text snippet. The limit and finding the pasted part again are `slack-core`'s.
 
 use super::{
-    Pane, State, edit_flow::Return, format_strip::Field, modal, switcher::fade_through_slot,
-    theme::*,
+    Pane, State, edit_flow::Return, format_strip::Field, modal, rich_input::pasted_link,
+    switcher::fade_through_slot, theme::*,
 };
 use rune::{ClipboardContent, El, InputCause, Key, KeyEvent, LiveRegion, Mods, Tx, col, row, text};
 use slack_core::{LONG_PASTE_OFFER, ViewState, find_part, inserted_range, is_long_paste};
@@ -56,6 +56,8 @@ impl State {
             && is_long_paste(c.text())
             && self.snippet_key(pane).as_ref() == Some(key)
             && let Some(edit) = self.composers.get(key)
+            // An address over a selection links the words there: nothing is put in.
+            && (edit.selected().is_empty() || pasted_link(c).is_none())
         {
             self.long_paste.pending = Some(Pending {
                 key: key.clone(),
@@ -97,15 +99,15 @@ impl State {
         let Some(edit) = self.composers.get(&p.key) else {
             return;
         };
-        let range = inserted_range(p.selection, p.before, edit.text.len());
-        let at = range.start;
-        let Some(boxed) = edit.text.get(range).filter(|t| !t.is_empty()) else {
+        let Some(range) = inserted_range(p.selection, p.before, &edit.text, &p.pasted) else {
             return;
         };
+        let at = range.start;
+        let boxed = edit.text[range].to_string();
         self.long_paste.offer = Some(Pasted {
             key: p.key,
             text: p.pasted,
-            boxed: boxed.to_string(),
+            boxed,
             at,
         });
         tx.announce(LONG_PASTE_OFFER.to_string(), LiveRegion::Polite);

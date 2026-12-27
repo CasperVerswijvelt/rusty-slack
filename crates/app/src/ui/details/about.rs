@@ -269,7 +269,7 @@ fn channel_id(d: &DetailsView, t: &Theme) -> El {
                 .child(icon(&icons::COPY_14, 14.0).color(t.text_tertiary)),
             t.hover_pane,
             Some(move |s: &mut State, tx: &mut Tx| {
-                tx.copy(id.clone());
+                s.copy_text(id.clone(), tx);
                 s.command(Command::ShowToast {
                     text: "Channel ID copied".into(),
                 });

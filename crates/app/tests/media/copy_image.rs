@@ -8,7 +8,9 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crate::support;
-use support::{click, demo_runtime_keys, has_key, has_text, hover, info, press, settle, wait};
+use support::{
+    click, demo_runtime_keys, focused_key, has_key, has_text, hover, info, press, settle, wait,
+};
 
 fn listed(s: &State) -> bool {
     let v = s.view_state();
@@ -175,6 +177,22 @@ fn a_newer_copy_wins() {
 }
 
 #[test]
+fn a_copy_key_drops_the_picture_still_on_its_way() {
+    let mut rt = view_of("images");
+    let (picture, _) = two_pictures(&rt);
+    let budget = GpuBudget {
+        resident: 1 << 20,
+        volatile: 1 << 20,
+    };
+    ImageCache::set_gpu_budget(Some(budget));
+    copy_from_row(&mut rt, &picture.id);
+    press(&mut rt, Key::Command('c'), Mods::CMD);
+    ImageCache::set_gpu_budget(None);
+    settle(&mut rt);
+    assert!(rt.take_copy_request().is_none());
+}
+
+#[test]
 fn a_picture_that_cannot_be_read_says_so_and_copies_nothing() {
     let mut rt = view_of("images");
     let (picture, _) = two_pictures(&rt);
@@ -222,6 +240,49 @@ fn the_large_view_copies_it_too() {
     assert!(!has_key(&rt, "viewer-menu-copy-image"));
 }
 
+#[test]
+fn the_more_menu_opened_from_the_keys_offers_the_pictures() {
+    let mut rt = picture_channel(true);
+    let (ts, _) = pictured(&rt).expect("a picture");
+    // Up to the message with the picture, then Tab to its More button.
+    press(&mut rt, Key::Up, Mods::SHIFT);
+    let rows = rt.state.view_state().messages.iter().rev();
+    for _ in 0..rows.take_while(|m| m.ts != ts).count() {
+        press(&mut rt, Key::Up, Mods::NONE);
+    }
+    settle(&mut rt);
+    let more = format!("more-{ts}");
+    for _ in 0..20 {
+        if focused_key(&rt).as_deref() == Some(more.as_str()) {
+            break;
+        }
+        press(&mut rt, Key::Tab, Mods::NONE);
+    }
+    assert_eq!(focused_key(&rt), Some(more));
+    press(&mut rt, Key::Text(" ".into()), Mods::NONE);
+    settle(&mut rt);
+    assert!(has_key(&rt, "menu-copy-image"), "{ts}");
+    click(&mut rt, "menu-copy-image");
+    assert!(finish(&mut rt).is_some(), "it is on the clipboard");
+}
+
+/// The demo channel with pictures, decoding them as the app does.
+fn picture_channel(picks_word: bool) -> Runtime<State> {
+    let mut rt = demo_runtime_keys();
+    rt.state.right_click_picks_word = picks_word;
+    rt.poll = Some(ui::poll);
+    rt.state.set_image_cache(ImageCache::new(Arc::new(|| {})));
+    ImageCache::set_gpu_budget(None);
+    click(&mut rt, "CDEMODSN");
+    wait(&mut rt, "a picture", |s| {
+        let rows = s.view_state().messages.iter();
+        s.view_state().selected.as_deref() == Some("CDEMODSN")
+            && rows.flat_map(|m| &m.files).any(|f| f.preview.is_some())
+    });
+    settle(&mut rt);
+    rt
+}
+
 /// The timestamp and file of a picture in the open channel.
 fn pictured(rt: &Runtime<State>) -> Option<(String, String)> {
     let rows = rt.state.view_state().messages.iter();
@@ -234,18 +295,7 @@ fn pictured(rt: &Runtime<State>) -> Option<(String, String)> {
 #[test]
 fn a_right_click_on_a_message_picture_offers_it() {
     for picks_word in [true, false] {
-        let mut rt = demo_runtime_keys();
-        rt.state.right_click_picks_word = picks_word;
-        rt.poll = Some(ui::poll);
-        rt.state.set_image_cache(ImageCache::new(Arc::new(|| {})));
-        ImageCache::set_gpu_budget(None);
-        click(&mut rt, "CDEMODSN");
-        wait(&mut rt, "a picture", |s| {
-            let rows = s.view_state().messages.iter();
-            s.view_state().selected.as_deref() == Some("CDEMODSN")
-                && rows.flat_map(|m| &m.files).any(|f| f.preview.is_some())
-        });
-        settle(&mut rt);
+        let mut rt = picture_channel(picks_word);
         let (ts, file) = pictured(&rt).expect("a picture");
         let key = format!("preview-{file}");
         let r = info(&rt, &key).expect("drawn").rect;

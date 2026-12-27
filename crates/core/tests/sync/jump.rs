@@ -673,3 +673,115 @@ fn no_last_own_in_a_window_that_misses_the_latest() {
     }
     panic!("never reached the latest");
 }
+
+/// `+:emoji:` after a jump into history: the conversation's latest, never the newest shown.
+#[test]
+fn a_reaction_in_a_jumped_window_goes_to_slacks_latest() {
+    let mut f = fake(AuthResult::Ok);
+    f.full.insert("C1".into(), history_of(100));
+    f.counts = Counts {
+        channels: vec![ConversationCounts {
+            id: "C1".into(),
+            has_unreads: false,
+            mention_count: 0,
+            latest: Some(ts_at(99)),
+            last_read: Some(ts_at(99)),
+        }],
+        mpims: vec![],
+        ims: vec![],
+        threads: Default::default(),
+    };
+    let writes = writes_of(&f);
+    let (core, rx) = ready(f);
+    jump_to(&core, "C1", &ts_at(50), None);
+    let v = wait_for(&core, &rx, |v| window_loaded(v, "C1"));
+    assert!(v.has_newer);
+    let latest = PlusTarget::Message {
+        channel: "C1".into(),
+        ts: ts_at(99),
+        already: false,
+    };
+    assert_eq!(plus_target(&v, false, "tada"), latest);
+
+    // The message is not loaded: the reaction still goes out.
+    core.send(Command::AddReaction("C1".into(), ts_at(99), "tada".into()));
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while writes.lock().unwrap().is_empty() {
+        assert!(Instant::now() < deadline, "no reaction was sent");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(
+        *writes.lock().unwrap(),
+        [format!("react C1 {} tada", ts_at(99))]
+    );
+}
+
+#[test]
+fn a_reaction_with_the_latest_unknown_has_no_target() {
+    let mut f = fake(AuthResult::Ok);
+    f.full.insert("C1".into(), history_of(100));
+    let (core, rx) = ready(f);
+    jump_to(&core, "C1", &ts_at(50), None);
+    let v = wait_for(&core, &rx, |v| window_loaded(v, "C1"));
+    assert!(v.has_newer);
+    assert_eq!(plus_target(&v, false, "tada"), PlusTarget::Unknown);
+}
+
+#[test]
+fn a_thread_still_loading_has_no_reaction_target() {
+    let store = cached_store();
+    let mut reply = cached_msg("C1", &ts_at(51), "old reply");
+    reply.thread_ts = Some(ts_at(50));
+    let mut root = cached_msg("C1", &ts_at(50), "root");
+    root.thread_ts = Some(ts_at(50));
+    store.put_messages("C1", &[root, reply]).unwrap();
+    let mut f = threaded_fake(true);
+    let gate = Arc::new(Semaphore::new(0));
+    f.replies_gate = Some(gate.clone());
+    let (core, rx) = start(store, f);
+    wait_for(&core, &rx, |v| v.status == Status::Ready);
+    core.send(Command::OpenThread {
+        channel: "C1".into(),
+        ts: ts_at(50),
+    });
+    let v = wait_for(&core, &rx, |v| {
+        v.thread.as_ref().is_some_and(|t| t.rows.len() == 2)
+    });
+    assert_eq!(plus_target(&v, true, "tada"), PlusTarget::Unknown);
+    gate.add_permits(1);
+    let loaded = |v: &ViewState| {
+        let target = plus_target(v, true, "tada");
+        matches!(target, PlusTarget::Message { ts, .. } if ts == REPLY_TS)
+    };
+    wait_for(&core, &rx, loaded);
+}
+
+/// Yours is stored under another name of the same emoji: it says already reacted.
+#[test]
+fn an_alias_of_your_reaction_counts_as_already_reacted() {
+    let mut f = fake(AuthResult::Ok);
+    let mut all = history_of(3);
+    all[2].reactions = vec![slack_api::Reaction {
+        name: "thumbsup".into(),
+        users: vec!["U0".into()],
+        count: 1,
+    }];
+    f.history.insert(
+        "C1".into(),
+        HistoryPage {
+            messages: all,
+            has_more: false,
+            next_cursor: None,
+        },
+    );
+    let (core, rx) = ready(f);
+    core.send(Command::OpenChannel("C1".into()));
+    let v = wait_for(&core, &rx, |v| {
+        window_loaded(v, "C1") && v.messages.len() == 3
+    });
+    let target = plus_target(&v, false, "+1");
+    assert!(
+        matches!(target, PlusTarget::Message { already: true, .. }),
+        "{target:?}"
+    );
+}

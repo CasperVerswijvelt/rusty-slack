@@ -1,7 +1,9 @@
 //! Posting notifications, taking them back, and what a click on one opens.
 
 use super::State;
-use slack_core::{Command, LaterTab, NoticeTarget, Status, ViewKind, signed_in_count};
+use slack_core::{
+    Command, LaterTab, NoticeCommand, NoticeTarget, Status, ViewKind, signed_in_count,
+};
 
 impl State {
     /// Posts what every workspace's `Core` raised since the last wake.
@@ -36,7 +38,8 @@ impl State {
     /// The ids an earlier run left in the system's list: their workspaces take them over.
     pub fn adopt_notifications(&self, ids: &[String]) {
         for w in &self.workspaces {
-            w.core.send(Command::AdoptNotices(ids.to_vec()));
+            w.core
+                .send(Command::Notices(NoticeCommand::Adopt(ids.to_vec())));
         }
     }
 

@@ -3,7 +3,7 @@
 
 use crate::custom_emoji::CustomEmoji;
 use crate::emoji_names::{send_name, standard};
-use crate::{Doc, DocBlock, Inline};
+use crate::{Doc, DocBlock, Inline, ViewState};
 use std::ops::Range;
 
 /// A paste of this many characters or more is offered as a snippet.
@@ -17,10 +17,19 @@ pub fn is_long_paste(text: &str) -> bool {
 }
 
 /// Where a paste landed: it replaced `selection` of a text that was `before` bytes long and is
-/// `after` bytes now.
-pub fn inserted_range(selection: (usize, usize), before: usize, after: usize) -> Range<usize> {
+/// `after` now. `None` unless that range holds exactly `pasted`: taking it out must never take
+/// the writer's own words.
+pub fn inserted_range(
+    selection: (usize, usize),
+    before: usize,
+    after: &str,
+    pasted: &str,
+) -> Option<Range<usize>> {
     let tail = before.saturating_sub(selection.1);
-    selection.0..after.saturating_sub(tail).max(selection.0)
+    let range = selection.0..after.len().saturating_sub(tail).max(selection.0);
+    let held = after.get(range.clone())?;
+    let lines = |s: &str| s.replace("\r\n", "\n");
+    (!held.is_empty() && lines(held) == lines(pasted)).then_some(range)
 }
 
 /// Where `part` still stands unchanged in `text`: the occurrence nearest to byte `at`.
@@ -80,6 +89,54 @@ pub fn plus_reaction(doc: &Doc, custom: &CustomEmoji) -> Option<String> {
         Some(t) => format!("{name}::skin-tone-{t}"),
         None => name,
     })
+}
+
+/// Said when the newest message of the conversation or thread is not known yet.
+pub const PLUS_UNKNOWN: &str = "The latest message isn't loaded yet";
+
+/// What `+:name:` reacts to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PlusTarget {
+    /// There is no message: send it as text.
+    Nothing,
+    /// The newest message is not known here: keep the text.
+    Unknown,
+    /// `already`: your reaction is on it.
+    Message {
+        channel: String,
+        ts: String,
+        already: bool,
+    },
+}
+
+/// The message `+:name:` reacts to in the conversation of `view`, or in its open thread.
+pub fn plus_target(view: &ViewState, thread: bool, name: &str) -> PlusTarget {
+    let (channel, latest, rows, partial) = if thread {
+        let Some(t) = &view.thread else {
+            return PlusTarget::Nothing;
+        };
+        (&t.channel, &t.latest_ts, &t.rows, true)
+    } else {
+        let Some(channel) = &view.selected else {
+            return PlusTarget::Nothing;
+        };
+        (channel, &view.latest_ts, &view.messages, view.has_newer)
+    };
+    let Some(ts) = latest else {
+        return match partial {
+            true => PlusTarget::Unknown,
+            false => PlusTarget::Nothing,
+        };
+    };
+    // Slack and the box may spell one emoji differently.
+    let wanted = send_name(name, &view.custom_emoji);
+    let mine =
+        |r: &crate::ReactionRow| r.mine && send_name(&r.emoji.name, &view.custom_emoji) == wanted;
+    PlusTarget::Message {
+        channel: channel.clone(),
+        ts: ts.clone(),
+        already: (rows.iter()).any(|m| m.ts == *ts && m.reactions.iter().any(mine)),
+    }
 }
 
 /// What is said after `+:name:`; `already`: your reaction was there.

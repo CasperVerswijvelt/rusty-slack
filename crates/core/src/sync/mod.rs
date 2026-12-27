@@ -38,6 +38,7 @@ mod link_open;
 mod mute;
 mod new_message;
 mod no_session;
+mod notice_command;
 mod notify;
 mod options;
 mod outgoing;
@@ -112,6 +113,7 @@ pub(crate) use history::{fetch_history_or_limit, fetch_thread, open_thread, thre
 pub use interact::APP_ACTIONS_AVAILABLE;
 #[cfg(feature = "test-support")]
 pub use launch::team_media_dir;
+pub use notice_command::NoticeCommand;
 pub(crate) use pins::{on_added as on_pin_added, on_removed as on_pin_removed};
 pub(crate) use posted::file_event;
 pub(crate) use pref_writes::store_shown;

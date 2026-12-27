@@ -289,6 +289,10 @@ pub(super) fn toggle_reaction<S: SlackSource + 'static>(
                 .any(|r| r.name == local && r.users.contains(&me));
             (!mine, local)
         }) else {
+            // `+:emoji:` in a jumped window: the latest message is not loaded.
+            if only_add {
+                add_unloaded(ctx, channel, ts, name);
+            }
             return;
         };
         if only_add && !add {
@@ -328,6 +332,24 @@ pub(super) fn toggle_reaction<S: SlackSource + 'static>(
                 drop(m);
                 ctx.fail(e.into());
             }
+        }
+    });
+}
+
+/// Adds reaction `name` to a message no row holds: nothing to draw, and one already there
+/// is what was asked for.
+fn add_unloaded<S: SlackSource + 'static>(
+    ctx: &Arc<Ctx<S>>,
+    channel: String,
+    ts: String,
+    name: String,
+) {
+    let ctx = ctx.clone();
+    tokio::spawn(async move {
+        match ctx.source.add_reaction(&channel, &ts, &name).await {
+            Ok(()) => {}
+            Err(slack_api::Error::Slack { code }) if code == "already_reacted" => {}
+            Err(e) => ctx.fail(e.into()),
         }
     });
 }

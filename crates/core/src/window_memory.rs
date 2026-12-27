@@ -78,6 +78,22 @@ pub fn fitted_to_screen(
     (to != size).then_some(to)
 }
 
+/// Where to move a window of `size` at `position` so it lies inside `area` (its corner and
+/// size; all in points), or `None` when it does already. Larger than the area, it starts at
+/// the area's corner.
+pub fn moved_onto_screen(
+    position: (f64, f64),
+    size: (f64, f64),
+    area: ((f64, f64), (f64, f64)),
+) -> Option<(f64, f64)> {
+    let axis = |at: f64, len: f64, from: f64, room: f64| at.min(from + room - len).max(from);
+    let to = (
+        axis(position.0, size.0, area.0.0, area.1.0),
+        axis(position.1, size.1, area.0.1, area.1.1),
+    );
+    (to != position).then_some(to)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -167,6 +183,27 @@ mod tests {
     fn the_size_in_points_is_at_least_the_minimum() {
         assert_eq!(NORMAL.points((600.0, 500.0)), (1200.0, 800.0));
         assert_eq!(NORMAL.points((1300.0, 900.0)), (1300.0, 900.0));
+    }
+
+    #[test]
+    fn a_window_mostly_off_its_screen_is_moved_onto_it() {
+        let area = ((0.0, 25.0), (1440.0, 875.0));
+        let size = (1200.0, 800.0);
+        assert_eq!(moved_onto_screen((100.0, 50.0), size, area), None);
+        assert_eq!(
+            moved_onto_screen((1300.0, 800.0), size, area),
+            Some((240.0, 100.0))
+        );
+        assert_eq!(
+            moved_onto_screen((-900.0, 0.0), size, area),
+            Some((0.0, 25.0))
+        );
+        // A screen left of the main one, and a window too large for it.
+        let left = ((-800.0, 0.0), (800.0, 600.0));
+        assert_eq!(
+            moved_onto_screen((-200.0, 100.0), size, left),
+            Some((-800.0, 0.0))
+        );
     }
 
     #[test]
