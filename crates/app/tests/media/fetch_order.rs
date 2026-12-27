@@ -138,7 +138,8 @@ fn the_large_view_fetches_its_picture_before_the_neighbours() {
             break;
         }
         assert!(Instant::now() < deadline, "not all waiting: {queue:?}");
-        std::thread::sleep(Duration::from_millis(10));
+        rt.state
+            .settle_cores(support::scaled(Duration::from_secs(10)));
     }
     let queue = rt.state.media_queue();
     let place = |key: &MediaKey| queue.iter().position(|k| k == key).expect("waiting");
