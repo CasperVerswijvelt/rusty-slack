@@ -17,6 +17,7 @@ use rune::{ImageCache, Key, KeyEvent, Mods, Runtime};
 use rusty_slack::ui::{self, State};
 use settings::*;
 use shell::*;
+use shell_sidebar::*;
 use slack_core::{Doc, DocBlock, Inline, SendState, Style};
 use snap::{scene, scene_with};
 use support::step;
@@ -74,6 +75,8 @@ mod search_controls;
 mod settings;
 #[path = "scenes/shell.rs"]
 mod shell;
+#[path = "scenes/shell_sidebar.rs"]
+mod shell_sidebar;
 #[path = "scenes/sidebar_drag.rs"]
 mod sidebar_drag;
 #[path = "scenes/slash.rs"]

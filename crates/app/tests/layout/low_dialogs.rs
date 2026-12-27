@@ -36,8 +36,8 @@ fn a_form_keeps_its_buttons() {
     assert_whole(&rt, "form-submit");
 }
 
-#[test]
-fn add_people_keeps_its_buttons_under_the_dropdown() {
+/// Add people of #random in a low window's dialog, with matches for "a".
+fn adding_people() -> Runtime<State> {
     let mut rt = demo_runtime_keys();
     rt.click("CDEMORND");
     wait(&mut rt, "#random", |s| {
@@ -63,6 +63,12 @@ fn add_people_keeps_its_buttons_under_the_dropdown() {
     wait(&mut rt, "the people", |s| {
         s.view_state().add_people.len() > 1
     });
+    rt
+}
+
+#[test]
+fn add_people_keeps_its_buttons_under_the_dropdown() {
+    let mut rt = adding_people();
     shrink(&mut rt, LOW);
     assert_whole(&rt, "add-people-cancel");
     assert_whole(&rt, "add-people-add");
@@ -71,6 +77,38 @@ fn add_people_keeps_its_buttons_under_the_dropdown() {
     assert!(
         list[1] + list[3] <= cancel[1] + 0.5,
         "the dropdown {list:?} covers the buttons {cancel:?}"
+    );
+}
+
+#[test]
+fn the_picked_person_stays_in_the_dropdown() {
+    let mut rt = adding_people();
+    shrink(&mut rt, LOW);
+    let others: Vec<String> = rt
+        .state
+        .view_state()
+        .add_people
+        .iter()
+        .filter(|p| !p.already_member)
+        .map(|p| format!("add-people-person-{}", p.person.id))
+        .collect();
+    let list = info(&rt, "add-people-dropdown").expect("dropdown").rect;
+    let all = rt.state.view_state().add_people.len();
+    // To the last row: the first is someone already in the channel, which the keys skip.
+    for _ in 1..all {
+        press(&mut rt, Key::Down, Mods::NONE);
+    }
+    settle(&mut rt);
+    let last = others.last().expect("someone to add");
+    let row = info(&rt, last).expect("the picked row").rect;
+    let all = rt.state.view_state().add_people.len() as f32;
+    assert!(
+        all * row[3] > list[3],
+        "the list must scroll: {all} {list:?}"
+    );
+    assert!(
+        row[1] >= list[1] - 0.5 && row[1] + row[3] <= list[1] + list[3] + 0.5,
+        "{row:?} is outside {list:?}"
     );
 }
 

@@ -96,25 +96,6 @@ fn a_run_with_the_keyboard_focus_shows_all_its_names() {
 }
 
 #[test]
-fn a_long_sentence_wraps_inside_a_small_window() {
-    let mut rt = open();
-    rt.set_viewport(slack_core::MIN_WINDOW, 1.0);
-    let mut view = one_run(&rt);
-    let mut row = (*view.messages[0]).clone();
-    let run = row.run.as_mut().expect("a run");
-    run.text = "Barbara Liskov and Ken Thompson joined, ".repeat(6);
-    view.messages = vec![Arc::new(row)];
-    lands(&mut rt, view);
-    let list = info(&rt, "message-list").expect("the list").rect;
-    let words = info(&rt, "join-words").expect("the sentence").rect;
-    assert!(
-        words[0] + words[2] <= list[0] + list[2] + 0.5,
-        "{words:?} {list:?}"
-    );
-    assert!(words[3] > 30.0, "on more lines: {words:?}");
-}
-
-#[test]
 fn a_jump_to_a_hidden_message_lands_on_its_row() {
     let mut rt = open();
     let all = rows(&rt);

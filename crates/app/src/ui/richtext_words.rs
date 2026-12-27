@@ -1,12 +1,53 @@
-//! An unsupported element whose pill shows words of its own (a date): whether Rune dropped the
-//! pill, so that saving would send the words as text and lose the element.
+//! Whether Rune dropped the pill of an unsupported element, so that saving an edit would send its
+//! words as text and lose the element. The message edit and the scheduled edit both ask here.
 
-use super::richtext_edit::{OTHER, OTHER_LABEL};
+use super::richtext_edit::{OTHER, OTHER_LABEL, lost_pill, stray_labels};
 use rune::TextEdit;
+
+/// What a field held when its box opened.
+#[derive(Debug, Clone)]
+pub(super) struct Opened {
+    /// `[unsupported]` labels outside a pill (a message may say the word).
+    strays: usize,
+    /// The pills with words of their own.
+    dates: Vec<Worded>,
+}
+
+impl Opened {
+    pub(super) fn of(edit: &TextEdit) -> Self {
+        Self {
+            strays: stray_labels(edit),
+            dates: worded(edit),
+        }
+    }
+
+    /// Whether saving `edit` would lose an element.
+    pub(super) fn lost(&self, edit: &TextEdit) -> bool {
+        lost_pill(edit, self.strays) || lost_words(edit, &self.dates)
+    }
+
+    /// The pills of `edit` were built again and may say other words (a date's "ago"): the ones
+    /// still all there are looked for by their new words.
+    pub(super) fn relabel(&mut self, edit: &TextEdit) {
+        for w in &mut self.dates {
+            if pills_of(edit, &w.id) < w.pills {
+                continue;
+            }
+            let Some((r, _)) = edit.pills().find(|(_, id)| *id == w.id) else {
+                continue;
+            };
+            let label = &edit.text[r];
+            if label != w.label {
+                w.label = label.to_string();
+                w.strays = outside_pills(edit, label);
+            }
+        }
+    }
+}
 
 /// The pills of unsupported elements with words of their own (a date), one entry per element.
 #[derive(Debug, Clone)]
-pub(super) struct Worded {
+struct Worded {
     id: String,
     label: String,
     pills: usize,
@@ -14,7 +55,7 @@ pub(super) struct Worded {
     strays: usize,
 }
 
-pub(super) fn worded(edit: &TextEdit) -> Vec<Worded> {
+fn worded(edit: &TextEdit) -> Vec<Worded> {
     let mut all: Vec<Worded> = Vec::new();
     for (r, id) in edit.pills() {
         let label = &edit.text[r];
@@ -47,8 +88,33 @@ fn outside_pills(edit: &TextEdit, words: &str) -> usize {
 
 /// Whether one of them became its words: fewer pills and the words more often as text. Words
 /// typed beside the pill, or a pill deleted whole, are no loss.
-pub(super) fn lost_words(edit: &TextEdit, opened: &[Worded]) -> bool {
+fn lost_words(edit: &TextEdit, opened: &[Worded]) -> bool {
     opened
         .iter()
         .any(|w| pills_of(edit, &w.id) < w.pills && outside_pills(edit, &w.label) > w.strays)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rune::{Mark, MarkRange};
+
+    /// "due " and the pill of one date saying `label`; `pill`: false leaves the words as text.
+    fn field(label: &str, pill: bool) -> TextEdit {
+        let text = format!("due {label}");
+        let mark = MarkRange::new(4..text.len(), Mark::Pill(format!("{OTHER}{{}}")));
+        TextEdit::from_parts(text, pill.then_some(mark).into_iter().collect(), Vec::new())
+    }
+
+    #[test]
+    fn a_pill_built_again_is_looked_for_by_its_new_words() {
+        let mut opened = Opened::of(&field("1 hour ago", true));
+        opened.relabel(&field("2 hours ago", true));
+        assert!(!opened.lost(&field("2 hours ago", true)));
+        assert!(opened.lost(&field("2 hours ago", false)));
+        // One already lost keeps the words it was lost as.
+        let mut opened = Opened::of(&field("1 hour ago", true));
+        opened.relabel(&field("1 hour ago", false));
+        assert!(opened.lost(&field("1 hour ago", false)));
+    }
 }

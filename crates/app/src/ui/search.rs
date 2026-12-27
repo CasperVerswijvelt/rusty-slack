@@ -424,7 +424,8 @@ pub(super) fn field_input(s: &State, font: f32, ink: Color, hint: Color) -> El {
         .grow(1.0)
         .color(ink)
         .no_focus_ring()
-        .label("Search")
+        // The drawn placeholder is hidden from readers: the field says its text.
+        .label(placeholder.clone())
         .on_edit_opt(edit_access_opt(|s: &mut State| Some(&mut s.search.field)))
         .on_mount(|s: &mut State, tx: &mut Tx| s.blur_if_search_closed(tx))
         .on_key_preview(|s: &mut State, ev: &KeyEvent, tx: &mut Tx| {

@@ -117,7 +117,9 @@ impl BadgeSink for RealBadge {
         if cfg!(windows) {
             WINDOW.with(|w| {
                 if let Some(window) = &*w.borrow() {
-                    window.request_attention(Some(Attention::Informational));
+                    // Rune's `Critical` is the one that flashes until the window is in front, the
+                    // taskbar button only; `Informational` flashes twice.
+                    window.request_attention(Some(Attention::Critical));
                 }
             });
         }

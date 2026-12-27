@@ -97,6 +97,9 @@ pub const PLUS_UNKNOWN: &str = "The latest message isn't loaded yet";
 /// Said when the conversation or thread holds no message someone wrote.
 pub const PLUS_NONE: &str = "There is no message to react to yet";
 
+/// Said in New message, which has no latest message to react to: the text stays.
+pub const PLUS_NEW_MESSAGE: &str = "Open the conversation to react to its latest message";
+
 /// What `+:name:` reacts to.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PlusTarget {

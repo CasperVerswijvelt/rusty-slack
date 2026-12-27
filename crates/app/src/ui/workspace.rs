@@ -1,8 +1,7 @@
 //! What the UI keeps for each signed-in workspace.
 
 use super::edit_flow::Return;
-use super::richtext_edit::lost_pill;
-use super::richtext_words::{Worded, lost_words};
+use super::richtext_words::Opened;
 use super::*;
 use slack_core::KeptEdit;
 
@@ -448,11 +447,8 @@ pub(super) struct Editing {
     /// The message's document as Slack sent it: code blocks get their border and language back.
     pub(super) source: Doc,
     pub(super) edit: TextEdit,
-    /// `[unsupported]` labels the field held on open (a message may say the word): more than that
-    /// means Rune dropped a pill, and saving would send the label and lose the element.
-    pub(super) strays: usize,
-    /// The dates the field held on open.
-    pub(super) dates: Vec<Worded>,
+    /// What the field held on open, to see that a save loses nothing.
+    pub(super) opened: Opened,
     /// While parked: whether the box comes back with its row, or only when its edit is
     /// started again.
     pub(super) reopen: bool,
@@ -463,6 +459,6 @@ pub(super) struct Editing {
 impl Editing {
     /// Whether Rune dropped a pill: saving would send its words and lose the element.
     pub(super) fn lost_pill(&self) -> bool {
-        lost_pill(&self.edit, self.strays) || lost_words(&self.edit, &self.dates)
+        self.opened.lost(&self.edit)
     }
 }

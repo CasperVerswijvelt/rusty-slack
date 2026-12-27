@@ -3,9 +3,12 @@
 use crate::support;
 use rune::{Key, Mods, Runtime};
 use rusty_slack::ui::State;
-use slack_core::{Command, Doc, DocBlock, Inline, Style};
+use slack_core::{
+    Command, Doc, DocBlock, Inline, ScheduledRow, ScheduledView, Style, ViewBody, ViewData,
+    ViewKind, ViewStatus,
+};
 use std::sync::Arc;
-use support::{demo_state, info, launch, press, reader, settle, type_text};
+use support::{demo_state, hover, info, launch, press, reader, settle, type_text};
 
 const LABEL: &str = "2014-02-18";
 
@@ -97,4 +100,52 @@ fn a_deleted_date_saves_without_it() {
         saved(&mut rt).blocks,
         vec![DocBlock::Paragraph(vec![text("due ")])]
     );
+}
+
+/// The scheduled edit asks the same: a date that became text is not saved.
+#[test]
+fn a_scheduled_date_that_became_text_refuses_the_save() {
+    let doc = Doc {
+        blocks: vec![DocBlock::code("x"), DocBlock::Paragraph(vec![date()])],
+    };
+    // Scheduling is off (#70), so the view is published by hand.
+    let row = ScheduledRow {
+        id: "Q1".into(),
+        channel: "CDEMOGEN".into(),
+        channel_label: "#general".into(),
+        destination: "in #general".into(),
+        author: "You".into(),
+        avatar: None,
+        spans: Vec::new(),
+        edit_doc: doc,
+        when_label: "tomorrow at 9:00".into(),
+        editable: true,
+    };
+    let mut rt = launch(demo_state(), true);
+    rt.state.edit_view(|v| {
+        v.view = Some(Arc::new(ViewData {
+            kind: ViewKind::Scheduled,
+            state: ViewStatus::Ready,
+            body: ViewBody::Scheduled(ScheduledView {
+                rows: vec![row],
+                status: ViewStatus::Ready,
+                edit: None,
+            }),
+        }));
+    });
+    rt.invalidate();
+    settle(&mut rt);
+    hover(&mut rt, "scheduled-row-Q1");
+    rt.click("scheduled-edit-Q1");
+    settle(&mut rt);
+    assert_eq!(rt.state.scheduled_edit_text(), Some("x\n2014-02-18"));
+    rt.state.record_commands();
+    press(&mut rt, Key::Left, Mods::NONE);
+    press(&mut rt, Key::Backspace, Mods::NONE);
+    settle(&mut rt);
+    assert_eq!(rt.state.scheduled_edit_text(), Some("x2014-02-18"));
+    assert!(info(&rt, "scheduled-edit-save").unwrap().disabled);
+    press(&mut rt, Key::Enter, Mods::NONE);
+    settle(&mut rt);
+    assert!(rt.state.sent_commands().is_empty());
 }

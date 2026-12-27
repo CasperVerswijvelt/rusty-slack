@@ -111,7 +111,7 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - Edit opens from cached blocks, else from mrkdwn; an edit event without blocks clears the old ones · alt: keep them.
 - A custom emoji is sent without its tone; a mention, emoji or unknown element counts as one character.
 - Received rich text drops Slack's read-only style flags and keeps unknown elements whole.
-- A standard emoji is a glyph pill, a custom one a `:name:` pill; unsupported elements show as `[unsupported]` pills and survive an edit · alt: insert text; drop them.
+- A standard emoji is a glyph pill, a custom one a `:name:` pill; unsupported elements show as `[unsupported]` pills (a date as its words) and survive an edit · alt: insert text; drop them.
 - Enter in a list or quote is a new line; Shift+Enter starts a paragraph; list keys are Rune's · alt: send from lists.
 - Cmd+Shift+F reads only plain runs as markdown · alt: the whole field, losing marks and pills.
 - The link dialog adds `https://`, locks its text over a pill; typing after a link leaves the link · alt: save as typed.
@@ -233,6 +233,8 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - From lists no bots (typing works) and In no group DMs · alt: list bots.
 - No file type filter, "Only my channels" or "Exclude automations": no syntax, and local filtering breaks totals.
 - A retry that finds a filtered person renamed restarts both tabs · alt: keep the loaded tab.
+- A filter name that meant nobody when asked stays so for that search while Messages or Files has a page, also on a tab opened after a rename · alt: pins per tab.
+- Scheduling `+:emoji:` alone schedules it as text · alt: refuse it.
 - After a listed file is deleted, Files search asks the last two or more pages again so no result is skipped, a few extra requests per delete · alt: skip at most one result.
 
 ## Jump

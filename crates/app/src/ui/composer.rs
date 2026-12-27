@@ -73,13 +73,9 @@ fn build(
             }
             _ => join_bar::card(s, bar, pane, t),
         };
-        return framed(
-            s,
-            pane,
-            new,
-            join_bar::card_key(bar),
-            around(s, t, pane, new, card),
-        );
+        // The bar is this pane's block: what ends the list and takes its room.
+        let outer = composer_room::block(around(s, t, pane, new, card), pane);
+        return framed(s, pane, new, join_bar::card_key(bar), outer);
     }
     let fallback;
     let own = if new {

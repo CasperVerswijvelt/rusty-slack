@@ -283,8 +283,11 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         // The window in view points: it changes with the window's size and with the zoom.
         .on_layout_tx(|s: &mut State, r: [f32; 4], tx: &mut Tx| {
             // The rail folds its tabs by this: in an instant commit, as a resize moves nothing.
+            // The first report is no resize, and must not take the motion of what came with it.
+            if s.window_h > 0.0 && s.window_h != r[3] {
+                tx.instant();
+            }
             s.window_h = r[3];
-            tx.instant();
             // Grown: the strip Aa brought back counts for the low window only.
             s.low_strip_shown &= slack_core::low_window(r[3]).strip;
             s.view_resized([r[2], r[3]])

@@ -394,7 +394,7 @@ impl State {
         };
         let files = self.files_gate(NEW_MESSAGE_KEY);
         let emoticons = self.settings.emoticons;
-        let Some(n) = &mut self.new_msg else {
+        let Some(n) = &self.new_msg else {
             return;
         };
         if n.chips.is_empty() || n.sent.is_some() || files == Some(false) {
@@ -407,6 +407,14 @@ impl State {
         if files.is_none() && doc.is_empty() {
             return;
         }
+        // `+:emoji:` alone is a reaction, never a message.
+        if files.is_none() && slack_core::plus_reaction(&doc, &self.view.custom_emoji).is_some() {
+            self.toast_on_screen(slack_core::PLUS_NEW_MESSAGE.into());
+            return;
+        }
+        let Some(n) = &mut self.new_msg else {
+            return;
+        };
         n.sent = Some(doc.clone());
         // Core drops its copy: a pane that gets the Send back is told anew.
         if let Some(kept) = &mut n.kept {

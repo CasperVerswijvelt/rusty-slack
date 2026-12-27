@@ -8,6 +8,7 @@ mod focus_ring;
 mod kept_row_motion;
 mod pane_widths;
 mod rail;
+mod rail_low;
 mod row_menu;
 mod section_gone_motion;
 mod section_menus;

@@ -174,8 +174,8 @@ pub use compose::{
 pub use composer_bar::{ArchivedBar, ComposerBar};
 mod composer_assist;
 pub use composer_assist::{
-    LONG_PASTE_OFFER, PLUS_NONE, PLUS_UNKNOWN, PlusTarget, find_part, inserted_range,
-    is_long_paste, plus_reaction, plus_reaction_said, plus_target,
+    LONG_PASTE_OFFER, PLUS_NEW_MESSAGE, PLUS_NONE, PLUS_UNKNOWN, PlusTarget, find_part,
+    inserted_range, is_long_paste, plus_reaction, plus_reaction_said, plus_target,
 };
 pub use composer_fit::{COMPOSER_MAX_LINES, ComposerFit, composer_fit};
 pub use copy_image::{CopyImage, IMAGE_COPIED, IMAGE_COPY_FAILED, IMAGE_TOO_BIG, copy_image_items};

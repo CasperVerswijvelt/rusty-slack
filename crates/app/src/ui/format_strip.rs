@@ -320,6 +320,21 @@ impl State {
             }
             Shortcut::Link => {}
         }
+        if sc == Shortcut::Markdown {
+            match field {
+                Field::Edit => {
+                    if let Some(e) = &mut self.editing {
+                        e.opened.relabel(&e.edit);
+                    }
+                }
+                Field::Scheduled => {
+                    if let Some(e) = &mut self.scheduled_edit {
+                        e.relabel();
+                    }
+                }
+                Field::Composer(_) | Field::New => {}
+            }
+        }
         if let Field::Composer(id) = field {
             self.draft_edited(id);
         }
