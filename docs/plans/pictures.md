@@ -12,9 +12,9 @@ Deleted before landing. Out: test timing (`steady-tests`), decoding and message 
 - [x] 1. A date deleted in the edit box, then its words typed: Save works.
 - [x] 2. Drafts and restored messages keep a date, or treat a lost one as the edit box does.
 - [x] 6. A search tab opened after a rename finds the person whose old name matched nobody. Only if small, else closed with a reason in review-later.
-- [ ] 3. Compact layout: the day chip no longer covers the top of the toolbar on a row nearly scrolled out.
-- [ ] 4. Add channels, VIP row and bookmark folder menus snapped open at zoom200 and narrow, cut parts fixed.
-- [ ] 5. A test for keeping the ticked row in view in a scrolling menu.
+- [x] 3. Compact layout: the day chip no longer covers the top of the toolbar on a row nearly scrolled out.
+- [x] 4. Add channels, VIP row and bookmark folder menus snapped open at zoom200 and narrow, cut parts fixed.
+- [x] 5. A test for keeping the ticked row in view in a scrolling menu.
 
 ## Defaults taken
 Into docs/review-later.md with each task, lines that no longer hold replaced.

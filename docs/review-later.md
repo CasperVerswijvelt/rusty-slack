@@ -185,7 +185,7 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - "This week" ends Friday night, or Sunday on a weekend · alt: Slack's unknown rule.
 - Custom date accepts ISO, day-first and words; a passed date without a year is next year; a time in a clock gap is refused · alt: month first.
 - Dialogs default to tomorrow 9:00 (reminder: an hour ahead), show the time zone, check live; Cancel keeps the text.
-- Times are a list of quarter hours (no typing, no scroll to current); dates list 14 days plus "Other date…"; rows are one label · alt: a calendar, typed times · cost: a popover or a time parser.
+- Times are a list of quarter hours (no typing; the list opens at the chosen time, as Slack's does); dates list 14 days plus "Other date…"; rows are one label · alt: a calendar, typed times · cost: a popover or a time parser.
 - The list is soonest first with "Today at", "Tomorrow at", weekday or "Dec 24th at" (no year) · alt: newest first.
 - Scheduling clears the text only if unchanged and deletes the saved draft.
 - Send now posts directly and hands the text back on failure · alt: the normal failed row.
