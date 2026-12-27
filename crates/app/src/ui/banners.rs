@@ -2,7 +2,7 @@
 
 use super::{State, clickable::clickable, icons, switcher::fade_through_slot, theme::*};
 use rune::{Color, El, TextStyle, Tx, icon, row, spacer, text};
-use slack_core::{Status, UpdateNotice, ViewState};
+use slack_core::{Status, UpdateNotice, ViewState, session_ended_text};
 
 /// The slot holding the banner to show, if any.
 pub(super) fn slot(s: &State, v: &ViewState, t: &Theme) -> El {
@@ -15,7 +15,23 @@ pub(super) fn slot(s: &State, v: &ViewState, t: &Theme) -> El {
                 s.signin_failed_text,
                 t.danger_fill,
                 t.on_danger,
-                Some(("Dismiss", |s: &mut State| s.signin_failed = false)),
+                Some(("Dismiss", Some(|s| s.signin_failed = false))),
+                t,
+            ),
+        )),
+        // One of several workspaces: the only one gets the sign-in screen.
+        Status::SignedOut { by_user: false } => Some((
+            "banner-ended",
+            banner(
+                "banner-ended",
+                "alert",
+                &session_ended_text(&v.workspace_name),
+                t.danger_fill,
+                t.on_danger,
+                Some((
+                    "Sign in again",
+                    s.can_add_workspace().then_some(|s| s.add_workspace()),
+                )),
                 t,
             ),
         )),
@@ -68,10 +84,10 @@ pub(super) fn slot(s: &State, v: &ViewState, t: &Theme) -> El {
         .w_full()
 }
 
-/// A banner's button: its label and what it does.
-type BannerButton = Option<(&'static str, fn(&mut State))>;
+/// A banner's button: its label and what it does, `None` while it cannot.
+type BannerButton = Option<(&'static str, Option<fn(&mut State)>)>;
 
-const RETRY: BannerButton = Some(("Try again", |s| s.retry()));
+const RETRY: BannerButton = Some(("Try again", Some(|s| s.retry())));
 
 /// `role` is `alert` for a failure the user must hear (sign-in, offline, error), `status` for
 /// a notice.
@@ -128,7 +144,7 @@ fn banner(
                     .color(t.text_strong),
             ),
         t.hover_pane,
-        Some(action),
+        action,
     ))
 }
 
@@ -176,4 +192,44 @@ fn update_banner(n: UpdateNotice, t: &Theme) -> El {
         .child(link)
         .child(spacer())
         .child(dismiss)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::{Signin, view};
+    use super::*;
+    use rune::{ElementInfo, Env, Runtime};
+
+    fn find(rt: &Runtime<State>, key: &str) -> Option<ElementInfo> {
+        let mut els = rt.elements().into_iter();
+        els.find(|e| e.key.as_deref() == Some(key) && !e.exiting)
+    }
+
+    /// One of two workspaces ended: the banner names it and its button starts the sign-in.
+    #[test]
+    fn an_ended_session_offers_to_sign_in_again() {
+        let mut s = State::demo(None, false, chrono_tz::Tz::UTC, None);
+        s.edit_view(|v| v.status = Status::SignedOut { by_user: false });
+        let name = s.view_state().workspace_name.clone();
+        let mut rt = Runtime::new(s, view, (1200.0, 800.0), Env::new(true, 1.0));
+        rt.frame(0.0);
+        rt.frame(0.5);
+        let bar = find(&rt, "banner-ended").expect("the banner");
+        assert_eq!(bar.role, "alert");
+        let says = format!("Your Slack session for {name} has ended.");
+        assert_eq!(bar.accessible_name, Some(says));
+        // The demo has no account to sign in to.
+        assert!(find(&rt, "banner-ended-retry").unwrap().disabled);
+
+        rt.state.demo = false;
+        rt.invalidate();
+        rt.frame(0.1);
+        rt.click("banner-ended-retry");
+        rt.frame(0.1);
+        assert!(rt.state.signin == Signin::Running);
+        assert!(
+            find(&rt, "banner-ended-retry").unwrap().disabled,
+            "one sign-in at a time"
+        );
+    }
 }

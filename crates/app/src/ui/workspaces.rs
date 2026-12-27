@@ -100,7 +100,8 @@ impl State {
                 let team = self.workspaces[i].view.team_id.clone();
                 self.forget_clips(&team);
                 self.release_sends(&team);
-                self.workspaces[i] = ws;
+                let mut old = std::mem::replace(&mut self.workspaces[i], ws);
+                self.workspaces[i].ui.take_typed(&mut old.ui);
                 i
             }
             None => {
@@ -276,6 +277,10 @@ impl State {
     ) {
         // It may be replaced or left behind, and there is no transaction to blur with.
         let menu_was_open = self.search_menu_open();
+        // The new core reads what was typed from the same cache.
+        if let Some(old) = self.workspaces.iter().find(|w| w.view.team_id == team) {
+            old.core.flush_drafts();
+        }
         let core = Core::launch_team(
             data_dir,
             team.to_string(),
@@ -364,7 +369,8 @@ impl State {
 
     /// Whether the "+" works: not in the demo, under Claude Code or while the helper runs.
     pub(super) fn can_add_workspace(&self) -> bool {
-        let agent = std::env::var_os("CLAUDECODE").is_some();
+        // A unit test has no app handle, so its click starts no helper.
+        let agent = !cfg!(test) && std::env::var_os("CLAUDECODE").is_some();
         !self.demo && !agent && self.signin != Signin::Running
     }
 }

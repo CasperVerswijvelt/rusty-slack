@@ -46,7 +46,7 @@ Landing 1 after review.
   lookups: one request per id at a time, unknown ids remembered as failed for a while, paced under
   Slack's limit, names appear as they come and the app is ready before they are all there. Repeats
   on start, channel switch and reconnect removed. Test counts requests per case.
-- [ ] F2 session, socket, time. `Model: opus`. All session-ending codes; a workspace that
+- [x] F2 session, socket, time. `Model: opus`. All session-ending codes; a workspace that
   ended says so with several workspaces, with a way to sign in again; typed text and queue stay. Wake
   (wall clock ran ahead of the monotonic one) reconnects at once. A long gap refetches the
   conversation list. Upgrade 429 honours Retry-After. A wrong clock: a pending message stays last, the

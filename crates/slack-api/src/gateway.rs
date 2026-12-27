@@ -7,13 +7,14 @@
 //! reduced to "auth failed" or "retry" before anything else sees them.
 
 mod events;
+mod wake;
 
 use std::collections::hash_map::RandomState;
 use std::fmt;
 use std::hash::{BuildHasher, Hasher};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use futures_util::{SinkExt, StreamExt};
 use secrecy::{ExposeSecret, SecretString};
@@ -29,22 +30,18 @@ use url::Url;
 
 use crate::client::{Session, is_loopback};
 use crate::decode;
+use crate::error::ends_session;
+use crate::limits::MAX_PAUSE;
 use crate::network::{Network, Socket, SocketError};
+use wake::Wake;
 
 #[cfg(test)]
 pub(crate) use events::parse as parse_event;
 pub use events::{EmojiChange, Event, Presence};
+pub use wake::Wall;
 
 const ORIGIN_VALUE: &str = "https://app.slack.com";
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(20);
-/// Error codes that mean the session is no longer valid, as for the web API.
-const AUTH_CODES: [&str; 5] = [
-    "invalid_auth",
-    "not_authed",
-    "token_revoked",
-    "token_expired",
-    "account_inactive",
-];
 
 /// Where and how the gateway connects. Holds no secrets.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -57,11 +54,15 @@ pub struct GatewayConfig {
     pub backoff_max: Duration,
     /// A connection up this long resets the backoff.
     pub backoff_reset_after: Duration,
+    /// How often it looks whether the computer slept.
+    pub wake_check: Duration,
+    /// After a wake it connects within this time: several workspaces do not all at once.
+    pub wake_spread: Duration,
 }
 
 impl GatewayConfig {
     /// Production defaults: ping every 10 s, backoff 1 s doubling to 60 s,
-    /// reset after 30 s connected.
+    /// reset after 30 s connected; a wake is noticed within 2 s.
     pub fn new(team_id: &str) -> Self {
         Self {
             base: Url::parse("wss://wss-primary.slack.com/").expect("valid gateway URL"),
@@ -70,6 +71,8 @@ impl GatewayConfig {
             backoff_initial: Duration::from_secs(1),
             backoff_max: Duration::from_secs(60),
             backoff_reset_after: Duration::from_secs(30),
+            wake_check: Duration::from_secs(2),
+            wake_spread: Duration::from_secs(2),
         }
     }
 }
@@ -85,6 +88,11 @@ pub enum GatewayEvent {
     /// after `retry_in`.
     Disconnected {
         retry_in: Duration,
+    },
+    /// The computer slept this long: what was connected is not trusted any more. Always
+    /// followed by `Disconnected`.
+    Woke {
+        slept: Duration,
     },
     /// The session was refused. The gateway has stopped; sign in again.
     AuthFailed,
@@ -189,7 +197,7 @@ impl Drop for Gateway {
 ///
 /// # Panics
 /// If `config.base` is not `wss://` (or `ws://` to 127.0.0.1, `[::1]` or
-/// localhost), or the cookie or user agent is not a valid header value.
+/// localhost), or the user agent is not a valid header value.
 /// Outside a tokio runtime.
 pub fn connect(session: Session, config: GatewayConfig, user_agent: &str) -> Gateway {
     let network = Network::for_host(is_loopback(&config.base));
@@ -203,6 +211,24 @@ pub fn connect_on(
     config: GatewayConfig,
     user_agent: &str,
 ) -> Gateway {
+    connect_with_clock(
+        network,
+        session,
+        config,
+        user_agent,
+        Arc::new(SystemTime::now),
+    )
+}
+
+/// [`connect_on`] with the wall clock `wall`.
+#[doc(hidden)]
+pub fn connect_with_clock(
+    network: Network,
+    session: Session,
+    config: GatewayConfig,
+    user_agent: &str,
+    wall: Wall,
+) -> Gateway {
     let loopback = is_loopback(&config.base);
     let secure = config.base.scheme() == "wss";
     assert!(
@@ -212,7 +238,7 @@ pub fn connect_on(
     let target = Target::new(network, &session, &config, user_agent);
     let (tx, events) = mpsc::unbounded_channel();
     let (out_tx, out_rx) = mpsc::unbounded_channel();
-    let task = tokio::spawn(run(target, config, tx, out_rx));
+    let task = tokio::spawn(run(target, config, tx, out_rx, wall));
     let sender = GatewaySender {
         tx: out_tx,
         alive: Arc::new(AtomicBool::new(true)),
@@ -233,20 +259,23 @@ struct Target {
 }
 
 impl Target {
-    fn new(network: Network, session: &Session, config: &GatewayConfig, user_agent: &str) -> Self {
+    /// `None` when a header cannot hold the cookie.
+    fn new(
+        network: Network,
+        session: &Session,
+        config: &GatewayConfig,
+        user_agent: &str,
+    ) -> Option<Self> {
         let uri = gateway_url(&config.base, &session.token, &config.team_id)
             .expose_secret()
             .parse()
             .expect("gateway URL is a valid URI");
-        let mut cookie = HeaderValue::from_str(&format!("d={}", session.d_cookie.expose_secret()))
-            .expect("d cookie is not a valid header value");
-        cookie.set_sensitive(true);
-        Self {
+        Some(Self {
             uri,
-            cookie,
+            cookie: session.cookie_header()?,
             user_agent: HeaderValue::from_str(user_agent).expect("user agent is a valid header"),
             network,
-        }
+        })
     }
 
     async fn connect(&self) -> Result<Socket, Failure> {
@@ -284,6 +313,7 @@ fn gateway_url(base: &Url, token: &SecretString, team_id: &str) -> SecretString 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Failure {
     Auth,
+    Limited(Duration),
     Retry,
 }
 
@@ -291,6 +321,7 @@ impl From<SocketError> for Failure {
     fn from(err: SocketError) -> Self {
         match err {
             SocketError::Auth => Self::Auth,
+            SocketError::Limited { retry_after } => Self::Limited(retry_after.min(MAX_PAUSE)),
             SocketError::Proxy(_) | SocketError::Failed => Self::Retry,
         }
     }
@@ -307,48 +338,116 @@ enum End {
     },
 }
 
+/// What the loop does next.
+enum Next {
+    Stop,
+    Auth,
+    /// Connect again after this wait.
+    Retry(Duration),
+    /// The same, and not sooner, whatever happens: Slack asked for the wait.
+    Limited(Duration),
+    /// The computer slept this long.
+    Woke(Duration),
+}
+
 async fn run(
-    target: Target,
+    target: Option<Target>,
     config: GatewayConfig,
     tx: mpsc::UnboundedSender<GatewayEvent>,
     mut out: mpsc::UnboundedReceiver<OutFrame>,
+    wall: Wall,
 ) {
-    let mut backoff = Backoff::new(config.backoff_initial, config.backoff_max);
-    // Only the first reconnect after a goodbye or close skips the wait, until
-    // a connection is stable again.
-    let mut immediate_used = false;
+    let Some(target) = target else {
+        let _ = tx.send(GatewayEvent::AuthFailed);
+        return;
+    };
+    let mut wake = Wake::new(wall, config.wake_check);
+    let mut waits = Waits {
+        backoff: Backoff::new(config.backoff_initial, config.backoff_max),
+        immediate_used: false,
+    };
+    // Until when Slack takes no connection, on the wall clock: it runs on in sleep.
+    let mut limited: Option<SystemTime> = None;
     loop {
-        let retry_in = match target.connect().await {
-            Ok(socket) => {
-                let started = Instant::now();
-                let end = live(socket, &config, &tx, &mut out).await;
-                if started.elapsed() >= config.backoff_reset_after {
-                    backoff.reset();
-                    immediate_used = false;
+        let mut next = tokio::select! {
+            next = attempt(&target, &config, &tx, &mut out, &mut waits) => next,
+            slept = wake.woke() => Next::Woke(slept),
+        };
+        loop {
+            let retry_in = match next {
+                Next::Stop => return,
+                Next::Auth => {
+                    let _ = tx.send(GatewayEvent::AuthFailed);
+                    return;
                 }
-                match end {
-                    End::Stop => return,
-                    End::Auth => {
-                        let _ = tx.send(GatewayEvent::AuthFailed);
+                Next::Retry(wait) => wait,
+                Next::Limited(asked) => {
+                    limited = Some(wake.wall() + asked);
+                    waits.backoff.next().max(asked)
+                }
+                Next::Woke(slept) => {
+                    waits.reset();
+                    if tx.send(GatewayEvent::Woke { slept }).is_err() {
                         return;
                     }
-                    End::Reconnect { immediate: true } if !immediate_used => {
-                        immediate_used = true;
-                        Duration::ZERO
-                    }
-                    End::Reconnect { .. } => backoff.next(),
+                    let left = limited.and_then(|until| until.duration_since(wake.wall()).ok());
+                    // A clock set back does not make the wait longer than Slack may ask.
+                    let left = left.unwrap_or_default().min(MAX_PAUSE);
+                    config.wake_spread.mul_f64(unit()).max(left)
                 }
-            }
-            Err(Failure::Auth) => {
-                let _ = tx.send(GatewayEvent::AuthFailed);
+            };
+            if tx.send(GatewayEvent::Disconnected { retry_in }).is_err() {
                 return;
             }
-            Err(Failure::Retry) => backoff.next(),
-        };
-        if tx.send(GatewayEvent::Disconnected { retry_in }).is_err() {
-            return;
+            tokio::select! {
+                _ = tokio::time::sleep(retry_in) => break,
+                slept = wake.woke() => next = Next::Woke(slept),
+            }
         }
-        tokio::time::sleep(retry_in).await;
+    }
+}
+
+struct Waits {
+    backoff: Backoff,
+    /// Only the first reconnect after a goodbye or close skips the wait, until a connection is
+    /// stable again.
+    immediate_used: bool,
+}
+
+impl Waits {
+    fn reset(&mut self) {
+        self.backoff.reset();
+        self.immediate_used = false;
+    }
+}
+
+/// Connects and stays until the connection ends.
+async fn attempt(
+    target: &Target,
+    config: &GatewayConfig,
+    tx: &mpsc::UnboundedSender<GatewayEvent>,
+    out: &mut mpsc::UnboundedReceiver<OutFrame>,
+    waits: &mut Waits,
+) -> Next {
+    let socket = match target.connect().await {
+        Ok(socket) => socket,
+        Err(Failure::Auth) => return Next::Auth,
+        Err(Failure::Limited(asked)) => return Next::Limited(asked),
+        Err(Failure::Retry) => return Next::Retry(waits.backoff.next()),
+    };
+    let started = Instant::now();
+    let end = live(socket, config, tx, out).await;
+    if started.elapsed() >= config.backoff_reset_after {
+        waits.reset();
+    }
+    match end {
+        End::Stop => Next::Stop,
+        End::Auth => Next::Auth,
+        End::Reconnect { immediate: true } if !waits.immediate_used => {
+            waits.immediate_used = true;
+            Next::Retry(Duration::ZERO)
+        }
+        End::Reconnect { .. } => Next::Retry(waits.backoff.next()),
     }
 }
 
@@ -443,7 +542,7 @@ fn is_auth_error(value: &Value) -> bool {
     [error, &error["msg"], &error["code"]]
         .into_iter()
         .filter_map(Value::as_str)
-        .any(|s| AUTH_CODES.contains(&s))
+        .any(ends_session)
 }
 
 /// Doubling backoff with plus or minus 20% jitter.
@@ -466,13 +565,17 @@ impl Backoff {
         let base = self.next;
         self.next = base.saturating_mul(2).min(self.max);
         // 0.8 to 1.2 times the base.
-        let unit = (random() >> 11) as f64 / (1u64 << 53) as f64;
-        base.mul_f64(0.8 + 0.4 * unit)
+        base.mul_f64(0.8 + 0.4 * unit())
     }
 
     fn reset(&mut self) {
         self.next = self.initial;
     }
+}
+
+/// A random number from 0 up to 1.
+fn unit() -> f64 {
+    (random() >> 11) as f64 / (1u64 << 53) as f64
 }
 
 /// A random u64 from the std hasher's per-process random keys.

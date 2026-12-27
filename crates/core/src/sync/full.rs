@@ -35,6 +35,14 @@ pub(crate) async fn sync_or_limit<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>) ->
     sync_run(ctx, false, true).await
 }
 
+/// [`sync_or_limit`], begun after now: one already running may be from before the gap.
+pub(crate) async fn sync_fresh_or_limit<S: SlackSource + 'static>(
+    ctx: Arc<Ctx<S>>,
+) -> Option<Duration> {
+    ctx.sync_again.store(true, Ordering::SeqCst);
+    sync_run(ctx, false, true).await
+}
+
 async fn sync_run<S: SlackSource + 'static>(
     ctx: Arc<Ctx<S>>,
     mut refetch_selected: bool,
@@ -220,11 +228,15 @@ async fn sync_inner<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) -> Result<(), S
     ctx.name_soon(me_id.into_iter().chain(missing).collect());
     ctx.user_lookup.refresh(wanted.iter().take(REFRESHED_PEERS));
     // Shown once: "Try again" or the next success clears it.
-    ctx.model.lock().unwrap().status = if ctx.in_memory.swap(false, Ordering::SeqCst) {
-        Status::Error(MEMORY_CACHE.into())
-    } else {
-        Status::Ready
-    };
+    let mut m = ctx.model.lock().unwrap();
+    // It may have ended meanwhile.
+    if !matches!(m.status, Status::SignedOut { .. }) {
+        m.status = if ctx.in_memory.swap(false, Ordering::SeqCst) {
+            Status::Error(MEMORY_CACHE.into())
+        } else {
+            Status::Ready
+        };
+    }
     Ok(())
 }
 

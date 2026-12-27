@@ -31,6 +31,8 @@ use url::{Host, Url};
 use roots::Store;
 use settings::Settings;
 
+use crate::limits::retry_after;
+
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Why a proxy did not let a connection through. Never says which proxy, nor its credentials.
@@ -189,6 +191,11 @@ impl Network {
             {
                 Err(SocketError::Auth)
             }
+            Err(tungstenite::Error::Http(r)) if r.status() == StatusCode::TOO_MANY_REQUESTS => {
+                Err(SocketError::Limited {
+                    retry_after: retry_after(r.headers()),
+                })
+            }
             Err(_) => Err(SocketError::Failed),
         }
     }
@@ -297,6 +304,9 @@ impl<T: AsyncRead + AsyncWrite + Send + Unpin> Stream for T {}
 pub enum SocketError {
     #[error("the session was refused")]
     Auth,
+    /// Slack takes no new connection for this long; zero when it did not say.
+    #[error("rate limited, retry after {retry_after:?}")]
+    Limited { retry_after: Duration },
     #[error(transparent)]
     Proxy(#[from] ProxyError),
     #[error("could not connect")]

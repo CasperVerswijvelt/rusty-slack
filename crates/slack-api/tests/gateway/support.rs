@@ -27,6 +27,9 @@ pub(crate) const WAIT: Duration = Duration::from_secs(5);
 
 pub(crate) const LONG: Duration = Duration::from_secs(60);
 
+/// The `Retry-After` of a 429 handshake.
+pub(crate) const ASKED: Duration = Duration::from_secs(300);
+
 pub(crate) struct Server {
     pub(crate) addr: SocketAddr,
     pub(crate) conns: mpsc::UnboundedReceiver<Conn>,
@@ -40,7 +43,8 @@ pub(crate) struct Conn {
 }
 
 impl Server {
-    /// `reject(n)` answers the n-th handshake (from 0) with that HTTP status instead.
+    /// `reject(n)` answers the n-th handshake (from 0) with that HTTP status instead; a 429
+    /// asks for a wait of [`ASKED`].
     pub(crate) async fn start(
         reject: impl Fn(usize) -> Option<u16> + Send + Sync + 'static,
     ) -> Self {
@@ -63,6 +67,10 @@ impl Server {
                             Some(code) => {
                                 let mut err = ErrorResponse::new(None);
                                 *err.status_mut() = StatusCode::from_u16(code).unwrap();
+                                if code == 429 {
+                                    let asked = ASKED.as_secs().into();
+                                    err.headers_mut().insert("retry-after", asked);
+                                }
                                 Err(err)
                             }
                             None => Ok(resp),

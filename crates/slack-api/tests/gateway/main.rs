@@ -6,4 +6,5 @@ mod support;
 mod connection;
 mod dialogs;
 mod events;
+mod recovery;
 mod sections;

@@ -187,7 +187,7 @@ async fn deliver<S: SlackSource + 'static>(
         alt: None,
         completed: None,
     }];
-    let since = since_now();
+    let since = since_now(ctx);
     // From here on a cancel comes too late.
     {
         let mut m = ctx.model.lock().unwrap();

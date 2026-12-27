@@ -47,6 +47,9 @@ By hand in the app (`scripts/run`), writing only in a test channel or the self-D
 - Unreads, Threads, Activity, Later (with reminders) and Files views.
 - A Later reminder falling due: whether `saved_due` arrives, and whether Slack or Slackbot also posts a direct message about it, from which user and with what link. One notification either way, and the Dock badge compared with Slack's own.
 - A due reminder completed or moved on the phone: its notification goes and the badge drops. One that falls due while this machine sleeps comes on wake.
+- Close the lid for a minute and for more than ten: live again within seconds of opening it, missed messages there, also with Wi-Fi coming back later than the screen.
+- End a session from Slack's own "Sign out of all other sessions", with two workspaces: the banner names the right one, and after "Sign in again" drafts and unsent messages are there.
+- This computer's clock an hour off: a sent message keeps its place at the bottom and shows once.
 - New DM and group DM; Option+Up/Down, Cmd+[ and Cmd+], Cmd+J.
 - Search with modifiers, and jump to a result far back.
 - Zoom and theme survive a restart.

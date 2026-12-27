@@ -293,6 +293,22 @@ pub struct WsUi {
 }
 
 impl WsUi {
+    /// What was typed and core does not keep moves to the workspace that takes over: the New
+    /// message pane and the snippets. A pane whose Send waits comes back from core.
+    pub(super) fn take_typed(&mut self, old: &mut WsUi) {
+        let panes = [
+            (&mut self.new_msg, &mut old.new_msg),
+            (&mut self.new_msg_stash, &mut old.new_msg_stash),
+        ];
+        for (to, from) in panes {
+            *to = from.take().filter(|n| !n.sending());
+            if let Some(n) = to {
+                n.blur();
+            }
+        }
+        self.snippet.take_drafts(&mut old.snippet);
+    }
+
     pub(super) fn new(cache: media::SharedCache) -> WsUi {
         WsUi {
             view: Arc::new(ViewState::default()),

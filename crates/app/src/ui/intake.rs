@@ -44,12 +44,17 @@ impl State {
             self.drop_app_popups();
             self.prefs = None;
             self.emoji_add = None;
-            self.form = None;
-            self.creating = None;
+            // Typed text stays where the sign-in screen does not cover it.
+            if !(view.status.session_ended() && self.workspace_count() > 1) {
+                self.form = None;
+                self.creating = None;
+            }
             self.browser = None;
             self.bulk = None;
             self.search_closed_by_sign_in();
-            self.new_msg_stash = None;
+            if !view.status.session_ended() {
+                self.new_msg_stash = None;
+            }
         }
         let typed = (self.new_message_taken(&view)).or_else(|| self.new_message_left(&view));
         if view.selected != self.view.selected {

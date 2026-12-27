@@ -114,6 +114,14 @@ impl Draft {
 }
 
 impl SnippetUi {
+    /// What is filled in moves to the workspace that takes over; what was sent did not go.
+    pub(super) fn take_drafts(&mut self, old: &mut SnippetUi) {
+        self.drafts = std::mem::take(&mut old.drafts);
+        for d in self.drafts.values_mut() {
+            d.asked = false;
+        }
+    }
+
     pub(super) fn is_open(&self) -> bool {
         self.open.is_some()
     }

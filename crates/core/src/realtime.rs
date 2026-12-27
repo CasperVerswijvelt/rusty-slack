@@ -6,9 +6,9 @@ use crate::in_turn::ReactionOf;
 use crate::realtime_messages::{on_changed, on_message};
 use crate::source::SlackSource;
 use crate::sync::{
-    Ctx, List, SyncError, closed_elsewhere, conv_record, counts_arrived, dialogs,
+    Ctx, List, Status, SyncError, closed_elsewhere, conv_record, counts_arrived, dialogs,
     fetch_history_or_limit, fetch_thread, opened_elsewhere, refresh_activity_badge, spelled,
-    sync_fresh, sync_or_limit, thread_fetch_failed, toggle,
+    sync_fresh, sync_fresh_or_limit, sync_or_limit, thread_fetch_failed, toggle,
 };
 use crate::{presence, typing};
 use slack_api::{Event, Gateway, GatewayEvent, GatewaySender};
@@ -19,6 +19,13 @@ use tokio::sync::mpsc::UnboundedReceiver;
 
 /// How long the connection may be down before the "Connecting to Slack" banner shows (D21).
 const BANNER_DELAY: Duration = Duration::from_secs(3);
+
+/// After a gap longer than this the conversation list may have changed: a full sync follows
+/// instead of the counts.
+const LONG_GAP: i64 = 600;
+
+/// The wait before the one repeat of a catch-up that could not reach Slack.
+const UNREACHED: Duration = Duration::from_secs(5);
 
 /// A stream of gateway events: the real gateway, or a channel a test or the demo feeds,
 /// and the sender for frames back. Dropping it stops the gateway.
@@ -112,6 +119,8 @@ fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, e: GatewayEvent) -> bool 
     match e {
         GatewayEvent::Connected => {
             let first = !ctx.rereads.connected();
+            let away = crate::saved::now_secs() - *ctx.offline_since.lock().unwrap();
+            let full = away > LONG_GAP;
             let (link, dnd) = {
                 let mut m = ctx.model.lock().unwrap();
                 m.connected = true;
@@ -127,16 +136,17 @@ fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, e: GatewayEvent) -> bool 
             };
             presence::subscribe(ctx);
             crate::sync::read_presence(ctx);
-            if dnd {
+            // The full sync reads it itself.
+            if dnd && !full {
                 tokio::spawn(crate::sync::refresh_dnd(ctx.clone()));
             }
             crate::sync::dm_notice_on_connect(ctx);
-            crate::sync::reread_on_connect(ctx);
+            crate::sync::reread_on_connect(ctx, full);
             crate::sync::take_back::connected(ctx);
             ctx.model.lock().unwrap().details.stale_members();
             // Images that failed while the link was down are asked for again now.
             ctx.media().retry_failed(std::time::Duration::ZERO);
-            tokio::spawn(catch_up(ctx.clone(), link));
+            tokio::spawn(catch_up(ctx.clone(), link, full));
             true
         }
         GatewayEvent::Disconnected { .. } => {
@@ -144,6 +154,17 @@ fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, e: GatewayEvent) -> bool 
             if ctx.model.lock().unwrap().connected {
                 went_offline(ctx);
             }
+            false
+        }
+        GatewayEvent::Woke { slept } => {
+            ctx.source.woke();
+            if ctx.model.lock().unwrap().connected {
+                went_offline(ctx);
+            }
+            // Away since it fell asleep, not since it woke.
+            let asleep = crate::saved::now_secs() - slept.as_secs() as i64;
+            let mut since = ctx.offline_since.lock().unwrap();
+            *since = asleep.min(*since);
             false
         }
         GatewayEvent::AuthFailed => {
@@ -156,6 +177,7 @@ fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, e: GatewayEvent) -> bool 
 
 /// The connection is down: the banner shows in 3 s unless it is back by then.
 fn went_offline<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
+    *ctx.offline_since.lock().unwrap() = crate::saved::now_secs();
     let generation = {
         let mut m = ctx.model.lock().unwrap();
         m.connected = false;
@@ -183,37 +205,53 @@ fn went_offline<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
 }
 
 /// After every (re)connect: counts, the open conversation's latest page (merged, D29) and the
-/// open thread, so no gap from the time offline stays (D5). A rate limit on any of them keeps
-/// the connected status: the whole catch-up runs again once after its `Retry-After`, unless
-/// link `link` was replaced by then; a second one gives up quietly (D6).
-async fn catch_up<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, link: u64) {
-    let Some(wait) = catch_up_once(&ctx).await else {
+/// open thread, so no gap from the time offline stays (D5). `full`: a full sync, which reads
+/// the counts too. A rate limit on any of them keeps the connected status: the whole catch-up
+/// runs again once after its `Retry-After`, unless link `link` was replaced by then; a second
+/// one gives up quietly (D6). It also runs again when it could not reach Slack: a network that
+/// just came back may still fail a call.
+async fn catch_up<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, link: u64, full: bool) {
+    let limited = catch_up_once(&ctx, full).await;
+    let offline = ctx.model.lock().unwrap().status == Status::Offline;
+    let Some(wait) = limited.or(offline.then_some(UNREACHED)) else {
         return;
     };
     tokio::time::sleep(wait).await;
     if ctx.model.lock().unwrap().link_gen != link || *ctx.stop.borrow() {
         return;
     }
-    catch_up_once(&ctx).await;
+    catch_up_once(&ctx, full).await;
 }
 
 /// One catch-up pass. A rate limit ends it unreported and returns its `Retry-After`; other
 /// errors are reported as anywhere else.
-async fn catch_up_once<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) -> Option<Duration> {
-    let since = ctx.model.lock().unwrap().reads.generation;
-    let counts = match ctx.source.counts().await {
-        Ok(c) => c,
-        Err(e) => return limit_or_fail(ctx, e.into()),
-    };
-    let changed = ctx.model.lock().unwrap().apply_counts(&counts, since);
-    let stored = ctx.store.lock().unwrap().put_conversations(&changed);
-    if let Err(e) = stored {
-        return limit_or_fail(ctx, e.into());
+async fn catch_up_once<S: SlackSource + 'static>(
+    ctx: &Arc<Ctx<S>>,
+    full: bool,
+) -> Option<Duration> {
+    if full {
+        if let Some(wait) = sync_fresh_or_limit(ctx.clone()).await {
+            return Some(wait);
+        }
+        if *ctx.stop.borrow() || ctx.model.lock().unwrap().status == Status::Offline {
+            return None;
+        }
+    } else {
+        let since = ctx.model.lock().unwrap().reads.generation;
+        let counts = match ctx.source.counts().await {
+            Ok(c) => c,
+            Err(e) => return limit_or_fail(ctx, e.into()),
+        };
+        let changed = ctx.model.lock().unwrap().apply_counts(&counts, since);
+        let stored = ctx.store.lock().unwrap().put_conversations(&changed);
+        if let Err(e) = stored {
+            return limit_or_fail(ctx, e.into());
+        }
+        if counts_arrived(ctx, &counts) {
+            tokio::spawn(sync_fresh(ctx.clone()));
+        }
+        ctx.publish();
     }
-    if counts_arrived(ctx, &counts) {
-        tokio::spawn(sync_fresh(ctx.clone()));
-    }
-    ctx.publish();
     let (selected, thread) = {
         let m = ctx.model.lock().unwrap();
         let thread = m
@@ -231,6 +269,11 @@ async fn catch_up_once<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) -> Option<Du
             }
             Ok(false) => {}
             Err(wait) => return Some(wait),
+        }
+    } else if ctx.model.lock().unwrap().status == Status::Offline {
+        // Nothing open whose history says that Slack is back.
+        if let Some(wait) = sync_or_limit(ctx.clone()).await {
+            return Some(wait);
         }
     }
     if let Some((channel, root)) = thread {

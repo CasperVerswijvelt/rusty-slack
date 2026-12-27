@@ -10,8 +10,8 @@ pub type Result<T, E = Error> = std::result::Result<T, E>;
 /// neither ends up in a `reqwest` or `serde_json` error.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    /// The session is no longer valid (`invalid_auth`, `not_authed`,
-    /// `token_revoked`, `token_expired`, `account_inactive`). Sign in again.
+    /// The session is no longer valid ([`ends_session`], or a `d` cookie no header can hold).
+    /// Sign in again.
     #[error("session is not valid, sign in again")]
     InvalidAuth,
     /// Rate limited for longer than the call may wait.
@@ -39,6 +39,21 @@ pub enum Error {
     /// on `files.slack.com`.
     #[error("not supported by this source")]
     Unsupported,
+}
+
+/// Whether an error code says the session has ended: the web API's and the gateway's. Only codes
+/// that mean nothing else. Not `team_access_not_granted`: it can be about one call.
+/// `user_removed_from_team` is not in Slack's docs.
+pub(crate) fn ends_session(code: &str) -> bool {
+    matches!(
+        code,
+        "invalid_auth"
+            | "not_authed"
+            | "token_revoked"
+            | "token_expired"
+            | "account_inactive"
+            | "user_removed_from_team"
+    )
 }
 
 impl From<reqwest::Error> for Error {
@@ -80,10 +95,7 @@ impl Error {
     pub(crate) fn from_code(code: Option<String>, retry_after: Duration) -> Self {
         match code.as_deref() {
             Some("ratelimited") => Self::RateLimited { retry_after },
-            Some(
-                "invalid_auth" | "not_authed" | "token_revoked" | "token_expired"
-                | "account_inactive",
-            ) => Self::InvalidAuth,
+            Some(code) if ends_session(code) => Self::InvalidAuth,
             _ => Self::Slack {
                 code: code.unwrap_or_else(|| "unknown_error".to_owned()),
             },

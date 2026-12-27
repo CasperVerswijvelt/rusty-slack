@@ -5,6 +5,7 @@
 use crate::compose::{Outgoing, edit_doc_of, edit_text};
 use crate::drafts::{self, composer_key};
 use crate::model::{Local, Model, RichSend, unlinked};
+use crate::source::SlackSource;
 use crate::sync::{Ctx, now_ts};
 use crate::unsent;
 use crate::uploads::NEW_MESSAGE_KEY;
@@ -97,7 +98,7 @@ fn record(l: &Local) -> Option<OutboxRecord> {
 
 /// [`keep`] for the text of the Send that composer `key` just began with its files; `kept`:
 /// the text is the kept New message's. The files go with it out of `unsent`.
-pub(crate) fn keep_files<S>(ctx: &Ctx<S>, key: &str, kept: bool) {
+pub(crate) fn keep_files<S: SlackSource>(ctx: &Ctx<S>, key: &str, kept: bool) {
     let found = {
         let m = ctx.model.lock().unwrap();
         let composer = m.uploads.composers.get(key);
@@ -107,7 +108,7 @@ pub(crate) fn keep_files<S>(ctx: &Ctx<S>, key: &str, kept: bool) {
                 channel: j.channel.clone(),
                 thread_ts: j.thread_ts.clone(),
                 user: None,
-                ts: now_ts(),
+                ts: now_ts(ctx),
                 text: j.out.typed(),
                 broadcast: j.broadcast,
                 files: true,
@@ -144,7 +145,7 @@ pub(crate) fn keep_files<S>(ctx: &Ctx<S>, key: &str, kept: bool) {
 
 /// Stores the text of `sent`, whose message is about to be deleted: after a quit it joins the
 /// draft at the next start.
-pub(crate) fn keep_text<S>(
+pub(crate) fn keep_text<S: SlackSource>(
     ctx: &Ctx<S>,
     sent: &crate::take_back::Sent,
 ) -> slack_store::Result<i64> {
@@ -152,7 +153,7 @@ pub(crate) fn keep_text<S>(
         channel: sent.channel.clone(),
         thread_ts: sent.thread.clone(),
         user: None,
-        ts: now_ts(),
+        ts: now_ts(ctx),
         text: sent.out.typed(),
         broadcast: false,
         files: true,
@@ -325,7 +326,7 @@ impl Model {
             let is = |m: &&slack_api::Message| {
                 m.user.as_deref() == Some(me)
                     && m.thread_ts.as_deref().filter(|t| *t != m.ts) == l.rec.thread_ts.as_deref()
-                    && ts_num(&m.ts) >= ts_num(&l.rec.ts)
+                    && ts_num(&m.ts).0 + slack_api::CLOCK_TOLERANCE >= ts_num(&l.rec.ts).0
                     && unlinked(&m.text) == text
                     && !self.is_recent_post(channel, &m.ts)
             };

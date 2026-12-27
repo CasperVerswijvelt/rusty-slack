@@ -10,6 +10,7 @@ mod close_dm;
 mod connection;
 mod dm_list;
 mod emoji;
+mod ended;
 mod left;
 mod left_off;
 mod messages;

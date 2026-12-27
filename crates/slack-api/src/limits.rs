@@ -17,7 +17,7 @@ use crate::error::{Error, MediaError};
 const FIRST_WAIT: Duration = Duration::from_secs(1);
 const MAX_BACKOFF: Duration = Duration::from_secs(30);
 /// A pause is never remembered longer, whatever Slack asks.
-const MAX_PAUSE: Duration = Duration::from_secs(60 * 60);
+pub(crate) const MAX_PAUSE: Duration = Duration::from_secs(60 * 60);
 /// A limit this long after the last pause starts at [`FIRST_WAIT`] again.
 const FORGET: Duration = Duration::from_secs(60);
 

@@ -633,6 +633,14 @@ impl SlackSource for SessionClient {
             slack_api::connect(self.session.clone(), config, slack_auth::SAFARI_USER_AGENT);
         Some(Realtime::gateway(gateway))
     }
+    fn woke(&self) {
+        let mut cur = self.client.write().unwrap();
+        let client = Self::build(&self.session, cur.0.clone()).with_limits_of(&cur.1);
+        cur.1 = client;
+    }
+    fn clock_offset(&self) -> i64 {
+        self.client.read().unwrap().1.clock_offset()
+    }
     fn set_api_base(&self, api_base: Url) {
         let mut cur = self.client.write().unwrap();
         if cur.0 != api_base {

@@ -17,9 +17,9 @@ use crate::take_back::Answer;
 use slack_store::{MessageRecord, ReactionRecord};
 use std::sync::Arc;
 
-/// Now as a Slack ts: the time label of a message being sent.
-pub(crate) fn now_ts() -> String {
-    let now = chrono::Utc::now();
+/// Now as a Slack ts, on Slack's clock: the time label of a message being sent.
+pub(crate) fn now_ts<S: SlackSource>(ctx: &Ctx<S>) -> String {
+    let now = chrono::Utc::now() + chrono::TimeDelta::seconds(ctx.source.clock_offset());
     format!("{}.{:06}", now.timestamp(), now.timestamp_subsec_micros())
 }
 
@@ -27,7 +27,17 @@ pub(crate) fn now_ts() -> String {
 fn send_refused(e: &slack_api::Error) -> String {
     match e {
         slack_api::Error::Slack { code } => crate::refusal::of(code, "send this message", &[]),
-        slack_api::Error::InvalidAuth => "Your session has ended.".into(),
+        slack_api::Error::InvalidAuth => {
+            "Your session has ended. Sign in again, then press Retry.".into()
+        }
+        slack_api::Error::Http(_)
+        | slack_api::Error::Proxy(_)
+        | slack_api::Error::RateLimited { .. } => {
+            format!(
+                "{} This message is not sent again by itself.",
+                api_message(e)
+            )
+        }
         e => api_message(e),
     }
 }

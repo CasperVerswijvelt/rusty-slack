@@ -223,6 +223,28 @@ pub(super) fn page(ts: &str, cursor: Option<&str>) -> HistoryPage {
     }
 }
 
+/// This computer's clock is an hour ahead: messages newer than the send look older than it. The
+/// look goes on to the one that was sent, and does not send it twice.
+#[tokio::test(start_paused = true)]
+async fn a_wrong_clock_does_not_end_the_look_early() {
+    let (_tmp, at) = scratch();
+    let path = recording(&at);
+    let mut f = fake(&[Answer::LostPosted, Answer::Posted]);
+    f.clock = -3600;
+    let (completed, offline, pages) = (f.completed.clone(), f.offline.clone(), f.pages.clone());
+    let run = Run::start(f).await;
+    offline.store(true, Ordering::SeqCst);
+    run.record(ID, "C1", &path, "", false);
+    let o = run.outcome(0).await;
+    assert_eq!(failed(&o), UNCONFIRMED);
+    offline.store(false, Ordering::SeqCst);
+    let newer = format!("{}.000100", chrono::Utc::now().timestamp() - 3600);
+    pages.lock().unwrap().push_back(page(&newer, None));
+    run.record(ID, "C1", &path, "", false);
+    assert_eq!(run.outcome(o.seq).await.result, Ok(()));
+    assert_eq!(completed.lock().unwrap().len(), 1, "sent once");
+}
+
 /// The look for a lost message pages back until it is found, or passed.
 #[tokio::test(start_paused = true)]
 async fn a_look_pages_back_to_the_send_and_no_further() {

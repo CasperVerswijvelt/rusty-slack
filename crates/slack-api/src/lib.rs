@@ -13,6 +13,7 @@
 //! Never calls `users.list` (edge `users/list` is a different, channel-scoped endpoint).
 
 mod client;
+mod clock;
 mod decode;
 mod error;
 mod gateway;
@@ -25,11 +26,15 @@ mod types;
 mod wild;
 
 pub use client::{Client, Media, Session, is_cookie_host, is_html, is_media_host};
+pub use clock::CLOCK_TOLERANCE;
 pub use error::{Error, MediaError, Result};
 pub use gateway::{
     EmojiChange, Event, Gateway, GatewayConfig, GatewayEvent, GatewaySender, OutFrame, Presence,
     connect, connect_on,
 };
+#[cfg(feature = "test-support")]
+#[doc(hidden)]
+pub use gateway::{Wall, connect_with_clock};
 pub use methods::{EDGE_SEARCH_COUNT, EdgeFilter};
 #[cfg(feature = "test-support")]
 #[doc(hidden)]

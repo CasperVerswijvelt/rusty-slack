@@ -388,5 +388,5 @@ pub use window_memory::{SavedWindow, fitted_to_screen, moved_onto_screen};
 pub use words::word_at;
 pub use workspaces::{
     RailKey, RailPolicy, active_after_remove, count_label, rail_policy, rail_target,
-    signed_in_count, tile_badge,
+    session_ended_text, signed_in_count, tile_badge,
 };

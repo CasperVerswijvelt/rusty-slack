@@ -5,7 +5,7 @@ use rune::{Env, Key, Mods, Runtime};
 use rusty_slack::notify::RecordingNotifier;
 use rusty_slack::ui::{self, State};
 use slack_auth::{SessionStore, StoredSession};
-use slack_core::{Command, Core, Doc, MediaKey, Prefs};
+use slack_core::{Command, Core, Doc, MediaKey, Prefs, Status};
 use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -249,6 +249,35 @@ fn a_workspace_added_under_the_search_menu_closes_it() {
         let focused = support::focused_key(&rt);
         assert_ne!(focused.as_deref(), Some("search-field"), "{team}");
     }
+}
+
+/// Signing in again to a workspace whose session ended: what was typed in the New message pane
+/// is still there.
+#[test]
+fn signing_in_again_keeps_a_new_message() {
+    let (_tmp, dir) = support::scratch();
+    let sessions = FakeSessions {
+        teams: vec!["TA"],
+        with_secret: vec!["TA", "TDEMO"],
+    };
+    let mut rt = support::launch(demo(), true);
+    support::press(&mut rt, Key::Command('n'), Mods::CMD);
+    support::settle(&mut rt);
+    rt.click("composer-input");
+    support::type_text(&mut rt, "not lost");
+    let typed = |rt: &Runtime<State>| rt.state.new_message_text().map(str::to_string);
+    assert_eq!(typed(&rt).as_deref(), Some("not lost"));
+    let mut ended = rt.state.view_state().clone();
+    ended.status = Status::SignedOut { by_user: false };
+    rt.state.publish_view(Arc::new(ended));
+    support::settle(&mut rt);
+    assert_eq!(typed(&rt).as_deref(), Some("not lost"));
+
+    rt.state
+        .add_session("TDEMO", dir, sessions, chrono_tz::Tz::UTC);
+    rt.invalidate();
+    support::settle(&mut rt);
+    assert_eq!(typed(&rt).as_deref(), Some("not lost"));
 }
 
 /// The secret store is locked, as a keyring can be at login.

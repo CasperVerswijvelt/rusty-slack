@@ -117,6 +117,8 @@ pub(crate) struct Ctx<S> {
     pub(super) forget: Mutex<Option<Forget>>,
     /// Writes frames to the live connection, while the realtime stream runs.
     pub gateway: Mutex<Option<GatewaySender>>,
+    /// When the connection went away (unix seconds, the wall clock: it runs on in sleep).
+    pub offline_since: Mutex<i64>,
     /// Users fresh this run and the background refetch queue (#2).
     pub user_lookup: UserLookup,
     /// A user changed: the status timer ([`super::status::watch_expiry`]) looks again.
@@ -222,6 +224,7 @@ impl<S> Ctx<S> {
             in_memory: AtomicBool::new(false),
             forget: Mutex::default(),
             gateway: Mutex::default(),
+            offline_since: Mutex::new(crate::saved::now_secs()),
             user_lookup: UserLookup::default(),
             status_wake: tokio::sync::Notify::new(),
             reminders_wake: tokio::sync::Notify::new(),
@@ -353,29 +356,32 @@ impl<S> Ctx<S> {
     /// Invalid auth signs out. A transport failure or a rate limit that
     /// outlasted the retry shows the cache as offline, or an error when
     /// nothing is cached. Anything else is an error.
-    /// Signing out also stops the realtime stream and its banner.
+    /// Signing out also stops the realtime stream and its banner. An ended session stays
+    /// ended, whatever fails after it.
     pub fn fail(&self, e: SyncError) {
-        {
-            let mut m = self.model.lock().unwrap();
-            m.status = match e {
-                SyncError::Api(slack_api::Error::InvalidAuth) => {
-                    Status::SignedOut { by_user: false }
-                }
-                SyncError::Api(
-                    slack_api::Error::Http(_)
-                    | slack_api::Error::Proxy(_)
-                    | slack_api::Error::RateLimited { .. },
-                ) if !m.convs.is_empty() => Status::Offline,
-                e => Status::Error(user_message(&e)),
-            };
-            if matches!(m.status, Status::SignedOut { .. }) {
-                m.full_profile = Default::default();
-                self.stop.send_replace(true);
-                m.connecting_banner = false;
-                m.link_gen += 1;
-            }
+        if !self.model.lock().unwrap().status.session_ended() {
+            self.set_failed(e);
         }
         self.publish();
+    }
+
+    fn set_failed(&self, e: SyncError) {
+        let mut m = self.model.lock().unwrap();
+        m.status = match e {
+            SyncError::Api(slack_api::Error::InvalidAuth) => Status::SignedOut { by_user: false },
+            SyncError::Api(
+                slack_api::Error::Http(_)
+                | slack_api::Error::Proxy(_)
+                | slack_api::Error::RateLimited { .. },
+            ) if !m.convs.is_empty() => Status::Offline,
+            e => Status::Error(user_message(&e)),
+        };
+        if matches!(m.status, Status::SignedOut { .. }) {
+            m.full_profile = Default::default();
+            self.stop.send_replace(true);
+            m.connecting_banner = false;
+            m.link_gen += 1;
+        }
     }
 
     /// Loads cached users among `ids` into the model; returns the ids still unknown.

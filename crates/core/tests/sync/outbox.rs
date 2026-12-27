@@ -67,6 +67,35 @@ fn a_failed_message_survives_typing_on_and_a_restart() {
     assert_eq!(v.drafts.get("C1").map(String::as_str), Some("second"));
 }
 
+/// Signing in again to the workspace finds what was typed and what was not sent.
+#[test]
+fn an_ended_session_keeps_the_text_and_the_unsent_message() {
+    let (_tmp, dir) = scratch();
+    let path = dir.join("cache-T1.sqlite");
+    let (core, rx) = restart(&path, false, 2);
+    core.send(send("C1", "not sent"));
+    wait_for(&core, &rx, failed);
+    drop(core);
+
+    let store = Store::open(&path).unwrap();
+    let f = fake(AuthResult::Revoked);
+    let (core, rx) = start(store, f);
+    let ended = Status::SignedOut { by_user: false };
+    wait_for(&core, &rx, |v| v.status == ended);
+    core.send(save_draft("C1", "typed after it ended"));
+    core.flush_drafts();
+    drop(core);
+
+    let (core, rx) = restart(&path, true, 3);
+    let v = wait_for(&core, &rx, failed);
+    assert_eq!(texts(&v).last().unwrap(), "not sent");
+    let draft = v.drafts.get("C1").map(String::as_str);
+    assert_eq!(draft, Some("typed after it ended"));
+    let local_id = last_row(&v).local_id.unwrap();
+    core.send(Command::RetrySend { local_id });
+    wait_for(&core, &rx, |v| last_row(v).send_state == SendState::Sent);
+}
+
 #[test]
 fn a_failed_reply_survives_typing_on_and_a_restart() {
     let (_tmp, store, path) = file_store();

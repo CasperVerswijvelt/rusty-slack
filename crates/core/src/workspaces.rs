@@ -92,6 +92,14 @@ pub fn rail_policy(statuses: &[Status]) -> RailPolicy {
     }
 }
 
+/// What the banner says when Slack ended the session of workspace `name`.
+pub fn session_ended_text(name: &str) -> String {
+    match name {
+        "" => "Your Slack session has ended.".into(),
+        name => format!("Your Slack session for {name} has ended."),
+    }
+}
+
 /// How many of `statuses` are signed in: the count that decides whether a notification names its
 /// workspace.
 pub fn signed_in_count(statuses: &[Status]) -> usize {

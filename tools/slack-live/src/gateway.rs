@@ -128,6 +128,9 @@ async fn record_while(
     let mut ws = match connected {
         Ok(Ok(ws)) => ws,
         Ok(Err(SocketError::Auth)) => return json!({"ok": false, "error": "auth_failed"}),
+        Ok(Err(SocketError::Limited { .. })) => {
+            return json!({"ok": false, "error": "ratelimited"});
+        }
         Ok(Err(SocketError::Proxy(_))) => return json!({"ok": false, "error": "proxy_failed"}),
         Ok(Err(SocketError::Failed)) => return json!({"ok": false, "error": "connect_failed"}),
         Err(_) => return json!({"ok": false, "error": "connect_timeout"}),

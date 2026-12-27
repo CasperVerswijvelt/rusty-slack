@@ -137,7 +137,7 @@ impl Client {
 
     async fn edge_once(&self, url: &Url, body: &[u8]) -> Result<Value> {
         let response = self
-            .http()
+            .http()?
             .post(url.clone())
             .header(CONTENT_TYPE, "text/plain;charset=UTF-8")
             .body(body.to_vec())

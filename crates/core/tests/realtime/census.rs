@@ -59,6 +59,15 @@ impl SlackSource for Counting {
         self.call("client.userBoot", self.boot.clone()).await
     }
     async fn counts(&self) -> slack_api::Result<Counts> {
+        let refused = self
+            .refuse
+            .lock()
+            .unwrap()
+            .get_mut("counts")
+            .and_then(Vec::pop);
+        if let Some(e) = refused {
+            return Err(e);
+        }
         self.call("client.counts", self.counts.clone()).await
     }
     async fn conversation_history(
@@ -362,6 +371,26 @@ const RECONNECT: Case = (
         "1 users.getPresence",
     ],
 );
+/// More than ten minutes away: a full sync instead of the counts, and nothing twice.
+const LONG_GAP: Case = (
+    "reconnect after a long gap",
+    &[
+        "1 auth.test",
+        "1 client.appCommands",
+        "1 client.counts",
+        "1 client.extras",
+        "1 client.userBoot",
+        "1 conversations.history",
+        "2 dnd.info",
+        "1 emoji.list",
+        "1 saved.list",
+        "1 stars.list",
+        "1 usergroups.list",
+        "1 users.channelSections.list",
+        "1 users.getPresence",
+        "1 users.prefs.get",
+    ],
+);
 /// The rest of the names: everyone unknown, but only the latest hundred of the known.
 const COLD_REST: Case = ("rest, cold", &["909 users.info"]);
 const WARM_REST: Case = ("rest, warm", &["9 users.info"]);
@@ -377,6 +406,7 @@ async fn calls_per_case() {
         let started = tokio::time::Instant::now();
         let c = Census::start(store, DMS).await;
         c.run.until(|v| v.status == Status::Ready).await;
+        // On the paused clock.
         assert!(
             started.elapsed() < Duration::from_secs(1),
             "names waited for"
@@ -394,12 +424,47 @@ async fn calls_per_case() {
         }
         reconnect(&c.run).await;
         check(RECONNECT, 120).await;
+        c.run.gateway(GatewayEvent::Disconnected {
+            retry_in: Duration::from_secs(1),
+        });
+        c.run.settle().await;
+        slack_core::status::advance_test_clock(700);
+        c.run.gateway(GatewayEvent::Connected);
+        check(LONG_GAP, 120).await;
         let mut asked = c.asked.lock().unwrap().clone();
         let all = asked.len();
         asked.sort();
         asked.dedup();
         assert_eq!(asked.len(), all, "somebody was asked twice");
     }
+}
+
+/// The network that just came back may still fail a call: the catch-up runs once more by
+/// itself.
+#[tokio::test(start_paused = true)]
+async fn a_catch_up_that_misses_slack_runs_again() {
+    let c = Census::start(store_with_workspace(), 1).await;
+    c.run.until(|v| v.status == Status::Ready).await;
+    c.run.gateway(GatewayEvent::Connected);
+    c.after(60).await;
+    let e = http_error().await;
+    c.refuse.lock().unwrap().insert("counts".into(), vec![e]);
+    c.run.gateway(GatewayEvent::Disconnected {
+        retry_in: Duration::from_secs(1),
+    });
+    c.run.gateway(GatewayEvent::Connected);
+    c.run.until(|v| v.status == Status::Offline).await;
+    c.run.until(|v| v.status == Status::Ready).await;
+}
+
+/// No answer: nothing listens there.
+async fn http_error() -> slack_api::Error {
+    let session = slack_api::Session::new("t", "d");
+    let nowhere = "http://127.0.0.1:1/api/".parse().unwrap();
+    let client = slack_api::Client::new(session, nowhere, "test");
+    let e = client.auth_test().await.unwrap_err();
+    assert!(matches!(e, slack_api::Error::Http(_)), "{e:?}");
+    e
 }
 
 /// A rate limited lookup is asked again after the wait; the names before and after it show as

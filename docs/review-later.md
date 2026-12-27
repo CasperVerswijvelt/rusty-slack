@@ -791,3 +791,16 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - Lookups that did not reach Slack are tried again after 30 s.
 - Copying member names waits until all are looked up.
 - Opening a conversation again reads its messages again · alt: trust the live events · cost: a missed event stays missed.
+
+## Session, sleep and clock
+
+- These codes from Slack end a session: `invalid_auth`, `not_authed`, `token_revoked`, `token_expired`, `account_inactive`, `user_removed_from_team` (the last is not in Slack's docs). `team_access_not_granted` does not: it can also be about one call.
+- The "session has ended" banner shows over a conversation, as "Offline" does, not over New message, search results or views · alt: over all of them · cost: a banner slot around every pane, each layout checked again.
+- A 401 or 403 on the live connection's upgrade ends the session, as before.
+- "Sign in again" opens the same sign-in window as the "+", for any workspace, not only the ended one.
+- Asleep: the wall clock ran 30 s ahead of the app's own timer, looked at every 2 s. Workspaces reconnect 0 to 2 s after a wake, each at its own time.
+- On Windows the timer runs on in sleep: a wake is noticed by an unanswered ping, up to 30 s later.
+- More than 10 minutes away: one full sync instead of the counts.
+- A catch-up that cannot reach Slack runs once more after 5 s, then "Try again" or the next connection does it.
+- Slack's clock is used from 5 s of difference on, for messages being sent and the look for one sent · not for reminders due and status expiry, which follow this computer's clock · cost: the clock passed to every place that asks for now.
+- A message not sent for lack of a network is never sent again by itself: the row says so, and Retry sends it.

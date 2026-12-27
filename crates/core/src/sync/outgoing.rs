@@ -172,7 +172,7 @@ pub(super) fn send_local<S: SlackSource + 'static>(
             thread_ts,
             text,
             broadcast,
-            now_ts(),
+            now_ts(ctx),
             held.draft(),
             rich,
         );

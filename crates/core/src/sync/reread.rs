@@ -186,10 +186,12 @@ impl Drop for Write {
 }
 
 /// The gateway connected. After the first time a gap may hide changes: the lists again, and an
-/// open "Files and links" tab.
-pub(crate) fn on_connect<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
+/// open "Files and links" tab. `full`: a full sync follows, which reads the stars.
+pub(crate) fn on_connect<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, full: bool) {
     if ctx.rereads.connected.swap(true, Ordering::SeqCst) {
-        trigger(ctx, List::Stars);
+        if !full {
+            trigger(ctx, List::Stars);
+        }
         trigger(ctx, List::Saved);
         trigger(ctx, List::Emoji);
         let open = ctx.model.lock().unwrap().selected.clone();

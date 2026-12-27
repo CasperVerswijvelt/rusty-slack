@@ -42,6 +42,15 @@ async fn invalid_auth_maps_to_invalid_auth() {
         .respond_with(slack_error("not_authed"))
         .mount(&server)
         .await;
+    Mock::given(path("/api/client.userBoot"))
+        .respond_with(slack_error("user_removed_from_team"))
+        .mount(&server)
+        .await;
+    // About one call, not the session.
+    Mock::given(path("/api/emoji.list"))
+        .respond_with(slack_error("team_access_not_granted"))
+        .mount(&server)
+        .await;
     Mock::given(path("/api/users.info"))
         .respond_with(slack_error("user_not_found"))
         .mount(&server)
@@ -50,6 +59,11 @@ async fn invalid_auth_maps_to_invalid_auth() {
     let c = client(&server);
     assert!(matches!(c.auth_test().await, Err(Error::InvalidAuth)));
     assert!(matches!(c.counts().await, Err(Error::InvalidAuth)));
+    assert!(matches!(c.user_boot().await, Err(Error::InvalidAuth)));
+    assert_eq!(
+        c.emoji_list().await.unwrap_err().code(),
+        Some("team_access_not_granted")
+    );
     match c.user_info("U0NOPE").await {
         Err(Error::Slack { code }) => assert_eq!(code, "user_not_found"),
         other => panic!("expected Slack error, got {other:?}"),
@@ -129,4 +143,21 @@ async fn ratelimited_body_error_is_rate_limited() {
         client(&server).auth_test().await,
         Err(Error::RateLimited { .. })
     ));
+}
+
+#[tokio::test]
+async fn slacks_clock_is_read_from_its_answers() {
+    let server = MockServer::start().await;
+    let ahead = std::time::SystemTime::now() + Duration::from_secs(900);
+    let date = httpdate::fmt_http_date(ahead);
+    Mock::given(path("/api/auth.test"))
+        .respond_with(ok_json("auth_test.json").insert_header("Date", date))
+        .mount(&server)
+        .await;
+    let c = client(&server);
+    assert_eq!(c.clock_offset(), 0);
+    // A client for the same session shares it.
+    let other = client(&server).with_limits_of(&c);
+    c.auth_test().await.unwrap();
+    assert!((880..=900).contains(&other.clock_offset()));
 }

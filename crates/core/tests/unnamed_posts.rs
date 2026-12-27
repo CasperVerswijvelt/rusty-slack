@@ -65,3 +65,31 @@ async fn a_plain_post_without_a_ts_goes_once_a_page_has_its_text() {
         3
     );
 }
+
+/// This computer's clock is an hour ahead: what Slack holds looks older than the row.
+#[tokio::test(start_paused = true)]
+async fn a_wrong_clock_does_not_keep_the_row_of_a_message_that_went() {
+    let s = Shared::plain();
+    s.post_ok.store(true, Ordering::SeqCst);
+    s.post_unnamed.store(true, Ordering::SeqCst);
+    s.clock.store(-3600, Ordering::SeqCst);
+    let r = start(s).await;
+    r.open("C1").await;
+    let slack = chrono::Utc::now().timestamp() - 3600;
+    r.send(Command::Send {
+        channel: "C1".into(),
+        thread_ts: None,
+        text: "hi".into(),
+        broadcast: false,
+    });
+    r.settle().await;
+    assert_eq!(local_rows(&r.core.view()).len(), 1);
+    r.s.history.lock().unwrap().push(Message {
+        ts: format!("{slack}.000100"),
+        user: Some(ME.into()),
+        text: "hi".into(),
+        ..Default::default()
+    });
+    reopen(&r).await;
+    r.until(|v| local_rows(v).is_empty()).await;
+}

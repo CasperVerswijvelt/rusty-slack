@@ -674,6 +674,12 @@ pub trait SlackSource: AppSource + PeopleSource + ChannelAdminSource {
     /// Sends later calls to `api_base` (`<team url>/api/`). Sync passes only
     /// a checked Slack https url. The default ignores it.
     fn set_api_base(&self, _api_base: Url) {}
+    /// The computer slept: connections kept from before are dead.
+    fn woke(&self) {}
+    /// Seconds to add to this computer's clock for Slack's time; 0 when unknown.
+    fn clock_offset(&self) -> i64 {
+        0
+    }
     /// Live events of team `team_id`, started on the current tokio runtime. Core asks once,
     /// once the team is known. The default has none (demo, plain clients).
     fn realtime(&self, _team_id: &str) -> Option<Realtime> {

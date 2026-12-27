@@ -87,6 +87,8 @@ pub struct Shared {
     pub history_gates: Mutex<std::collections::VecDeque<tokio::sync::oneshot::Receiver<bool>>>,
     /// The same for each coming `chat.delete`.
     pub delete_gates: Mutex<std::collections::VecDeque<tokio::sync::oneshot::Receiver<bool>>>,
+    /// Slack's clock against this computer's, in seconds.
+    pub clock: std::sync::atomic::AtomicI64,
     /// `auth.test` fails: the sync never learns who is signed in.
     pub auth_fail: AtomicBool,
     /// (channel, blocks, thread) of each `chat.scheduleMessage` of blocks, answered without

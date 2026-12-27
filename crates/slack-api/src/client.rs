@@ -1,7 +1,7 @@
 use std::fmt;
 use std::net::Ipv4Addr;
 use std::path::Path;
-use std::time::Duration;
+use std::time::{Duration, Instant, SystemTime};
 
 use reqwest::StatusCode;
 use reqwest::header::{CONTENT_TYPE, COOKIE, HeaderMap, HeaderValue, LOCATION};
@@ -10,6 +10,7 @@ use serde::de::{DeserializeOwned, Error as _};
 use serde_json::Value;
 use url::{Host, Url};
 
+use crate::clock::Clock;
 use crate::decode::{Read, at, lost, missing};
 use crate::error::{Error, MediaError, Result};
 use crate::limits::{Limits, retry_after};
@@ -32,6 +33,15 @@ impl Session {
             token: SecretString::from(token.into()),
             d_cookie: SecretString::from(d_cookie.into()),
         }
+    }
+
+    /// The `Cookie` header; `None` when a header cannot hold the cookie, which is then a session
+    /// that ended.
+    pub(crate) fn cookie_header(&self) -> Option<HeaderValue> {
+        let mut cookie =
+            HeaderValue::from_str(&format!("d={}", self.d_cookie.expose_secret())).ok()?;
+        cookie.set_sensitive(true);
+        Some(cookie)
     }
 }
 
@@ -77,7 +87,8 @@ pub struct Client {
     /// For media: no default cookie (it is added per request for Slack hosts),
     /// redirects off (followed by hand within the allowlist).
     media_http: Http,
-    media_cookie: HeaderValue,
+    /// `None`: no call is sent, each says the session has ended.
+    cookie: Option<HeaderValue>,
     /// For upload POSTs: no cookie, redirects off, no total or read timeout (a large
     /// upload takes long; the upload code watches for a stall instead).
     upload_http: Http,
@@ -89,6 +100,7 @@ pub struct Client {
     pub(crate) token: SecretString,
     pub(crate) max_retry_wait: Duration,
     pub(crate) limits: Limits,
+    clock: Clock,
 }
 
 impl fmt::Debug for Client {
@@ -108,7 +120,7 @@ impl Client {
     ///
     /// # Panics
     /// If the HTTP client cannot be built (no TLS backend, or a user agent
-    /// or cookie that is not a valid header value).
+    /// that is not a valid header value).
     pub fn new(session: Session, api_base: Url, user_agent: &str) -> Self {
         let network = Network::for_host(is_loopback(&api_base));
         Self::on(&network, session, api_base, user_agent)
@@ -120,11 +132,11 @@ impl Client {
             let path = format!("{}/", api_base.path());
             api_base.set_path(&path);
         }
-        let mut cookie = HeaderValue::from_str(&format!("d={}", session.d_cookie.expose_secret()))
-            .expect("d cookie is not a valid header value");
-        cookie.set_sensitive(true);
+        let cookie = session.cookie_header();
         let mut headers = HeaderMap::new();
-        headers.insert(COOKIE, cookie.clone());
+        if let Some(cookie) = &cookie {
+            headers.insert(COOKIE, cookie.clone());
+        }
         // The form body carries the token: never follow a redirect, never send it
         // over plain http. Loopback http is allowed for local test servers.
         let loopback = is_loopback(&api_base);
@@ -143,13 +155,14 @@ impl Client {
             http,
             media_http,
             upload_http,
-            media_cookie: cookie,
+            cookie,
             loopback,
             api_base,
             edge_base: Url::parse(&format!("https://{EDGE_HOST}/")).expect("edge URL"),
             token: session.token,
             max_retry_wait: DEFAULT_MAX_RETRY_WAIT,
             limits: Limits::default(),
+            clock: Clock::default(),
         }
     }
 
@@ -160,10 +173,17 @@ impl Client {
         self
     }
 
-    /// Shares the rate limits `other` ran into, for the same session at another API base.
+    /// Shares the rate limits and the clock of `other`, a client for the same session.
     pub fn with_limits_of(mut self, other: &Self) -> Self {
         self.limits = other.limits.clone();
+        self.clock = other.clock.clone();
         self
+    }
+
+    /// Seconds to add to this computer's clock for Slack's time. 0 until an answer said it, and
+    /// for a difference under [`crate::CLOCK_TOLERANCE`].
+    pub fn clock_offset(&self) -> i64 {
+        self.clock.offset()
     }
 
     /// Test seam: replaces the media HTTP client (tests pass one that resolves
@@ -200,9 +220,12 @@ impl Client {
         self
     }
 
-    /// The API client: carries the `d` cookie, follows no redirect.
-    pub(crate) fn http(&self) -> &Http {
-        &self.http
+    /// The API client: carries the `d` cookie, follows no redirect. An error without a cookie.
+    pub(crate) fn http(&self) -> Result<&Http> {
+        match self.cookie {
+            Some(_) => Ok(&self.http),
+            None => Err(Error::InvalidAuth),
+        }
     }
 
     /// The cookie-less client for upload POSTs, and whether loopback http is allowed.
@@ -245,11 +268,15 @@ impl Client {
         let mut url = Url::parse(url).map_err(|_| MediaError::NotAllowed)?;
         let mut redirects = 0;
         loop {
-            let with_cookie = self.media_host_rule(&url)?;
+            let cookie = match (self.media_host_rule(&url)?, &self.cookie) {
+                (false, _) => None,
+                (true, Some(cookie)) => Some(cookie),
+                (true, None) => return Err(MediaError::Status(401)),
+            };
             let send = || async {
                 let mut request = self.media_http.get(url.clone());
-                if with_cookie {
-                    request = request.header(COOKIE, self.media_cookie.clone());
+                if let Some(cookie) = cookie {
+                    request = request.header(COOKIE, cookie.clone());
                 }
                 let response = request.send().await?;
                 if response.status() == StatusCode::TOO_MANY_REQUESTS {
@@ -617,7 +644,11 @@ impl Client {
         let mut form = Vec::with_capacity(params.len() + 1);
         form.push(("token", self.token.expose_secret()));
         form.extend_from_slice(params);
-        let response = self.http.post(url).form(&form).send().await?;
+        let request = self.http()?.post(url).form(&form);
+        let asked = Instant::now();
+        let response = request.send().await?;
+        self.clock
+            .read(response.headers(), SystemTime::now(), asked.elapsed());
 
         let retry_after = retry_after(response.headers());
         if response.status() == StatusCode::TOO_MANY_REQUESTS {

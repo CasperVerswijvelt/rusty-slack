@@ -115,6 +115,8 @@ struct Fake {
     thread: Option<bool>,
     /// `conversations.info` says the channel is archived.
     archived: bool,
+    /// Slack's clock against this computer's, in seconds.
+    clock: i64,
     /// The cursor of each `replies` call.
     reply_cursors: Arc<Mutex<Vec<Option<String>>>>,
 }
@@ -206,6 +208,9 @@ impl slack_core::ChannelAdminSource for Fake {}
 impl PeopleSource for Fake {}
 
 impl SlackSource for Fake {
+    fn clock_offset(&self) -> i64 {
+        self.clock
+    }
     async fn auth_test(&self) -> slack_api::Result<AuthTest> {
         Ok(AuthTest {
             user_id: ME.into(),

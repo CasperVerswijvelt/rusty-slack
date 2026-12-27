@@ -468,7 +468,7 @@ async fn deliver<S: SlackSource + 'static>(
                 return Err(CHECK.into());
             }
             Look::TooFar => settled = false,
-            Look::Nothing => doubt.since = since_now(),
+            Look::Nothing => doubt.since = since_now(ctx),
         }
     }
     // A mark that was there before this run's attempts stands for a send no look here can
@@ -480,7 +480,7 @@ async fn deliver<S: SlackSource + 'static>(
     let unmark = !marked || settled && doubt.as_ref().is_some_and(|d| !d.marked_before);
     let mut doubt = doubt.unwrap_or_else(|| Doubt {
         files: Vec::new(),
-        since: since_now(),
+        since: since_now(ctx),
         out: post.out.clone(),
         told: false,
         marked_before: marked,
@@ -559,8 +559,9 @@ fn refused<S>(ctx: &Ctx<S>, id: &str, e: Api) -> Failure {
 }
 
 /// The `since` of a send that starts now.
-pub(super) fn since_now() -> String {
-    format!("{}.000000", chrono::Utc::now().timestamp() - CLOCK_SLACK)
+pub(super) fn since_now<S: SlackSource>(ctx: &Ctx<S>) -> String {
+    let now = chrono::Utc::now().timestamp() + ctx.source.clock_offset();
+    format!("{}.000000", now - CLOCK_SLACK)
 }
 
 /// What a look for a message whose answer was lost found.

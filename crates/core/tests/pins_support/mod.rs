@@ -173,6 +173,9 @@ impl AppSource for Fake {
 impl PeopleSource for Fake {}
 
 impl SlackSource for Fake {
+    fn clock_offset(&self) -> i64 {
+        self.s.clock.load(Ordering::SeqCst)
+    }
     async fn auth_test(&self) -> slack_api::Result<AuthTest> {
         if self.s.auth_fail.load(Ordering::SeqCst) {
             return Err(refused());

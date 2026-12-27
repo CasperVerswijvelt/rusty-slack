@@ -147,4 +147,25 @@ async fn error_and_debug_output_never_contain_token_or_cookie() {
     }
 }
 
+#[tokio::test]
+async fn a_cookie_no_header_can_hold_is_a_session_that_ended() {
+    let server = MockServer::start().await;
+    let bad = "xoxd-SECRET\nCOOKIE";
+    let c = Client::new(Session::new(TOKEN, bad), api_base(&server.uri()), UA)
+        .with_edge_base(Url::parse(&format!("{}/", server.uri())).unwrap());
+    for e in [
+        c.auth_test().await.unwrap_err(),
+        c.edge_users_search("T0EXAMPLE", "bo", 5, None)
+            .await
+            .unwrap_err(),
+    ] {
+        assert!(matches!(e, Error::InvalidAuth), "{e:?}");
+        assert_clean("Error", &format!("{e} {e:?}"));
+    }
+    let media = c.get_media("https://files.slack.com/a.png", 10).await;
+    assert!(media.is_err());
+    assert!(!format!("{c:?} {media:?}").contains("SECRET"));
+    assert!(server.received_requests().await.unwrap().is_empty());
+}
+
 // Phase 2: media, custom emoji, files and avatars.
