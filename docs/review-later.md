@@ -680,7 +680,7 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - One person who joined then left reads "ada joined and left" (or "left and joined"); in a longer run they count under the last thing they did. A mixed run does not name the channel.
 - The full sentence names up to 20 people per part, then "N others".
 - Only the channel's list collapses; the Unreads view shows each line.
-- All the names of a run show in a tooltip on hover only (a focused row is not a toolkit focus) · alt: show it while the row has the keyboard focus. A screen reader hears them.
+- All the names of a run show in a tooltip, on hover and while the row has the message keys' focus. The forced one beats hover tooltips until the focus moves on · alt: a second line in the row · cost: the row grows as the focus passes it.
 
 ## Wording
 

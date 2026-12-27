@@ -5,7 +5,7 @@ use rune::{Key, Mods, Runtime};
 use rusty_slack::ui::State;
 use slack_core::{ChannelTab, Command, MessageRow, SearchView, UnreadBar, ViewState};
 use std::sync::Arc;
-use support::{count, demo_runtime_keys, has_key, info, press, settle, wait};
+use support::{count, demo_runtime_keys, has_key, info, pointer_away, press, settle, wait};
 
 const CH: &str = "CDEMOANN";
 
@@ -62,6 +62,37 @@ fn the_arrow_keys_pass_a_run_in_one_step_and_no_message_key_applies() {
     key(&mut rt, Key::Down);
     key(&mut rt, Key::Down);
     assert_eq!(focused(&rt), all[run + 1].ts);
+}
+
+/// All the names are in the tooltip, which the keyboard opens without the pointer.
+#[test]
+fn a_run_with_the_keyboard_focus_shows_all_its_names() {
+    let mut rt = open();
+    let all = rows(&rt);
+    let run = last_run(&all);
+    let names = all[run].run.as_ref().expect("a run").names.clone();
+    let tip = |rt: &Runtime<State>| rt.help_tooltip().map(|t| t.0.to_string());
+    assert_eq!(tip(&rt), None, "not as the app starts");
+    press(&mut rt, Key::Up, Mods::SHIFT);
+    settle(&mut rt);
+    for _ in run + 1..all.len() {
+        key(&mut rt, Key::Up);
+    }
+    assert_eq!(tip(&rt), Some(names.clone()));
+    rt.window_focus(false);
+    settle(&mut rt);
+    assert_eq!(tip(&rt), None, "not while the window is in the back");
+    rt.window_focus(true);
+    settle(&mut rt);
+    assert_eq!(tip(&rt), Some(names));
+    key(&mut rt, Key::Up);
+    assert_eq!(tip(&rt), None, "gone with the focus");
+    // A click gives no row the focus.
+    let mut rt = open();
+    rt.click(all[run].key());
+    pointer_away(&mut rt);
+    settle(&mut rt);
+    assert_eq!(tip(&rt), None);
 }
 
 #[test]

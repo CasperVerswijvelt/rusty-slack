@@ -52,7 +52,10 @@ pub(super) fn system_row(s: &State, m: &MessageRow, run: &JoinRun, t: &Theme, pa
         .font(TextStyle::new(SECONDARY_FONT, 400.0))
         .color(t.text_secondary)
         .a11y_hidden();
-    let words = tooltip::tip(words, run.names.clone(), Vec::new());
+    // The keyboard's focus opens the tooltip with every name, as the focus bar shows it.
+    let focused = s.is_message_focused(pane, &m.ts);
+    let open = focused && !s.real_focus && s.window_focused;
+    let words = tooltip::tip(words, run.names.clone(), Vec::new()).help_open(open);
     let pad = if compact { COMPACT_PAD_Y } else { z(3.15) };
     let line = row()
         .w_full()
@@ -71,7 +74,6 @@ pub(super) fn system_row(s: &State, m: &MessageRow, run: &JoinRun, t: &Theme, pa
                 .justify_center()
                 .child(words),
         );
-    let focused = s.is_message_focused(pane, &m.ts);
     let backdrop = el()
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
         .fill(Color::TRANSPARENT);
