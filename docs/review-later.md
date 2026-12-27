@@ -87,7 +87,7 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - The animation switch is in Messages, under Pictures · alt: Accessibility, as Slack.
 - One-click reactions start as your most used · alt: three of your own, or none.
 - Skin tone is your account's until picked here; it applies to picker, `:` and one-click inserts · alt: per emoji.
-- In a narrow pane the hover toolbar drops below the stuck day chip · alt: over the chip.
+- In a narrow pane the hover toolbar drops below the stuck day chip, and the next day's chip on its way up · alt: over the chip.
 
 ## Threads
 
@@ -779,7 +779,8 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - In a low pane the message box grows to fewer than 12 lines: the list keeps 96 pt and the box three lines where there is room · alt: let the box cover the whole list · cost: nothing shows of what you answer.
 - Pending files scroll inside the box there, one row first · alt: smaller tiles · cost: a second tile size.
 - A window under 650 pt holds the toast lower in views without a composer · alt: the same height everywhere · cost: it covers the empty view's button in a small window.
-- Compact layout: the day chip still covers the top of a toolbar of a row that is nearly scrolled out, so the pointer can reach the toolbar from its row · alt: drop it off the row · cost: it is lost on the way there.
+- A row nearly scrolled out keeps its whole toolbar below the chip, past the row's own end: the strip between, as wide as the toolbar, stays the row's while it is hovered · alt: draw the toolbar over the chip · cost: the row would paint over the chip too.
+- In a wide pane of the clean layout the toolbar of the top row still reaches under the header or the unread bar, as rows report their place in narrow panes only · alt: move it down there too · cost: every hovered row in a wide pane reports while scrolling.
 - A header name that is still cut shows its whole text as the title's tooltip, in place of "Conversation details" and its keys · alt: both in one tooltip.
 - A topic with under 80 px left is dropped, then the disabled huddle button · alt: keep a stub of the topic.
 - A menu that scrolls is sized once, ending 0.6 of a row down unless it already ends 0.4 to 0.65 down one · alt: a fade at the end.

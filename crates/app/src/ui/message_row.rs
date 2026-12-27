@@ -249,11 +249,13 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
         let h = s.hover_msg.as_ref();
         h.is_some_and(|(p, t)| *p == pane && *t == m.ts)
     };
+    let mut strip = None;
     if follows
         && (hovered() || s.is_message_focused(pane, &m.ts))
         && message_actions::toolbar_top(s, m, pane).is_some_and(|top| top < 0.0)
     {
         c = c.paint_order(HOVERED_ORDER);
+        strip = list.and_then(|p| message_actions::bridge(s, m, p));
     }
     let mut line = eased(col(), glide)
         .w_full()
@@ -267,6 +269,7 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
         .children(pinned_label)
         .child(saved_slot)
         .child(eased(message_line, glide))
+        .children(strip)
         .children(toolbar);
     if !quiet {
         let label = if list == Some(Pane::Channel) {

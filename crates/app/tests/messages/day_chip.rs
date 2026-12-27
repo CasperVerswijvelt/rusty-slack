@@ -1,13 +1,14 @@
 //! The sticky day chip: the hand-over between two days follows the scroll offset exactly, and
 //! two chips of one day never show. Headless, on demo data.
 
+use crate::compact::pick;
 use crate::support;
 use rune::{Env, Key, Mods, Runtime};
 use rusty_slack::ui::{self, State, theme::MIN_WINDOW};
-use slack_core::{ListItem, list_items};
+use slack_core::{ListItem, MessageLayout, list_items};
 use support::{
     click, demo_runtime, demo_runtime_keys, demo_state, has_key, hover, info, message_rows,
-    overlap_points, press, settle, step, topmost_in, wait,
+    overlap_points, pointer_away, press, settle, step, topmost_in, wait,
 };
 
 const LIST: &str = "message-list";
@@ -467,6 +468,153 @@ fn a_toolbar_hovered_wide_drops_below_the_chip_once_the_pane_narrows() {
         .expect("the toolbar")
         .rect;
     assert!(!overlaps(bar, pill), "{bar:?} over {pill:?}");
+}
+
+/// Where a stuck pill starts below what of the list is in sight.
+const PILL_BELOW_TOP: f32 = 5.25;
+
+/// The stuck or pushed chips at the top of the list: every day pill on screen there.
+fn top_pills(rt: &Runtime<State>, top: f32) -> Vec<[f32; 4]> {
+    rt.elements()
+        .into_iter()
+        .filter(|e| !e.exiting)
+        .filter(|e| {
+            e.key
+                .as_deref()
+                .is_some_and(|k| k.starts_with("jump-day-") || k.starts_with("pill-thread-day-"))
+                && e.rect[1] < top + 100.0
+        })
+        .map(|e| e.rect)
+        .collect()
+}
+
+/// Scrolls until `visible` points of the row of `ts` show below the list's top.
+fn leave_in_sight(rt: &mut Runtime<State>, ts: &str, top: f32, visible: f32) {
+    for _ in 0..6 {
+        let row = rect_of(rt, ts).expect("the row");
+        let by = row[1] + row[3] - (top + visible);
+        if by.abs() < 0.5 {
+            return;
+        }
+        let y = rt.scroll_offset_f64(LIST).expect("a list").1 as f32;
+        scroll_to(rt, y + by);
+        settle(rt);
+    }
+    panic!("{ts} never at {visible}: {:?}", rect_of(rt, ts));
+}
+
+/// Moves the pointer in small steps, a frame each.
+fn travel(rt: &mut Runtime<State>, from: (f32, f32), to: (f32, f32)) {
+    for i in 1..=16 {
+        let t = i as f32 / 16.0;
+        rt.pointer_move(from.0 + (to.0 - from.0) * t, from.1 + (to.1 - from.1) * t);
+        step(rt, 1.0 / 60.0);
+    }
+}
+
+/// From a fully visible row to one a few points in sight, mid day and last of its day: no chip
+/// lies over a button, and the pointer gets from the row to the first button.
+#[test]
+fn a_row_scrolling_out_keeps_its_toolbar_clear_and_within_reach() {
+    for layout in [MessageLayout::Clean, MessageLayout::Compact] {
+        for size in [MIN_WINDOW, (1200.0, 800.0)] {
+            let mut rt = under_chip_runtime(size);
+            if layout == MessageLayout::Compact {
+                pick(&mut rt, layout);
+            }
+            let rows = rt.state.view_state().messages.clone();
+            // A row followed by another of its day, and the last of a day.
+            let ends_day = |i: usize| rows.get(i + 1).is_some_and(|m| m.day.is_some());
+            // Far enough from the end to scroll to the top of a tall window.
+            let last = rows.len() - 20;
+            let mid = (1..last).rev().find(|&i| !ends_day(i) && !ends_day(i + 1));
+            let end = (1..last).rev().find(|&i| ends_day(i));
+            for i in [
+                mid.expect("a row mid day"),
+                end.expect("a last row of a day"),
+            ] {
+                let ts = rows[i].ts.clone();
+                rt.update(|_, tx| tx.scroll_into_view(ts.clone()));
+                settle(&mut rt);
+                // What covers the list's top (the unread bar) pushes the stuck chip down: rows
+                // scroll out under its place.
+                let list = rect_of(&rt, LIST).expect("the list")[1];
+                let stuck = top_pills(&rt, list)
+                    .iter()
+                    .fold(f32::MAX, |y, p| y.min(p[1]));
+                let top = stuck - PILL_BELOW_TOP;
+                let height = rect_of(&rt, &ts).expect("the row")[3];
+                for visible in [height + 80.0, height, 36.0, 24.0, 14.0, 6.0] {
+                    let at = format!("{layout:?} {size:?} {ts} {visible} of {height}");
+                    leave_in_sight(&mut rt, &ts, top, visible);
+                    pointer_away(&mut rt);
+                    settle(&mut rt);
+                    let row = rect_of(&rt, &ts).expect("the row");
+                    let pills = top_pills(&rt, top);
+                    // A point of the row in sight that no pill covers, from the right.
+                    let y = row[1] + row[3] - 2.0;
+                    let mut x = row[0] + row[2] - 20.0;
+                    while pills.iter().any(|p| overlaps([x, y, 1.0, 1.0], *p)) {
+                        x -= 10.0;
+                    }
+                    rt.pointer_move(x, y);
+                    settle(&mut rt);
+                    let bar = info(&rt, &format!("actions-{ts}"));
+                    let bar = bar.unwrap_or_else(|| panic!("{at}: no toolbar")).rect;
+                    for p in &pills {
+                        assert!(!overlaps(bar, *p), "{at}: {bar:?} under {p:?}");
+                    }
+                    let first = info(&rt, &format!("actions-{ts}"))
+                        .map(|_| rt.elements())
+                        .into_iter()
+                        .flatten()
+                        .filter(|e| !e.exiting)
+                        .find(|e| {
+                            e.key
+                                .as_deref()
+                                .is_some_and(|k| k.starts_with(&format!("quick-{ts}-")))
+                        })
+                        .expect("a quick reaction")
+                        .rect;
+                    let to = (first[0] + first[2] / 2.0, first[1] + first[3] / 2.0);
+                    // In a wide pane of the clean layout no row reports where it is, so the
+                    // toolbar of the top row keeps its place, part of it out of sight.
+                    let wide = size != MIN_WINDOW;
+                    if layout == MessageLayout::Clean && wide && first[1] < top {
+                        continue;
+                    }
+                    // Down beside the pill and over to the button, as a hand does.
+                    travel(&mut rt, (x, y), (x, to.1));
+                    travel(&mut rt, (x, to.1), to);
+                    settle(&mut rt);
+                    let button = first_key(&rt, &ts);
+                    assert!(takes_the_pointer(&rt, to, &button), "{at}: lost on the way");
+                }
+            }
+        }
+    }
+}
+
+/// Whether the pointer at `at` is on the element keyed `key`. A stuck chip's row lies over it
+/// there, but only the pill takes the pointer, which the rects are checked for.
+fn takes_the_pointer(rt: &Runtime<State>, at: (f32, f32), key: &str) -> bool {
+    let host = info(rt, key).expect("the button").path;
+    let mut under = rt
+        .elements_at(at.0, at.1)
+        .into_iter()
+        .filter(|p| p.key.as_deref() != Some("chrome-border") && !p.path.contains("/day-"));
+    under.next().is_some_and(|p| p.path.starts_with(&host))
+}
+
+/// The key of the first button of the toolbar of `ts`.
+fn first_key(rt: &Runtime<State>, ts: &str) -> String {
+    let prefix = format!("quick-{ts}-");
+    rt.elements()
+        .into_iter()
+        .filter(|e| !e.exiting)
+        .filter_map(|e| e.key)
+        .find(|k| k.starts_with(&prefix))
+        .expect("a quick reaction")
 }
 
 /// Where the chip is not across the toolbar, the toolbar stays where it always is.
