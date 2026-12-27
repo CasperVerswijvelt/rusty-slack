@@ -11,7 +11,7 @@ Rules for every change: a before and after number in docs/measurements.md, a cou
 
 - [x] A1 Toast text of a refused Activity action says what happened. "Try again." only where a retry can help (no connection, timeout, rate limit, server error). Sentence choice in slack-core with tests per error class.
 - [x] A2 The focus moves to the Join button when a join bar takes the message box's place and F6 or Shift+Tab from a message asks for the box. Test: both keys land on Join.
-- [x] A3 The cause of the Tab walk tests failing once under load, reproduced or shown from the code, then fixed. No retry, no longer limit.
+- [x] A3 The cause of the Tab walk tests failing once under load, reproduced or shown from the code, then fixed. No retry, no longer limit. The failure was seen under plain `cargo test` (one process, threads side by side; log `ux-pass-t6-green.log`), which fits the shared flag as the cause.
 
 ## Measure
 
@@ -22,9 +22,9 @@ Rules for every change: a before and after number in docs/measurements.md, a cou
 
 ## Fix (second landing)
 
-- [ ] F1 Open a thread (worst frame 14 to 23 ms, instructions +8% since before accessibility part 2) and the first emoji picker open (22 to 35 ms): profile with symbols, fix what is cheap.
-- [ ] F2 Scrollback of a channel that was left stays in memory (live heap 36 to 93 MB, still 81 after leaving #firehose): bound it.
-- [ ] F3 docs/measurements.md: the settled accessibility numbers, the felt table, memory, idle.
+- [x] F1 Open a thread (worst frame 14 to 23 ms, instructions +8% since before accessibility part 2) and the first emoji picker open (22 to 35 ms): profile with symbols, fix what is cheap.
+- [x] F2 Scrollback of a channel that was left seemed to stay in memory (live heap 36 to 93 MB, still 81 after leaving #firehose). What stayed was Rune's element pool in headless runs, which the app trims: no fix needed.
+- [x] F3 docs/measurements.md: the settled accessibility numbers, the felt table, memory, idle.
 
 ## Rulings
 

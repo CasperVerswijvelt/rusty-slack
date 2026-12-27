@@ -83,6 +83,7 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - The text of that question is ours · alt: Slack's, once known.
 - Large emoji: on, 32 pt, 1 to 23 emoji only, own line in Compact; typed Unicode emoji are not enlarged · alt: other limit or size; count Unicode.
 - Animations are on; off, a GIF plays under the pointer and in the large view, custom emoji never · alt: play emoji on hover.
+- An animated picture or emoji in view keeps moving while the window is open but not in front (about 1.6% of a core) · alt: pause it · cost: a visible change.
 - The animation switch is in Messages, under Pictures · alt: Accessibility, as Slack.
 - One-click reactions start as your most used · alt: three of your own, or none.
 - Skin tone is your account's until picked here; it applies to picker, `:` and one-click inserts · alt: per emoji.
