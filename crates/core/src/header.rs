@@ -202,6 +202,31 @@ pub fn fit_leading(widths: &[f32], gap: f32, avail: f32) -> usize {
         .count()
 }
 
+/// What a title row has room for beside the conversation's whole name.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TitleRoom {
+    pub topic: bool,
+    pub huddle: bool,
+}
+
+/// The least width a topic is worth showing at.
+const TOPIC_MIN: f32 = 80.0;
+
+/// The topic goes first, then the huddle button, before the name is cut. `fixed` is what the row
+/// always takes, `controls` every control's width with the gaps, huddle among them. Both show
+/// until the row and the name are measured.
+pub fn title_room(row: f32, fixed: f32, name: f32, controls: f32) -> TitleRoom {
+    let spare = if row > 0.0 && name > 0.0 {
+        row - fixed - name - controls
+    } else {
+        f32::INFINITY
+    };
+    TitleRoom {
+        topic: spare >= TOPIC_MIN,
+        huddle: spare >= 0.0,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -387,6 +412,26 @@ mod tests {
         assert_eq!(fit_leading(&[40.0, 40.0], 6.0, 39.0), 0);
         // A small item after one that did not fit stays out: the order is kept.
         assert_eq!(fit_leading(&[100.0, 10.0], 6.0, 60.0), 0);
+    }
+
+    #[test]
+    fn the_topic_and_then_the_huddle_give_way_to_the_name() {
+        use super::title_room;
+        // 100 fixed, a 120 name and 200 of controls: 420 holds them with no topic.
+        for (row, topic, huddle) in [
+            (900.0, true, true),
+            (500.0, true, true),
+            (499.0, false, true),
+            (420.0, false, true),
+            (419.0, false, false),
+            // Not measured yet.
+            (0.0, true, true),
+        ] {
+            let got = title_room(row, 100.0, 120.0, 200.0);
+            assert_eq!((got.topic, got.huddle), (topic, huddle), "{row}");
+        }
+        let unnamed = title_room(300.0, 100.0, 0.0, 200.0);
+        assert!(unnamed.topic && unnamed.huddle);
     }
 
     #[test]
