@@ -577,7 +577,7 @@ impl State {
         let id = p.id.clone();
         self.composer_mut(&id).focused = false;
         tx.blur();
-        (self.real_focus, self.focus_in_row) = (false, false);
+        (self.real_focus, self.focus_in_row, self.bar_ask) = (false, false, None);
         tx.scroll_center_unless_visible_in_instant(scope, key);
         if pane == Pane::Channel {
             self.last_message = Some((id.clone(), ts.to_string()));

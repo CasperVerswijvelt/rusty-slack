@@ -2,12 +2,15 @@
 //! left near it.
 
 use crate::join_bar::{
-    archive, click, join_here, key, on_a_message, on_a_reply, reply_in, take, visit, woken,
+    archive, click, join_here, key, on_a_message, on_a_reply, reply_in, running, take, visit, woken,
 };
 use crate::support;
-use rune::{Env, Key, Mods, Runtime};
+use rune::{Env, Key, KeyEvent, Mods, Runtime, Tx};
 use rusty_slack::ui::{self, State};
-use support::{demo_runtime_keys, demo_state, focused_key, info, settle, type_text, wait};
+use slack_core::{Command, ViewKind};
+use support::{
+    demo_runtime_keys, demo_state, focused_key, has_key, info, primary, settle, type_text, wait,
+};
 
 /// A 640 px window: an open thread covers the channel.
 fn narrow() -> Runtime<State> {
@@ -115,4 +118,95 @@ fn closing_search_results_over_a_bar_leaves_the_focus_on_it() {
     key(&mut rt, Key::Escape, Mods::NONE);
     woken(&mut rt, "the close", |s| s.view_state().search.is_none());
     assert_eq!(focused_key(&rt).as_deref(), Some("join-button"));
+}
+
+/// Cmd+comma and Esc, with the app's poll, which gives the focus back.
+fn through_preferences(rt: &mut Runtime<State>) {
+    key(rt, Key::Command(','), primary());
+    key(rt, Key::Escape, Mods::NONE);
+}
+
+#[test]
+fn a_dialog_gives_the_focus_back_to_what_had_it_beside_a_bar() {
+    let mut rt = visit(demo_runtime_keys());
+    rt.poll = Some(ui::poll);
+    on_a_message(&mut rt);
+    let held = rt.state.focused_message().map(str::to_string);
+    through_preferences(&mut rt);
+    assert_eq!(rt.state.focused_message(), held.as_deref());
+    assert_eq!(focused_key(&rt), None);
+
+    rt.update(|_, tx| tx.focus("CDEMOGEN", true));
+    settle(&mut rt);
+    through_preferences(&mut rt);
+    assert_eq!(focused_key(&rt).as_deref(), Some("CDEMOGEN"));
+}
+
+/// The People view covers the channel: its bar is asked for nothing, now or later.
+#[test]
+fn a_covered_bar_does_not_take_the_focus_later() {
+    for answer in ["cancel", "delete"] {
+        let mut rt = visit(demo_runtime_keys());
+        rt.poll = Some(ui::poll);
+        rt.state.send(Command::OpenView(ViewKind::People));
+        woken(&mut rt, "the view", |s| s.view_state().view.is_some());
+        let header = "section-header-LDEMOPROJ";
+        rt.update(|_, tx| tx.focus(header, true));
+        settle(&mut rt);
+        key(&mut rt, Key::Function(10), Mods::SHIFT);
+        click(&mut rt, "section-menu-delete");
+        settle(&mut rt);
+        click(&mut rt, &format!("section-delete-confirm-{answer}"));
+        settle(&mut rt);
+        rt.state.open_channel("CDEMOENG");
+        woken(&mut rt, "another channel", |s| {
+            let v = s.view_state();
+            v.view.is_none() && v.composer_bar.is_none()
+        });
+        rt.state.open_channel("CDEMOBOOK");
+        woken(&mut rt, "the barred channel", |s| {
+            s.view_state().composer_bar.is_some()
+        });
+        assert!(has_key(&rt, "join-bar"));
+        assert_ne!(focused_key(&rt).as_deref(), Some("join-button"), "{answer}");
+    }
+}
+
+/// The thread covers the channel until core answers the close: the bar is asked all the same.
+#[test]
+fn closing_a_thread_that_covers_a_bar_leaves_the_focus_on_it() {
+    let (mut rt, channel) = reply_in(narrow());
+    rt.state.edit_view(|v| v.composer_bar = join_here(&channel));
+    rt.invalidate();
+    settle(&mut rt);
+    click(&mut rt, "thread-close");
+    let mut next = rt.state.view_state().clone();
+    next.thread = None;
+    take(&mut rt, next);
+    assert_eq!(focused_key(&rt).as_deref(), Some("join-button"));
+}
+
+/// Core may say "unarchiving" before the closed dialog has given the focus back.
+#[test]
+fn unarchiving_by_keyboard_ends_in_the_box() {
+    let mut rt = demo_runtime_keys();
+    rt.poll = Some(ui::poll);
+    wait(&mut rt, "sections", |s| s.view_state().sections_editable);
+    let before = rt.state.view_state().clone();
+    archive(&mut rt);
+    let archived = rt.state.view_state().clone();
+    rt.update(|_, tx| tx.focus("join-button", true));
+    settle(&mut rt);
+    key(&mut rt, Key::Enter, Mods::NONE);
+    assert_eq!(focused_key(&rt).as_deref(), Some("details-confirm-ok"));
+    rt.key(KeyEvent {
+        key: Key::Enter,
+        mods: Mods::NONE,
+    });
+    let busy = running(&archived, true);
+    rt.update(|s, tx: &mut Tx| s.wake_with(busy, tx));
+    settle(&mut rt);
+    take(&mut rt, before);
+    assert!(!has_key(&rt, "archived-bar"));
+    assert_eq!(focused_key(&rt).as_deref(), Some("composer-input"));
 }

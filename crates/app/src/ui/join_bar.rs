@@ -235,8 +235,20 @@ impl State {
     }
 
     /// The box was asked to take the focus and a bar stands in its place. Most who ask have no
-    /// `Tx`, so the bar takes it up as it is drawn ([`mark`]).
+    /// `Tx`, so the bar takes it up as it is drawn ([`mark`]). A covered bar is not asked: the
+    /// ask would wait for it and take the focus much later.
     pub(super) fn ask_bar(&mut self, pane: Pane) {
+        if pane == Pane::Thread || self.conversation_drawn() {
+            self.ask_uncovering_bar(pane);
+        }
+    }
+
+    /// Also for a bar still under what is closing now, a thread or the search results: core's
+    /// answer to the close draws it. Not under a pane view or the files tab, which stay.
+    pub(super) fn ask_uncovering_bar(&mut self, pane: Pane) {
+        if pane == Pane::Channel && (self.view_shown() || self.files_tab()) {
+            return;
+        }
         if let Some(channel) = self.composer_bar(pane).and_then(bar_channel) {
             self.bar_ask = Some((pane, channel.to_string()));
             self.bar_asks += 1;
@@ -283,6 +295,10 @@ impl State {
     /// it would hand it to a neighbour (an author's name). A wait that ends with its bar still
     /// there gives the button the focus back, unless something else took it since.
     pub(super) fn composer_bar_changed(&mut self, before: &ViewState, tx: &mut Tx) -> bool {
+        // An ask ends with its bar: another channel, or a join.
+        let ask = self.bar_ask.take();
+        self.bar_ask =
+            ask.filter(|(p, c)| self.composer_bar(*p).and_then(bar_channel) == Some(c.as_str()));
         let same_channel = before.selected == self.view.selected;
         let root = |v: &ViewState| v.thread.as_ref().map(|t| t.root_ts.clone());
         let same_thread = root(before) == root(&self.view);
@@ -322,7 +338,8 @@ impl State {
             .into_iter()
             .filter(|p| went(*p))
             .find(|p| match &held {
-                Some(k) => *k == button_key(*p),
+                // "Close channel" may hold it: the bar was asked while "Unarchive" waited.
+                Some(k) => *k == button_key(*p) || *k == close_key(*p),
                 None => self.focused().is_none(),
             });
         if let Some(pane) = to {

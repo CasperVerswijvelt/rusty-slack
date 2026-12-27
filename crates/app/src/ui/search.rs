@@ -384,6 +384,7 @@ impl State {
         }
         self.search.paging.reset();
         self.focus_composer(super::Pane::Channel);
+        self.ask_uncovering_bar(super::Pane::Channel);
     }
 
     /// The view changed: a closed search forgets its paging, a session that is back the menu it

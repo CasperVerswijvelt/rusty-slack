@@ -40,6 +40,7 @@ pub(super) fn view(s: &State, t: &Theme) -> El {
             s.close_thread();
             // New message stands over the composer `track_thread` focuses: its field takes it.
             s.focus_composer(Pane::Channel);
+            s.ask_uncovering_bar(Pane::Channel);
         },
         t,
     );
