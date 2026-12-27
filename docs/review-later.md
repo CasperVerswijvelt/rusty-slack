@@ -747,3 +747,10 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - The tone plays during the system's Do not disturb, as our other sounds do · alt: ask the system first · cost: separate code per system.
 - A thread reply in the open conversation counts as on screen with its thread closed, as it never notified there · alt: notify for it.
 - In the demo, live messages still sound only while the window is unfocused.
+
+## Taskbar flash
+
+- Every posted notification flashes on Windows, reminders included, and sounds with no notification do not · alt: only direct messages and mentions.
+- Windows skips the flash while Focus Assist holds notifications back.
+- A closed window has no taskbar button, so nothing flashes · alt: mark the tray icon.
+

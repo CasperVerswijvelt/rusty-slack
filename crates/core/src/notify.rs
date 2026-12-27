@@ -36,6 +36,17 @@ pub fn batch_sounds(notes: &mut [Notification]) -> Option<Sound> {
     sound.is_own().then_some(sound)
 }
 
+/// Whether to flash the taskbar button: `choice` is wanted, a notification was posted and the
+/// window is away.
+pub fn flash(choice: bool, posted_any: bool, window_focused: bool) -> bool {
+    choice && posted_any && !window_focused
+}
+
+/// The label of the switch for [`flash`], which only Windows lists.
+pub fn flash_switch(windows: bool) -> Option<&'static str> {
+    windows.then_some("Flash the taskbar button until you open the app")
+}
+
 /// A notification for the app to post.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Notification {

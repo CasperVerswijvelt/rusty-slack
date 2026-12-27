@@ -513,6 +513,25 @@ fn a_reply_in_the_thread_on_screen_sounds_when_wanted() {
 }
 
 #[test]
+fn the_taskbar_flashes_for_a_posted_note_while_away_and_wanted() {
+    for choice in [false, true] {
+        for posted in [false, true] {
+            for focused in [false, true] {
+                let want = choice && posted && !focused;
+                let got = flash(choice, posted, focused);
+                assert_eq!(got, want, "{choice} {posted} {focused}");
+            }
+        }
+    }
+}
+
+#[test]
+fn the_flash_switch_is_listed_on_windows_only() {
+    assert_eq!(flash_switch(false), None);
+    assert!(flash_switch(true).is_some());
+}
+
+#[test]
 fn notify_body_plain_text_truncated() {
     let dm = conv("D1", "", ConversationKind::Im);
     let m = msg(
