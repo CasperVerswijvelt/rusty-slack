@@ -8,8 +8,9 @@
 //! - `RUSTY_SLACK_THEMES=light`: one theme (`light`, `dark`, or both as `light|dark`).
 //! - `RUSTY_SLACK_VARIANT=narrow|zoom200`: the whole window with the app's fonts, at 732x540,
 //!   or at 1280x775 zoomed to 200% before the setup. Files are `<name>-<variant>-<theme>.png`.
-//!   A scene whose setup cannot run at that size is set up in its own window and then shrunk
-//!   (listed in `resized-<variant>.txt`); one that fails both ways is in `failed-<variant>.txt`.
+//!   A scene whose setup does not open there what it opens in its own window is set up in that
+//!   window and then shrunk (`resized-<variant>.txt`). One where neither does is shot anyway
+//!   and listed in `unsure-<variant>.txt`; one that cannot be shot is in `failed-<variant>.txt`.
 
 use messaging::*;
 use rune::{ImageCache, Key, KeyEvent, Mods, Runtime};

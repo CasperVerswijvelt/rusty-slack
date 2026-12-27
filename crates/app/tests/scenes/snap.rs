@@ -142,15 +142,34 @@ fn build(
             rt.frame(0.05);
         }
     } else {
-        for _ in 0..3 {
+        // After a resize the layout has to arrive too, before the held moment is over.
+        for _ in 0..if resized { 15 } else { 3 } {
             rt.frame(1.0 / 60.0);
         }
     }
     rt
 }
 
-fn snap(name: &str, setup: Scene, dark: bool, how: (Variant, bool)) -> Vec<u8> {
+/// The layers a setup left open and the conversation under them. A click on something covered
+/// or out of the window does not fail, it opens something else: this is what shows it.
+fn opened_layers(rt: &Runtime<State>) -> (Vec<String>, Option<String>) {
+    let mut layers: Vec<String> = (rt.elements().into_iter())
+        .filter(|e| !e.exiting && ["dialog", "menu", "listbox"].contains(&e.role))
+        .map(|e| format!("{:?}", e.key))
+        .collect();
+    layers.sort();
+    (layers, rt.state.view_state().selected.clone())
+}
+
+/// The snap, and what was open in it.
+fn snap(
+    name: &str,
+    setup: Scene,
+    dark: bool,
+    how: (Variant, bool),
+) -> (Vec<u8>, (Vec<String>, Option<String>)) {
     let mut rt = build(name, setup, dark, false, how, |_| {});
+    let layers = opened_layers(&rt);
     let root = if name == "sign-in" {
         // The signed out window has no kit around it.
         "sign-in-screen"
@@ -171,7 +190,8 @@ fn snap(name: &str, setup: Scene, dark: bool, how: (Variant, bool)) -> Vec<u8> {
         .unwrap_or_else(|e| panic!("{name}: {e}"))
         .to_rgba()
         .expect("pixels");
-    rune::encode_png_rgba8(w, h, &rgba).expect("encode png")
+    let png = rune::encode_png_rgba8(w, h, &rgba).expect("encode png");
+    (png, layers)
 }
 
 #[test]
@@ -185,7 +205,7 @@ fn scene_snaps() {
     let only = std::env::var("RUSTY_SLACK_ONLY").unwrap_or_default();
     let themes = std::env::var("RUSTY_SLACK_THEMES").unwrap_or_else(|_| "light|dark".into());
     let wanted = |name: &str| only.split('|').any(|part| name.contains(part));
-    let (mut resized, mut failed) = (Vec::new(), Vec::new());
+    let (mut resized, mut unsure, mut failed) = (Vec::new(), Vec::new(), Vec::new());
     for (name, setup) in SCENES.iter().filter(|(n, _)| wanted(n)) {
         for (theme, dark) in [("light", false), ("dark", true)] {
             if !themes.split('|').any(|t| t == theme) {
@@ -193,27 +213,52 @@ fn scene_snaps() {
             }
             let file = format!("{name}{}-{theme}.png", variant.suffix());
             // A scene that cannot be set up is named and the rest still run.
-            let shoot = |how| catch_unwind(AssertUnwindSafe(|| snap(name, *setup, dark, how)));
-            let png = shoot((variant, false)).or_else(|e| {
-                if variant == Variant::Usual {
-                    return Err(e);
+            let shoot = |how| catch_unwind(AssertUnwindSafe(|| snap(name, *setup, dark, how))).ok();
+            if variant == Variant::Usual {
+                match shoot((variant, false)) {
+                    Some((png, _)) => std::fs::write(dir.join(file), png).unwrap(),
+                    None => failed.push(file),
                 }
+                continue;
+            }
+            // What the scene opens in its own window.
+            let wanted = shoot((Variant::Usual, false)).map(|(_, layers)| layers);
+            let right = |shot: &Option<(Vec<u8>, _)>| {
+                shot.as_ref()
+                    .is_some_and(|(_, l)| Some(l) == wanted.as_ref())
+            };
+            let small = shoot((variant, false));
+            let png = if right(&small) {
+                small
+            } else {
                 // What opens it is out of reach at this size: set up large, then shrunk.
-                let png = shoot((variant, true))?;
-                resized.push(file.clone());
-                Ok(png)
-            });
+                let large = shoot((variant, true));
+                if right(&large) {
+                    resized.push(file.clone());
+                    large
+                } else {
+                    unsure.push(file.clone());
+                    small.or(large)
+                }
+            };
             match png {
-                Ok(png) => std::fs::write(dir.join(file), png).unwrap(),
-                Err(_) => failed.push(file),
+                Some((png, _)) => std::fs::write(dir.join(file), png).unwrap(),
+                None => failed.push(file),
             }
         }
     }
-    for (list, what) in [(&resized, "resized"), (&failed, "failed")] {
+    for (list, what) in [
+        (&resized, "resized"),
+        (&unsure, "unsure"),
+        (&failed, "failed"),
+    ] {
+        let file = dir.join(format!("{what}{}.txt", variant.suffix()));
         if !list.is_empty() {
-            let file = format!("{what}{}.txt", variant.suffix());
-            std::fs::write(dir.join(file), list.join("\n")).unwrap();
+            std::fs::write(file, list.join("\n")).unwrap();
             eprintln!("{what}: {}", list.len());
+        } else if only.is_empty() {
+            // A list from an earlier full run no longer holds.
+            std::fs::write(file, "").unwrap();
         }
     }
     // A small window may be too small for a scene; its own window never is.
