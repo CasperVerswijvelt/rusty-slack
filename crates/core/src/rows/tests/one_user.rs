@@ -158,10 +158,19 @@ const CHANGES: [Change; 6] = [
     ("bot", |u| u.is_bot = true),
 ];
 
+/// Half past a minute.
+const NOW: i64 = 1_800_000_030;
+
+/// The view at [`NOW`]: it tells the time, so two builds to compare need the same minute.
+fn view_now(m: &mut Model) -> ViewState {
+    crate::saved::CLOCK_SKEW.with(|c| c.set(NOW - chrono::Utc::now().timestamp()));
+    m.view(TZ)
+}
+
 /// The view with every cache told that all it holds is old.
 fn from_scratch(m: &mut Model) -> ViewState {
     m.display_gen += 1;
-    m.view(TZ)
+    view_now(m)
 }
 
 #[test]
@@ -187,10 +196,10 @@ fn every_place_shows_the_change_as_a_full_build_does() {
                 if known {
                     m.users.insert(WHO.into(), u.clone());
                 }
-                let before = m.view(TZ);
+                let before = view_now(&mut m);
                 change(&mut u);
                 m.users.insert(WHO.into(), u.clone());
-                let got = m.view(TZ);
+                let got = view_now(&mut m);
                 let case = format!("{what}, known {known}, {shown:?} {side:?}");
                 assert!(got == from_scratch(&mut m), "{case}");
                 assert!(got != before, "{case}: nothing changed");
@@ -232,13 +241,13 @@ fn many_changes_show_as_a_full_build_does() {
             }
             m.users.insert(id.into(), u);
         }
-        let got = m.view(TZ);
+        let got = view_now(&mut m);
         // Another model, so this one keeps what it built.
         let mut fresh = everywhere(None, Some(ViewKind::Later(LaterTab::InProgress)));
         for u in m.users.values() {
             fresh.users.insert(u.id.clone(), u.clone());
         }
-        assert!(got == fresh.view(TZ), "step {step}");
+        assert!(got == view_now(&mut fresh), "step {step}");
     }
 }
 
@@ -323,7 +332,7 @@ fn a_conversation_known_later_gets_its_name() {
             if !known {
                 m.users.insert("U9".into(), zelda());
             }
-            let got = m.view(TZ);
+            let got = view_now(&mut m);
             let text = format!("{:?}", got.messages);
             assert!(text.contains("Zelda"), "{case}: {text}");
             assert!(got == from_scratch(&mut m), "{case}");
