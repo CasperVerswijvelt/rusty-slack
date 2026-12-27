@@ -14,7 +14,7 @@ pub enum Error {
     /// `token_revoked`, `token_expired`, `account_inactive`). Sign in again.
     #[error("session is not valid, sign in again")]
     InvalidAuth,
-    /// Still rate limited after one retry.
+    /// Rate limited for longer than the call may wait.
     #[error("rate limited by Slack, retry after {retry_after:?}")]
     RateLimited { retry_after: Duration },
     /// Slack answered `ok: false` with this error code.
@@ -105,6 +105,9 @@ pub enum MediaError {
     /// An unexpected HTTP status, or a redirect without a usable `Location`.
     #[error("media request failed with HTTP status {0}")]
     Status(u16),
+    /// Rate limited for longer than the request may wait.
+    #[error("media rate limited, retry after {retry_after:?}")]
+    RateLimited { retry_after: Duration },
     /// Transport failure. The URL is stripped.
     #[error("media request failed: {0}")]
     Http(reqwest::Error),

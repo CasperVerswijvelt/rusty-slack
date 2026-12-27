@@ -34,6 +34,8 @@ tao = "0.34"
 wiremock = "0.6"
 # Test folders that remove themselves, also when a test panics. Dev-dependency only.
 tempfile = "3"
+# The date form of `Retry-After`. Already in the tree through hyper.
+httpdate = "1"
 # TLS is rustls on the ring provider everywhere: no aws-lc-rs, no native TLS. Roots, for HTTP and the
 # realtime gateway alike, come from `slack_api::Network`; reqwest on its own trusts nothing.
 tokio-tungstenite = { version = "0.30", default-features = false, features = ["connect", "rustls-tls-webpki-roots"] }

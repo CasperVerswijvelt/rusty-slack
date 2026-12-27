@@ -57,7 +57,7 @@ async fn invalid_auth_maps_to_invalid_auth() {
 }
 
 #[tokio::test]
-async fn rate_limited_retries_once_after_retry_after() {
+async fn rate_limited_retries_after_retry_after() {
     let server = MockServer::start().await;
     Mock::given(path("/api/auth.test"))
         .respond_with(ResponseTemplate::new(429).insert_header("Retry-After", "1"))
@@ -102,16 +102,16 @@ async fn rate_limited_beyond_the_cap_fails_without_a_retry() {
 }
 
 #[tokio::test]
-async fn rate_limited_twice_returns_error() {
+async fn rate_limited_without_a_usable_wait_asks_for_a_second() {
     let server = MockServer::start().await;
     Mock::given(path("/api/auth.test"))
         .respond_with(ResponseTemplate::new(429).insert_header("Retry-After", "0"))
-        .expect(2)
+        .expect(1)
         .mount(&server)
         .await;
 
     match client(&server).auth_test().await {
-        Err(Error::RateLimited { retry_after }) => assert_eq!(retry_after, Duration::ZERO),
+        Err(Error::RateLimited { retry_after }) => assert_eq!(retry_after, Duration::from_secs(1)),
         other => panic!("expected RateLimited, got {other:?}"),
     }
 }
@@ -121,7 +121,7 @@ async fn ratelimited_body_error_is_rate_limited() {
     let server = MockServer::start().await;
     Mock::given(path("/api/auth.test"))
         .respond_with(slack_error("ratelimited").insert_header("Retry-After", "0"))
-        .expect(2)
+        .expect(1)
         .mount(&server)
         .await;
 

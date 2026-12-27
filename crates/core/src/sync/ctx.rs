@@ -16,11 +16,11 @@ use crate::media::MediaCache;
 use crate::model::Model;
 use crate::notify::Notification;
 use crate::source::SlackSource;
-use crate::user_refresh::UserRefresh;
+use crate::user_lookup::UserLookup;
 use chrono_tz::Tz;
 use slack_api::{GatewaySender, OutFrame};
 use slack_store::{MessageRecord, Store};
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use tokio::sync::watch;
@@ -118,7 +118,7 @@ pub(crate) struct Ctx<S> {
     /// Writes frames to the live connection, while the realtime stream runs.
     pub gateway: Mutex<Option<GatewaySender>>,
     /// Users fresh this run and the background refetch queue (#2).
-    pub user_refresh: UserRefresh,
+    pub user_lookup: UserLookup,
     /// A user changed: the status timer ([`super::status::watch_expiry`]) looks again.
     pub(super) status_wake: tokio::sync::Notify,
     /// The saved items changed: the reminder timer ([`super::reminders::watch`]) looks again.
@@ -222,7 +222,7 @@ impl<S> Ctx<S> {
             in_memory: AtomicBool::new(false),
             forget: Mutex::default(),
             gateway: Mutex::default(),
-            user_refresh: UserRefresh::default(),
+            user_lookup: UserLookup::default(),
             status_wake: tokio::sync::Notify::new(),
             reminders_wake: tokio::sync::Notify::new(),
             downloads_settled: tokio::sync::Notify::new(),
@@ -378,12 +378,14 @@ impl<S> Ctx<S> {
         self.publish();
     }
 
-    /// Loads cached users among `ids` into the model and queues them for their once-per-run
-    /// refetch; returns the ids still unknown.
-    pub fn known_users(&self, ids: BTreeSet<String>) -> Result<Vec<String>, SyncError> {
+    /// Loads cached users among `ids` into the model; returns the ids still unknown.
+    pub fn load_users<'a>(
+        &self,
+        ids: impl IntoIterator<Item = &'a String>,
+    ) -> Result<Vec<String>, SyncError> {
         let mut m = self.model.lock().unwrap();
-        let unknown: Vec<String> = ids
-            .iter()
+        let mut unknown: Vec<String> = ids
+            .into_iter()
             .filter(|id| !m.users.contains_key(id))
             .cloned()
             .collect();
@@ -391,13 +393,18 @@ impl<S> Ctx<S> {
             for u in self.store.lock().unwrap().users(&unknown)? {
                 m.users.insert(u.id.clone(), u);
             }
+            unknown.retain(|id| !m.users.contains_key(id));
         }
-        self.user_refresh
-            .need(ids.iter().filter(|id| m.users.contains_key(id)));
-        Ok(unknown
-            .into_iter()
-            .filter(|id| !m.users.contains_key(id))
-            .collect())
+        Ok(unknown)
+    }
+
+    /// [`Self::load_users`], and queues the known ones for their once-per-run refresh.
+    pub fn known_users(&self, ids: BTreeSet<String>) -> Result<Vec<String>, SyncError> {
+        let unknown = self.load_users(&ids)?;
+        let lacks: HashSet<&String> = unknown.iter().collect();
+        self.user_lookup
+            .refresh(ids.iter().filter(|id| !lacks.contains(id)));
+        Ok(unknown)
     }
 
     /// In the sidebar, or open (or about to) from a jump or a link though the sidebar lacks it.

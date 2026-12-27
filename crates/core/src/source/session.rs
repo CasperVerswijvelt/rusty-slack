@@ -636,7 +636,7 @@ impl SlackSource for SessionClient {
     fn set_api_base(&self, api_base: Url) {
         let mut cur = self.client.write().unwrap();
         if cur.0 != api_base {
-            let client = Self::build(&self.session, api_base.clone());
+            let client = Self::build(&self.session, api_base.clone()).with_limits_of(&cur.1);
             *cur = (api_base, client);
         }
     }

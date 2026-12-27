@@ -3,9 +3,7 @@
 use super::history::fetch_history;
 use super::reread::{self, Outcome};
 use super::serve::{Ctx, SyncError, start_realtime};
-use super::users::{
-    drop_token, fetch_users, has_picture, keep_last_read, merge, peers, user_record,
-};
+use super::users::{drop_token, has_picture, keep_last_read, merge, peers, user_record};
 use super::{MEMORY_CACHE, Status};
 use super::{activity, closed_dms, emoji, later};
 use crate::presence;
@@ -14,6 +12,10 @@ use slack_store::WorkspaceRecord;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
+
+/// Cached peers asked again at a start, of the latest conversations. The others are when their
+/// conversation opens.
+const REFRESHED_PEERS: usize = 100;
 
 /// A sync for an event that needs Slack's newer lists (a new or reopened DM): one already
 /// running started too early, so another follows it.
@@ -150,7 +152,7 @@ async fn sync_inner<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) -> Result<(), S
             return Err(e);
         }
     };
-    let peers = peers(&convs).into_iter().collect();
+    let mut wanted = peers(&convs);
     let (rewrite, lost_row) = {
         let mut m = ctx.model.lock().unwrap();
         m.workspace_name = auth.team;
@@ -201,7 +203,7 @@ async fn sync_inner<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) -> Result<(), S
     ctx.spawn_pending(super::sections::refresh_starred(ctx.clone()));
     presence::subscribe(ctx);
     // Boot's `self.profile` carries no picture URLs (only `avatar_hash`), so the signed-in
-    // user's picture comes from what is known, else from `users.info` below.
+    // user's picture comes from what is known, else from a lookup.
     let me_id = me.id.clone();
     ctx.add_users(vec![me])?;
     let me_id = ctx
@@ -212,14 +214,11 @@ async fn sync_inner<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) -> Result<(), S
         .get(&me_id)
         .is_none_or(|u| !has_picture(u))
         .then_some(me_id);
-    let mut wanted: std::collections::BTreeSet<String> = peers;
     wanted.extend(ctx.model.lock().unwrap().vip.users.iter().cloned());
-    let mut missing = ctx.known_users(wanted)?;
-    missing.extend(me_id);
-    // The sidebar shows now with the peers the cache knows; the rest fill in once fetched.
-    ctx.publish();
-    let fetched = fetch_users(src, missing).await?;
-    ctx.add_users(fetched)?;
+    let missing = ctx.load_users(&wanted)?;
+    // The sidebar shows now with the peers the cache knows; the rest fill in as they come.
+    ctx.name_soon(me_id.into_iter().chain(missing).collect());
+    ctx.user_lookup.refresh(wanted.iter().take(REFRESHED_PEERS));
     // Shown once: "Try again" or the next success clears it.
     ctx.model.lock().unwrap().status = if ctx.in_memory.swap(false, Ordering::SeqCst) {
         Status::Error(MEMORY_CACHE.into())

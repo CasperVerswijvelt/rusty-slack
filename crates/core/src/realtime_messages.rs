@@ -6,8 +6,7 @@ use crate::notify::{Notification, NotifyCtx, author, should_notify};
 use crate::reactors::NAMED_MAX;
 use crate::source::SlackSource;
 use crate::sync::{
-    Ctx, SyncError, authors, fetch_users, message_arrived, records, refresh_activity_badge,
-    sync_fresh,
+    Ctx, SyncError, authors, message_arrived, records, refresh_activity_badge, sync_fresh,
 };
 use crate::typing;
 use slack_store::{ConversationKind, MessageRecord};
@@ -306,13 +305,7 @@ pub(crate) fn name_reactors<S: SlackSource + 'static>(
 
 /// Names the authors of live messages that neither the model nor the cache knows.
 pub(crate) async fn fetch_authors<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, ids: Vec<String>) {
-    let r = async {
-        let missing = ctx.known_users(ids.into_iter().collect())?;
-        let fetched = fetch_users(&ctx.source, missing).await?;
-        ctx.add_users(fetched)
-    }
-    .await;
-    match r {
+    match ctx.know_users(ids).await {
         Ok(()) => ctx.publish(),
         Err(e) => ctx.fail(e),
     }

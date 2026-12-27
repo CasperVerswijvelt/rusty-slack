@@ -45,6 +45,11 @@ pub(crate) struct Rereads {
 }
 
 impl Rereads {
+    /// Whether the gateway connected before.
+    pub(crate) fn connected(&self) -> bool {
+        self.connected.load(Ordering::SeqCst)
+    }
+
     fn of(&self, list: List) -> &Arc<Reread> {
         match list {
             List::Stars => &self.stars,

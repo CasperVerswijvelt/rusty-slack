@@ -467,7 +467,7 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - A failed sync reruns only if asked again meanwhile · alt: retry with backoff.
 - A rate limited read mark waits the full `Retry-After` · alt: retry early.
 - A rate limited catch-up retries once, then gives up quietly · alt: show offline.
-- A rate limited call retries once if the wait is 60 s or less.
+- After a rate limit every call of that method waits, up to 60 s, then they go one at a time. A longer wait fails at once and is remembered for at most 1 h.
 - Opening Unreads can cost 25 history calls, DM previews 30, the browser 15 · alt: lazy loads.
 - Recent conversations (50) and searches (10) survive a cache reset · alt: start empty.
 - Mutes survive a sync race; new or closed group DMs trigger a sync; a closed DM hides until listed open.
@@ -775,3 +775,18 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - A refused change you already replaced by another says nothing.
 - `/topic` or `/purpose` sent while an earlier change of it is on its way counts as done. If Slack refuses it, a toast says so.
 - An Activity item on an older page is not found by the read after a lost answer: your mark stays.
+
+## Rate limits and names
+
+- Slack naming no wait counts as 1 s, doubling to 30 s.
+- After a pause the last opened conversation, thread, picture or person goes first; every other call keeps its order.
+- Messages to one conversation go out one after the other · alt: at once, and a limited one is overtaken.
+- A preference or pause of notifications waits at most 10 s, then says it failed: later ones wait behind it.
+- Slash commands, app buttons, dialogs and the bytes of a file are never sent again: during a pause they fail at once.
+- The app is ready without waiting for names. Until known, a person is "Unknown user"; a conversation waits at most 1 s for its authors.
+- Lookups of people: 20 at once, 10 of them kept for what you look at, then 80 a minute. A thousand unknown DMs take about 12 minutes, the latest first.
+- At a start the 100 latest DM people the cache knows are read again, the others when their conversation opens · alt: all · cost: 80 a minute for as long as it takes.
+- Someone Slack does not know or may not show is not asked again for 10 minutes.
+- Lookups that did not reach Slack are tried again after 30 s.
+- Copying member names waits until all are looked up.
+- Opening a conversation again reads its messages again · alt: trust the live events · cost: a missed event stays missed.

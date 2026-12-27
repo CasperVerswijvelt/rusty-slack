@@ -1523,3 +1523,7 @@ Messages in the wild: only a real account shows which blocks Slack sends that th
 (`markdown`, `table`, `video`, `call`) and in what shape, that files past the plan's limit come with
 `mode: hidden_by_limit` and refused ones with `file_access`, and that messages from another company
 carry `user_profile`.
+
+Rate limits: only a real account shows how many `users.info` calls a minute Slack takes, whether its
+`Retry-After` is always whole seconds, and whether a limit counts per method or per conversation
+(`chat.postMessage`).

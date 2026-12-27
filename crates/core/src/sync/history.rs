@@ -8,7 +8,7 @@
 
 use super::full::sync;
 use super::serve::{Ctx, SyncError};
-use super::users::{authors, fetch_users, records};
+use super::users::{authors, records};
 use super::{HISTORY_LIMIT, Status, THREAD_CAP, THREAD_PAGE};
 use crate::left_off::LeftOff;
 use crate::model::{Model, Thread, insert_sorted};
@@ -153,9 +153,7 @@ async fn fetch_history_run<S: SlackSource + 'static>(
             }
             cached_before(&store, &id, oldest)?
         };
-        let missing = ctx.known_users(authors(&recs))?;
-        let fetched = fetch_users(&ctx.source, missing).await?;
-        ctx.add_users(fetched)?;
+        ctx.know_users(authors(&recs)).await?;
         let page_from = recs.first().map(|m| m.ts.clone());
         let mut m = ctx.model.lock().unwrap();
         let joined = if !jumped && current(&m) && m.shows_latest(&id) {
@@ -282,9 +280,7 @@ async fn older_page<S: SlackSource + 'static>(
         store.replace_range(id, &recs, from, oldest)?;
         more && cached_before(&store, id, recs.first())?
     };
-    let missing = ctx.known_users(authors(&recs))?;
-    let fetched = fetch_users(&ctx.source, missing).await?;
-    ctx.add_users(fetched)?;
+    ctx.know_users(authors(&recs)).await?;
     let mut m = ctx.model.lock().unwrap();
     if m.selected.as_deref() == Some(id) && m.prepend(oldest, recs) {
         m.older.on_server = more;
@@ -429,9 +425,7 @@ async fn fetch_thread_inner<S: SlackSource + 'static>(
         .lock()
         .unwrap()
         .replace_thread(channel, ts, &all)?;
-    let missing = ctx.known_users(authors(&recs))?;
-    let fetched = fetch_users(&ctx.source, missing).await?;
-    ctx.add_users(fetched)?;
+    ctx.know_users(authors(&recs)).await?;
     let mut m = ctx.model.lock().unwrap();
     let arrived = m.arrivals(fetch, &recs);
     if let Some(t) = m.thread.as_mut().filter(|t| t.is(channel, ts)) {

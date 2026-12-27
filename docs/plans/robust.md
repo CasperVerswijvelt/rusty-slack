@@ -41,7 +41,7 @@ Landing 1 after review.
 
 ## Step 2: failures
 
-- [ ] F1 requests. `Model: opus`. slack-api client, core sync/users. One pause per workspace and
+- [x] F1 requests. `Model: opus`. slack-api client, core sync/users. One pause per workspace and
   method after a 429, shared by all calls; Retry-After missing, date, huge; writes keep their row. User
   lookups: one request per id at a time, unknown ids remembered as failed for a while, paced under
   Slack's limit, names appear as they come and the app is ready before they are all there. Repeats

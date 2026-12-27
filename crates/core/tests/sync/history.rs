@@ -570,7 +570,7 @@ fn broadcast_label_for_channel_and_dm() {
     f.boot.is_open.push("G1".into());
     f.boot.mpims.push(group);
     let (core, rx) = start(Store::open_in_memory().unwrap(), f);
-    wait_for(&core, &rx, |v| v.status == Status::Ready);
+    wait_for(&core, &rx, |v| v.status == Status::Ready && named(v));
     let mut seen = Vec::new();
     for ch in ["C1", "D1", "G1"] {
         core.send(Command::OpenThread {

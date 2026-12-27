@@ -274,6 +274,12 @@ pub fn ready(f: Fake) -> (Core, Receiver<()>) {
     (core, rx)
 }
 
+/// The names in the sidebar came: they are not waited for by [`Status::Ready`].
+pub fn named(v: &ViewState) -> bool {
+    let mut rows = v.sections.iter().flat_map(|s| &s.rows);
+    rows.all(|r| !r.name.contains("Unknown user"))
+}
+
 pub fn cached_msg(channel: &str, ts: &str, text: &str) -> MessageRecord {
     MessageRecord {
         root: None,

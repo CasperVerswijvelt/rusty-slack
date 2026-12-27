@@ -3,17 +3,16 @@
 //! client does) carries the token, so the body is never logged or put in an error: an
 //! unreadable reply is a fixed decode error, an HTTP failure has its URL stripped.
 
-use std::time::Duration;
-
 use reqwest::StatusCode;
-use reqwest::header::{CONTENT_TYPE, RETRY_AFTER};
+use reqwest::header::CONTENT_TYPE;
 use secrecy::ExposeSecret;
 use serde_json::{Map, Value, json};
 use url::{Host, Url};
 
-use crate::client::{Client, DEFAULT_RETRY_AFTER, EDGE_HOST};
+use crate::client::{Client, EDGE_HOST};
 use crate::decode::{Read, at, lost};
 use crate::error::{Error, Result};
+use crate::limits::retry_after;
 use crate::types::{User, flag_at, items, list_of, str_at};
 
 /// Which members of a channel `users/list` returns.
@@ -118,7 +117,7 @@ impl Client {
         Ok((users, str_at(&reply, "next_marker")))
     }
 
-    /// One edge call, retried once after a rate limit. Refused without a request for a
+    /// One edge call, waiting out rate limits as [`Self::call`] does. Refused without a request for a
     /// scope id that is not a plain id or an edge base this client may not send the token to.
     async fn edge_call(
         &self,
@@ -131,16 +130,9 @@ impl Client {
         body.insert("token".into(), token.into());
         body.insert("enterprise_token".into(), token.into());
         let bytes = serde_json::to_vec(&body)?;
-        match self.edge_once(&url, &bytes).await {
-            // As `call`: retry only when Slack's wait is within the cap.
-            Err(Error::RateLimited { retry_after })
-                if !self.max_retry_wait.is_zero() && retry_after <= self.max_retry_wait =>
-            {
-                tokio::time::sleep(retry_after).await;
-                self.edge_once(&url, &bytes).await
-            }
-            other => other,
-        }
+        let key = format!("edge/{path}");
+        let send = || self.edge_once(&url, &bytes);
+        self.limits.run(&key, self.max_retry_wait, send).await
     }
 
     async fn edge_once(&self, url: &Url, body: &[u8]) -> Result<Value> {
@@ -152,12 +144,7 @@ impl Client {
             .send()
             .await
             .map_err(|e| Error::from(e.without_url()))?;
-        let retry_after = response
-            .headers()
-            .get(RETRY_AFTER)
-            .and_then(|v| v.to_str().ok())
-            .and_then(|v| v.trim().parse::<u64>().ok())
-            .map_or(DEFAULT_RETRY_AFTER, Duration::from_secs);
+        let retry_after = retry_after(response.headers());
         if response.status() == StatusCode::TOO_MANY_REQUESTS {
             return Err(Error::RateLimited { retry_after });
         }

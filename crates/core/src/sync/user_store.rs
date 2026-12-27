@@ -12,7 +12,7 @@ impl<S> Ctx<S> {
     }
 
     /// Stores users from a members or search reply. One left without any picture is not fresh:
-    /// the background refresh fetches the full record once.
+    /// a refresh fetches the full record once.
     pub fn add_listed_users(&self, users: Vec<UserRecord>) -> Result<(), SyncError> {
         self.store_users(users, false)
     }
@@ -20,7 +20,7 @@ impl<S> Ctx<S> {
     fn store_users(&self, mut users: Vec<UserRecord>, answered: bool) -> Result<(), SyncError> {
         self.keep_known_pictures(&mut users)?;
         self.store.lock().unwrap().put_users(&users)?;
-        self.user_refresh.fresh(
+        self.user_lookup.fresh(
             users
                 .iter()
                 .filter(|u| answered || has_picture(u))

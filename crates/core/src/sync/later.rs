@@ -6,7 +6,7 @@ use super::in_turn::{Change, change, or_already};
 use super::reminders;
 use super::reread::{List, Outcome, Write, trigger};
 use super::serve::{Ctx, SyncError, user_message};
-use super::users::{authors, fetch_users, records};
+use super::users::{authors, records};
 use super::views::{after, jump_to};
 use crate::in_turn::InTurn;
 use crate::model::Model;
@@ -313,9 +313,7 @@ pub(super) async fn know_authors<S: SlackSource + 'static>(
     ctx: &Arc<Ctx<S>>,
     recs: &[MessageRecord],
 ) -> Result<(), SyncError> {
-    let missing = ctx.known_users(authors(recs))?;
-    let fetched = fetch_users(&ctx.source, missing).await?;
-    ctx.add_users(fetched)
+    ctx.know_users(authors(recs)).await
 }
 
 /// The messages `ids` from Slack, with their authors known. One that is gone is left out.

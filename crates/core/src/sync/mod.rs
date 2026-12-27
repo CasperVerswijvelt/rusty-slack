@@ -153,9 +153,7 @@ pub use text_files::TextFilesCommand;
 pub use toast::Toast;
 pub(crate) use toast::ToastState;
 pub(crate) use unfurl::remove_attachment;
-pub(crate) use users::{
-    authors, conv_record, drop_token, fetch_users, file_record, records, user_record,
-};
+pub(crate) use users::{authors, conv_record, drop_token, file_record, records, user_record};
 pub use view_state::{RailBadge, Status, ViewState};
 pub(crate) use view_state::{jump_item, jump_items_of};
 pub use vip::VipCommand;
@@ -168,8 +166,6 @@ pub(crate) const HISTORY_LIMIT: usize = 100;
 const THREAD_PAGE: u32 = 200;
 /// Most replies a thread loads (D31).
 const THREAD_CAP: usize = 1000;
-/// Most `users.info` requests in flight at once.
-const USER_FETCHES: usize = 4;
 /// How long the newest message must stay in view before it counts as read (D9).
 pub(crate) const VIEWED_DELAY: std::time::Duration = std::time::Duration::from_secs(1);
 /// The longest [`Core::flush_drafts`] waits for the sync thread.

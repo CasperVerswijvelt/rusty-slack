@@ -14,6 +14,7 @@ use url::Url;
 
 use crate::client::Client;
 use crate::error::{Error, Result};
+use crate::limits::retry_after;
 use crate::types::{CompletedUpload, FilesShare, UploadSlot, ts_at};
 
 /// Bytes read from the source per body chunk.
@@ -59,8 +60,8 @@ impl Client {
     /// as returned. The URL must be https on `files.slack.com` (loopback http only for a
     /// loopback API base), else [`Error::Unsupported`]. Sends no token and no cookie: the URL
     /// is signed. `progress` gets the bytes taken by the connection so far, increasing, the
-    /// last call being `length` on success. Any status but 200 fails. Errors never carry the
-    /// URL.
+    /// last call being `length` on success. Any status but 200 fails, a rate limit too: the
+    /// reader is used up, so the bytes go once. Errors never carry the URL.
     pub async fn upload_bytes<R>(
         &self,
         slot: &UploadSlot,
@@ -84,10 +85,19 @@ impl Client {
             .header(CONTENT_LENGTH, length)
             .body(body)
             .send();
-        let response = tokio::select! {
-            r = send => r.map_err(|e| Error::from(e.without_url()))?,
-            () = tracker.stalled() => return Err(Error::Stalled),
+        let send = async {
+            let response = tokio::select! {
+                r = send => r.map_err(|e| Error::from(e.without_url()))?,
+                () = tracker.stalled() => return Err(Error::Stalled),
+            };
+            if response.status() == reqwest::StatusCode::TOO_MANY_REQUESTS {
+                let retry_after = retry_after(response.headers());
+                return Err(Error::RateLimited { retry_after });
+            }
+            Ok(response)
         };
+        let cap = self.max_retry_wait;
+        let response = self.limits.once("upload", cap, send).await?;
         if response.status() != reqwest::StatusCode::OK {
             return Err(Error::Status(response.status().as_u16()));
         }

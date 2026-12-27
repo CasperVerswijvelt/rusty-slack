@@ -9,6 +9,7 @@ use super::serve::Ctx;
 use crate::profile::edit::{NOT_SAVED, NOT_TAKEN, SaveState, UNSURE, save_error};
 use crate::profile::full::{Known, Open, ids};
 use crate::source::SlackSource;
+use crate::user_lookup::Want;
 use slack_api::{Error, FieldKind, FullProfile, ProfileChange};
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -182,25 +183,11 @@ fn name_people<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
     if named.is_empty() {
         return;
     }
-    let unknown = match ctx.known_users(named) {
-        Ok(unknown) => unknown,
+    match ctx.known_users(named) {
+        Ok(unknown) => ctx.user_lookup.ask(unknown, Want::Now),
         Err(e) => return ctx.fail(e),
-    };
-    ctx.publish();
-    if unknown.is_empty() {
-        return;
     }
-    let ctx = ctx.clone();
-    tokio::spawn(async move {
-        match super::fetch_users(&ctx.source, unknown).await {
-            Ok(users) if !gone(&ctx) => match ctx.add_users(users) {
-                Ok(()) => ctx.publish(),
-                Err(e) => ctx.fail(e),
-            },
-            Ok(_) => {}
-            Err(e) => ctx.write_failed(e, None),
-        }
-    });
+    ctx.publish();
 }
 
 /// `user_change` of `id`: what is held is old, and an open view reads it again. A form
@@ -275,7 +262,7 @@ fn save<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, mut form: crate::ProfileEdi
                     SaveState::Saved
                 };
                 // Newer than a `users.info` or a profile read still on its way.
-                ctx.user_refresh.changed_live(&id);
+                ctx.user_lookup.changed_live(&id);
                 keep(&ctx, &id, p);
                 let mut m = ctx.model.lock().unwrap();
                 if m.full_profile.loading.contains(&id) {

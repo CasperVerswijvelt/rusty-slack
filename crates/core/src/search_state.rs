@@ -15,7 +15,7 @@ use crate::search::Filter;
 use crate::search_filters::{Known, PeopleOptions};
 use crate::search_tabs::{SearchStatus, SearchTab, TabState};
 use crate::source::SlackSource;
-use crate::sync::{Ctx, SyncError, fetch_users, load_channel_list, load_known, user_record};
+use crate::sync::{Ctx, SyncError, load_channel_list, load_known, user_record};
 use slack_api::{SearchMatch, SearchSort};
 use slack_store::UserRecord;
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -542,14 +542,8 @@ async fn resolve<S: SlackSource + 'static>(
     if ids.is_empty() {
         return Ok(());
     }
-    let missing = ctx.known_users(ids)?;
-    if missing.is_empty() {
-        // Users loaded from the cache may have changed the rows.
-        ctx.publish();
-        return Ok(());
-    }
-    let fetched = fetch_users(&ctx.source, missing).await?;
-    ctx.add_users(fetched)?;
+    ctx.know_users(ids).await?;
+    // Also without a call: users loaded from the cache may have changed the rows.
     ctx.publish();
     Ok(())
 }

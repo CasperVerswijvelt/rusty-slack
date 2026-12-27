@@ -26,7 +26,7 @@ use crate::realtime;
 use crate::realtime_messages::name_reactors;
 use crate::search_state;
 use crate::source::SlackSource;
-use crate::user_refresh;
+use crate::user_lookup;
 use crate::{typing, window};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -53,7 +53,7 @@ pub(super) async fn serve<S: SlackSource + 'static>(
     if ctx.source.demo_live() {
         tokio::spawn(demo::ticker(ctx.clone()));
     }
-    tokio::spawn(user_refresh::run(ctx.clone()));
+    tokio::spawn(user_lookup::run(ctx.clone()));
     tokio::spawn(later::minute_ticks(ctx.clone()));
     tokio::spawn(reminders::watch(ctx.clone()));
     tokio::spawn(media::retry_ticks(ctx.clone()));

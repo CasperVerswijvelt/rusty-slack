@@ -241,7 +241,7 @@ async fn edge_error_never_contains_token() {
     assert!(matches!(errors[4], Error::RateLimited { .. }));
     assert!(matches!(errors[5], Error::Decode(_)), "{:?}", errors[5]);
     // An unreadable user is skipped and an odd marker reads as none: no error to leak.
-    let users = c
+    let users = edge_client(&server)
         .edge_users_search("T0SHAPE", "bo", 25, None)
         .await
         .unwrap();

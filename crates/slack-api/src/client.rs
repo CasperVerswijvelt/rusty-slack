@@ -4,7 +4,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use reqwest::StatusCode;
-use reqwest::header::{CONTENT_TYPE, COOKIE, HeaderMap, HeaderValue, LOCATION, RETRY_AFTER};
+use reqwest::header::{CONTENT_TYPE, COOKIE, HeaderMap, HeaderValue, LOCATION};
 use secrecy::{ExposeSecret, SecretString};
 use serde::de::{DeserializeOwned, Error as _};
 use serde_json::Value;
@@ -12,6 +12,7 @@ use url::{Host, Url};
 
 use crate::decode::{Read, at, lost, missing};
 use crate::error::{Error, MediaError, Result};
+use crate::limits::{Limits, retry_after};
 use crate::network::{Http, Network};
 use crate::types::{
     AuthTest, Counts, EmojiList, FilePage, HistoryPage, Message, PeoplePage, PostedMessage,
@@ -35,8 +36,9 @@ impl Session {
 }
 
 const DEFAULT_MAX_RETRY_WAIT: Duration = Duration::from_secs(60);
-/// Used when a rate limit response has no usable `Retry-After`.
-pub(crate) const DEFAULT_RETRY_AFTER: Duration = Duration::from_secs(1);
+/// As [`DEFAULT_MAX_RETRY_WAIT`] for a preference write: core sends these one at a time, so a
+/// long wait would hold every later one.
+const PREF_RETRY_WAIT: Duration = Duration::from_secs(10);
 /// Media redirects followed before giving up.
 const MAX_MEDIA_REDIRECTS: usize = 3;
 /// Media hosts that get the `d` cookie: any subdomain of these.
@@ -86,6 +88,7 @@ pub struct Client {
     pub(crate) edge_base: Url,
     pub(crate) token: SecretString,
     pub(crate) max_retry_wait: Duration,
+    pub(crate) limits: Limits,
 }
 
 impl fmt::Debug for Client {
@@ -146,13 +149,20 @@ impl Client {
             edge_base: Url::parse(&format!("https://{EDGE_HOST}/")).expect("edge URL"),
             token: session.token,
             max_retry_wait: DEFAULT_MAX_RETRY_WAIT,
+            limits: Limits::default(),
         }
     }
 
-    /// Caps the wait before the single rate limit retry: a longer `Retry-After` fails with
-    /// [`Error::RateLimited`] without a retry. Zero turns the retry off.
+    /// Caps how long a call waits for a rate limit to end: a longer one fails at once with
+    /// [`Error::RateLimited`]. Zero turns waiting and remembering limits off.
     pub fn with_max_retry_wait(mut self, max: Duration) -> Self {
         self.max_retry_wait = max;
+        self
+    }
+
+    /// Shares the rate limits `other` ran into, for the same session at another API base.
+    pub fn with_limits_of(mut self, other: &Self) -> Self {
+        self.limits = other.limits.clone();
         self
     }
 
@@ -236,11 +246,20 @@ impl Client {
         let mut redirects = 0;
         loop {
             let with_cookie = self.media_host_rule(&url)?;
-            let mut request = self.media_http.get(url.clone());
-            if with_cookie {
-                request = request.header(COOKIE, self.media_cookie.clone());
-            }
-            let response = request.send().await?;
+            let send = || async {
+                let mut request = self.media_http.get(url.clone());
+                if with_cookie {
+                    request = request.header(COOKIE, self.media_cookie.clone());
+                }
+                let response = request.send().await?;
+                if response.status() == StatusCode::TOO_MANY_REQUESTS {
+                    let retry_after = retry_after(response.headers());
+                    return Err(MediaError::RateLimited { retry_after });
+                }
+                Ok(response)
+            };
+            let host = format!("media/{}", url.host_str().unwrap_or_default());
+            let response = self.limits.run(&host, self.max_retry_wait, send).await?;
             let status = response.status();
             if status.is_redirection() {
                 let location = response
@@ -480,7 +499,19 @@ impl Client {
             ..Message::default()
         };
         let read = |v: &Value| PostedMessage::read(v, channel, sent).message;
-        self.call_with("chat.postMessage", &params, read).await
+        self.post("chat.postMessage", channel, &params, read).await
+    }
+
+    /// [`Self::call_with`] that posts to `channel`, after the posts there before it.
+    pub(crate) async fn post<T>(
+        &self,
+        method: &str,
+        channel: &str,
+        params: &[(&str, &str)],
+        read: impl FnOnce(&Value) -> T,
+    ) -> Result<T> {
+        let _turn = self.limits.post_turn(channel).await;
+        self.call_with(method, params, read).await
     }
 
     /// `chat.update` with new plain text.
@@ -554,35 +585,31 @@ impl Client {
         read.ok_or_else(|| missing(method, field))
     }
 
-    /// One call, retried once after a rate limit whose `Retry-After` is within the cap; a
-    /// longer one fails at once, so the retry never comes before Slack's wait is over.
+    /// One call, waiting out rate limits up to the cap ([`Limits::run`]).
     pub(crate) async fn call<T: DeserializeOwned>(
         &self,
         method: &str,
         params: &[(&str, &str)],
     ) -> Result<T> {
-        match self.call_once(method, params).await {
-            Err(Error::RateLimited { retry_after })
-                if !self.max_retry_wait.is_zero() && retry_after <= self.max_retry_wait =>
-            {
-                tokio::time::sleep(retry_after).await;
-                self.call_once(method, params).await
-            }
-            other => other,
-        }
-    }
-
-    async fn call_once<T: DeserializeOwned>(
-        &self,
-        method: &str,
-        params: &[(&str, &str)],
-    ) -> Result<T> {
-        self.send_once(method, params).await?.read()
+        let cap = match method {
+            "users.prefs.set"
+            | "users.prefs.setNotifications"
+            | "dnd.setSnooze"
+            | "dnd.endSnooze" => self.max_retry_wait.min(PREF_RETRY_WAIT),
+            _ => self.max_retry_wait,
+        };
+        let send = || async { self.request(method, params).await?.limited() };
+        self.limits.run(method, cap, send).await?.read()
     }
 
     /// One request, never repeated, for calls that must not run twice. An `ok: false` reply is
-    /// not an `Err` here: its body can say more than its code.
+    /// not an `Err` here, but for a rate limit: its body can say more than its code.
     pub(crate) async fn send_once(&self, method: &str, params: &[(&str, &str)]) -> Result<Reply> {
+        let send = async { self.request(method, params).await?.limited() };
+        self.limits.once(method, self.max_retry_wait, send).await
+    }
+
+    async fn request(&self, method: &str, params: &[(&str, &str)]) -> Result<Reply> {
         let url = self
             .api_base
             .join(method)
@@ -592,12 +619,7 @@ impl Client {
         form.extend_from_slice(params);
         let response = self.http.post(url).form(&form).send().await?;
 
-        let retry_after = response
-            .headers()
-            .get(RETRY_AFTER)
-            .and_then(|v| v.to_str().ok())
-            .and_then(|v| v.trim().parse::<u64>().ok())
-            .map_or(DEFAULT_RETRY_AFTER, Duration::from_secs);
+        let retry_after = retry_after(response.headers());
         if response.status() == StatusCode::TOO_MANY_REQUESTS {
             return Err(Error::RateLimited { retry_after });
         }
@@ -632,6 +654,14 @@ impl Reply {
             error: (!ok).then(|| Error::from_code(code, retry_after)),
             body,
         })
+    }
+
+    /// A rate limit as an `Err`.
+    fn limited(self) -> Result<Self> {
+        match self.error {
+            Some(e @ Error::RateLimited { .. }) => Err(e),
+            _ => Ok(self),
+        }
     }
 
     /// The body as `T`, or the reply's error.

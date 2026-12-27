@@ -4474,6 +4474,7 @@ name = "slack-api"
 version = "0.2.0"
 dependencies = [
  "futures-util",
+ "httpdate",
  "hyper-rustls",
  "hyper-util",
  "rcgen",

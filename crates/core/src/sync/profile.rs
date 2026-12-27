@@ -1,13 +1,14 @@
-//! The profile popover (D12): opening it, and the one `users.info` fetch for a user the cache
-//! lacks the profile fields of.
+//! The profile popover (D12): opening it, and the lookup of a user the cache lacks the profile
+//! fields of.
 //!
 //! [`crate::Command::OpenProfile`]: Opens the profile popover of `user_id` ([`ViewState::profile`]). A user the cache lacks,
 //! or lacks the profile fields for, and that was not fetched this run, is fetched once with
 //! `users.info`. Its Message button sends [`Command::OpenDm`], which closes the popover.
 
+use super::Command;
 use super::serve::Ctx;
-use super::{Command, user_record};
 use crate::source::SlackSource;
+use crate::user_lookup::Want;
 use slack_store::UserRecord;
 use std::sync::Arc;
 
@@ -33,31 +34,15 @@ fn open<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: String) {
     fetch_user(ctx, &id);
 }
 
-/// Asks `users.info` once for a user the cache lacks, or lacks the profile fields of.
+/// Asks for a user the cache lacks, or lacks the profile fields of. Someone answered for this
+/// run has no more to show.
 pub(super) fn fetch_user<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: &str) {
     let missing = {
         let m = ctx.model.lock().unwrap();
-        m.users.get(id).is_none_or(lacks_fields)
+        let fresh = || ctx.user_lookup.is_fresh(id);
+        (m.users.get(id)).is_none_or(|u| lacks_fields(u) && !fresh())
     };
-    // Fresh this run (fetched, changed live or queued): not asked again.
-    if !missing || !ctx.user_refresh.claim(id) {
-        return;
+    if missing {
+        ctx.user_lookup.ask([id.to_string()], Want::Now);
     }
-    let (ctx, id) = (ctx.clone(), id.to_string());
-    tokio::spawn(async move {
-        let user = match ctx.source.user_info(&id).await {
-            Ok(u) => user_record(u),
-            Err(e @ slack_api::Error::InvalidAuth) => return ctx.write_failed(e, None),
-            Err(_) => return,
-        };
-        // A live change since the call is newer than the reply.
-        if ctx.user_refresh.is_live(&id) {
-            return;
-        }
-        match ctx.update_users(vec![user]) {
-            Ok(true) => ctx.publish(),
-            Ok(false) => {}
-            Err(e) => ctx.fail(e),
-        }
-    });
 }

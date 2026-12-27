@@ -16,6 +16,7 @@ mod client;
 mod decode;
 mod error;
 mod gateway;
+mod limits;
 mod methods;
 mod network;
 mod releases;

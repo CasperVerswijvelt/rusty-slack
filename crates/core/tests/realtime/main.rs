@@ -5,6 +5,7 @@ mod realtime_support;
 mod announce;
 mod cache_reset;
 mod catch_up;
+mod census;
 mod close_dm;
 mod connection;
 mod dm_list;

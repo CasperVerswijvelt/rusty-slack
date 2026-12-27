@@ -11,7 +11,7 @@ use crate::model::{Model, Older, insert_sorted};
 use crate::search_state;
 use crate::search_state::mpdm_handles;
 use crate::source::SlackSource;
-use crate::sync::{Ctx, SyncError, authors, fetch_users, open_thread, records};
+use crate::sync::{Ctx, SyncError, authors, open_thread, records};
 use crate::view::ts_num;
 use slack_store::{ConversationKind, ConversationRecord, MessageRecord};
 use std::sync::Arc;
@@ -274,9 +274,7 @@ async fn window_page<S: SlackSource + 'static>(
     recs.extend(records(channel, after));
     recs.sort_by_key(|m| ts_num(&m.ts));
     recs.dedup_by(|a, b| a.ts == b.ts);
-    let missing = ctx.known_users(authors(&recs))?;
-    let fetched = fetch_users(&ctx.source, missing).await?;
-    ctx.add_users(fetched)?;
+    ctx.know_users(authors(&recs)).await?;
     let mut m = ctx.model.lock().unwrap();
     if m.history_now(channel) != req || m.selected.as_deref() != Some(channel) {
         return Ok(());
@@ -513,9 +511,7 @@ async fn newer_page<S: SlackSource + 'static>(
     let (page, newer) = after(ctx.source.as_ref(), channel, last, NEWER_PAGE).await?;
     ctx.model.lock().unwrap().fetched(channel, &page);
     let recs: Vec<MessageRecord> = records(channel, page);
-    let missing = ctx.known_users(authors(&recs))?;
-    let fetched = fetch_users(&ctx.source, missing).await?;
-    ctx.add_users(fetched)?;
+    ctx.know_users(authors(&recs)).await?;
     let mut m = ctx.model.lock().unwrap();
     if !still(&m) {
         return Ok(());

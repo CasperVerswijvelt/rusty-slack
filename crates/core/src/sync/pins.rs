@@ -4,7 +4,7 @@
 use super::Command;
 use super::in_turn::{Change, change, or_already};
 use super::serve::{Ctx, SyncError};
-use super::users::{authors, fetch_users, records};
+use super::users::{authors, records};
 use crate::in_turn::{InTurn, PinOf};
 use crate::model::Model;
 use crate::pins::{Pin, PinItem, set_pinned};
@@ -58,9 +58,7 @@ async fn fetch<S: SlackSource + 'static>(
     let recs: Vec<_> = items.iter().filter_map(|i| i.rec.clone()).collect();
     let mut ids = authors(&recs);
     ids.extend(items.iter().filter_map(|i| i.created_by.clone()));
-    let missing = ctx.known_users(ids)?;
-    let fetched = fetch_users(&ctx.source, missing).await?;
-    ctx.add_users(fetched)?;
+    ctx.know_users(ids).await?;
     Ok(items)
 }
 

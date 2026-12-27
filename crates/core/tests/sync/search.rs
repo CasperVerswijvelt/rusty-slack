@@ -238,6 +238,7 @@ fn search_from_name_resolves_to_user_id() {
     let f = fake(AuthResult::Ok);
     let calls = f.search_calls.clone();
     let (core, rx) = ready(f);
+    wait_for(&core, &rx, named);
     search(&core, "hello from:@u3 in:@u4 -from:@nobody", 1);
     wait_for(&core, &rx, |v| {
         v.search

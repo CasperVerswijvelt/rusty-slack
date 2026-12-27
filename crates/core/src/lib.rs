@@ -126,7 +126,7 @@ mod unread_bar;
 mod unsent;
 mod update;
 mod uploads;
-mod user_refresh;
+mod user_lookup;
 mod view;
 mod view_rows;
 mod view_sidebar;

@@ -1,4 +1,4 @@
-//! Do Not Disturb (T10b): `dnd.info` once per sync and connection, the pause and resume calls and the
+//! Do Not Disturb (T10b): `dnd.info` once per sync and reconnect, the pause and resume calls and the
 //! schedule write (D9). Each change shows at once and is put back when Slack refuses.
 
 use super::Command;

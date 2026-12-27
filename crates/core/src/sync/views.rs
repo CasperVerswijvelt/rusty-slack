@@ -4,7 +4,7 @@
 use super::Command;
 use super::channel_admin::refusal;
 use super::serve::{Ctx, SyncError, open_recorded, open_thread_pane, user_message};
-use super::users::{authors, fetch_users, records};
+use super::users::{authors, records};
 use super::writes::mark;
 use crate::model::Model;
 use crate::nav::NavTarget;
@@ -177,9 +177,7 @@ async fn need_authors<S: SlackSource + 'static>(
     ctx: &Ctx<S>,
     recs: &[slack_store::MessageRecord],
 ) -> Result<(), SyncError> {
-    let missing = ctx.known_users(authors(recs))?;
-    let fetched = fetch_users(&ctx.source, missing).await?;
-    ctx.add_users(fetched)
+    ctx.know_users(authors(recs)).await
 }
 
 /// Publishes after a view fetch; a session that ended signs out.

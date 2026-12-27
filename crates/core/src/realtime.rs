@@ -111,7 +111,8 @@ pub(crate) async fn run<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, mut rt: Real
 fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, e: GatewayEvent) -> bool {
     match e {
         GatewayEvent::Connected => {
-            let link = {
+            let first = !ctx.rereads.connected();
+            let (link, dnd) = {
                 let mut m = ctx.model.lock().unwrap();
                 m.connected = true;
                 m.link_gen += 1;
@@ -120,13 +121,15 @@ fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, e: GatewayEvent) -> bool 
                 m.presence_sub = None;
                 // Names that failed while the link was down are asked for again.
                 m.reactors_asked.clear();
-                // A pause set elsewhere meanwhile was missed.
-                m.dnd.known = false;
-                m.link_gen
+                // A pause set elsewhere meanwhile was missed; not at launch, which just read it.
+                m.dnd.known &= first;
+                (m.link_gen, !m.dnd.known)
             };
             presence::subscribe(ctx);
             crate::sync::read_presence(ctx);
-            tokio::spawn(crate::sync::refresh_dnd(ctx.clone()));
+            if dnd {
+                tokio::spawn(crate::sync::refresh_dnd(ctx.clone()));
+            }
             crate::sync::dm_notice_on_connect(ctx);
             crate::sync::reread_on_connect(ctx);
             crate::sync::take_back::connected(ctx);
@@ -500,6 +503,7 @@ fn handle_other<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, e: Event) -> Result
 /// cached) are written: the cache does not fill with the whole workspace. A payload without a
 /// handle is partial (`user_status_changed`): what it carries is merged into the known record.
 fn on_user_change<S>(ctx: &Ctx<S>, user: slack_api::User) -> Result<bool, SyncError> {
+    ctx.user_lookup.exists(&user.id);
     let known = {
         let m = ctx.model.lock().unwrap();
         m.users.get(&user.id).cloned()
@@ -516,7 +520,7 @@ fn on_user_change<S>(ctx: &Ctx<S>, user: slack_api::User) -> Result<bool, SyncEr
     let Some(known) = known else {
         return Ok(false);
     };
-    ctx.user_refresh.changed_live(&user.id);
+    ctx.user_lookup.changed_live(&user.id);
     ctx.update_users(vec![merge_user(known, user)])
 }
 

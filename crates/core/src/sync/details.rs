@@ -6,7 +6,7 @@ use super::Command;
 use super::channel_admin::{self, ask_rights, keep_rights, load_posting, read_rights};
 use super::notes::set_note;
 use super::serve::{Ctx, SyncError};
-use super::users::{fetch_users, user_record};
+use super::users::user_record;
 use crate::channels::person_row;
 use crate::details::{
     DetailsTab, Loadable, app_row, normalize_rename_name, rename_error, validate_rename_name,
@@ -183,9 +183,7 @@ pub(super) async fn fetch_info<S: SlackSource + 'static>(
     ctx.publish();
     let named: BTreeSet<String> = info.creator.into_iter().chain(info.user).collect();
     if !named.is_empty() {
-        let missing = ctx.known_users(named)?;
-        let fetched = fetch_users(&ctx.source, missing).await?;
-        ctx.add_users(fetched)?;
+        ctx.know_users(named).await?;
         ctx.publish();
     }
     Ok(())
@@ -392,10 +390,8 @@ async fn show_members<S: SlackSource + 'static>(
         }
     }
     ctx.publish();
-    if !missing.is_empty() {
-        let fetched = fetch_users(&ctx.source, missing).await?;
-        ctx.add_users(fetched)?;
-    }
+    // However long it takes: the names are copied as one list.
+    ctx.name_users(missing, None).await;
     ctx.model
         .lock()
         .unwrap()
@@ -514,13 +510,7 @@ pub(super) fn rename<S: SlackSource + 'static>(
 
 /// The people named are fetched when unknown, then the view publishes.
 pub(super) async fn name_people<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, ids: Vec<String>) {
-    let r = async {
-        let missing = ctx.known_users(ids.into_iter().collect())?;
-        let fetched = fetch_users(&ctx.source, missing).await?;
-        ctx.add_users(fetched)
-    }
-    .await;
-    match r {
+    match ctx.know_users(ids).await {
         Ok(()) => ctx.publish(),
         Err(e) => ctx.fail(e),
     }

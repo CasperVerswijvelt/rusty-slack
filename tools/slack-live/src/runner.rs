@@ -577,7 +577,7 @@ impl Runner {
                     v
                 }
                 // Its `Retry-After` is not passed on: hold every process for the longest.
-                Ok(Err(MediaError::Status(429))) => {
+                Ok(Err(MediaError::RateLimited { .. })) => {
                     let retry_after = MAX_LIMIT;
                     return Err(self.failure(Error::RateLimited { retry_after }));
                 }

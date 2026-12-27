@@ -285,6 +285,7 @@ async fn fetch<S: SlackSource>(
             MediaError::Http(_)
             | MediaError::Proxy(_)
             | MediaError::Status(_)
+            | MediaError::RateLimited { .. }
             | MediaError::TooManyRedirects,
         ) => {
             return Err(NotLoaded);

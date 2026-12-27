@@ -661,7 +661,7 @@ impl Run {
                 self.n.notified().await;
             }
         };
-        match tokio::time::timeout(Duration::from_secs(20), wait).await {
+        match tokio::time::timeout(Duration::from_secs(60), wait).await {
             Ok(v) => v,
             Err(_) => panic!("no matching publish; last view: {:?}", self.core.view()),
         }

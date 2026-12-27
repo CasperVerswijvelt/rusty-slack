@@ -5,7 +5,7 @@ use super::Command;
 use super::channel_admin::refusal;
 use super::in_turn::{Change, change};
 use super::serve::{Ctx, SyncError, open_recorded, open_thread_pane, user_message};
-use super::users::{authors, fetch_users, records};
+use super::users::{authors, records};
 use super::views::{after, jump_to};
 use crate::activity::{
     ACTIVITY_PAGE, ACTIVITY_REFRESH, ACTIVITY_SETTLE, ActivityKind, Entry, PAGES_IN_A_ROW, kind_of,
@@ -326,9 +326,7 @@ async fn hydrate<S: SlackSource + 'static>(
             .iter()
             .filter_map(|(_, i)| i.reactor.clone().or_else(|| i.author.clone())),
     );
-    let missing = ctx.known_users(people)?;
-    let fetched = fetch_users(&ctx.source, missing).await?;
-    ctx.add_users(fetched)?;
+    ctx.know_users(people).await?;
     Ok(items
         .into_iter()
         .map(|(kind, item)| {

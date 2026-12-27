@@ -3,7 +3,6 @@
 use super::channels::load_known;
 use super::gifs::SEARCH_DELAY;
 use super::serve::{Ctx, SyncError, user_message};
-use super::users::fetch_users;
 use super::views::{after, jump_to};
 use super::{FilesCommand, file_delete, file_edit};
 use crate::files::{Busy, Entry, FILES_PAGE};
@@ -155,9 +154,7 @@ pub(super) async fn resolve<S: SlackSource + 'static>(
     ctx: &Ctx<S>,
     people: BTreeSet<String>,
 ) -> Result<(), SyncError> {
-    let missing = ctx.known_users(people)?;
-    let fetched = fetch_users(&ctx.source, missing).await?;
-    ctx.add_users(fetched)
+    ctx.know_users(people).await
 }
 
 /// The step from page `from` of load `seq`, after `wait`.

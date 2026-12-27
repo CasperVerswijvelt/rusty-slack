@@ -23,7 +23,7 @@ fn start_publishes_cache_then_network() {
     assert_eq!(row_names(&first, 0), ["general"]);
 
     gate.add_permits(1);
-    let v = wait_for(&core, &rx, |v| v.status == Status::Ready);
+    let v = wait_for(&core, &rx, |v| v.status == Status::Ready && named(v));
     assert_eq!(v.workspace_name, "Acme");
     assert_eq!(row_names(&v, 0), ["general", "news"]);
     let news = &v.sections[0].rows[1];
@@ -190,7 +190,7 @@ fn open_channel_shows_cache_then_fetched() {
     );
     let calls = f.user_calls.clone();
     let (core, rx) = start(store, f);
-    wait_for(&core, &rx, |v| v.status == Status::Ready);
+    wait_for(&core, &rx, |v| v.status == Status::Ready && named(v));
 
     core.send(Command::OpenChannel("C1".into()));
     let v = wait_for(&core, &rx, |v| v.selected.as_deref() == Some("C1"));
@@ -526,7 +526,7 @@ fn real_shaped_boot_fills_the_sidebar() {
     assert_eq!(dms, ["D0PEER1", "D0PEER2", "D0SLACKBOT", "G0GROUPDM"]);
 }
 
-/// The sidebar shows as soon as boot and counts are in, before DM peers resolve.
+/// The app is ready as soon as boot and counts are in; the DM peers' names come after.
 #[test]
 fn sidebar_shows_before_peers_resolve() {
     let mut f = fake(AuthResult::Ok);
@@ -547,12 +547,14 @@ fn sidebar_shows_before_peers_resolve() {
         }])
         .unwrap();
     let (core, rx) = start(store, f);
-    let v = wait_for(&core, &rx, |v| v.sections.len() == 2);
-    assert_eq!(v.status, Status::Loading);
+    let v = wait_for(&core, &rx, |v| v.status == Status::Ready);
     assert_eq!(row_names(&v, 0), ["general", "news"]);
-    assert!(row_names(&v, 1).contains(&"Cached U1".to_string()), "{v:?}");
+    let mut dms = row_names(&v, 1);
+    dms.sort();
+    assert_eq!(dms[0], "Cached U1");
+    assert!(dms[1..].iter().all(|n| n == "Unknown user"), "{dms:?}");
     gate.add_permits(6);
-    wait_for(&core, &rx, |v| v.status == Status::Ready);
+    wait_for(&core, &rx, named);
 }
 
 #[test]

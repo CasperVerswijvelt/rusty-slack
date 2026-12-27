@@ -1,7 +1,6 @@
 //! The "Drafts & sent" view: the Sent tab's pages, and its commands.
 
 use super::serve::{Ctx, SyncError, user_message};
-use super::users::fetch_users;
 use super::views::after;
 use crate::drafts_view::DraftsCommand;
 use crate::search_state::api_query;
@@ -244,12 +243,7 @@ pub(super) fn name_mentioned<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
     }
     let ctx = ctx.clone();
     tokio::spawn(async move {
-        let r = async {
-            let missing = ctx.known_users(ids)?;
-            let fetched = fetch_users(&ctx.source, missing).await?;
-            ctx.add_users(fetched)
-        }
-        .await;
+        let r = ctx.know_users(ids).await;
         after(&ctx, r.err());
     });
 }

@@ -138,9 +138,7 @@ fn give_up(m: &mut Model, channel: &str) {
 }
 
 async fn load_user<S: SlackSource + 'static>(ctx: &Ctx<S>, user: &str) -> Result<(), SyncError> {
-    let missing = ctx.known_users([user.to_string()].into())?;
-    let fetched = super::users::fetch_users(&ctx.source, missing).await?;
-    ctx.add_users(fetched)
+    ctx.know_users([user.to_string()]).await
 }
 
 /// The record of a conversation the sidebar lacks, from `conversations.info`.

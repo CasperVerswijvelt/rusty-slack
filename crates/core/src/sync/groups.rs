@@ -4,9 +4,9 @@
 use super::Command;
 use super::ac::refresh_groups;
 use super::serve::Ctx;
-use super::users::fetch_users;
 use crate::groups::OpenGroup;
 use crate::source::SlackSource;
+use crate::user_lookup::NAMES_WAIT;
 use std::collections::HashSet;
 use std::sync::Arc;
 
@@ -108,9 +108,6 @@ async fn name_some<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, seq: u64) {
     if next.is_empty() {
         return;
     }
-    let looked_up = async { ctx.add_users(fetch_users(&ctx.source, next).await?) };
-    match looked_up.await {
-        Ok(()) => ctx.publish(),
-        Err(e) => ctx.fail(e),
-    }
+    ctx.name_users(next, Some(NAMES_WAIT)).await;
+    ctx.publish();
 }

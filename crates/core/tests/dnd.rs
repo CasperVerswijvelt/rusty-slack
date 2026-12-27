@@ -504,12 +504,12 @@ async fn dnd_updated_sets_snooze() {
     let s = Shared::default();
     *s.dnd.lock().unwrap() = Some(DndInfo::default());
     let r = start(s).await;
-    // `dnd.info` once per sync and once per connection.
+    // `dnd.info` once per sync and once per reconnect.
     let calls = || r.s.dnd_calls.load(std::sync::atomic::Ordering::SeqCst);
-    assert_eq!(calls(), 2);
+    assert_eq!(calls(), 1);
     r.reconnect();
     r.settle().await;
-    assert_eq!(calls(), 3);
+    assert_eq!(calls(), 2);
     r.event(Event::DndUpdated(DndInfo {
         snooze_enabled: true,
         snooze_end: Some(now() + 3600),

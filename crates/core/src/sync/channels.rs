@@ -8,7 +8,7 @@ use super::new_message;
 use super::outgoing::send_outgoing;
 use super::serve::{open_recorded, user_message};
 use super::slash_write;
-use super::{Command, Ctx, SyncError, conv_record, fetch_users};
+use super::{Command, Ctx, SyncError, conv_record};
 use crate::channels::{
     ADD_PEOPLE_LIMIT, BrowseChoices, BrowseKind, CreateChannelState, NameError, match_people,
     normalize_channel_name, validate_channel_name,
@@ -687,13 +687,7 @@ fn insert_dm<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: &str, users: &[Str
 
 /// Loads the named users from the cache, else from Slack, so the new row has their names.
 async fn load_users<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, users: Vec<String>) {
-    let Ok(missing) = ctx.known_users(users.into_iter().collect()) else {
-        return;
-    };
-    if !missing.is_empty()
-        && let Ok(fetched) = fetch_users(&ctx.source, missing).await
-    {
-        let _ = ctx.add_users(fetched);
+    if ctx.know_users(users).await.is_ok() {
+        ctx.publish();
     }
-    ctx.publish();
 }

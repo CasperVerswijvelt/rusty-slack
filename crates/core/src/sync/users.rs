@@ -1,11 +1,9 @@
 //! Records from Slack replies, user fetches and the sidebar merge.
 
-use super::USER_FETCHES;
 use super::content_records::{attachment_records, block_records};
 use crate::interact::{initial_users, message_controls};
 use crate::model::Model;
 use crate::said::{placed, text_of};
-use crate::source::SlackSource;
 use crate::view::ts_num;
 use slack_api::{ConversationCounts, Counts, User, UserBoot};
 use slack_store::{
@@ -13,8 +11,6 @@ use slack_store::{
     ReactionRecord, RootRecord, ThumbRecord, UserRecord,
 };
 use std::collections::{BTreeSet, HashMap, HashSet};
-use std::sync::Arc;
-use tokio::task::JoinSet;
 
 /// Records of a fetched page, oldest first.
 pub(crate) fn records(channel: &str, msgs: Vec<slack_api::Message>) -> Vec<MessageRecord> {
@@ -67,32 +63,6 @@ pub(crate) fn records(channel: &str, msgs: Vec<slack_api::Message>) -> Vec<Messa
         .collect();
     recs.sort_by_key(|m| ts_num(&m.ts));
     recs
-}
-
-/// `users.info` for each id, at most [`USER_FETCHES`] in flight. A user that
-/// cannot be fetched is skipped (shown by id); invalid auth stops everything.
-pub(crate) async fn fetch_users<S: SlackSource + 'static>(
-    src: &Arc<S>,
-    ids: Vec<String>,
-) -> slack_api::Result<Vec<UserRecord>> {
-    let mut ids = ids.into_iter();
-    let mut set = JoinSet::new();
-    let mut out = Vec::new();
-    loop {
-        while set.len() < USER_FETCHES {
-            let Some(id) = ids.next() else { break };
-            let src = src.clone();
-            set.spawn(async move { src.user_info(&id).await });
-        }
-        let Some(done) = set.join_next().await else {
-            return Ok(out);
-        };
-        match done.expect("users.info task panicked") {
-            Ok(u) => out.push(user_record(u)),
-            Err(slack_api::Error::InvalidAuth) => return Err(slack_api::Error::InvalidAuth),
-            Err(_) => {}
-        }
-    }
 }
 
 pub(crate) fn user_record(u: User) -> UserRecord {
@@ -226,13 +196,18 @@ pub(crate) fn authors(msgs: &[MessageRecord]) -> BTreeSet<String> {
     wrote.chain(chosen).chain(repliers).collect()
 }
 
-/// DM peers and group DM members.
+/// DM peers and group DM members, those of the latest conversation first.
 pub(super) fn peers(convs: &[ConversationRecord]) -> Vec<String> {
-    let ids: BTreeSet<&String> = convs
+    let mut dms: Vec<_> = convs
         .iter()
-        .flat_map(|c| c.dm_peer.iter().chain(&c.mpim_members))
+        .filter(|c| c.kind != ConversationKind::Channel)
         .collect();
-    ids.into_iter().cloned().collect()
+    dms.sort_by_key(|c| std::cmp::Reverse(c.latest_ts.as_deref().map(ts_num)));
+    let ids = dms
+        .into_iter()
+        .flat_map(|c| c.dm_peer.iter().chain(&c.mpim_members));
+    let mut seen = HashSet::new();
+    ids.filter(|id| seen.insert(*id)).cloned().collect()
 }
 
 /// DMs and group DMs Slack lists open: in boot's `is_open` list or by their own `is_open`.

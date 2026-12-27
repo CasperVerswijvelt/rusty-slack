@@ -66,7 +66,7 @@ impl Client {
             }
         }
         let read = |v: &Value| PostedMessage::read(v, channel, sent);
-        self.call_with("chat.postMessage", &params, read).await
+        self.post("chat.postMessage", channel, &params, read).await
     }
 
     /// The GIF picker's results for `query` (`gif.search`), or the featured ones without a
