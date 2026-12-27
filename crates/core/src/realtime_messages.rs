@@ -255,8 +255,8 @@ fn notification(
         }
         m.demo_notified = Some(now);
     }
-    // Last: only a message that does notify stands in for our reminder.
-    (!m.slack_reminds(rec, now)).then_some(note)
+    // Last: only a message that does notify stands in for our reminder, so no sound alone.
+    (note.quiet || !m.slack_reminds(rec, now)).then_some(note)
 }
 
 /// A stand-in for a conversation the sidebar does not list yet, from its id prefix: `D` is a

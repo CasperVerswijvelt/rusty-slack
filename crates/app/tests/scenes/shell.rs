@@ -1,6 +1,8 @@
 //! Scenes of the window around the pane: threads, uploads, design, switcher, themes, sidebar and views.
 
+pub use super::shell_sidebar::{hover_key, right_click, sections_ready};
 use super::*;
+use slack_core::Command;
 
 /// Takes `Core`'s publishes until `done` holds, then draws them.
 pub fn wait(rt: &mut Runtime<State>, what: &str, done: impl Fn(&State) -> bool) {
@@ -10,8 +12,20 @@ pub fn wait(rt: &mut Runtime<State>, what: &str, done: impl Fn(&State) -> bool) 
     rt.frame(1.0 / 60.0);
 }
 
+/// Element `key` is drawn whole, so a click lands on it. A small window may clip it.
+fn whole(rt: &Runtime<State>, key: &str) -> bool {
+    crate::support::info(rt, key)
+        .is_some_and(|e| e.visible[2] > e.rect[2] - 0.5 && e.visible[3] > e.rect[3] - 0.5)
+}
+
+/// Opens conversation `id`: by its sidebar row, or by the command where the row is out of
+/// sight.
 pub fn open_channel(rt: &mut Runtime<State>, id: &'static str) {
-    rt.click(id);
+    if whole(rt, id) {
+        rt.click(id);
+    } else {
+        rt.state.send(Command::OpenChannel(id.to_string()));
+    }
     wait(rt, "the channel", |s| {
         s.view_state().selected.as_deref() == Some(id)
     });
@@ -24,6 +38,23 @@ pub fn open_channel(rt: &mut Runtime<State>, id: &'static str) {
 /// #announcements: its runs of join and leave lines.
 pub fn join_runs(rt: &mut Runtime<State>) {
     open_channel(rt, "CDEMOANN");
+    // A small window starts below the last run: up until it is in sight.
+    let run = (rt.state.view_state().messages.iter().rev())
+        .find(|m| m.run.is_some())
+        .map(|m| m.key().to_string())
+        .expect("a run");
+    for _ in 0..100 {
+        if whole(rt, &run) {
+            break;
+        }
+        let list = crate::support::info(rt, "message-list")
+            .expect("the list")
+            .rect;
+        rt.wheel(list[0] + list[2] / 2.0, list[1] + list[3] / 2.0, 60.0);
+        for _ in 0..4 {
+            rt.frame(0.05);
+        }
+    }
 }
 
 pub fn new_divider(rt: &mut Runtime<State>) {
@@ -64,7 +95,15 @@ pub fn thread_open(rt: &mut Runtime<State>) {
         .expect("a thread root")
         .ts
         .clone();
-    rt.click(&format!("replies-{root}"));
+    let replies = format!("replies-{root}");
+    if whole(rt, &replies) {
+        rt.click(&replies);
+    } else {
+        rt.state.send(Command::OpenThread {
+            channel: "CDEMOGEN".to_string(),
+            ts: root,
+        });
+    }
     wait(rt, "the thread", |s| s.view_state().thread.is_some());
     for _ in 0..40 {
         rt.frame(0.05);
@@ -437,147 +476,6 @@ pub fn toast_undo(rt: &mut Runtime<State>) {
     });
 }
 
-/// The demo sidebar once Slack's sections are in: Starred, Projects, Channels, Direct messages.
-pub fn sections_ready(rt: &mut Runtime<State>) {
-    wait(rt, "the sections", |s| s.view_state().sections_editable);
-}
-
-pub fn sidebar_sections(rt: &mut Runtime<State>) {
-    sections_ready(rt);
-}
-
-/// The Manage menu with its Filter submenu open.
-pub fn sidebar_manage_menu(rt: &mut Runtime<State>) {
-    sections_ready(rt);
-    rt.click("sidebar-manage");
-    rt.frame(1.0 / 60.0);
-    hover_key(rt, "manage-filter");
-}
-
-/// The whole sidebar filtered from the Manage menu.
-fn filtered(rt: &mut Runtime<State>, item: &str, show: slack_core::Show) {
-    sidebar_manage_menu(rt);
-    rt.click(item);
-    wait(rt, "the filter", |s| s.view_state().show == show);
-    rt.pointer_move(700.0, 400.0);
-}
-
-pub fn sidebar_unreads(rt: &mut Runtime<State>) {
-    filtered(rt, "manage-filter-unreads", slack_core::Show::Unreads);
-}
-
-/// Mentions only: some sections keep just their header.
-pub fn sidebar_mentions(rt: &mut Runtime<State>) {
-    filtered(rt, "manage-filter-mentions", slack_core::Show::Mentions);
-}
-
-/// The end of the list, where the demo's group messages quiet for months are.
-pub fn sidebar_quiet(rt: &mut Runtime<State>) {
-    sections_ready(rt);
-    scroll_sidebar_to_end(rt);
-}
-
-/// Active only: of those, the plainly idle one is gone.
-pub fn sidebar_active(rt: &mut Runtime<State>) {
-    filtered(rt, "manage-filter-active", slack_core::Show::Active);
-    scroll_sidebar_to_end(rt);
-}
-
-fn scroll_sidebar_to_end(rt: &mut Runtime<State>) {
-    rt.frame(1.0 / 60.0);
-    rt.settle_all();
-    let max = rt.scroll_max_f64("sidebar-rows").expect("the list").1;
-    rt.update(|_, tx| tx.scroll_to_instant("sidebar-rows", 0.0, max as f32));
-}
-
-/// The Filter submenu of the Channels header, which shows its own filter.
-pub fn sidebar_section_filter(rt: &mut Runtime<State>) {
-    sections_ready(rt);
-    let open = |rt: &mut Runtime<State>| {
-        right_click(rt, "section-header-LDEMOCHAN");
-        hover_key(rt, "section-menu-filter");
-    };
-    open(rt);
-    rt.click("section-menu-filter-unreads");
-    wait(rt, "the filter", |s| {
-        let mut sections = s.view_state().sections.iter();
-        sections.any(|x| x.show == Some(slack_core::Show::Unreads))
-    });
-    open(rt);
-}
-
-/// The narrowest sidebar with a long workspace name.
-pub fn sidebar_narrow(rt: &mut Runtime<State>) {
-    sections_ready(rt);
-    let (x, y) = center(rt, "sidebar-grip");
-    rt.pointer_move(x, y);
-    rt.pointer_down(x, y);
-    rt.pointer_move(x - 2000.0, y);
-    rt.frame(1.0 / 60.0);
-    rt.pointer_up(x - 2000.0, y);
-    rt.state
-        .edit_view(|v| v.workspace_name = "Northwind Research and Development".into());
-}
-
-/// Projects collapsed: its read row hides, the unread ones stay.
-pub fn sidebar_collapsed(rt: &mut Runtime<State>) {
-    sections_ready(rt);
-    rt.click("section-header-LDEMOPROJ");
-    wait(rt, "the collapse", |s| {
-        s.view_state().sections.iter().any(|x| x.collapsed)
-    });
-}
-
-pub fn right_click(rt: &mut Runtime<State>, key: &str) {
-    let (x, y) = center(rt, key);
-    rt.pointer_move(x, y);
-    rt.secondary_down(x, y);
-    rt.secondary_up(x, y);
-    rt.frame(1.0 / 60.0);
-}
-
-pub fn hover_key(rt: &mut Runtime<State>, key: &str) {
-    let (x, y) = center(rt, key);
-    rt.pointer_move(x, y);
-    rt.frame(1.0 / 60.0);
-}
-
-/// The row menu of a read channel, its Move to submenu open.
-pub fn sidebar_row_menu(rt: &mut Runtime<State>) {
-    sections_ready(rt);
-    right_click(rt, "CDEMOANN");
-    hover_key(rt, "row-menu-move");
-}
-
-/// The row menu of a channel, its Notifications submenu open.
-pub fn sidebar_row_menu_notifications(rt: &mut Runtime<State>) {
-    sections_ready(rt);
-    right_click(rt, "CDEMOANN");
-    hover_key(rt, "row-menu-notifications");
-}
-
-/// The row menu of a DM low in the sidebar, its Copy submenu open.
-pub fn sidebar_row_menu_dm(rt: &mut Runtime<State>) {
-    sections_ready(rt);
-    right_click(rt, "DDEMO2");
-    hover_key(rt, "row-menu-copy");
-}
-
-/// The header menu of Channels, its Sort submenu open.
-pub fn sidebar_header_menu(rt: &mut Runtime<State>) {
-    sections_ready(rt);
-    right_click(rt, "section-header-LDEMOCHAN");
-    hover_key(rt, "section-menu-sort");
-}
-
-pub fn create_section_modal(rt: &mut Runtime<State>) {
-    sections_ready(rt);
-    right_click(rt, "section-header-LDEMOCHAN");
-    rt.click("section-menu-new");
-    rt.frame(1.0 / 60.0);
-    type_text(rt, "Reading list");
-}
-
 /// Cmd+Shift+A or T, then the view's data.
 pub fn open_view(rt: &mut Runtime<State>, key: char, ready: impl Fn(&State) -> bool) {
     rt.key(KeyEvent {
@@ -671,7 +569,7 @@ pub fn rail_activity_badge(rt: &mut Runtime<State>) {
 
 /// The Later list in the sidebar column, the conversation beside it (D7, D21).
 pub fn side_later(rt: &mut Runtime<State>) {
-    rt.click("rail-tile-Later");
+    crate::support::open_tab(rt, "Later");
     wait(rt, "later", |s| {
         s.view_state().side.as_ref().is_some_and(|d| {
             d.later().is_some_and(|l| l.len() > 1) && d.state == slack_core::ViewStatus::Ready
@@ -698,7 +596,7 @@ pub fn rail_more_menu(rt: &mut Runtime<State>) {
 
 /// Files from the rail, downloads allowed.
 pub fn view_files(rt: &mut Runtime<State>) {
-    rt.click("rail-tile-Files");
+    crate::support::open_tab(rt, "Files");
     wait(rt, "files", |s| {
         s.view_state().view.as_ref().is_some_and(|d| {
             d.files().is_some_and(|f| f.len() > 1) && d.state == slack_core::ViewStatus::Ready

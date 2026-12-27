@@ -11,7 +11,7 @@ mod handover;
 use super::{
     Pane, State, avatar,
     clickable::{clickable, roomy},
-    composer,
+    composer, composer_room,
     edit_flow::Return,
     empty, fit, icons, list_counts, pending_files, pick_list, richtext_edit,
     switcher::appear_now,
@@ -394,7 +394,7 @@ impl State {
         };
         let files = self.files_gate(NEW_MESSAGE_KEY);
         let emoticons = self.settings.emoticons;
-        let Some(n) = &mut self.new_msg else {
+        let Some(n) = &self.new_msg else {
             return;
         };
         if n.chips.is_empty() || n.sent.is_some() || files == Some(false) {
@@ -407,6 +407,14 @@ impl State {
         if files.is_none() && doc.is_empty() {
             return;
         }
+        // `+:emoji:` alone is a reaction, never a message.
+        if files.is_none() && slack_core::plus_reaction(&doc, &self.view.custom_emoji).is_some() {
+            self.toast_on_screen(slack_core::PLUS_NEW_MESSAGE.into());
+            return;
+        }
+        let Some(n) = &mut self.new_msg else {
+            return;
+        };
         n.sent = Some(doc.clone());
         // Core drops its copy: a pane that gets the Send back is told anew.
         if let Some(kept) = &mut n.kept {
@@ -561,7 +569,8 @@ pub(super) fn pane(s: &State, t: &Theme) -> Option<El> {
     );
     let hint = (n.chips.is_empty() && n.to.text.is_empty()).then(|| {
         empty::top("new-message-hint")
-            .pt(z(56.0))
+            // Less air above it in a low pane, so both sentences show.
+            .pt((s.window_h - 470.0).clamp(z(8.0), z(56.0)))
             .gap(z(6.0))
             .child(empty::line(
                 HINT_TITLE,
@@ -583,14 +592,15 @@ pub(super) fn pane(s: &State, t: &Theme) -> Option<El> {
         .child(el().w_full().h(CHROME_BORDER).fill(t.divider))
         .child(to)
         .child(el().w_full().h(1.0).fill(t.divider))
-        .child(
+        .child(composer_room::top(
             col()
                 .key("new-message-body")
                 .w_full()
                 .grow(1.0)
                 .min_h(0.0)
                 .children(hint),
-        )
+            Pane::Channel,
+        ))
         .children(composer::new_message_view(s, t))
         .child(super::toast::slot(s, t, Some("composer")));
     Some(pending_files::drop_target(s, t, Pane::Channel, body))

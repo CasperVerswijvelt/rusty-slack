@@ -8,7 +8,7 @@ use super::richtext_edit::{doc_from_edit, edit_from_doc, empty_edit};
 use super::{
     Pane, State,
     clickable::{Grow, roomy_inner},
-    icons,
+    composer_room, icons,
     menu::{Anchor, Item, Menu},
     motion::Motion,
     pending_edit::{self, TILE_GAP},
@@ -17,8 +17,8 @@ use super::{
     viewer::{RING_EDGE, dark_ring},
 };
 use rune::{
-    ClipboardContent, Color, El, FileDialogOptions, SurfaceFit, TextStyle, Tx, col, el, icon, row,
-    text,
+    ClipboardContent, Color, El, FileDialogOptions, ScrollSpec, SurfaceFit, TextStyle, Tx, col, el,
+    icon, row, text,
 };
 use rune_kit::Placement;
 use slack_core::record::{RECORD_AUDIO_LABEL, RECORD_VIDEO_LABEL, RecordKind};
@@ -33,7 +33,9 @@ pub(super) const TILE: f32 = 72.0;
 const TILE_RADIUS: f32 = 8.0;
 /// A picture tile's corner radius (the file card keeps [`TILE_RADIUS`]).
 pub(super) const PICTURE_RADIUS: f32 = 4.0;
-const STRIP_PAD: f32 = 12.0;
+pub(super) const STRIP_PAD: f32 = 12.0;
+/// Room above the tiles for their focus ring inside the viewport they scroll in.
+const RING_PAD: f32 = 4.0;
 /// A file card: up to this wide, a 40 px type icon on the left.
 const CARD_W: f32 = 240.0;
 pub(super) const CARD_ICON: f32 = 40.0;
@@ -279,7 +281,8 @@ impl State {
 }
 
 /// The strip of composer `id`: a slot that grows and shrinks over `MEDIUM` as files come and go.
-pub(super) fn strip(s: &State, t: &Theme, pre: &str, id: &str) -> El {
+pub(super) fn strip(s: &State, t: &Theme, pane: Pane, id: &str, max_h: f32) -> El {
+    let pre = pane.prefix();
     // A New message's text waits for its conversation with no file to show it by.
     let waiting = id == NEW_MESSAGE_KEY && s.new_msg.as_ref().is_some_and(|n| n.sending());
     let bare = PendingStrip {
@@ -294,7 +297,20 @@ pub(super) fn strip(s: &State, t: &Theme, pre: &str, id: &str) -> El {
         .get(id)
         .filter(|p| !p.is_empty())
         .or(waiting.then_some(&bare))
-        .map(|p| (format!("{pre}pending-strip"), tiles(s, t, pre, id, p)));
+        .map(|p| {
+            let tiles = composer_room::files(tiles(s, t, pre, id, p), pane);
+            // In a low pane the tiles scroll.
+            let view = col()
+                .w_full()
+                .mt(-RING_PAD)
+                .max_h(max_h + RING_PAD)
+                .scroll(ScrollSpec::default())
+                .child(col().w_full().pt(RING_PAD).child(tiles));
+            (
+                format!("{pre}pending-strip"),
+                composer_room::files_view(view, pane),
+            )
+        });
     fade_through_slot(content).w_full()
 }
 

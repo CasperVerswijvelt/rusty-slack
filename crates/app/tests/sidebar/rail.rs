@@ -8,7 +8,7 @@ use slack_core::{ActivityFilter, Command, LaterTab, RailTab, Settings, Status, V
 use crate::support;
 use support::{press, wait};
 
-fn runtime() -> Runtime<State> {
+pub(crate) fn runtime() -> Runtime<State> {
     let mut state = State::demo(None, false, chrono_tz::Tz::UTC, None);
     state.record_commands();
     let mut rt = Runtime::new(state, ui::view, (1200.0, 800.0), Env::new(true, 1.0));
@@ -17,13 +17,13 @@ fn runtime() -> Runtime<State> {
     rt
 }
 
-fn frames(rt: &mut Runtime<State>, n: usize) {
+pub(crate) fn frames(rt: &mut Runtime<State>, n: usize) {
     for _ in 0..n {
         rt.frame(1.0 / 60.0);
     }
 }
 
-fn find(rt: &Runtime<State>, k: &str) -> Option<ElementInfo> {
+pub(crate) fn find(rt: &Runtime<State>, k: &str) -> Option<ElementInfo> {
     rt.elements()
         .into_iter()
         .find(|e| e.key.as_deref() == Some(k) && !e.exiting)

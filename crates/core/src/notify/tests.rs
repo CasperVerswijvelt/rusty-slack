@@ -287,6 +287,9 @@ struct Ask<'a> {
     followed: Option<bool>,
     open_thread: Option<(&'a str, &'a str)>,
     focused: bool,
+    open: Option<&'a str>,
+    muted: bool,
+    dnd: bool,
 }
 
 fn should_ask(conv: &ConversationRecord, msg: &MessageRecord, a: &Ask) -> Option<Notification> {
@@ -299,16 +302,16 @@ fn should_ask(conv: &ConversationRecord, msg: &MessageRecord, a: &Ask) -> Option
         me: "U0",
         team_id: "T1",
         focused: a.focused,
-        open: None,
+        open: a.open,
         open_thread: a.open_thread,
         local: &a.local,
         conv,
-        muted: false,
+        muted: a.muted,
         names: &names,
         prefs: &a.prefs,
         groups: &[],
         now: 0,
-        dnd: false,
+        dnd: a.dnd,
         vip: false,
         followed: a.followed,
     };
@@ -434,6 +437,98 @@ fn a_reply_in_the_thread_on_screen_is_quiet() {
     a.open_thread = Some(("D1", "5.000100"));
     a.focused = false;
     assert!(should_ask(&dm, &reply("D1", "re"), &a).is_some());
+}
+
+/// Looking at `channel`, with its sound wanted.
+fn on_screen(channel: &str) -> Ask<'_> {
+    let mut a = Ask {
+        focused: true,
+        open: Some(channel),
+        ..Ask::default()
+    };
+    a.local.focused_sound = true;
+    a
+}
+
+#[test]
+fn the_conversation_on_screen_sounds_only_when_wanted() {
+    let dm = conv("D1", "", ConversationKind::Im);
+    let hi = msg("D1", "U1", "hi");
+    let mut a = on_screen("D1");
+    a.local.sounds.direct = Sound::Chime;
+    let n = should_ask(&dm, &hi, &a).unwrap();
+    assert_eq!((n.quiet, n.sound), (true, Sound::Chime));
+    a.local.focused_sound = false;
+    assert_eq!(should_ask(&dm, &hi, &a), None);
+    // Away from the window it is an ordinary notification.
+    a.local.focused_sound = true;
+    a.focused = false;
+    let n = should_ask(&dm, &hi, &a).unwrap();
+    assert_eq!((n.quiet, n.sound), (false, Sound::Chime));
+}
+
+#[test]
+fn with_no_banner_the_system_sound_is_our_ping_and_no_sound_is_nothing() {
+    let dm = conv("D1", "", ConversationKind::Im);
+    let hi = msg("D1", "U1", "hi");
+    let mut a = on_screen("D1");
+    assert_eq!(should_ask(&dm, &hi, &a).unwrap().sound, Sound::Ping);
+    a.local.sounds.direct = Sound::None;
+    assert_eq!(should_ask(&dm, &hi, &a), None);
+}
+
+#[test]
+fn what_would_not_notify_makes_no_sound_on_screen() {
+    let dm = conv("D1", "", ConversationKind::Im);
+    let c = conv("C1", "general", ConversationKind::Channel);
+    let hi = msg("D1", "U1", "hi");
+    let silent = |change: &dyn Fn(&mut Ask)| {
+        let mut a = on_screen("D1");
+        change(&mut a);
+        should_ask(&dm, &hi, &a)
+    };
+    assert_eq!(silent(&|a| a.muted = true), None, "muted");
+    assert_eq!(silent(&|a| a.dnd = true), None, "paused or off schedule");
+    assert_eq!(silent(&|a| a.prefs.mute_sounds = true), None, "all muted");
+    assert_eq!(
+        should_ask(&dm, &msg("D1", "U0", "me"), &on_screen("D1")),
+        None
+    );
+    // A channel at mentions: only a message naming you.
+    let mut a = on_screen("C1");
+    a.prefs.global = Level::Mentions;
+    assert_eq!(should_ask(&c, &msg("C1", "U1", "plain"), &a), None);
+    let n = should_ask(&c, &msg("C1", "U1", "<@U0>"), &a).unwrap();
+    assert!(n.quiet);
+}
+
+#[test]
+fn a_reply_in_the_thread_on_screen_sounds_when_wanted() {
+    let dm = conv("D1", "", ConversationKind::Im);
+    let mut a = on_screen("D2");
+    a.open_thread = Some(("D1", "5.000100"));
+    assert!(should_ask(&dm, &reply("D1", "re"), &a).unwrap().quiet);
+    a.local.focused_sound = false;
+    assert_eq!(should_ask(&dm, &reply("D1", "re"), &a), None);
+}
+
+#[test]
+fn the_taskbar_flashes_for_a_posted_note_while_away_and_wanted() {
+    for choice in [false, true] {
+        for posted in [false, true] {
+            for focused in [false, true] {
+                let want = choice && posted && !focused;
+                let got = flash(choice, posted, focused);
+                assert_eq!(got, want, "{choice} {posted} {focused}");
+            }
+        }
+    }
+}
+
+#[test]
+fn the_flash_switch_is_listed_on_windows_only() {
+    assert_eq!(flash_switch(false), None);
+    assert!(flash_switch(true).is_some());
 }
 
 #[test]

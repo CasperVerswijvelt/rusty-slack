@@ -15,6 +15,7 @@ mod channels;
 pub mod clip;
 mod compose;
 mod composer_bar;
+mod composer_fit;
 mod copy_image;
 mod custom_emoji;
 mod cut;
@@ -57,6 +58,7 @@ mod left_off;
 mod link_route;
 mod login_start;
 mod media;
+mod menu_fit;
 mod min_window;
 mod model;
 mod mrkdwn;
@@ -177,9 +179,10 @@ pub use compose::{
 pub use composer_bar::{ArchivedBar, ComposerBar};
 mod composer_assist;
 pub use composer_assist::{
-    LONG_PASTE_OFFER, PLUS_UNKNOWN, PlusTarget, find_part, inserted_range, is_long_paste,
-    plus_reaction, plus_reaction_said, plus_target,
+    LONG_PASTE_OFFER, PLUS_NEW_MESSAGE, PLUS_NONE, PLUS_UNKNOWN, PlusTarget, find_part,
+    inserted_range, is_long_paste, plus_reaction, plus_reaction_said, plus_target,
 };
+pub use composer_fit::{COMPOSER_MAX_LINES, ComposerFit, composer_fit};
 pub use copy_image::{CopyImage, IMAGE_COPIED, IMAGE_COPY_FAILED, IMAGE_TOO_BIG, copy_image_items};
 pub use custom_emoji::{CustomEmoji, CustomTarget};
 pub use day_chip::{
@@ -223,7 +226,10 @@ pub use gallery::{
 pub use gifs::{GifOpen, GifResults, GifStatus, GifTile};
 pub use grid::{GridAt, GridKey, grid_first, grid_step};
 pub use groups::GroupView;
-pub use header::{APP_NAME, ChannelHeader, HEADER_FACES, HeaderFace, HeaderPeople, fit_leading};
+pub use header::{
+    APP_NAME, ChannelHeader, HEADER_FACES, HeaderFace, HeaderPeople, TitleRoom, fit_leading,
+    title_room,
+};
 #[cfg(feature = "test-support")]
 pub use idle::{core_delay, set_command_hold, set_core_delay};
 pub use image_fold::{FILES_FOLD_ID, FoldAll, ImageFold, image_fold};
@@ -244,6 +250,7 @@ pub use media::{
     DownloadState, FolderRow, MediaKey, MediaOptions, MediaState, OpenAction, Opener, Resolved,
     folder_name_ok,
 };
+pub use menu_fit::{PeekRow, peek_height};
 pub use min_window::{
     LowWindow, MIN_WINDOW, grown_to_min, low_window, min_window, screen_points, zoom_factor,
 };
@@ -254,10 +261,10 @@ pub use nav::{
     HISTORY_CAP, History, NavDir, NavTarget, Place, first_unread_ts, next_row, next_unread,
 };
 pub use nav_prefs::{
-    NavRow, hidden_tabs, move_tab, move_workspace, nav_rows, ordered_workspaces, set_tab_shown,
-    shown_tabs, step_tab,
+    NavRow, hidden_tabs, move_tab, move_workspace, nav_rows, ordered_workspaces, rail_split,
+    set_tab_shown, shown_tabs, step_tab,
 };
-pub use notify::{NoticeTarget, Notification, NotifyKind, batch_sounds};
+pub use notify::{NoticeTarget, Notification, NotifyKind, batch_sounds, flash, flash_switch};
 pub use notify_prefs::{
     BellChoice, ChannelBell, ChannelPrefs, Choice, DayFrom, DayMode, DayRowView, DaySchedule, Days,
     DndMenu, DndSchedule, DndState, HoursView, Level, NotifyPane, NotifyPrefs, PauseFor,

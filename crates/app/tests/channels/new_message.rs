@@ -5,8 +5,8 @@ use crate::support;
 use rune::{ClipboardContent, ClipboardImage, Key, Mods, Runtime};
 use rusty_slack::ui::State;
 use slack_core::{
-    Command, ComposerRestore, Doc, FilesCommand, NEW_MESSAGE_KEY, NewMessageOutcome, SlashOpen,
-    SlashOpened,
+    Command, ComposerRestore, Doc, FilesCommand, NEW_MESSAGE_KEY, NewMessageOutcome,
+    PLUS_NEW_MESSAGE, SlashOpen, SlashOpened,
 };
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -568,4 +568,23 @@ fn what_is_added_while_a_command_leaves_the_pane_goes_along() {
         strip.is_some_and(|p| p.files.len() == 1 && !p.sending)
     });
     assert_eq!(pending(&rt.state), 0);
+}
+
+#[test]
+fn a_plus_emoji_alone_is_not_sent() {
+    let mut rt = ready();
+    open(&mut rt);
+    pick(&mut rt, "gr");
+    settle(&mut rt);
+    rt.click("composer-input");
+    type_text(&mut rt, "+:thumbsup:");
+    settle(&mut rt);
+    let text = rt.state.new_message_text().map(str::to_string);
+    rt.click("composer-send");
+    settle(&mut rt);
+    let sends = |c: &Command| matches!(c, Command::OpenDmAndSendDoc { .. });
+    assert_eq!(count(&rt, sends), 0);
+    assert_eq!(rt.state.new_message_text().map(str::to_string), text);
+    let said = |c: &Command| matches!(c, Command::ShowToast { text } if text == PLUS_NEW_MESSAGE);
+    assert_eq!(count(&rt, said), 1);
 }
