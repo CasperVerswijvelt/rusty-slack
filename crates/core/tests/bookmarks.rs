@@ -275,7 +275,7 @@ async fn add_bookmark_is_optimistic_and_reverts() {
         .await;
     assert_eq!(
         v.toast.as_ref().unwrap().text,
-        "Couldn't add the bookmark. Try again."
+        "Couldn't add the bookmark. Slack had a problem. Please try again."
     );
 }
 
@@ -345,7 +345,11 @@ async fn each_refused_change_goes_back_with_the_reason() {
     shift(&r, "Bk2", "BkD", Side::Before);
     r.until(|v| titles(v) == ["Two", "Dir", "One"]).await;
     gate.send(Err("internal_error")).unwrap();
-    refused(&r, "Couldn't move the bookmark. Try again.").await;
+    refused(
+        &r,
+        "Couldn't move the bookmark. Slack had a problem. Please try again.",
+    )
+    .await;
 
     let gate = r.s.hold_bookmark_write();
     r.send(Command::Bookmark(BookmarkCommand::AddFolder {
@@ -570,9 +574,15 @@ async fn a_refused_folder_takes_every_write_on_its_links_along() {
     remove(&r, &link);
     r.until(|v| v.bookmarks[3].children.is_empty()).await;
     gate.send(Err("internal_error")).unwrap();
-    refused(&r, "Couldn't add the folder. Try again.").await;
+    refused(
+        &r,
+        "Couldn't add the folder. Slack had a problem. Please try again.",
+    )
+    .await;
     let toast = r.core.view().toast.clone();
-    assert!(toast.is_none_or(|t| t.text == "Couldn't add the folder. Try again."));
+    assert!(toast.is_none_or(
+        |t| t.text == "Couldn't add the folder. Slack had a problem. Please try again."
+    ));
     assert_eq!(log(&r), ["folder Specs"]);
     assert!(r.s.bookmark_writes.lock().unwrap().is_empty());
 }

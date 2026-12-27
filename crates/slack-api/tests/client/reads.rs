@@ -261,3 +261,29 @@ async fn user_info_parses_names() {
     assert!(!user.is_bot);
     assert!(!user.deleted);
 }
+
+/// An empty page takes the place of the cached messages, so an unreadable one must not pass
+/// for one.
+#[tokio::test]
+async fn an_unreadable_page_is_an_error_and_an_empty_one_is_not() {
+    for (messages, reads) in [
+        (r#""messages":[],"#, true),
+        (r#""messages":{},"#, true),
+        ("", false),
+        (r#""messages":null,"#, false),
+        (r#""messages":"","#, false),
+        (r#""messages":[null,{"text":"no ts"}],"#, false),
+    ] {
+        let server = MockServer::start().await;
+        let body = format!(r#"{{"ok":true,{messages}"has_more":false}}"#);
+        Mock::given(wiremock::matchers::any())
+            .respond_with(ResponseTemplate::new(200).set_body_raw(body, "application/json"))
+            .mount(&server)
+            .await;
+        let c = client(&server);
+        let history = c.conversation_history("C0GENERAL", 100, None).await;
+        assert_eq!(history.is_ok(), reads, "history {messages}");
+        let replies = c.replies("C0GENERAL", "1700000000.000100", 100, None).await;
+        assert_eq!(replies.is_ok(), reads, "replies {messages}");
+    }
+}

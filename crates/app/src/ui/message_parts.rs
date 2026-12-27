@@ -194,8 +194,9 @@ pub(super) fn edit_frame(s: &State, edit: &TextEdit, spec: EditSpec, t: &Theme) 
     super::composer_room::edit_box(boxed, prefix)
 }
 
-/// "Not sent" with Retry and Remove under a message that failed to send (D7).
-pub(super) fn failed_line(local_id: u64, place: &str, t: &Theme) -> El {
+/// "Not sent" with Retry and Remove under a message that failed to send (D7), and why when
+/// Slack said.
+pub(super) fn failed_line(local_id: u64, why: Option<&str>, place: &str, t: &Theme) -> El {
     let font = TextStyle::new(SECONDARY_FONT, 600.0);
     let action = |label: &'static str, key: String, cmd: Command| {
         roomy_line(
@@ -210,7 +211,7 @@ pub(super) fn failed_line(local_id: u64, place: &str, t: &Theme) -> El {
             Some(move |s: &mut State| s.command(cmd.clone())),
         )
     };
-    row()
+    let line = row()
         .gap(z(6.0))
         .center_y()
         .child(text("Not sent").font(font).color(t.danger))
@@ -223,7 +224,14 @@ pub(super) fn failed_line(local_id: u64, place: &str, t: &Theme) -> El {
             "Remove",
             format!("remove-{local_id}"),
             Command::DiscardFailed { local_id },
-        ))
+        ));
+    let reason = why.map(|why| {
+        text(why.to_string())
+            .font(TextStyle::new(SECONDARY_FONT, 400.0))
+            .color(t.danger)
+            .wrap()
+    });
+    col().w_full().child(line).children(reason)
 }
 
 /// The red line with its "New" label at the right end, above the first unread message. The row

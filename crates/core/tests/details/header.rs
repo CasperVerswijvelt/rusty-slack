@@ -76,3 +76,82 @@ async fn counting_loads_adds_no_publish() {
 
 /// Publishes one open makes: 6 with the counter silent, 10 when each load's end published.
 const LIMIT: usize = 6;
+
+/// Two topics in a row, both refused: Slack still has the first one, and the form keeps the last.
+#[tokio::test(start_paused = true)]
+async fn two_refused_topics_end_on_the_first() {
+    let r = start(Shared::plain()).await;
+    r.open("C2", DetailsTab::About).await;
+    r.s.hold.store(true, Ordering::SeqCst);
+    *r.s.write_error.lock().unwrap() = Some("restricted_action");
+    for topic in ["A", "B"] {
+        r.send(Command::SetTopic {
+            conversation: "C2".into(),
+            topic: topic.into(),
+        });
+        r.settle().await;
+        assert_eq!(r.core.view().channel_topic, topic);
+    }
+    assert_eq!(r.s.writes(), ["topic C2 A"], "one call at a time");
+    r.s.release.notify_one();
+    r.settle().await;
+    assert_eq!(r.s.writes(), ["topic C2 A", "topic C2 B"]);
+    let v = r.core.view();
+    assert_eq!(v.channel_topic, "B");
+    assert!(v.toast.is_none(), "A was replaced by you");
+    r.s.release.notify_one();
+    let v = r.until(|v| v.toast.is_some()).await;
+    assert_eq!(v.channel_topic, "Ship it");
+    assert_eq!(
+        v.refused_form(&FormKey::Topic("C2".into())),
+        Some(&FormText::Text("B".into()))
+    );
+}
+
+fn set_topic(r: &Run, topic: &str) {
+    r.send(Command::SetTopic {
+        conversation: "C2".into(),
+        topic: topic.into(),
+    });
+}
+
+/// No answer and no read after it: the toast says so, and the form keeps what was typed.
+#[tokio::test(start_paused = true)]
+async fn a_topic_slack_may_not_have_stays_in_the_form() {
+    let r = start(Shared::plain()).await;
+    r.open("C2", DetailsTab::About).await;
+    *r.s.write_error.lock().unwrap() = Some("503");
+    r.s.infos.lock().unwrap().clear();
+    set_topic(&r, "A");
+    let v = r.until(|v| v.toast.is_some()).await;
+    let toast = &v.toast.as_ref().unwrap().text;
+    assert!(toast.starts_with("Slack didn't answer."), "{toast}");
+    assert_eq!(v.channel_topic, "A");
+    assert_eq!(
+        v.refused_form(&FormKey::Topic("C2".into())),
+        Some(&FormText::Text("A".into()))
+    );
+}
+
+/// After a lost answer only the sent text, as Slack writes it, says the topic was taken.
+#[tokio::test(start_paused = true)]
+async fn a_lost_topic_ends_on_what_slack_has() {
+    for (slack, taken) in [("A &amp; B", true), ("Ann's", false)] {
+        let r = start(Shared::plain()).await;
+        r.open("C2", DetailsTab::About).await;
+        *r.s.write_error.lock().unwrap() = Some("503");
+        r.s.info_mut("C2", |i| i.topic.value = slack.into());
+        set_topic(&r, "A & B ");
+        r.settle().await;
+        let v = r.core.view();
+        let kept = v.refused_form(&FormKey::Topic("C2".into()));
+        if taken {
+            assert!(v.toast.is_none() && kept.is_none());
+        } else {
+            assert_eq!(v.channel_topic, slack);
+            assert_eq!(kept, Some(&FormText::Text("A & B ".into())));
+            let toast = &v.toast.as_ref().unwrap().text;
+            assert!(toast.starts_with("Couldn't save the topic"), "{toast}");
+        }
+    }
+}

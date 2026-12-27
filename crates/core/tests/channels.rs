@@ -493,7 +493,7 @@ async fn browse_first_page_failure_is_an_error() {
     assert!(b.rows.is_empty());
     assert_eq!(
         b.error.as_deref(),
-        Some("Slack returned an error: ratelimited")
+        Some("Slack is busy. Try again in a minute.")
     );
 }
 
@@ -594,7 +594,7 @@ async fn leave_failure_restores() {
     let v = r.until(|v| v.toast.is_some()).await;
     assert_eq!(
         v.toast.as_ref().unwrap().text,
-        "Couldn't leave #random. Try again."
+        "Couldn't leave #random. Slack had a problem. Please try again."
     );
     assert_eq!(rows(&v), before);
 }

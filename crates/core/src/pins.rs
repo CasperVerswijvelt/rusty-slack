@@ -21,6 +21,21 @@ pub(crate) struct PinItem {
     pub rec: Option<MessageRecord>,
 }
 
+/// Whether a message is pinned, and its place in the list when known.
+#[derive(Debug, Clone)]
+pub(crate) struct Pin {
+    pub pinned: bool,
+    pub item: Option<PinItem>,
+}
+
+impl PartialEq for Pin {
+    fn eq(&self, other: &Self) -> bool {
+        self.pinned == other.pinned
+    }
+}
+
+impl crate::in_turn::Wish for Pin {}
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum PinsStatus {
     #[default]
@@ -186,7 +201,7 @@ pub(crate) fn label(m: &MessageRecord, names: &impl NameLookup) -> Option<String
     }
     Some(match names.pinner(&m.channel, &m.ts) {
         Some(u) if names.me() == Some(u.as_str()) => "Pinned by you".into(),
-        Some(u) => format!("Pinned by {}", names.user(&u).unwrap_or(u)),
+        Some(u) => format!("Pinned by {}", names.user_or_unknown(&u)),
         None => "Pinned".into(),
     })
 }

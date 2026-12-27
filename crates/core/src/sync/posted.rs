@@ -66,16 +66,7 @@ async fn refetch<S: SlackSource + 'static>(
     ts: &str,
     root: Option<&str>,
 ) -> bool {
-    let found = match root.filter(|r| *r != ts) {
-        None => ctx
-            .source
-            .history_range(channel, Some(ts), Some(ts), true, 1)
-            .await
-            .ok()
-            .and_then(|p| p.messages.into_iter().find(|m| m.ts == ts)),
-        Some(root) => find_reply(ctx, channel, root, ts).await,
-    };
-    let Some(msg) = found else {
+    let Some(msg) = fetch(ctx, channel, ts, root).await else {
         return false;
     };
     let stub = msg.files.as_ref().is_none_or(|files| {
@@ -89,6 +80,38 @@ async fn refetch<S: SlackSource + 'static>(
         Err(e) => ctx.fail(e),
     }
     stub
+}
+
+/// Message `ts` as Slack has it, loaded here or not. A reply neither loaded nor cached is not
+/// found.
+pub(super) async fn read<S: SlackSource + 'static>(
+    ctx: &Ctx<S>,
+    channel: &str,
+    ts: &str,
+) -> Option<slack_api::Message> {
+    let loaded = ctx.model.lock().unwrap().find(channel, ts).cloned();
+    let row = loaded.or_else(|| {
+        let store = ctx.store.lock().unwrap();
+        store.message(channel, ts).ok().flatten()
+    });
+    let root = row.and_then(|r| r.thread_ts);
+    fetch(ctx, channel, ts, root.as_deref()).await
+}
+
+/// Message `ts` (a reply of `root`) from Slack.
+async fn fetch<S: SlackSource + 'static>(
+    ctx: &Ctx<S>,
+    channel: &str,
+    ts: &str,
+    root: Option<&str>,
+) -> Option<slack_api::Message> {
+    if let Some(root) = root.filter(|r| *r != ts) {
+        return find_reply(ctx, channel, root, ts).await;
+    }
+    let source = &ctx.source;
+    let page = source.history_range(channel, Some(ts), Some(ts), true, 1);
+    let messages = page.await.ok()?.messages;
+    messages.into_iter().find(|m| m.ts == ts)
 }
 
 /// Reply `ts` of thread `root`. Slack's first page holds the newest replies and each cursor

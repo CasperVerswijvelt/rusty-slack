@@ -4,7 +4,7 @@ use crate::support;
 use chrono::NaiveDate;
 use rune::{Env, Key, Mods, Runtime};
 use rusty_slack::ui::{self, State};
-use slack_core::{Availability, ClearAfter, Command};
+use slack_core::{Availability, ClearAfter, Command, FormKey};
 use support::{demo_state, has_key, info, press, settle, step, type_text, wait, wait_synced};
 
 const SHIFT_CMD: Mods = Mods {
@@ -253,4 +253,23 @@ fn a_long_status_stays_on_one_line() {
     type_text(&mut rt, &" until the afternoon".repeat(4));
     settle(&mut rt);
     assert_eq!(info(&rt, "status-input").expect("the field").rect[3], line);
+}
+
+#[test]
+fn a_refused_status_is_there_when_the_dialog_opens_again() {
+    let mut rt = open_at((1200.0, 800.0));
+    type_text(&mut rt, "demo-refused lunch");
+    click(&mut rt, "status-save");
+    wait(&mut rt, "the refusal", |s| {
+        s.view_state().refused_form(&FormKey::Status).is_some()
+    });
+    assert!(!has_key(&rt, "status-modal"), "it never opens by itself");
+    open(&mut rt);
+    let sends = rt.state.sent_commands().len();
+    click(&mut rt, "status-save");
+    let again = rt.state.sent_commands()[sends..].iter().any(|c| {
+        matches!(c, Command::Availability(Availability::SetStatus { text, .. })
+            if text == "demo-refused lunch")
+    });
+    assert!(again);
 }

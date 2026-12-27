@@ -322,11 +322,7 @@ pub(crate) fn should_notify(msg: &MessageRecord, ctx: &NotifyCtx) -> Option<Noti
 
 /// Who wrote `msg`, as named to the user.
 pub(crate) fn author(msg: &MessageRecord, names: &Names) -> String {
-    msg.user
-        .as_deref()
-        .and_then(|u| names.user(u))
-        .or_else(|| msg.author_name.clone())
-        .unwrap_or_else(|| "Someone".into())
+    crate::said::sender(msg, names)
 }
 
 pub(crate) fn title(conv: &ConversationRecord, names: &Names) -> String {
@@ -381,8 +377,7 @@ pub(crate) fn truncate(s: &str) -> String {
     if s.chars().count() <= BODY_MAX {
         return s.to_string();
     }
-    let head: String = s.chars().take(BODY_MAX - 1).collect();
-    format!("{head}…")
+    format!("{}…", crate::cut::cut(s, BODY_MAX - 1))
 }
 
 #[cfg(test)]

@@ -166,21 +166,21 @@ async fn load<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, seq: u64, quiet: bool)
 }
 
 /// Why Slack refused a schedule, in plain words.
-fn refusal(e: &slack_api::Error) -> &'static str {
+fn refusal(e: &slack_api::Error) -> String {
     refusal_or(e, "Couldn't schedule the message. Try again.")
 }
 
 /// As [`refusal`], with `other` for a reason that has no words of its own.
-fn refusal_or(e: &slack_api::Error, other: &'static str) -> &'static str {
-    match e {
-        slack_api::Error::Slack { code } => match code.as_str() {
-            "time_in_past" => "That time has passed.",
-            "time_too_far" => "Pick a time within 120 days.",
-            "restricted_too_many" => "Too many scheduled messages in this conversation.",
-            _ => other,
-        },
-        _ => other,
-    }
+fn refusal_or(e: &slack_api::Error, other: &str) -> String {
+    let over = [
+        ("time_in_past", "That time has passed."),
+        ("time_too_far", "Pick a time within 120 days."),
+        (
+            "restricted_too_many",
+            "Too many scheduled messages in this conversation.",
+        ),
+    ];
+    crate::refusal::why(e, "schedule messages here", &over, other)
 }
 
 async fn schedule<S: SlackSource + 'static>(
@@ -230,15 +230,21 @@ async fn schedule<S: SlackSource + 'static>(
         }
         Err(e) => {
             let why = refusal(&e);
-            return ctx.write_failed(e, Some(why));
+            return ctx.write_failed(e, Some(&why));
         }
     };
     let when = when_label(now_secs(), item.post_at, ctx.tz(), ctx.clock());
-    remember(&ctx, &channel, &item.id, thread_ts.as_deref());
+    // One without an id is only in the list loaded below.
+    let named = !item.id.is_empty();
+    if named {
+        remember(&ctx, &channel, &item.id, thread_ts.as_deref());
+    }
     {
         let mut m = ctx.model.lock().unwrap();
-        m.scheduled.scheduled_here(&item.id, now_secs());
-        m.scheduled.add(item);
+        if named {
+            m.scheduled.scheduled_here(&item.id, now_secs());
+            m.scheduled.add(item);
+        }
         m.scheduled.clear_composer(key.clone(), &out);
         m.views.touch();
     }
@@ -450,7 +456,7 @@ async fn replace<S: SlackSource + 'static>(
                 true => refusal_or(&e, "Couldn't edit the scheduled message. Try again."),
                 false => refusal(&e),
             };
-            return ctx.write_failed(e, Some(why));
+            return ctx.write_failed(e, Some(&why));
         }
     };
     // Slack may answer blocks without its text: the list shows the mrkdwn until reloaded.
@@ -469,11 +475,17 @@ async fn replace<S: SlackSource + 'static>(
         let kept = "Rescheduled, but the earlier scheduled message is still there.";
         (format!("Message rescheduled for {when}"), kept)
     };
-    remember(&ctx, channel, &new.id, thread);
+    // One without an id is only in the list loaded below.
+    let named = !new.id.is_empty();
+    if named {
+        remember(&ctx, channel, &new.id, thread);
+    }
     {
         let mut m = ctx.model.lock().unwrap();
-        m.scheduled.scheduled_here(&new.id, now_secs());
-        m.scheduled.add(new);
+        if named {
+            m.scheduled.scheduled_here(&new.id, now_secs());
+            m.scheduled.add(new);
+        }
         if edit {
             m.scheduled.edit_reached(id, EditOutcome::Replaced);
         }

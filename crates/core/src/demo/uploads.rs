@@ -237,6 +237,7 @@ impl DemoSource {
                     Some(String::from_utf8_lossy(&bytes).into_owned())
                 });
                 Ok(FileRecord {
+                    access: None,
                     mode: typed.as_ref().map(|_| "snippet".into()),
                     preview: typed.as_deref().map(crate::text_files::cut_preview),
                     lines: typed.as_deref().map(|t| t.lines().count() as u32),

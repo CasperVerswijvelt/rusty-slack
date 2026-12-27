@@ -2,29 +2,48 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use serde::{Deserialize, Deserializer};
+use serde_json::Value;
 use url::Url;
 
-use super::{User, nullable, opt_ts, prefs, value};
+use super::value::{
+    bool_at, flag_at, latest_at, need_list, need_obj, need_str, needed, str_at, strs_at, whole_list,
+};
+use super::{User, prefs};
+use crate::decode::{Read, deserialize_by_reading};
+
+deserialize_by_reading!(AuthTest, UserBoot);
 
 /// `auth.test`.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AuthTest {
     pub user_id: String,
     pub team_id: String,
-    /// Team name.
+    /// Team name, empty when Slack does not say.
     pub team: String,
     /// Team URL, such as `https://example.slack.com/`. The API base is `<url>api/`.
     pub url: Url,
     /// Own user name (handle).
-    #[serde(default)]
     pub user: Option<String>,
+}
+
+impl Read for AuthTest {
+    const NEEDS: &'static str = "user, team or team URL";
+
+    fn read(v: &Value) -> Option<Self> {
+        let url = str_at(v, "url").and_then(|u| Url::parse(&u).ok());
+        Some(Self {
+            user_id: need_str(v, "user_id")?,
+            team_id: need_str(v, "team_id")?,
+            team: str_at(v, "team").unwrap_or_default(),
+            url: needed(v, "url", "a URL", url)?,
+            user: str_at(v, "user"),
+        })
+    }
 }
 
 /// `client.userBoot`: the signed-in user, the team and the conversations the
 /// web client starts with.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(from = "RawUserBoot")]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UserBoot {
     pub self_user: User,
     pub team: Team,
@@ -68,16 +87,14 @@ impl UserBoot {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Team {
     pub id: String,
+    /// The domain when Slack sends no name, else empty.
     pub name: String,
-    #[serde(default)]
     pub domain: Option<String>,
-    #[serde(default)]
     pub url: Option<String>,
     /// Team icon URL: `icon.image_132`, else `icon.image_68`. `None` when neither is set.
-    #[serde(default, deserialize_with = "team_icon")]
     pub icon: Option<String>,
 }
 
@@ -117,203 +134,102 @@ pub struct Conversation {
     pub last_read: Option<String>,
 }
 
-#[derive(Deserialize)]
-struct RawUserBoot {
-    #[serde(rename = "self")]
-    self_user: SelfWithPrefs,
-    #[serde(default)]
-    prefs: serde_json::Value,
-    team: TeamWithEnterprise,
-    #[serde(default)]
-    enterprise_id: Option<String>,
-    #[serde(default, deserialize_with = "nullable")]
-    channels: Vec<RawChannel>,
-    #[serde(default, deserialize_with = "nullable")]
-    ims: Vec<RawIm>,
-    #[serde(default, deserialize_with = "nullable")]
-    is_open: Vec<String>,
-}
+impl Read for UserBoot {
+    const NEEDS: &'static str = "user, team id or channels";
 
-impl From<RawUserBoot> for UserBoot {
-    fn from(raw: RawUserBoot) -> Self {
-        let (mpims, channels) = raw
-            .channels
+    fn read(v: &Value) -> Option<Self> {
+        let me = need_obj(v, "self")?;
+        let team = v.get("team").unwrap_or(&Value::Null);
+        let part = |v: &'_ Value| v.get("prefs").cloned().unwrap_or_default();
+        let prefs = [&part(v), &part(me)];
+        let pref = |name: &str| prefs.into_iter().find_map(|p| str_at(p, name));
+        let (mpims, channels) = need_list(v, "channels", Conversation::channel)?
             .into_iter()
-            .map(Conversation::from)
             .partition(|c| c.kind == ConversationKind::Mpim);
-        let enterprise_id = [
-            raw.enterprise_id,
-            raw.team.enterprise_id,
-            raw.self_user.enterprise_id,
-        ]
-        .into_iter()
-        .flatten()
-        .find(|id| !id.is_empty());
-        let pref = |name: &str| {
-            [&raw.prefs, &raw.self_user.prefs]
-                .into_iter()
-                .find_map(|p| p.get(name)?.as_str().map(str::to_owned))
-        };
-        let (channel_sort, sidebar_behavior) = (pref("channel_sort"), pref("sidebar_behavior"));
-        Self {
-            self_user: raw.self_user.user,
-            team: raw.team.team,
+        let on_grid = |v: &Value| str_at(v, "enterprise_id");
+        Some(Self {
+            self_user: User::read(me)?,
+            team: Team::read(team, me)?,
             channels,
-            ims: raw.ims.into_iter().map(Conversation::from).collect(),
+            ims: whole_list(v, "ims", Conversation::im)?,
             mpims,
-            is_open: raw.is_open,
-            muted: prefs::muted_from_prefs([&raw.prefs, &raw.self_user.prefs]),
-            channel_sort,
-            sidebar_behavior,
-            enterprise_id,
-            notify_prefs: prefs::notify_prefs([&raw.prefs, &raw.self_user.prefs]),
-        }
-    }
-}
-
-/// The `self` object, its `prefs` and its `enterprise_user.enterprise_id`, if any.
-struct SelfWithPrefs {
-    user: User,
-    prefs: serde_json::Value,
-    enterprise_id: Option<String>,
-}
-
-impl<'de> Deserialize<'de> for SelfWithPrefs {
-    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        let mut value = serde_json::Value::deserialize(d)?;
-        let prefs = value
-            .get_mut("prefs")
-            .map(serde_json::Value::take)
-            .unwrap_or_default();
-        let enterprise_id = value
-            .get("enterprise_user")
-            .and_then(|e| value::str_at(e, "enterprise_id"));
-        let user = User::deserialize(value).map_err(serde::de::Error::custom)?;
-        Ok(Self {
-            user,
-            prefs,
-            enterprise_id,
+            is_open: strs_at(v, "is_open"),
+            muted: prefs::muted_from_prefs(prefs),
+            channel_sort: pref("channel_sort"),
+            sidebar_behavior: pref("sidebar_behavior"),
+            enterprise_id: on_grid(v)
+                .or_else(|| on_grid(team))
+                .or_else(|| on_grid(me.get("enterprise_user")?)),
+            notify_prefs: prefs::notify_prefs(prefs),
         })
     }
 }
 
-/// The `team` object and its `enterprise_id`, if any.
-struct TeamWithEnterprise {
-    team: Team,
-    enterprise_id: Option<String>,
-}
-
-impl<'de> Deserialize<'de> for TeamWithEnterprise {
-    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        let value = serde_json::Value::deserialize(d)?;
-        let enterprise_id = value::str_at(&value, "enterprise_id");
-        let team = Team::deserialize(value).map_err(serde::de::Error::custom)?;
-        Ok(Self {
-            team,
-            enterprise_id,
+impl Team {
+    /// The `team` object. The signed-in user `me` names the team too.
+    fn read(v: &Value, me: &Value) -> Option<Self> {
+        let domain = str_at(v, "domain");
+        let icon = v.get("icon").unwrap_or(&Value::Null);
+        let id = str_at(v, "id").or_else(|| str_at(me, "team_id"));
+        Some(Self {
+            id: needed(v, "id", "text", id)?,
+            name: (str_at(v, "name").or_else(|| domain.clone())).unwrap_or_default(),
+            domain,
+            url: str_at(v, "url"),
+            icon: str_at(icon, "image_132").or_else(|| str_at(icon, "image_68")),
         })
-    }
-}
-
-/// `icon.image_132`, else `icon.image_68`; empty strings and other shapes read as none.
-fn team_icon<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
-    let icon = serde_json::Value::deserialize(d)?;
-    Ok(["image_132", "image_68"]
-        .iter()
-        .find_map(|key| icon.get(key)?.as_str().filter(|s| !s.is_empty()))
-        .map(str::to_owned))
-}
-
-#[derive(Deserialize)]
-struct RawChannel {
-    id: String,
-    #[serde(default, deserialize_with = "nullable")]
-    name: String,
-    #[serde(default, deserialize_with = "nullable")]
-    is_mpim: bool,
-    #[serde(default, deserialize_with = "nullable")]
-    is_private: bool,
-    #[serde(default, deserialize_with = "nullable")]
-    is_archived: bool,
-    /// Absent in a real userBoot, whose channels are all the user's.
-    #[serde(default)]
-    is_member: Option<bool>,
-    #[serde(default)]
-    is_open: Option<bool>,
-    #[serde(default)]
-    is_general: Option<bool>,
-    #[serde(default, deserialize_with = "nullable")]
-    members: Vec<String>,
-    #[serde(default, deserialize_with = "opt_ts")]
-    latest: Option<String>,
-    #[serde(default, deserialize_with = "opt_ts")]
-    last_read: Option<String>,
-}
-
-impl From<RawChannel> for Conversation {
-    fn from(raw: RawChannel) -> Self {
-        Self {
-            id: raw.id,
-            name: raw.name,
-            kind: if raw.is_mpim {
-                ConversationKind::Mpim
-            } else {
-                ConversationKind::Channel
-            },
-            is_private: raw.is_private || raw.is_mpim,
-            is_archived: raw.is_archived,
-            is_member: raw.is_member.unwrap_or(true),
-            is_open: raw.is_open,
-            is_general: raw.is_general,
-            user: None,
-            members: raw.members,
-            latest: raw.latest,
-            last_read: raw.last_read,
-        }
     }
 }
 
 /// A conversation object from a realtime event (`channel_joined`, `group_joined`).
 /// `None` when it lacks an id.
-pub(crate) fn conversation_from_event(value: &serde_json::Value) -> Option<Conversation> {
-    let is_im = value.get("is_im").and_then(serde_json::Value::as_bool) == Some(true);
-    if is_im {
-        RawIm::deserialize(value).ok().map(Conversation::from)
+pub(crate) fn conversation_from_event(v: &Value) -> Option<Conversation> {
+    if bool_at(v, "is_im") {
+        Conversation::im(v)
     } else {
-        RawChannel::deserialize(value).ok().map(Conversation::from)
+        Conversation::channel(v)
     }
 }
 
-#[derive(Deserialize)]
-struct RawIm {
-    id: String,
-    #[serde(default)]
-    user: Option<String>,
-    #[serde(default, deserialize_with = "nullable")]
-    is_archived: bool,
-    #[serde(default)]
-    is_open: Option<bool>,
-    #[serde(default, deserialize_with = "opt_ts")]
-    latest: Option<String>,
-    #[serde(default, deserialize_with = "opt_ts")]
-    last_read: Option<String>,
-}
+impl Conversation {
+    /// A channel or group DM.
+    fn channel(v: &Value) -> Option<Self> {
+        let is_mpim = bool_at(v, "is_mpim");
+        Some(Self {
+            id: need_str(v, "id")?,
+            name: str_at(v, "name").unwrap_or_default(),
+            kind: if is_mpim {
+                ConversationKind::Mpim
+            } else {
+                ConversationKind::Channel
+            },
+            is_private: bool_at(v, "is_private") || is_mpim,
+            is_archived: bool_at(v, "is_archived"),
+            // Absent in a real userBoot, whose channels are all the user's.
+            is_member: flag_at(v, "is_member").unwrap_or(true),
+            is_open: flag_at(v, "is_open"),
+            is_general: flag_at(v, "is_general"),
+            user: None,
+            members: strs_at(v, "members"),
+            latest: latest_at(v, "latest"),
+            last_read: latest_at(v, "last_read"),
+        })
+    }
 
-impl From<RawIm> for Conversation {
-    fn from(raw: RawIm) -> Self {
-        Self {
-            id: raw.id,
+    fn im(v: &Value) -> Option<Self> {
+        Some(Self {
+            id: need_str(v, "id")?,
             name: String::new(),
             kind: ConversationKind::Im,
             is_private: true,
-            is_archived: raw.is_archived,
+            is_archived: bool_at(v, "is_archived"),
             is_member: true,
-            is_open: raw.is_open,
+            is_open: flag_at(v, "is_open"),
             is_general: None,
-            user: raw.user,
+            user: str_at(v, "user"),
             members: Vec::new(),
-            latest: raw.latest,
-            last_read: raw.last_read,
-        }
+            latest: latest_at(v, "latest"),
+            last_read: latest_at(v, "last_read"),
+        })
     }
 }

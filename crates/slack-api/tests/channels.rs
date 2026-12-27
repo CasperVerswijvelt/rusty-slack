@@ -70,6 +70,30 @@ async fn saved_list_parses_and_pages() {
 }
 
 #[tokio::test]
+async fn saved_list_skips_files_and_reminders_without_a_ts() {
+    let server = MockServer::start().await;
+    let others = r#"{"item_id": "F1", "item_type": "file"}, {"item_type": "reminder"}"#;
+    let page = |items: String| ok_body(&format!(r#"{{"ok": true, "saved_items": [{items}]}}"#));
+    mount(&server, "saved.list", page(others.to_owned())).await;
+    let c = client(&server);
+
+    let only_others = c.saved_list(SavedFilter::Saved, None).await.unwrap();
+    assert!(only_others.items.is_empty());
+
+    server.reset().await;
+    let message = r#"{"item_id": "C1", "item_type": "message", "ts": "1.000000"}"#;
+    mount(&server, "saved.list", page(format!("{others}, {message}"))).await;
+    let mixed = c.saved_list(SavedFilter::Saved, None).await.unwrap();
+    assert_eq!(mixed.items.len(), 1);
+
+    // A message that cannot be read still fails a page with nothing else.
+    server.reset().await;
+    let broken = r#"{"item_id": "C1", "item_type": "message"}"#;
+    mount(&server, "saved.list", page(broken.to_owned())).await;
+    assert!(c.saved_list(SavedFilter::Saved, None).await.is_err());
+}
+
+#[tokio::test]
 async fn saved_add_sends_item_fields_and_due() {
     let server = MockServer::start().await;
     mount(&server, "saved.add", ok_json("saved_item.json")).await;

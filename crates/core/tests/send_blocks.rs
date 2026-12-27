@@ -166,6 +166,48 @@ async fn send_doc_echo_matches_by_client_msg_id() {
     }
 }
 
+/// Slack took the post but its answer lacks the ts: it is sent, never offered again, and shows
+/// once when a page or the echo has it.
+#[tokio::test(start_paused = true)]
+async fn a_post_without_a_ts_is_sent_and_shows_once() {
+    let s = Shared::plain();
+    s.post_ok.store(true, Ordering::SeqCst);
+    s.post_unnamed.store(true, Ordering::SeqCst);
+    let r = start(s).await;
+    r.open("C1").await;
+    let sent = |n: usize, ts: &str| Message {
+        ts: ts.into(),
+        user: Some(ME.into()),
+        text: "hi".into(),
+        client_msg_id: Some(r.s.block_posts.lock().unwrap()[n].client_msg_id.clone()),
+        ..Default::default()
+    };
+    r.s.post_hold.store(true, Ordering::SeqCst);
+    r.send(send_doc(hello()));
+    r.until(|_| r.s.block_posts.lock().unwrap().len() == 1)
+        .await;
+    // The page asked for after the answer has it.
+    let first = sent(0, "1700000901.000000");
+    r.s.history.lock().unwrap().push(first);
+    r.s.post_hold.store(false, Ordering::SeqCst);
+    r.s.post_release.notify_waiters();
+    let shows = |v: &ViewState, ts: &str| v.messages.iter().filter(|m| m.ts == ts).count();
+    let v = r.until(|v| shows(v, "1700000901.000000") == 1).await;
+    assert!(local_rows(&v).is_empty());
+    // The page does not have it yet: the row waits for the echo, not failed.
+    r.send(send_doc(hello()));
+    r.settle().await;
+    let v = r.until(|v| local_rows(v).len() == 1).await;
+    assert!(v.messages.iter().all(|m| m.send_state != SendState::Failed));
+    r.event(Event::Message {
+        channel: "C1".into(),
+        message: sent(1, "1700000902.000000"),
+    });
+    let v = r.until(|v| shows(v, "1700000902.000000") == 1).await;
+    assert!(local_rows(&v).is_empty());
+    assert_eq!(r.s.block_posts.lock().unwrap().len(), 2);
+}
+
 #[tokio::test(start_paused = true)]
 async fn retry_resends_blocks_with_same_client_msg_id() {
     let r = start(Shared::plain()).await;

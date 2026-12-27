@@ -27,7 +27,7 @@ fn sidebar_orders_channels_alpha_and_dms_by_recency() {
     assert_eq!(s[1].title, "Direct messages");
     let ids: Vec<_> = s[1].rows.iter().map(|r| r.id.as_str()).collect();
     assert_eq!(ids, ["D3", "D1", "G1", "D2"]);
-    assert_eq!(s[1].rows[2].name, "ann, U9");
+    assert_eq!(s[1].rows[2].name, "ann, Unknown user");
     assert_eq!(s[1].rows[2].kind, ChannelKind::Mpim);
     // Two others and you.
     assert_eq!(s[1].rows[2].member_count, 3);

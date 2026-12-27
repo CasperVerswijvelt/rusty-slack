@@ -5,7 +5,7 @@
 //! A new table is listed in `KEPT` or in `DISPOSABLE`: what Slack can give back may drop, what
 //! only this computer knows may not. A test fails for a table in neither.
 
-pub const VERSION: i32 = 23;
+pub const VERSION: i32 = 24;
 
 /// The tables a version change keeps, each created on every open.
 pub const KEPT: [(&str, &str); 13] = [

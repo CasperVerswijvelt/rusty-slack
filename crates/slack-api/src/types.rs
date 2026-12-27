@@ -1,11 +1,13 @@
-//! Response types. Unknown fields are ignored; fields of the undocumented
-//! `client.userBoot` and `client.counts` methods are optional where their
-//! presence is not certain (modelled on korotovsky/slack-mcp-server and
-//! wee-slack). A field sent as `null` reads as its default.
+//! Response types, read from JSON by the readers of `value.rs`: only what identifies an item is
+//! needed, and one that lacks it is left out alone. Any other field that is absent, null or of
+//! another type reads as unset. Unknown fields are ignored. The undocumented `client.userBoot`
+//! and `client.counts` are modelled on korotovsky/slack-mcp-server and wee-slack.
 
 use std::collections::HashMap;
 
-use serde::{Deserialize, Deserializer};
+use serde_json::Value;
+
+use crate::decode::{Read, deserialize_by_reading, inside, lost};
 
 mod apps;
 mod attachments;
@@ -31,6 +33,7 @@ mod sections;
 mod upload;
 mod value;
 mod views;
+mod words;
 
 pub(crate) use apps::suggested;
 pub use apps::{
@@ -74,40 +77,47 @@ pub use saved::{SavedFilter, SavedItem, SavedPage, SavedUpdate};
 pub use search::{SearchMatch, SearchPage, SearchSort};
 pub use sections::{ChannelSection, SectionKind, SectionsPage, StarsPage};
 pub use upload::{CompletedUpload, FilesShare, UploadSlot};
-pub(crate) use value::{bool_at, int_at, messages_at, next_cursor, str_at, strs_at, ts_at};
+pub(crate) use value::{
+    bool_at, flag_at, int_at, items, items_at, list_of, need_obj, need_str, need_ts, needed,
+    next_cursor, num_at, raw_str_at, str_at, strs_at, ts_at,
+};
 pub use views::{
     ActivityEntry, ActivityItem, ActivityKind, ActivityPage, ThreadSummary, ThreadsView,
 };
 
+deserialize_by_reading!(Counts, EmojiList);
+
 /// `client.counts`: unread state per conversation.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Counts {
-    #[serde(default, deserialize_with = "nullable")]
     pub channels: Vec<ConversationCounts>,
-    #[serde(default, deserialize_with = "nullable")]
     pub mpims: Vec<ConversationCounts>,
-    #[serde(default, deserialize_with = "nullable")]
     pub ims: Vec<ConversationCounts>,
     /// Followed threads, sent with `thread_counts_by_channel=true`.
-    #[serde(default, deserialize_with = "nullable")]
     pub threads: ThreadCounts,
 }
 
-/// `client.counts` `threads`: unread state of followed threads. Read leniently: an odd
-/// shape gives no unreads rather than failing the counts.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
-#[serde(from = "serde_json::Value")]
+/// `client.counts` `threads`: unread state of followed threads.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ThreadCounts {
     pub has_unreads: bool,
     pub mention_count: u32,
 }
 
-impl From<serde_json::Value> for ThreadCounts {
-    fn from(v: serde_json::Value) -> Self {
-        Self {
-            has_unreads: value::bool_at(&v, "has_unreads"),
-            mention_count: value::count_at(&v, "mention_count"),
-        }
+impl Read for Counts {
+    const NEEDS: &'static str = "readable counts";
+
+    fn read(v: &Value) -> Option<Self> {
+        let threads = v.get("threads").unwrap_or(&Value::Null);
+        Some(Self {
+            channels: value::whole_list(v, "channels", ConversationCounts::read)?,
+            mpims: value::whole_list(v, "mpims", ConversationCounts::read)?,
+            ims: value::whole_list(v, "ims", ConversationCounts::read)?,
+            threads: ThreadCounts {
+                has_unreads: bool_at(threads, "has_unreads"),
+                mention_count: value::count_at(threads, "mention_count"),
+            },
+        })
     }
 }
 
@@ -118,33 +128,64 @@ impl Counts {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ConversationCounts {
     pub id: String,
-    #[serde(default, deserialize_with = "nullable")]
     pub has_unreads: bool,
-    #[serde(default, deserialize_with = "nullable")]
     pub mention_count: u32,
-    #[serde(default, deserialize_with = "opt_ts")]
     pub latest: Option<String>,
-    #[serde(default, deserialize_with = "opt_ts")]
     pub last_read: Option<String>,
 }
 
+impl ConversationCounts {
+    fn read(v: &Value) -> Option<Self> {
+        Some(Self {
+            id: need_str(v, "id")?,
+            has_unreads: bool_at(v, "has_unreads"),
+            mention_count: value::count_at(v, "mention_count"),
+            latest: value::latest_at(v, "latest"),
+            last_read: value::latest_at(v, "last_read"),
+        })
+    }
+}
+
 /// `emoji.list`: the team's custom emoji by name (without colons).
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct EmojiList {
-    #[serde(default, deserialize_with = "nullable")]
     pub emoji: HashMap<String, EmojiValue>,
 }
 
 /// One `emoji.list` entry: an image URL, or `alias:<name>` of another emoji
 /// (custom or standard).
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(from = "String")]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum EmojiValue {
     Url(String),
     Alias(String),
+}
+
+impl Read for EmojiList {
+    const NEEDS: &'static str = "readable emoji";
+
+    fn read(v: &Value) -> Option<Self> {
+        let named = |(name, value): (&String, &Value)| match value.as_str() {
+            Some(s) => Some((name.clone(), s.to_owned().into())),
+            None => {
+                lost("", "text", Some(value));
+                None
+            }
+        };
+        let sent = v.get("emoji");
+        let emoji: HashMap<_, _> = match sent {
+            Some(Value::Object(m)) => inside("emoji", || m.iter().filter_map(named).collect()),
+            Some(Value::Array(a)) if a.is_empty() => return Some(Self::default()),
+            _ => {
+                lost("emoji", "an object", sent);
+                return None;
+            }
+        };
+        let none = sent.and_then(list_of).is_some_and(|l| l.is_empty());
+        (none || !emoji.is_empty()).then_some(Self { emoji })
+    }
 }
 
 impl From<String> for EmojiValue {
@@ -154,50 +195,4 @@ impl From<String> for EmojiValue {
             None => Self::Url(s),
         }
     }
-}
-
-/// `null` reads as the default, like an absent field.
-fn nullable<'de, D: Deserializer<'de>, T: Default + Deserialize<'de>>(d: D) -> Result<T, D::Error> {
-    Ok(Option::<T>::deserialize(d)?.unwrap_or_default())
-}
-
-/// A non-negative integer, or none for null, a missing field or any other value.
-fn lenient_num<'de, D: Deserializer<'de>, T: TryFrom<u64>>(d: D) -> Result<Option<T>, D::Error> {
-    let value = Option::<serde_json::Value>::deserialize(d)?;
-    Ok(value
-        .and_then(|v| v.as_u64())
-        .and_then(|n| T::try_from(n).ok()))
-}
-
-/// `true` only for a JSON true.
-fn lenient_bool<'de, D: Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
-    Ok(serde_json::Value::deserialize(d)?.as_bool() == Some(true))
-}
-
-/// A non-empty string, or none for anything else.
-fn lenient_str<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
-    Ok(match serde_json::Value::deserialize(d)? {
-        serde_json::Value::String(s) if !s.is_empty() => Some(s),
-        _ => None,
-    })
-}
-
-/// A list of non-negative integers, or none for anything else.
-fn lenient_nums<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Vec<u64>>, D::Error> {
-    let value = serde_json::Value::deserialize(d)?;
-    Ok(value
-        .as_array()
-        .and_then(|a| a.iter().map(serde_json::Value::as_u64).collect()))
-}
-
-/// A ts that may be a string, null, empty, or a message object with a `ts`.
-fn opt_ts<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
-    Ok(match serde_json::Value::deserialize(d)? {
-        serde_json::Value::String(s) if !s.is_empty() => Some(s),
-        serde_json::Value::Object(mut m) => match m.remove("ts") {
-            Some(serde_json::Value::String(s)) if !s.is_empty() => Some(s),
-            _ => None,
-        },
-        _ => None,
-    })
 }

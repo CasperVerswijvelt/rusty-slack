@@ -325,27 +325,28 @@ fn is_date(value: &str) -> bool {
 }
 
 /// What to say when Slack did not save: never a value that was sent.
-pub(crate) fn save_error(e: &Error) -> &'static str {
-    let code = match e {
-        Error::Slack { code } => code.as_str(),
-        Error::RateLimited { .. } => "ratelimited",
-        Error::Http(_) | Error::Proxy(_) => {
-            return "Can't reach Slack. Your profile was not saved.";
-        }
-        _ => "",
-    };
-    match code {
-        "reserved_name" => "That name is reserved. Choose another.",
-        "name_not_allowed" => "A name cannot contain a web address.",
-        "invalid_starts_with_at" => "A name cannot start with @.",
-        "username_same" => "That name is already taken as a username.",
-        "not_admin" | "no_permission" | "permission_denied" | "cannot_update_admin_user" => {
-            "Your workspace does not let you change this. Ask an admin."
-        }
-        "org_login_required" => "Sign in to your organization again to change this.",
-        "too_long" => "One of the values is too long.",
-        "ratelimited" => "Too many changes. Try again in a minute.",
-        "partial_profile_set_failed" => "Slack saved only part of the changes.",
-        _ => NOT_SAVED,
+pub(crate) fn save_error(e: &Error) -> String {
+    const ADMIN: &str = "Your workspace does not let you change this. Ask an admin.";
+    const SLOW: &str = "Too many changes. Try again in a minute.";
+    let over = [
+        ("reserved_name", "That name is reserved. Choose another."),
+        ("name_not_allowed", "A name cannot contain a web address."),
+        ("invalid_starts_with_at", "A name cannot start with @."),
+        ("username_same", "That name is already taken as a username."),
+        ("not_admin", ADMIN),
+        ("no_permission", ADMIN),
+        ("permission_denied", ADMIN),
+        ("cannot_update_admin_user", ADMIN),
+        ("too_long", "One of the values is too long."),
+        ("ratelimited", SLOW),
+        (
+            "partial_profile_set_failed",
+            "Slack saved only part of the changes.",
+        ),
+    ];
+    match e {
+        Error::RateLimited { .. } => SLOW.into(),
+        Error::Http(_) | Error::Proxy(_) => "Can't reach Slack. Your profile was not saved.".into(),
+        _ => crate::refusal::why(e, "change this", &over, NOT_SAVED),
     }
 }

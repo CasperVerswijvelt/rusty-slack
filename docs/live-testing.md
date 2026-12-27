@@ -1518,3 +1518,8 @@ Long text: only a real account shows what Slack does with a message over about 4
 
 Join and leave lines: only a real account shows that they arrive with `channel_join`,
 `channel_leave`, `group_join` and `group_leave`, so that runs of them collapse.
+
+Messages in the wild: only a real account shows which blocks Slack sends that this app does not know
+(`markdown`, `table`, `video`, `call`) and in what shape, that files past the plan's limit come with
+`mode: hidden_by_limit` and refused ones with `file_access`, and that messages from another company
+carry `user_profile`.

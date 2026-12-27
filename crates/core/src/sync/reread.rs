@@ -4,11 +4,12 @@
 
 use super::serve::Ctx;
 use super::{emoji, later, sections};
+use crate::pins::PinItem;
 use crate::source::SlackSource;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use tokio::sync::Notify;
+use tokio::sync::{Notify, oneshot};
 use tokio::time::Instant;
 
 /// Triggers this close together share one read.
@@ -40,6 +41,11 @@ pub(crate) struct Rereads {
     pub emoji: Arc<Reread>,
     /// The section list: read by the syncs, again when one crossed a write.
     pub sections: Arc<Reread>,
+    /// What the lost answers waiting for a list share.
+    pub(super) saved_read: SharedRead<(), later::Items>,
+    pub(super) activity_read: SharedRead<(), Vec<slack_api::ActivityItem>>,
+    /// By channel.
+    pub(super) pins_read: SharedRead<String, Vec<PinItem>>,
     /// The first connect came: launch reads the lists itself.
     connected: AtomicBool,
 }
@@ -51,6 +57,45 @@ impl Rereads {
             List::Saved => &self.saved,
             List::Emoji => &self.emoji,
         }
+    }
+}
+
+/// One read of list `K` answers everyone who waits for it when it starts. Nobody joins a read
+/// under way: it may be from before their write.
+pub(super) struct SharedRead<K, T> {
+    waiting: Mutex<Vec<Waiter<K, T>>>,
+    reading: tokio::sync::Mutex<()>,
+}
+
+type Waiter<K, T> = (K, oneshot::Sender<Option<Arc<T>>>);
+
+impl<K, T> Default for SharedRead<K, T> {
+    fn default() -> Self {
+        Self {
+            waiting: Mutex::default(),
+            reading: Default::default(),
+        }
+    }
+}
+
+impl<K: Clone + PartialEq, T> SharedRead<K, T> {
+    /// The list as `fetch` reads it, or as another one waiting did.
+    pub async fn read(&self, key: K, fetch: impl Future<Output = Option<T>>) -> Option<Arc<T>> {
+        let (tx, mut answer) = oneshot::channel();
+        self.waiting.lock().unwrap().push((key.clone(), tx));
+        let _reading = self.reading.lock().await;
+        if let Ok(answer) = answer.try_recv() {
+            return answer;
+        }
+        let sharing: Vec<_> = {
+            let mut waiting = self.waiting.lock().unwrap();
+            waiting.extract_if(.., |(k, _)| *k == key).collect()
+        };
+        let list = fetch.await.map(Arc::new);
+        for (_, tx) in sharing {
+            let _ = tx.send(list.clone());
+        }
+        list
     }
 }
 

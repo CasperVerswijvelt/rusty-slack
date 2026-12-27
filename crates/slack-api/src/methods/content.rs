@@ -5,8 +5,8 @@
 use serde_json::{Map, Value, json};
 
 use crate::client::{Client, ok_if_code};
-use crate::error::{Error, Result};
-use crate::types::{Bookmark, BookmarkChange, PinnedItem, ScheduledMessage};
+use crate::error::Result;
+use crate::types::{Bookmark, BookmarkChange, PinnedItem, ScheduledMessage, needed, ts_at};
 
 impl Client {
     /// `users.profile.set` with a sparse `profile`: the status text, emoji (`:name:`) and
@@ -28,16 +28,18 @@ impl Client {
     }
 
     /// `users.prefs.get` (web-only) for the named prefs, as Slack sent them (values are
-    /// often JSON text). A reply without a `prefs` object gives an empty map.
+    /// often JSON text). A reply without `prefs` gives an empty map.
     pub async fn users_prefs_get(&self, names: &[&str]) -> Result<Map<String, Value>> {
         let names = names.join(",");
-        let body: Value = self
-            .call("users.prefs.get", &[("prefs", names.as_str())])
-            .await?;
-        Ok(match body.get("prefs") {
-            Some(Value::Object(prefs)) => prefs.clone(),
-            _ => Map::new(),
-        })
+        let read = |v: &Value| match v.get("prefs") {
+            Some(Value::Object(prefs)) => Some(prefs.clone()),
+            None | Some(Value::Null) => Some(Map::new()),
+            Some(Value::Array(a)) if a.is_empty() => Some(Map::new()),
+            Some(_) => None,
+        };
+        let params = [("prefs", names.as_str())];
+        self.call_for("users.prefs.get", &params, "prefs", read)
+            .await
     }
 
     /// `pins.add`. Already pinned counts as done.
@@ -55,8 +57,9 @@ impl Client {
     /// `pins.list`: the pinned messages, newest first as Slack sends them. Files and file
     /// comments are left out.
     pub async fn pins_list(&self, channel: &str) -> Result<Vec<PinnedItem>> {
-        let body: Value = self.call("pins.list", &[("channel", channel)]).await?;
-        Ok(PinnedItem::list_from(&body))
+        let params = [("channel", channel)];
+        self.call_for("pins.list", &params, "items", PinnedItem::list_from)
+            .await
     }
 
     /// `bookmarks.list`, in rank order. Sends the channel as both `channel` (web client) and
@@ -67,8 +70,8 @@ impl Client {
             ("channel_id", channel),
             ("include_folders", "true"),
         ];
-        let body: Value = self.call("bookmarks.list", &params).await?;
-        Ok(Bookmark::list_from(&body))
+        self.call_for("bookmarks.list", &params, "bookmarks", Bookmark::list_from)
+            .await
     }
 
     /// `bookmarks.add` of a link (`emoji` as `:name:`), in folder `parent` when given. The new
@@ -145,12 +148,13 @@ impl Client {
         method: &str,
         params: &[(&str, &str)],
     ) -> Result<Option<Bookmark>> {
-        let body: Value = self.call(method, params).await?;
-        Ok(body.get("bookmark").and_then(Bookmark::from_value))
+        let read = |v: &Value| v.get("bookmark").and_then(Bookmark::from_value);
+        self.call_with(method, params, read).await
     }
 
     /// `chat.shareMessage` (web-only): forwards the message `ts` of `channel` to
-    /// `share_channel` with `text` as the note (empty for none). The new message's ts.
+    /// `share_channel` with `text` as the note (empty for none). The new message's ts, empty when
+    /// Slack did not name it.
     pub async fn chat_share_message(
         &self,
         channel: &str,
@@ -165,8 +169,8 @@ impl Client {
             ("text", text),
             ("_x_reason", "sendShareMessage"),
         ];
-        let body: Value = self.call("chat.shareMessage", &params).await?;
-        crate::types::str_at(&body, "ts").ok_or_else(|| missing("ts"))
+        let read = |v: &Value| needed(v, "ts", "a ts", ts_at(v, "ts")).unwrap_or_default();
+        self.call_with("chat.shareMessage", &params, read).await
     }
 
     /// `chat.deleteAttachment` (web-only, own messages): hides attachment `attachment_id`
@@ -204,9 +208,8 @@ impl Client {
         if let Some(thread_ts) = thread_ts {
             params.push(("thread_ts", thread_ts));
         }
-        let body: Value = self.call("chat.scheduleMessage", &params).await?;
-        ScheduledMessage::from_schedule(&body, channel, post_at, text)
-            .ok_or_else(|| missing("scheduled_message_id"))
+        let read = |v: &Value| ScheduledMessage::from_schedule(v, channel, post_at, text);
+        self.call_with("chat.scheduleMessage", &params, read).await
     }
 
     /// One page of `chat.scheduledMessages.list` (only messages scheduled through
@@ -219,8 +222,9 @@ impl Client {
         if let Some(cursor) = cursor {
             params.push(("cursor", cursor));
         }
-        let body: Value = self.call("chat.scheduledMessages.list", &params).await?;
-        Ok(ScheduledMessage::page_from(&body))
+        let (read, needs) = (ScheduledMessage::page_from, "scheduled_messages");
+        self.call_for("chat.scheduledMessages.list", &params, needs, read)
+            .await
     }
 
     /// `chat.deleteScheduledMessage`.
@@ -228,9 +232,4 @@ impl Client {
         let params = [("channel", channel), ("scheduled_message_id", id)];
         self.call_ok("chat.deleteScheduledMessage", &params).await
     }
-}
-
-/// A reply that lacks a field the call cannot go on without.
-fn missing(field: &str) -> Error {
-    Error::Decode(serde::de::Error::custom(format!("no {field} in the reply")))
 }

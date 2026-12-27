@@ -1,7 +1,6 @@
 //! The toast: one short line over the window, cleared by a timer (P1). A newer toast
 //! replaces the older one and its timer. The timer waits while the toast is held.
 
-use super::ctx::try_again;
 use super::{Command, Ctx, on_archived};
 use crate::source::SlackSource;
 use slack_store::ConversationKind;
@@ -186,14 +185,12 @@ impl<S: SlackSource + 'static> Ctx<S> {
     }
 
     /// A failed write: a dead session signs out, anything else shows `text` (or only
-    /// publishes without one). Its "Try again." goes when Slack refused ([`try_again`]).
+    /// publishes without one). A "... . Try again." says why when Slack refused
+    /// ([`crate::refusal::failed`]).
     pub(crate) fn write_failed(self: &Arc<Self>, e: slack_api::Error, text: Option<&str>) {
         match (e, text) {
             (e @ slack_api::Error::InvalidAuth, _) => self.fail(e.into()),
-            (e, Some(text)) => match text.strip_suffix(" Try again.") {
-                Some(why) => self.toast(try_again(&e, why), None),
-                None => self.toast(text, None),
-            },
+            (e, Some(text)) => self.toast(crate::refusal::failed(&e, text), None),
             (_, None) => self.publish(),
         }
     }

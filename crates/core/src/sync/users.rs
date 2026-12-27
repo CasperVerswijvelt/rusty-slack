@@ -4,6 +4,7 @@ use super::USER_FETCHES;
 use super::content_records::{attachment_records, block_records};
 use crate::interact::{initial_users, message_controls};
 use crate::model::Model;
+use crate::said::{placed, text_of};
 use crate::source::SlackSource;
 use crate::view::ts_num;
 use slack_api::{ConversationCounts, Counts, User, UserBoot};
@@ -19,11 +20,15 @@ use tokio::task::JoinSet;
 pub(crate) fn records(channel: &str, msgs: Vec<slack_api::Message>) -> Vec<MessageRecord> {
     let mut recs: Vec<MessageRecord> = msgs
         .into_iter()
-        .map(|m| MessageRecord {
+        .map(|mut m| {
+            let blocks = placed(block_records(m.blocks.take()));
+            (m.bot_id.is_some(), blocks, m)
+        })
+        .map(|(app, blocks, m)| MessageRecord {
             channel: channel.to_string(),
             ts: m.ts,
             user: m.user,
-            text: m.text,
+            text: text_of(m.text, &m.rich_text, &blocks, app),
             edited: m.edited,
             reply_count: m.reply_count,
             subtype: m.subtype,
@@ -33,7 +38,7 @@ pub(crate) fn records(channel: &str, msgs: Vec<slack_api::Message>) -> Vec<Messa
                 team_id: m.bot_team_id,
                 function_execution_id: m.function_execution_id,
             }),
-            author_name: m.username.or_else(|| m.bot_id.clone()),
+            author_name: m.username.or(m.sender),
             bot_id: m.bot_id,
             app_id: m.app_id,
             thread_ts: m.thread_ts,
@@ -51,11 +56,11 @@ pub(crate) fn records(channel: &str, msgs: Vec<slack_api::Message>) -> Vec<Messa
             files: m.files.into_iter().flatten().map(file_record).collect(),
             files_deleted: m.files_deleted,
             attachments: attachment_records(m.attachments),
-            blocks: block_records(m.blocks),
+            blocks,
             pinned_to: m.pinned_to,
             rich_text: crate::compose::rich_values(&m.rich_text),
             root: m.root.map(|r| RootRecord {
-                text: r.text,
+                text: text_of(r.text, &r.rich_text, &block_records(Some(r.blocks)), false),
                 files: r.files,
             }),
         })
@@ -202,6 +207,7 @@ pub(crate) fn file_record(f: slack_api::File) -> FileRecord {
         mode: f.mode,
         preview: f.preview.as_deref().map(crate::text_files::cut_preview),
         lines: f.lines,
+        access: f.access,
         preview_is_truncated: f.preview_is_truncated,
         is_external: f.is_external,
     }

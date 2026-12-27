@@ -253,7 +253,7 @@ async fn a_refusal_keeps_the_set_and_says_why_and_busy_takes_no_second() {
     assert_eq!(*phase(&run.core.view()), AddPhase::Busy);
     release(&gate);
     let v = run.until(refused).await;
-    let why = "Couldn't add the emoji. Slack returned an error: too_many_emoji";
+    let why = "Couldn't add the emoji. Slack returned an error (too_many_emoji).";
     assert_eq!(*phase(&v), AddPhase::Refused(why.into()));
     assert_eq!(*v.custom_emoji, set_of(&[("aa1", URL)]));
     assert_eq!(v.toast, None);

@@ -313,8 +313,12 @@ impl Model {
         if let Some(sort) = &boot.channel_sort {
             c.read(SORT_PREF, &sort.as_str().into(), since);
         }
-        for name in [NOTIFICATIONS, LEGACY_MUTES] {
-            if !c.knows_newer(name, since) {
+        // Sent, but in no shape known: the mutes we have stay.
+        let unreadable =
+            |name: &str| boot.notify_prefs.contains_key(name) && !boot.muted.contains_key(name);
+        let lists = [NOTIFICATIONS, LEGACY_MUTES];
+        for name in lists {
+            if !c.knows_newer(name, since) && !unreadable(name) {
                 let ids = boot.muted.get(name).cloned();
                 let dated = match ids {
                     Some(_) => &mut c.since,
@@ -325,7 +329,9 @@ impl Model {
                 c.slack.muted.insert(name.into(), ids);
             }
         }
-        c.slack.muted.remove(CACHED_MUTES);
+        if !lists.into_iter().any(unreadable) {
+            c.slack.muted.remove(CACHED_MUTES);
+        }
         self.show_held();
     }
 
@@ -422,10 +428,31 @@ mod tests {
     }
 
     #[test]
+    fn a_mute_list_that_cannot_be_read_keeps_the_mutes() {
+        let mut m = Model::default();
+        m.start_changes(vec!["C1".into()], Sort::from_pref("alpha"), "");
+        let muted = |m: &Model, id: &str| m.muted.values().any(|ids| ids.contains(id));
+        let mut take = |list: Value| {
+            let boot = serde_json::json!({
+                "self": { "id": "U1", "name": "a", "prefs": { LEGACY_MUTES: list } },
+                "team": { "id": "T1" }, "channels": [],
+            });
+            let since = m.changes.now();
+            m.take_boot_prefs(&serde_json::from_value(boot).unwrap(), since);
+            (muted(&m, "C1"), muted(&m, "C2"))
+        };
+        assert_eq!(take(7.into()), (true, false), "from the cache");
+        assert_eq!(take("C2".into()), (false, true));
+        assert_eq!(take(7.into()), (false, true), "from the last boot");
+        assert_eq!(take("".into()), (false, false));
+    }
+
+    #[test]
     fn a_boot_without_a_mute_list_still_dates_it() {
         let boot = serde_json::json!({
             "self": { "id": "U1", "name": "a" },
             "team": { "id": "T1", "name": "t", "domain": "d" },
+            "channels": [],
         });
         let boot: UserBoot = serde_json::from_value(boot).unwrap();
         let mut m = Model::default();
@@ -445,6 +472,7 @@ mod tests {
         let boot = serde_json::json!({
             "self": { "id": "U1", "name": "a" },
             "team": { "id": "T1", "name": "t", "domain": "d" },
+            "channels": [],
         });
         let boot: UserBoot = serde_json::from_value(boot).unwrap();
         let mut m = Model::default();

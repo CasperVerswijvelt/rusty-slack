@@ -1,7 +1,7 @@
 //! Whether Rune dropped the pill of an unsupported element, so that saving an edit would send its
 //! words as text and lose the element. The message edit and the scheduled edit both ask here.
 
-use super::richtext_edit::{OTHER, OTHER_LABEL, lost_pill, stray_labels};
+use super::richtext_edit::{OTHER, OTHER_BLOCK, OTHER_LABEL};
 use rune::TextEdit;
 
 /// What a field held when its box opened.
@@ -10,26 +10,26 @@ pub(super) struct Opened {
     /// `[unsupported]` labels outside a pill (a message may say the word).
     strays: usize,
     /// The pills with words of their own.
-    dates: Vec<Worded>,
+    words: Vec<Worded>,
 }
 
 impl Opened {
     pub(super) fn of(edit: &TextEdit) -> Self {
         Self {
-            strays: stray_labels(edit),
-            dates: worded(edit),
+            strays: outside_pills(edit, OTHER_LABEL),
+            words: worded(edit),
         }
     }
 
     /// Whether saving `edit` would lose an element.
     pub(super) fn lost(&self, edit: &TextEdit) -> bool {
-        lost_pill(edit, self.strays) || lost_words(edit, &self.dates)
+        outside_pills(edit, OTHER_LABEL) > self.strays || lost_words(edit, &self.words)
     }
 
     /// The pills of `edit` were built again and may say other words (a date's "ago"): the ones
     /// still all there are looked for by their new words.
     pub(super) fn relabel(&mut self, edit: &TextEdit) {
-        for w in &mut self.dates {
+        for w in &mut self.words {
             if pills_of(edit, &w.id) < w.pills {
                 continue;
             }
@@ -45,7 +45,8 @@ impl Opened {
     }
 }
 
-/// The pills of unsupported elements with words of their own (a date), one entry per element.
+/// The pills of unsupported elements with words of their own (a date, a fallback), one entry per
+/// element.
 #[derive(Debug, Clone)]
 struct Worded {
     id: String,
@@ -59,7 +60,8 @@ fn worded(edit: &TextEdit) -> Vec<Worded> {
     let mut all: Vec<Worded> = Vec::new();
     for (r, id) in edit.pills() {
         let label = &edit.text[r];
-        if !id.starts_with(OTHER) || label == OTHER_LABEL || all.iter().any(|w| w.id == id) {
+        let other = id.starts_with(OTHER) || id.starts_with(OTHER_BLOCK);
+        if !other || label == OTHER_LABEL || all.iter().any(|w| w.id == id) {
             continue;
         }
         all.push(Worded {

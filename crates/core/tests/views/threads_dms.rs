@@ -94,7 +94,7 @@ async fn a_refused_thread_mark_offers_no_retry() {
     for (e, says) in [
         (
             refused("thread_not_found"),
-            "Couldn't mark the thread as read.",
+            "This thread is no longer there.",
         ),
         (
             refused("no_permission"),
