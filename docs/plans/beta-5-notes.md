@@ -32,6 +32,7 @@ Fifth beta of 0.2.0, with voice messages, a much larger Preferences, custom them
 - People who join or leave one after another take one line.
 - Type `- ` or `1. ` to start a list. Send `+:emoji:` to react to the latest message.
 - A very long paste can be sent as a text snippet.
+- Editing a message keeps the dates in it.
 
 **Pictures and files**
 - Go to the next or previous picture in the large view with the buttons or the arrow keys.
@@ -125,6 +126,7 @@ Fifth beta of 0.2.0, with voice messages, a much larger Preferences, custom them
 - A sound of its own for direct messages, mentions and everything else.
 - A reply in the thread you have open on screen stays quiet.
 - A notification goes away once you have read the message.
+- You can have a sound for new messages in the conversation you are looking at (off by default). On Windows the taskbar button flashes.
 - A reminder that is due notifies you and counts on the badge.
 
 **Drafts & sent**
@@ -157,6 +159,7 @@ Fifth beta of 0.2.0, with voice messages, a much larger Preferences, custom them
 - A new section no longer shows twice for a moment.
 - A page that fails to load says so and has a Try again button everywhere.
 - In a narrow window the message toolbar no longer covers the date at the top.
+- In a small window or at 200% zoom, the Send button stays in view and sidebar tabs that do not fit go under More.
 - Thin lines in menus no longer disappear on screens without Retina.
 - Selected message text is now visible in light mode.
 - The file picker for uploads now opens.

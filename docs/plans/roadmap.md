@@ -130,11 +130,12 @@ fixed, outdated or a duplicate. Issues that need the live account wait in one pl
 | Sidebar, search and preference leftovers (pieces 25 to 27) | on main (6913c07e) | done, grade A, full gate 4606, CI red only on the two tests ci-fix repaired |
 | Red main | on main (9077e611) | done, grade A-, full gate 4617, CI green (51945710626). Alt+Left stays in a text field off macOS; a cache that sign-out cannot delete goes at the next start; focus after Join |
 | Everyday details (piece 28, third comparison) | on main (2dc4ff73, 591de028) | done, all 18 items, grade A twice, full gates 4766 and 4863. CI 52022218913: Linux green, Windows red on one timing test (see Steady tests); 52049698143: Windows red on the New message test that steady-tests fixes. The proxy and certificate code is about 950 lines of our own; no PAC, NTLM or Kerberos. Window place comes back on macOS, only the size on Windows and Linux. Defaults in docs/review-later.md. Leftovers in small-rest |
-| Small leftovers | small-rest | started 04:30 on 12-27: `+:emoji:` after join lines, dates in the edit box, join names by keyboard, renamed person in search, sound for the focused conversation, taskbar flash on Windows, 200% and narrow check of the rest of the scenes |
+| Small leftovers | on main (cfb0c6c6) | done, grade A after 2 rounds, full gate 4941, CI 52113839598 running. `+:emoji:` after join lines, dates kept in the edit box, join names by keyboard, renamed person in search, sound for the open conversation (off by default), Windows taskbar flash (not tried on Windows), low windows and 200% zoom (323 scenes each; rail tabs go under More, Send stays in view), focus to Join when a channel is unarchived. Leftovers in pictures |
 | Speed and memory, third pass | on main (61af0927) | done, grade A after five review passes, full gate 4892, CI 52055357650 green. Accessibility part 2 costs 2 to 4% more instructions, the 3 to 27% was noise. Emoji picker, first thread and channel switch skip one screen build (4 to 5% of the open). Memory comes back down (97 to 29 MB heap after 10,000 rows), idle draws nothing. Also: focus on the Join and archived bars, "Try again." only when it helps, Reduce Motion no longer shared between tests. Not measured: a long channel full of pictures. More speed work now gives little |
 | Real data | robust | started 05:20 on 12-27: odd or missing fields, unknown types, a workspace of 20,000 channels, rate limits, lost sessions and sockets, refused writes. Everything since beta 3 ran on demo data only |
-| Steady tests | step 1 on main (cf1f20f0), rest on steady-tests | step 1: settle waits for an idle core, New message page keeps its selection, CI 52079862590 running. Started 01:20 on 12-27: every CI run on main trips over one different test that judges before the core thread has answered (52011236689, 52022218913; three fixed one by one in 2e2f0da6, 394cddd9, 1e0a1622). Slows core on purpose to find them all |
-| Next to start | - | multi-window, once steady-tests and speed-3 are on main (all other pieces that need no account are done). external-people (21) needs a probe |
+| Steady tests | step 1 on main (cf1f20f0), rest on steady-tests | step 1: settle waits for an idle core, New message page keeps its selection, CI 52079862590 green. Started 01:20 on 12-27: every CI run on main trips over one different test that judges before the core thread has answered (52011236689, 52022218913; three fixed one by one in 2e2f0da6, 394cddd9, 1e0a1622). Slows core on purpose to find them all |
+| Pictures and leftovers | pictures | started 14:20 on 12-27: memory, scrolling and work in a long channel full of pictures, GIFs and link previews (never measured), then what small-rest left: Save blocked after retyping a date's words, lost date in drafts, day chip over the toolbar in compact, test for the ticked row in a scrolling menu, three menus unseen at 200% |
+| Next to start | - | multi-window (way A), once steady-tests and robust are on main: it moves the same core files. external-people (21) needs a probe |
 | Message box checks (piece 2) | on main (9efd857) | done |
 
 ## Order
@@ -337,8 +338,7 @@ By small daily behaviours. All in piece **everyday** (28): time on hover of a gr
 message, quote bar, underline and strike, collapsed join lines, full date on hover, parent line of a broadcast reply, date tokens,
 bot grouping; then notification text for files, notices cleared when read, due reminders, window place and size, lists while
 typing, copy image, `+:emoji:`, long paste as snippet, system proxy and certificates.
-Not built: opening slack:// links (would compete with the official app, his choice), taskbar flash on Windows, sound for the focused
-conversation (Slack has it as an option, small, for a later batch).
+Not built: opening slack:// links (would compete with the official app, his choice).
 
 ## Defaults taken
 
@@ -351,6 +351,7 @@ conversation (Slack has it as an option, small, for a later batch).
 | 12-23 | New settings synced with Slack or on this computer | This computer only | add sync later |
 | 12-26 | Trust the system's certificates and proxy, as browsers and Slack do | Yes, besides the bundled ones | piece everyday, task 18 |
 | 12-27 | Overdue reminders on the Dock count, reminders that fall due during a pause | They keep the count up; during a pause they are only counted | docs/review-later.md |
+| 12-27 | Sound for new messages in the open conversation | Offered in Preferences, off by default | docs/review-later.md |
 | 12-26 | Open slack:// links in our app | No, the official app keeps them | register the scheme in Info.plist |
 
 ## Issue batches (sorted 2026-12-23)
@@ -398,6 +399,7 @@ The notary profile `rusty-slack` is also stored in the login keychain file (12-2
 - Files: the Files view and tab, text and PDF in the large view, Create a snippet (Cmd+Shift+Enter), and on the real account whether private channels show their files.
 - System options: a real start at login, the folder and upload pickers in the real app, VoiceOver reading new messages.
 - VIPs and Add emoji: the VIP unreads section and its place, a VIP's message during a pause on the real account.
+- Small windows and 200% zoom: rail tabs under More, what the header drops first; on Windows the taskbar flash; the optional sound for the open conversation.
 - Drafts & sent and notification sounds: on the real account the order of Sent, how soon a new message is listed and a second page; how Ping, Chime, Knock and Pop sound on each system, also with Focus on (docs/live-testing.md).
 - Accessibility: a listening pass with VoiceOver (script in docs/live-testing.md), the bar beside the focused message, focus rings, the amber jump highlight in dark mode, how messages look while sending.
 - Notice above a DM's message box (paused, away, status) and previewing a channel before joining: on the real account whether a manual pause of someone else shows and whether an unjoined channel loads (docs/live-testing.md).
