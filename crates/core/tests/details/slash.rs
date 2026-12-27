@@ -490,3 +490,34 @@ async fn the_new_message_pane_runs_what_needs_no_conversation() {
     r.settle().await;
     assert_eq!(posted(&r)[0].0, "D1");
 }
+
+/// `/topic` waits for a save of the form still on its way, so it ends last.
+#[tokio::test(start_paused = true)]
+async fn topic_goes_after_the_forms_older_save() {
+    let r = on(Shared::plain(), "C2").await;
+    r.s.hold.store(true, Ordering::SeqCst);
+    r.send(Command::SetTopic {
+        conversation: "C2".into(),
+        topic: "A".into(),
+    });
+    r.settle().await;
+    run(&r, "C2", typed("/topic B"));
+    r.settle().await;
+    assert_eq!(r.s.writes(), ["topic C2 A"], "one call at a time");
+    r.s.release.notify_one();
+    r.settle().await;
+    r.s.release.notify_one();
+    r.settle().await;
+    assert_eq!(r.s.writes(), ["topic C2 A", "topic C2 B"]);
+    assert_eq!(r.core.view().channel_topic, "B");
+}
+
+/// A refused `/invite` says what the Add people form says.
+#[tokio::test(start_paused = true)]
+async fn a_refused_invite_reads_like_the_form() {
+    let r = on(Shared::plain(), "C2").await;
+    *r.s.write_error.lock().unwrap() = Some("already_in_channel");
+    let doc = para(vec![text("/invite "), mention("U5")]);
+    let why = refused(&r, "C2", doc).await;
+    assert!(why.ends_with("They are already in this channel"), "{why}");
+}

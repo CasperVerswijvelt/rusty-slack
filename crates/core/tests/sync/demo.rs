@@ -119,9 +119,9 @@ fn demo_start_is_complete_and_selects_firehose() {
                     k.link_label |= url != text;
                     k.link_bare |= url == text;
                 }
-                Span::UserMention { id, name, .. } => {
-                    k.user_known |= id != name;
-                    k.user_unknown |= id == name;
+                Span::UserMention { name, .. } => {
+                    k.user_known |= name != "Unknown user";
+                    k.user_unknown |= name == "Unknown user";
                 }
                 Span::ChannelMention { id, name, style: _ } => k.channel |= id != name,
                 Span::Broadcast { .. } | Span::GroupMention { .. } => {}

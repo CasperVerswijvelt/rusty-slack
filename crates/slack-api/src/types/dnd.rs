@@ -3,7 +3,7 @@
 
 use serde_json::Value;
 
-use super::value::{bool_at, int_at};
+use super::value::{bool_at, flag_at, int_at, needed};
 use crate::gateway::Presence;
 
 /// Your own presence (`users.getPresence` without a user).
@@ -13,6 +13,16 @@ pub struct OwnPresence {
     pub presence: Presence,
     /// Set to away by hand, not by idling.
     pub manual_away: bool,
+}
+
+impl OwnPresence {
+    /// `None` when the reply does not say whether away was set by hand: that is not a no.
+    pub(crate) fn from_reply(v: &Value) -> Option<Self> {
+        Some(Self {
+            presence: Presence::parse(v)?,
+            manual_away: needed(v, "manual_away", "a bool", flag_at(v, "manual_away"))?,
+        })
+    }
 }
 
 /// Do Not Disturb state, the caller's or someone else's. Times are unix seconds; a field Slack

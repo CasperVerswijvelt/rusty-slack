@@ -1,12 +1,13 @@
 //! Realtime event parsing. Shapes follow Slack's RTM event docs and wee-slack;
 //! unknown types and fields are ignored, never fatal.
 
-use serde::Deserialize;
 use serde_json::Value;
 
+use crate::decode::{Read, at, lost};
 use crate::types::{
     Conversation, DndInfo, EmojiValue, Message, SectionKind, User, ViewOpened, ViewUpdated,
-    conversation_from_event, int_at, str_at as text_at, strs_at, ts_at,
+    conversation_from_event, flag_at, int_at, need_obj, need_str, need_ts, needed, num_at,
+    raw_str_at, str_at, strs_at, ts_at,
 };
 
 /// A realtime event the client acts on.
@@ -250,24 +251,25 @@ pub enum EmojiChange {
 
 impl EmojiChange {
     fn parse(v: &Value) -> Self {
-        let value = || text_at(v, "value").map(EmojiValue::from);
-        let change =
-            match v.get("subtype").and_then(Value::as_str) {
-                Some("add") => text_at(v, "name")
-                    .zip(value())
-                    .map(|(name, value)| Self::Add { name, value }),
-                Some("remove") => Some(strs_at(v, "names"))
-                    .filter(|names| !names.is_empty())
-                    .map(|names| Self::Remove { names }),
-                Some("rename") => text_at(v, "old_name").zip(text_at(v, "new_name")).map(
-                    |(old_name, new_name)| Self::Rename {
+        let value = || str_at(v, "value").map(EmojiValue::from);
+        let change = match v.get("subtype").and_then(Value::as_str) {
+            Some("add") => str_at(v, "name")
+                .zip(value())
+                .map(|(name, value)| Self::Add { name, value }),
+            Some("remove") => Some(strs_at(v, "names"))
+                .filter(|names| !names.is_empty())
+                .map(|names| Self::Remove { names }),
+            Some("rename") => {
+                str_at(v, "old_name")
+                    .zip(str_at(v, "new_name"))
+                    .map(|(old_name, new_name)| Self::Rename {
                         old_name,
                         new_name,
                         value: value(),
-                    },
-                ),
-                _ => None,
-            };
+                    })
+            }
+            _ => None,
+        };
         change.unwrap_or(Self::Reload)
     }
 }
@@ -281,49 +283,56 @@ pub enum Presence {
 
 impl Presence {
     pub(crate) fn parse(v: &Value) -> Option<Self> {
-        match v.get("presence")?.as_str()? {
-            "active" => Some(Self::Active),
-            "away" => Some(Self::Away),
+        let known = match v.get("presence").and_then(Value::as_str) {
+            Some("active") => Some(Self::Active),
+            Some("away") => Some(Self::Away),
             _ => None,
-        }
+        };
+        needed(v, "presence", "active or away", known)
     }
 }
 
-/// `None` for a frame that is not a usable event: no type, or a known type
-/// missing a field it needs.
+/// `None` for a frame that is not a usable event: no type, or a known type missing a field it
+/// needs, which is noted.
 pub(crate) fn parse(v: &Value) -> Option<Event> {
-    let str_at = |v: &Value, key: &str| v.get(key).and_then(Value::as_str).map(str::to_owned);
-    let count = |key: &str| {
-        v.get(key)
-            .and_then(Value::as_u64)
-            .and_then(|n| u32::try_from(n).ok())
+    let Some(kind) = str_at(v, "type") else {
+        at("a socket frame", || lost("type", "text", v.get("type")));
+        return None;
     };
-    Some(match v.get("type")?.as_str()? {
+    at(&kind, || event(&kind, v))
+}
+
+fn event(kind: &str, v: &Value) -> Option<Event> {
+    let count = |key: &str| num_at::<u32>(v, key);
+    Some(match kind {
         "message" => {
-            let channel = str_at(v, "channel")?;
+            let channel = need_str(v, "channel")?;
             match v.get("subtype").and_then(Value::as_str) {
                 Some("message_changed" | "message_replied") => Event::MessageChanged {
                     channel,
-                    message: Message::deserialize(v.get("message")?).ok()?,
+                    message: Message::read(need_obj(v, "message")?)?,
                 },
                 Some("message_deleted") => Event::MessageDeleted {
                     channel,
-                    ts: str_at(v, "deleted_ts")
-                        .or_else(|| v.get("previous_message").and_then(|m| str_at(m, "ts")))?,
+                    ts: {
+                        let before = || ts_at(v.get("previous_message")?, "ts");
+                        let ts = ts_at(v, "deleted_ts").or_else(before);
+                        needed(v, "deleted_ts", "a ts", ts)?
+                    },
                 },
                 _ => Event::Message {
                     channel,
-                    message: Message::deserialize(v).ok()?,
+                    message: Message::read(v)?,
                 },
             }
         }
-        kind @ ("reaction_added" | "reaction_removed") => {
-            let item = v.get("item")?;
+        "reaction_added" | "reaction_removed" => {
+            let item = need_obj(v, "item")?;
             if item.get("type").and_then(Value::as_str) != Some("message") {
                 return Some(Event::Unknown);
             }
-            let (channel, ts) = (str_at(item, "channel")?, str_at(item, "ts")?);
-            let (name, user) = (str_at(v, "reaction")?, str_at(v, "user")?);
+            let (channel, ts) = (need_str(item, "channel")?, need_ts(item, "ts")?);
+            let (name, user) = (need_str(v, "reaction")?, need_str(v, "user")?);
             if kind == "reaction_added" {
                 Event::ReactionAdded {
                     channel,
@@ -341,34 +350,26 @@ pub(crate) fn parse(v: &Value) -> Option<Event> {
             }
         }
         "channel_marked" | "im_marked" | "group_marked" | "mpim_marked" => Event::Marked {
-            channel: str_at(v, "channel")?,
-            ts: str_at(v, "ts")?,
+            channel: need_str(v, "channel")?,
+            ts: need_ts(v, "ts")?,
             unread_count: count("unread_count_display").or_else(|| count("unread_count")),
             mention_count: count("mention_count").or_else(|| count("mention_count_display")),
         },
         "channel_joined" | "group_joined" => Event::Joined {
-            conversation: conversation_from_event(v.get("channel")?)?,
+            conversation: conversation_from_event(need_obj(v, "channel")?)?,
         },
         "channel_left" | "group_left" => Event::Left {
             channel: channel_id(v)?,
         },
         "presence_change" => {
-            let mut users: Vec<String> = v
-                .get("users")
-                .and_then(Value::as_array)
-                .map(|a| {
-                    a.iter()
-                        .filter_map(Value::as_str)
-                        .map(str::to_owned)
-                        .collect()
-                })
-                .unwrap_or_default();
+            let mut users = strs_at(v, "users");
             if let Some(user) = str_at(v, "user")
                 && !users.contains(&user)
             {
                 users.push(user);
             }
             if users.is_empty() {
+                lost("users", "a user", v.get("users"));
                 return None;
             }
             Event::PresenceChange {
@@ -380,12 +381,12 @@ pub(crate) fn parse(v: &Value) -> Option<Event> {
             presence: Presence::parse(v)?,
         },
         "user_typing" => Event::UserTyping {
-            channel: str_at(v, "channel")?,
-            user: str_at(v, "user")?,
-            thread_ts: str_at(v, "thread_ts"),
+            channel: need_str(v, "channel")?,
+            user: need_str(v, "user")?,
+            thread_ts: ts_at(v, "thread_ts"),
         },
         "pref_change" => Event::PrefChange {
-            name: str_at(v, "name")?,
+            name: need_str(v, "name")?,
             value: v.get("value").cloned().unwrap_or(Value::Null),
         },
         "im_created" => {
@@ -412,79 +413,87 @@ pub(crate) fn parse(v: &Value) -> Option<Event> {
             channel: channel_id(v)?,
         },
         "user_change" => {
+            let user = need_obj(v, "user")?;
+            let read = User::read(user)?;
             // A user without its handle is partial: storing it would blank the names.
-            let user = v.get("user")?;
-            user.get("name")?.as_str().filter(|n| !n.is_empty())?;
-            Event::UserChange(User::deserialize(user).ok()?)
+            match str_at(user, "name") {
+                Some(_) => Event::UserChange(read),
+                None => Event::UserProfileChanged(read),
+            }
         }
-        kind @ ("pin_added" | "pin_removed") => {
-            let channel = text_at(v, "channel_id").or_else(|| text_at(v, "channel"))?;
+        "pin_added" | "pin_removed" => {
+            let channel = str_at(v, "channel_id").or_else(|| str_at(v, "channel"));
+            let channel = needed(v, "channel_id", "text", channel)?;
             let item = v.get("item");
             let ts = item
                 .and_then(|i| i.get("message"))
-                .and_then(|m| text_at(m, "ts"));
+                .and_then(|m| ts_at(m, "ts"));
             if kind == "pin_added" {
                 Event::PinAdded {
                     channel,
                     ts,
-                    created_by: item.and_then(|i| text_at(i, "created_by")),
+                    created_by: item.and_then(|i| str_at(i, "created_by")),
                 }
             } else {
                 Event::PinRemoved {
                     channel,
                     ts,
-                    has_pins: v.get("has_pins").and_then(Value::as_bool),
+                    has_pins: flag_at(v, "has_pins"),
                 }
             }
         }
-        kind @ ("bookmark_added" | "bookmark_updated" | "bookmark_removed") => {
+        "bookmark_added" | "bookmark_updated" | "bookmark_removed" => {
             let bookmark = v.get("bookmark");
-            let channel = text_at(v, "channel_id")
-                .or_else(|| text_at(v, "channel"))
-                .or_else(|| bookmark.and_then(|b| text_at(b, "channel_id")))?;
+            let channel = str_at(v, "channel_id")
+                .or_else(|| str_at(v, "channel"))
+                .or_else(|| bookmark.and_then(|b| str_at(b, "channel_id")));
+            let channel = needed(v, "channel_id", "text", channel)?;
             match kind {
                 "bookmark_added" => Event::BookmarkAdded { channel },
                 "bookmark_updated" => Event::BookmarkUpdated { channel },
                 _ => Event::BookmarkRemoved { channel },
             }
         }
-        kind @ ("user_status_changed" | "user_profile_changed") => {
-            let user = User::deserialize(v.get("user")?).ok()?;
+        "user_status_changed" | "user_profile_changed" => {
+            let user = User::read(need_obj(v, "user")?)?;
             if kind == "user_status_changed" {
                 Event::UserStatusChanged(user)
             } else {
                 Event::UserProfileChanged(user)
             }
         }
-        kind @ ("file_shared" | "file_change") => {
-            let file_id =
-                text_at(v, "file_id").or_else(|| v.get("file").and_then(|f| text_at(f, "id")))?;
+        "file_shared" | "file_change" => {
+            let of_file = || str_at(v.get("file")?, "id");
+            let file_id = str_at(v, "file_id").or_else(of_file);
+            let file_id = needed(v, "file_id", "text", file_id)?;
             if kind == "file_shared" {
                 Event::FileShared {
                     file_id,
-                    channel: text_at(v, "channel_id"),
+                    channel: str_at(v, "channel_id"),
                 }
             } else {
                 Event::FileChange { file_id }
             }
         }
         "file_deleted" => Event::FileDeleted {
-            file_id: text_at(v, "file_id")?,
+            file_id: need_str(v, "file_id")?,
         },
         "channel_section_upserted" => Event::SectionUpserted {
-            id: text_at(v, "channel_section_id")?,
-            name: str_at(v, "name"),
-            emoji: str_at(v, "emoji"),
-            kind: text_at(v, "channel_section_type").map(|t| SectionKind::parse(&t)),
-            next_id: text_at(v, "next_channel_section_id"),
+            id: need_str(v, "channel_section_id")?,
+            name: raw_str_at(v, "name"),
+            emoji: raw_str_at(v, "emoji"),
+            kind: str_at(v, "channel_section_type").map(|t| SectionKind::parse(&t)),
+            next_id: str_at(v, "next_channel_section_id"),
             last_update: int_at(v, "last_update"),
         },
         "channel_section_deleted" => Event::SectionDeleted {
-            id: text_at(v, "channel_section_id")?,
+            id: need_str(v, "channel_section_id")?,
         },
-        kind @ ("channel_sections_channels_upserted" | "channel_sections_channels_removed") => {
-            let (section, channels) =
-                (text_at(v, "channel_section_id")?, strs_at(v, "channel_ids"));
+        "channel_sections_channels_upserted" | "channel_sections_channels_removed" => {
+            let (section, channels) = (
+                need_str(v, "channel_section_id")?,
+                strs_at(v, "channel_ids"),
+            );
             if kind == "channel_sections_channels_upserted" {
                 Event::SectionChannelsUpserted { section, channels }
             } else {
@@ -492,34 +501,34 @@ pub(crate) fn parse(v: &Value) -> Option<Event> {
             }
         }
         "thread_marked" => {
-            let sub = v.get("subscription")?;
+            let sub = need_obj(v, "subscription")?;
             Event::ThreadMarked {
-                channel: text_at(sub, "channel")?,
-                thread_ts: text_at(sub, "thread_ts")?,
+                channel: need_str(sub, "channel")?,
+                thread_ts: need_ts(sub, "thread_ts")?,
                 last_read: ts_at(sub, "last_read"),
             }
         }
-        kind @ ("thread_subscribed" | "thread_unsubscribed") => {
-            let sub = v.get("subscription")?;
+        "thread_subscribed" | "thread_unsubscribed" => {
+            let sub = need_obj(v, "subscription")?;
             Event::ThreadSubscription {
-                channel: text_at(sub, "channel")?,
-                thread_ts: text_at(sub, "thread_ts")?,
+                channel: need_str(sub, "channel")?,
+                thread_ts: need_ts(sub, "thread_ts")?,
                 active: kind == "thread_subscribed",
             }
         }
-        "dnd_updated" => Event::DndUpdated(DndInfo::from_status(v.get("dnd_status")?)),
+        "dnd_updated" => Event::DndUpdated(DndInfo::from_status(need_obj(v, "dnd_status")?)),
         "dnd_updated_user" => Event::DndUpdatedUser {
-            user: str_at(v, "user")?,
-            info: DndInfo::from_status(v.get("dnd_status")?),
+            user: need_str(v, "user")?,
+            info: DndInfo::from_status(need_obj(v, "dnd_status")?),
         },
         "channel_rename" | "group_rename" => {
-            let channel = v.get("channel")?;
+            let channel = need_obj(v, "channel")?;
             Event::ChannelRenamed {
-                channel: text_at(channel, "id")?,
-                name: text_at(channel, "name")?,
+                channel: need_str(channel, "id")?,
+                name: need_str(channel, "name")?,
             }
         }
-        kind @ ("channel_archive" | "group_archive" | "channel_unarchive" | "group_unarchive") => {
+        "channel_archive" | "group_archive" | "channel_unarchive" | "group_unarchive" => {
             Event::ChannelArchived {
                 channel: channel_id(v)?,
                 archived: kind.ends_with("_archive"),
@@ -528,8 +537,8 @@ pub(crate) fn parse(v: &Value) -> Option<Event> {
         "channel_deleted" | "group_deleted" => Event::ChannelDeleted {
             channel: channel_id(v)?,
         },
-        kind @ ("member_joined_channel" | "member_left_channel") => {
-            let (channel, user) = (channel_id(v)?, str_at(v, "user")?);
+        "member_joined_channel" | "member_left_channel" => {
+            let (channel, user) = (channel_id(v)?, need_str(v, "user")?);
             if kind == "member_joined_channel" {
                 Event::MemberJoined { channel, user }
             } else {
@@ -548,9 +557,6 @@ pub(crate) fn parse(v: &Value) -> Option<Event> {
 
 /// `channel` as a plain id or as an object with an `id`.
 fn channel_id(v: &Value) -> Option<String> {
-    let channel = v.get("channel")?;
-    channel
-        .as_str()
-        .or_else(|| channel.get("id").and_then(Value::as_str))
-        .map(str::to_owned)
+    let id = str_at(v, "channel").or_else(|| str_at(v.get("channel")?, "id"));
+    needed(v, "channel", "a channel id", id)
 }

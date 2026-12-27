@@ -351,21 +351,16 @@ async fn prefs_get_reads_emoji_use() {
         Some("emoji_use,frecency")
     );
 
-    // Another shape reads as no prefs.
-    let server = MockServer::start().await;
-    mount(
-        &server,
-        "users.prefs.get",
-        ok_body(r#"{"ok":true,"prefs":"x"}"#),
-    )
-    .await;
-    assert!(
-        client(&server)
-            .users_prefs_get(&["emoji_use"])
-            .await
-            .unwrap()
-            .is_empty()
-    );
+    // None is no prefs; another shape is not.
+    for (body, reads) in [
+        (r#"{"ok":true}"#, true),
+        (r#"{"ok":true,"prefs":"x"}"#, false),
+    ] {
+        let server = MockServer::start().await;
+        mount(&server, "users.prefs.get", ok_body(body)).await;
+        let prefs = client(&server).users_prefs_get(&["emoji_use"]).await;
+        assert_eq!(prefs.ok().map(|p| p.len()), reads.then_some(0), "{body}");
+    }
 }
 
 #[tokio::test]
@@ -630,7 +625,7 @@ fn text_file_fields_parse_and_odd_ones_read_as_missing() {
     assert!(f.preview_is_truncated && !f.is_external);
 
     let odd: File = serde_json::from_value(json!({
-        "id": "F1", "mode": 3, "preview": {}, "lines": "9",
+        "id": "F1", "mode": 3, "preview": {}, "lines": [9],
         "preview_is_truncated": "yes", "is_external": null, "alt_txt": false
     }))
     .unwrap();
@@ -665,10 +660,12 @@ fn a_broadcast_root_parses_leniently() {
         Some(slack_api::Root {
             ts: "1.0".into(),
             text: "ready?".into(),
+            blocks: Vec::new(),
+            rich_text: Vec::new(),
             files: vec!["a.pdf".into(), String::new()],
         })
     );
-    for odd in ["null", "7", r#""x""#, "[]", "{}", r#"{"ts":5}"#] {
+    for odd in ["null", "7", r#""x""#, "[]", "{}", r#"{"ts":{}}"#] {
         assert_eq!(read(odd), None, "{odd}");
     }
     let without: slack_api::Message = serde_json::from_str(r#"{"ts":"2.0"}"#).unwrap();

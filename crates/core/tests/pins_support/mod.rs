@@ -267,7 +267,10 @@ impl SlackSource for Fake {
         if !self.s.post_ok.load(Ordering::SeqCst) {
             return Err(self.post_refused());
         }
-        Ok(msg("1700000900.000000", ME, &[]))
+        match self.s.post_unnamed.load(Ordering::SeqCst) {
+            true => Ok(msg("", ME, &[])),
+            false => Ok(msg("1700000900.000000", ME, &[])),
+        }
     }
     async fn post_blocks(
         &self,
@@ -294,7 +297,10 @@ impl SlackSource for Fake {
         if !self.s.post_ok.load(Ordering::SeqCst) {
             return Err(self.post_refused());
         }
-        let ts = format!("17000009{n:02}.000000");
+        let ts = match self.s.post_unnamed.load(Ordering::SeqCst) {
+            true => String::new(),
+            false => format!("17000009{n:02}.000000"),
+        };
         let message = Message {
             ts: ts.clone(),
             user: Some(ME.into()),
@@ -458,7 +464,7 @@ impl SlackSource for Fake {
         }
     }
     async fn update_message(&self, _: &str, _: &str, _: &str) -> slack_api::Result<()> {
-        Ok(())
+        self.written()
     }
     async fn delete_message(&self, _: &str, _: &str) -> slack_api::Result<()> {
         let gate = self.s.delete_gates.lock().unwrap().pop_front();
@@ -467,13 +473,16 @@ impl SlackSource for Fake {
         {
             return Err(refused());
         }
-        Ok(())
+        self.written()
     }
     async fn mark(&self, _: &str, _: &str) -> slack_api::Result<()> {
         Ok(())
     }
     async fn add_reaction(&self, _: &str, _: &str, _: &str) -> slack_api::Result<()> {
-        Ok(())
+        if self.s.pin_hold.load(Ordering::SeqCst) {
+            self.s.pin_release.notified().await;
+        }
+        self.written()
     }
     async fn remove_reaction(&self, _: &str, _: &str, _: &str) -> slack_api::Result<()> {
         Ok(())
@@ -626,18 +635,19 @@ impl SlackSource for Fake {
         sync: bool,
     ) -> slack_api::Result<()> {
         let slack_api::NotifyTarget::Channel(id) = target else {
-            panic!("a global write");
+            self.log(format!("pref {name} global {value}"));
+            return self.written();
         };
         self.log(format!("pref {name} {id} {value} sync={sync}"));
-        Ok(())
+        self.written()
     }
     async fn conversation_invite(&self, channel: &str, users: &[String]) -> slack_api::Result<()> {
         self.log(format!("invite {channel} {}", users.join(",")));
-        Ok(())
+        self.written()
     }
     async fn set_topic(&self, channel: &str, topic: &str) -> slack_api::Result<()> {
         self.log(format!("topic {channel} {topic}"));
-        Ok(())
+        self.written()
     }
     async fn users_profile_set_status(
         &self,
@@ -694,6 +704,14 @@ impl Fake {
         Ok(suggested(query))
     }
 
+    fn written(&self) -> slack_api::Result<()> {
+        match *self.s.write_code.lock().unwrap() {
+            Some("503") => Err(slack_api::Error::Status(503)),
+            Some(code) => Err(slack_api::Error::Slack { code: code.into() }),
+            None => Ok(()),
+        }
+    }
+
     fn post_refused(&self) -> slack_api::Error {
         match *self.s.post_error.lock().unwrap() {
             Some(code) => slack_api::Error::Slack { code: code.into() },
@@ -718,6 +736,9 @@ impl Fake {
         }
         if self.s.pin_fail.load(Ordering::SeqCst) {
             return Err(refused());
+        }
+        if self.s.pin_lost.load(Ordering::SeqCst) {
+            return Err(slack_api::Error::Status(503));
         }
         Ok(())
     }

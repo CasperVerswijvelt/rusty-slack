@@ -5,7 +5,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::ElementRecord;
+use crate::{ElementRecord, FileRecord};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AttachmentFieldRecord {
@@ -92,6 +92,8 @@ pub struct AttachmentRecord {
     /// Blocks inside the attachment (v2 cards), then its legacy `actions` as one more block.
     #[serde(default)]
     pub blocks: Vec<BlockRecord>,
+    #[serde(default)]
+    pub files: Vec<FileRecord>,
 }
 
 /// A Block Kit text object. `mrkdwn` is false for `plain_text`.
@@ -159,7 +161,9 @@ pub enum BlockRecord {
         width: Option<u32>,
         height: Option<u32>,
     },
-    /// Inputs, unknown or unreadable: kept so a message with only these is known to have
-    /// blocks, never drawn.
+    /// A `rich_text` block beside others, as in [`crate::MessageRecord::rich_text`].
+    RichText(serde_json::Value),
+    /// Unknown or unreadable, without a word to show: kept so that the message's text can stand
+    /// in for it.
     Other,
 }

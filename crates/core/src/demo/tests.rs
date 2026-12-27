@@ -34,7 +34,8 @@ fn main_demo_unchanged() {
     // replies; intended demo data).
     // Messages got `root` (`None`), and #random and #design one reply also sent to the channel
     // each: of a parent too long for a line, and of one older than a page (intended demo data).
-    assert_eq!(digest(&all), 7_167_956_829_751_725_305);
+    // Files got `access` (all `None`).
+    assert_eq!(digest(&all), 6_621_104_102_435_117_909);
 }
 
 /// Each demo workspace mutes a conversation with unreads, and its sidebar row shows it.

@@ -3,6 +3,7 @@
 use crate::custom_emoji::CustomTarget;
 use crate::emoji_names;
 use crate::media::MediaKey;
+use crate::said::{UNKNOWN_CHANNEL, UNKNOWN_USER};
 use std::hash::{Hash, Hasher};
 use std::ops::Range;
 
@@ -192,6 +193,10 @@ pub trait NameLookup {
         Vec::new()
     }
     fn user(&self, id: &str) -> Option<String>;
+    /// [`NameLookup::user`], never the id.
+    fn user_or_unknown(&self, id: &str) -> String {
+        self.user(id).unwrap_or_else(|| UNKNOWN_USER.into())
+    }
     fn channel(&self, id: &str) -> Option<String>;
     /// What a conversation of any kind is called, without `#`.
     fn conversation(&self, id: &str) -> Option<String> {
@@ -393,6 +398,8 @@ fn parse(
             continue;
         } else if c == '<'
             && let Some(end) = closers.find(Pat::Gt, i + 1, hi)
+            // Slack escapes a `<` in a token: with one, this is no start of a token.
+            && closers.find(Pat::Lt, i + 1, end).is_none()
         {
             let inner: String = chars[i + 1..end].iter().collect();
             if let Some(span) = token(&inner, names, style) {
@@ -432,8 +439,8 @@ fn parse(
 /// line. Built once per text, so an unmatched marker costs O(1) instead of a scan.
 struct Closers {
     next: [Vec<usize>; 3],
-    /// First start index at or after each index of a backtick, a fence and `>`.
-    lit: [Vec<usize>; 3],
+    /// First start index at or after each index of a backtick, a fence, `>` and `<`.
+    lit: [Vec<usize>; 4],
 }
 
 #[derive(Clone, Copy)]
@@ -441,6 +448,7 @@ enum Pat {
     Tick,
     Fence,
     Gt,
+    Lt,
 }
 
 const NONE: usize = usize::MAX;
@@ -467,7 +475,7 @@ impl Closers {
                 next[k][j] = cur[k];
             }
         }
-        let mut lit = [(); 3].map(|_| vec![NONE; chars.len() + 1]);
+        let mut lit = [(); 4].map(|_| vec![NONE; chars.len() + 1]);
         for j in (0..chars.len()).rev() {
             for v in &mut lit {
                 v[j] = v[j + 1];
@@ -481,6 +489,9 @@ impl Closers {
             if chars[j] == '>' {
                 lit[2][j] = j;
             }
+            if chars[j] == '<' {
+                lit[3][j] = j;
+            }
         }
         Self { next, lit }
     }
@@ -491,6 +502,7 @@ impl Closers {
             Pat::Tick => (0, 1),
             Pat::Fence => (1, 3),
             Pat::Gt => (2, 1),
+            Pat::Lt => (3, 1),
         };
         let j = *self.lit[k].get(from)?;
         (j != NONE && j + len <= hi).then_some(j)
@@ -517,19 +529,21 @@ fn token(inner: &str, names: &impl NameLookup, style: TextStyle) -> Option<Span>
         None => (inner, None),
     };
     if let Some(id) = head.strip_prefix('@') {
-        let name = names.user(id).or_else(|| label.map(str::to_string));
+        let label = label.filter(|l| !l.is_empty()).map(str::to_string);
+        let name = names.user(id).or(label);
         return Some(Span::UserMention {
             is_self: names.me() == Some(id),
             id: id.into(),
-            name: name.unwrap_or_else(|| id.into()),
+            name: name.unwrap_or_else(|| UNKNOWN_USER.into()),
             style,
         });
     }
     if let Some(id) = head.strip_prefix('#') {
-        let name = names.channel(id).or_else(|| label.map(str::to_string));
+        let label = label.filter(|l| !l.is_empty()).map(str::to_string);
+        let name = names.channel(id).or(label);
         return Some(Span::ChannelMention {
             id: id.into(),
-            name: name.unwrap_or_else(|| id.into()),
+            name: name.unwrap_or_else(|| UNKNOWN_CHANNEL.into()),
             style,
         });
     }

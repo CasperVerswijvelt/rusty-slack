@@ -73,11 +73,14 @@ fn shown(spans: &[Span]) -> String {
     out
 }
 
+/// More underlined pieces than this are not marked: each is searched for in the whole text.
+const MOST: usize = 500;
+
 /// Where each line of the `ranges` of `said` is in `shown`: the same occurrence of the same
 /// words, so that list markers and quote edges do not count.
 fn find(said: &str, ranges: &[Range<usize>], shown: &str) -> Vec<Range<usize>> {
     let mut out = Vec::new();
-    for range in ranges {
+    for range in ranges.iter().take(MOST) {
         let mut at = range.start;
         for line in said[range.clone()].split('\n') {
             if !line.trim().is_empty() {

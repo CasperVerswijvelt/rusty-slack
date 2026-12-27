@@ -1,11 +1,16 @@
 //! Channel browsing (`conversations.list`, `join`, `create`), `files.list` and file search.
 //! Every field but the id is optional on the wire.
 
-use serde::Deserialize;
 use serde_json::Value;
 
 use super::File;
-use super::value::{bool_at, count_at, int_at, next_cursor, str_at, strs_at};
+use super::value::{
+    bool_at, count_at, int_at, items, items_at, list_at, list_of, need_obj, need_str, need_ts,
+    next_cursor, num_at, str_at, strs_at, ts_at,
+};
+use crate::decode::{Read, deserialize_by_reading};
+
+deserialize_by_reading!(ChannelInfo, ChannelsPage, FilesPage, FileInfo);
 
 /// A channel from `conversations.list`, `join` or `create`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -27,12 +32,12 @@ impl ChannelInfo {
     fn from_value(v: &Value) -> Option<Self> {
         let nested = |key: &str| v.get(key).and_then(|o| str_at(o, "value"));
         Some(Self {
-            id: str_at(v, "id")?,
+            id: need_str(v, "id")?,
             name: str_at(v, "name").unwrap_or_default(),
             is_private: bool_at(v, "is_private"),
             is_archived: bool_at(v, "is_archived"),
             is_member: bool_at(v, "is_member"),
-            num_members: int_at(v, "num_members").and_then(|n| u32::try_from(n).ok()),
+            num_members: num_at(v, "num_members"),
             topic: nested("topic"),
             purpose: nested("purpose"),
             created: int_at(v, "created"),
@@ -41,11 +46,11 @@ impl ChannelInfo {
 }
 
 /// `join` and `create` reply `{channel}`.
-impl<'de> Deserialize<'de> for ChannelInfo {
-    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        let v = Value::deserialize(d)?;
-        Self::from_value(v.get("channel").unwrap_or(&v))
-            .ok_or_else(|| serde::de::Error::custom("channel without id"))
+impl Read for ChannelInfo {
+    const NEEDS: &'static str = "channel id";
+
+    fn read(v: &Value) -> Option<Self> {
+        Self::from_value(v.get("channel").unwrap_or(v))
     }
 }
 
@@ -59,23 +64,20 @@ pub struct ChannelListing {
 }
 
 /// One page of `conversations.list`. Channels without an id are dropped.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
-#[serde(from = "Value")]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ChannelsPage {
     pub channels: Vec<ChannelInfo>,
     pub next_cursor: Option<String>,
 }
 
-impl From<Value> for ChannelsPage {
-    fn from(v: Value) -> Self {
-        Self {
-            channels: v
-                .get("channels")
-                .and_then(Value::as_array)
-                .map(|a| a.iter().filter_map(ChannelInfo::from_value).collect())
-                .unwrap_or_default(),
-            next_cursor: next_cursor(&v),
-        }
+impl Read for ChannelsPage {
+    const NEEDS: &'static str = "object";
+
+    fn read(v: &Value) -> Option<Self> {
+        Some(Self {
+            channels: items_at(v, "channels", ChannelInfo::from_value),
+            next_cursor: next_cursor(v),
+        })
     }
 }
 
@@ -143,8 +145,7 @@ pub struct FileEntry {
 }
 
 /// One page of `files.list`. Files without an id are dropped.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
-#[serde(from = "Value")]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct FilesPage {
     pub files: Vec<FileEntry>,
     pub page: u32,
@@ -152,25 +153,23 @@ pub struct FilesPage {
     pub total: u32,
 }
 
-impl From<Value> for FilesPage {
-    fn from(v: Value) -> Self {
+impl Read for FilesPage {
+    const NEEDS: &'static str = "object";
+
+    fn read(v: &Value) -> Option<Self> {
         let paging = v.get("paging").unwrap_or(&Value::Null);
-        Self {
-            files: v
-                .get("files")
-                .and_then(Value::as_array)
-                .map(|a| a.iter().filter_map(file_entry).collect())
-                .unwrap_or_default(),
+        Some(Self {
+            files: items_at(v, "files", file_entry),
             page: count_at(paging, "page"),
             pages: count_at(paging, "pages"),
             total: count_at(paging, "total"),
-        }
+        })
     }
 }
 
 fn file_entry(v: &Value) -> Option<FileEntry> {
     Some(FileEntry {
-        file: File::deserialize(v).ok()?,
+        file: File::read(v)?,
         user: str_at(v, "user"),
         created: int_at(v, "created"),
         shares: shares(v),
@@ -188,11 +187,11 @@ fn shares(v: &Value) -> Vec<FileShare> {
         .filter_map(of)
         .flatten()
         .flat_map(|(channel, list)| {
-            list.as_array().into_iter().flatten().filter_map(move |s| {
+            items(list_of(list).unwrap_or_default(), "shares", |s| {
                 Some(FileShare {
                     channel: channel.clone(),
-                    ts: str_at(s, "ts")?,
-                    thread_ts: str_at(s, "thread_ts"),
+                    ts: need_ts(s, "ts")?,
+                    thread_ts: ts_at(s, "thread_ts"),
                 })
             })
         })
@@ -202,13 +201,12 @@ fn shares(v: &Value) -> Vec<FileShare> {
 /// The `{file}` reply of `files.info`.
 pub(crate) struct FileInfo(pub FileEntry);
 
-impl<'de> Deserialize<'de> for FileInfo {
-    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        let v = Value::deserialize(d)?;
-        v.get("file")
-            .and_then(file_entry)
-            .map(FileInfo)
-            .ok_or_else(|| serde::de::Error::custom("file without id"))
+impl Read for FileInfo {
+    const NEEDS: &'static str = "file id";
+
+    fn read(v: &Value) -> Option<Self> {
+        let file = need_obj(v, "file")?;
+        file_entry(file).map(FileInfo)
     }
 }
 
@@ -227,43 +225,37 @@ impl FilePage {
     /// inferred (docs/reference/search-modules.md): without a page count, a page of fewer
     /// than `count` items is the last.
     pub(crate) fn read(v: &Value, page: u32, count: u32) -> Self {
-        let items = v
-            .get("items")
-            .and_then(Value::as_array)
-            .map_or(&[][..], Vec::as_slice);
+        let found = list_at(v, "items");
         let paging = v.get("pagination").unwrap_or(&Value::Null);
-        let num = |key: &str| int_at(paging, key).and_then(|n| u32::try_from(n).ok());
+        let num = |key: &str| num_at::<u32>(paging, key);
         let more = match num("page_count") {
             Some(pages) => page < pages,
-            None => items.len() >= count as usize,
+            None => found.len() >= count as usize,
         };
         Self {
-            files: items.iter().filter_map(file_entry).collect(),
             total: num("total_count"),
             page,
-            has_more: more && !items.is_empty(),
+            has_more: more && !found.is_empty(),
+            files: items(found, "files", file_entry),
         }
     }
 
     /// Reads a `search.files` reply (`files.matches`, `files.paging`) for page `page` of
     /// `count` files.
     pub(crate) fn read_files(v: &Value, page: u32, count: u32) -> Self {
-        let found = v.get("files").unwrap_or(&Value::Null);
-        let items = found
-            .get("matches")
-            .and_then(Value::as_array)
-            .map_or(&[][..], Vec::as_slice);
-        let paging = found.get("paging").unwrap_or(&Value::Null);
-        let num = |key: &str| int_at(paging, key).and_then(|n| u32::try_from(n).ok());
+        let files = v.get("files").unwrap_or(&Value::Null);
+        let found = list_at(files, "matches");
+        let paging = files.get("paging").unwrap_or(&Value::Null);
+        let num = |key: &str| num_at::<u32>(paging, key);
         let more = match num("pages") {
             Some(pages) => page < pages,
-            None => items.len() >= count as usize,
+            None => found.len() >= count as usize,
         };
         Self {
-            files: items.iter().filter_map(file_entry).collect(),
             total: num("total"),
             page,
-            has_more: more && !items.is_empty(),
+            has_more: more && !found.is_empty(),
+            files: items(found, "files", file_entry),
         }
     }
 }

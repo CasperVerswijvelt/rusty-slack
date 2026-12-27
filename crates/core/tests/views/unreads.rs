@@ -101,7 +101,10 @@ async fn unreads_group_mark_failure_toasts() {
         channel: "C1".into(),
     });
     let v = r.until(|v| v.toast.is_some()).await;
-    assert_eq!(v.toast.as_ref().unwrap().text, "Couldn't mark as read.");
+    assert_eq!(
+        v.toast.as_ref().unwrap().text,
+        "Couldn't mark as read. Slack returned an error (no)."
+    );
     assert_eq!(group_ids(&v), ["C2", "D1"]);
 }
 

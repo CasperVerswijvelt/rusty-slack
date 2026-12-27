@@ -13,12 +13,15 @@
 //! Never calls `users.list` (edge `users/list` is a different, channel-scoped endpoint).
 
 mod client;
+mod decode;
 mod error;
 mod gateway;
 mod methods;
 mod network;
 mod releases;
 mod types;
+#[cfg(test)]
+mod wild;
 
 pub use client::{Client, Media, Session, is_cookie_host, is_html, is_media_host};
 pub use error::{Error, MediaError, Result};

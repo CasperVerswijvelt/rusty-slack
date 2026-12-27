@@ -7,7 +7,7 @@ use std::fmt;
 use serde::Serialize;
 use serde_json::Value;
 
-use super::{bool_at, int_at, str_at, strs_at};
+use super::{bool_at, int_at, items_at, need_str, str_at, strs_at};
 
 /// Everything a profile says; `None` when unset or not shown to you.
 #[derive(Clone, Default, PartialEq, Eq)]
@@ -96,7 +96,10 @@ impl FullProfile {
 
 impl FieldValue {
     fn from_value(v: &Value) -> Option<Self> {
-        let value = str_at(v, "value").unwrap_or_else(|| strs_at(v, "value").join(","));
+        let value = match v.get("value") {
+            Some(Value::Array(_) | Value::Object(_)) => strs_at(v, "value").join(","),
+            _ => str_at(v, "value").unwrap_or_default(),
+        };
         (!value.is_empty()).then(|| Self {
             value,
             alt: str_at(v, "alt").unwrap_or_default(),
@@ -153,45 +156,40 @@ pub struct ProfileSection {
 impl TeamProfile {
     /// The `profile` object of a `team.profile.get`; entries without an id are skipped.
     pub(crate) fn from_value(v: &Value) -> Self {
-        let list = |key| v.get(key).and_then(Value::as_array).into_iter().flatten();
         let text = |v: &Value, key| str_at(v, key).unwrap_or_default();
         Self {
-            fields: list("fields")
-                .filter_map(|f| {
-                    let options = f.get("options").unwrap_or(&Value::Null);
-                    Some(FieldDef {
-                        id: str_at(f, "id")?,
-                        ordering: int_at(f, "ordering").unwrap_or(0),
-                        label: text(f, "label"),
-                        hint: text(f, "hint"),
-                        kind: match text(f, "type").as_str() {
-                            "long_text" => FieldKind::LongText,
-                            "link" => FieldKind::Link,
-                            "date" => FieldKind::Date,
-                            "options_list" => FieldKind::OptionsList,
-                            "user" => FieldKind::User,
-                            "tags" => FieldKind::Tags,
-                            _ => FieldKind::Text,
-                        },
-                        possible_values: strs_at(f, "possible_values"),
-                        is_scim: bool_at(options, "is_scim"),
-                        is_protected: bool_at(options, "is_protected"),
-                        is_hidden: bool_at(f, "is_hidden"),
-                        section_id: text(f, "section_id"),
-                    })
+            fields: items_at(v, "fields", |f| {
+                let options = f.get("options").unwrap_or(&Value::Null);
+                Some(FieldDef {
+                    id: need_str(f, "id")?,
+                    ordering: int_at(f, "ordering").unwrap_or(0),
+                    label: text(f, "label"),
+                    hint: text(f, "hint"),
+                    kind: match text(f, "type").as_str() {
+                        "long_text" => FieldKind::LongText,
+                        "link" => FieldKind::Link,
+                        "date" => FieldKind::Date,
+                        "options_list" => FieldKind::OptionsList,
+                        "user" => FieldKind::User,
+                        "tags" => FieldKind::Tags,
+                        _ => FieldKind::Text,
+                    },
+                    possible_values: strs_at(f, "possible_values"),
+                    is_scim: bool_at(options, "is_scim"),
+                    is_protected: bool_at(options, "is_protected"),
+                    is_hidden: bool_at(f, "is_hidden"),
+                    section_id: text(f, "section_id"),
                 })
-                .collect(),
-            sections: list("sections")
-                .filter_map(|s| {
-                    Some(ProfileSection {
-                        id: str_at(s, "id")?,
-                        label: text(s, "label"),
-                        order: int_at(s, "order").unwrap_or(0),
-                        is_hidden: bool_at(s, "is_hidden"),
-                        section_type: text(s, "section_type"),
-                    })
+            }),
+            sections: items_at(v, "sections", |s| {
+                Some(ProfileSection {
+                    id: need_str(s, "id")?,
+                    label: text(s, "label"),
+                    order: int_at(s, "order").unwrap_or(0),
+                    is_hidden: bool_at(s, "is_hidden"),
+                    section_type: text(s, "section_type"),
                 })
-                .collect(),
+            }),
         }
     }
 }

@@ -106,7 +106,7 @@ async fn activity_mark_failure_restores_and_toasts() {
     assert_eq!(unread_of(&v, KEY_M), Some(true));
     assert_eq!(
         v.toast.as_ref().unwrap().text,
-        "Couldn't mark as read. Try again."
+        "Couldn't mark as read. Slack had a problem. Please try again."
     );
     assert_eq!(v.activity_unread, 2);
 }
@@ -134,11 +134,11 @@ fn refused(code: &str) -> slack_api::Error {
 async fn a_refused_mark_says_no_try_again() {
     assert_eq!(
         mark_toast(refused("invalid_arguments"), true).await,
-        "Couldn't mark as read."
+        "Couldn't mark as read. Slack returned an error (invalid_arguments)."
     );
     assert_eq!(
         mark_toast(refused("invalid_arguments"), false).await,
-        "Couldn't mark as unread."
+        "Couldn't mark as unread. Slack returned an error (invalid_arguments)."
     );
 }
 
@@ -159,11 +159,11 @@ async fn a_rate_limited_or_failed_mark_offers_a_retry() {
     let rate = slack_api::Error::RateLimited {
         retry_after: Duration::from_secs(5),
     };
-    for e in [
-        rate,
-        slack_api::Error::Status(503),
-        refused("internal_error"),
-    ] {
+    assert_eq!(
+        mark_toast(refused("internal_error"), true).await,
+        "Couldn't mark as read. Slack had a problem. Please try again."
+    );
+    for e in [rate, slack_api::Error::Status(503)] {
         assert_eq!(
             mark_toast(e, true).await,
             "Couldn't mark as read. Try again."
@@ -380,4 +380,38 @@ async fn open_activity_item_over_search_results_closes_them() {
         .await;
     r.send(Command::Back);
     r.until(|v| v.search.is_some()).await;
+}
+
+/// Read, then unread before the answer: a refusal of the first changes nothing, and once it is
+/// taken the second goes out.
+#[tokio::test(start_paused = true)]
+async fn unread_after_read_stays_whatever_the_first_answer() {
+    for refuse in [true, false] {
+        let r = start().await;
+        r.activity(ActivityFilter::All, 3).await;
+        let gate = Arc::new(tokio::sync::Semaphore::new(0));
+        *r.s.mark_gate.lock().unwrap() = Some(gate.clone());
+        *r.s.mark_error.lock().unwrap() = refuse.then(|| refused("internal_error"));
+        for read in [true, false] {
+            r.send(Command::ActivityMarkRead {
+                key: KEY_M.into(),
+                read,
+            });
+            r.until(|v| unread_of(v, KEY_M) == Some(!read)).await;
+        }
+        gate.add_permits(2);
+        r.settle().await;
+        let v = r.core.view();
+        assert_eq!(unread_of(&v, KEY_M), Some(true));
+        assert!(v.toast.is_none(), "{:?}", v.toast);
+        let marks: Vec<_> = r.s.marks.lock().unwrap().iter().map(|m| m.1).collect();
+        assert_eq!(
+            marks,
+            if refuse {
+                vec![true]
+            } else {
+                vec![true, false]
+            }
+        );
+    }
 }

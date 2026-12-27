@@ -1,9 +1,8 @@
-//! `conversations.info` for the details view. Read leniently: a field of the wrong type
-//! reads as missing.
+//! `conversations.info` for the details view. Only the id is needed.
 
 use serde_json::Value;
 
-use super::value::{bool_at, int_at, str_at};
+use super::value::{bool_at, flag_at, int_at, need_obj, need_str, num_at, str_at};
 
 /// A conversation's topic or purpose.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -58,14 +57,14 @@ pub struct ConversationInfo {
 impl ConversationInfo {
     /// The `channel` object of the reply; `None` without an id.
     pub(crate) fn from_reply(body: &Value) -> Option<Self> {
-        let c = body.get("channel")?;
+        let c = need_obj(body, "channel")?;
         Some(Self {
-            id: str_at(c, "id")?,
+            id: need_str(c, "id")?,
             name: str_at(c, "name").unwrap_or_default(),
             is_private: bool_at(c, "is_private"),
             is_general: bool_at(c, "is_general"),
             is_archived: bool_at(c, "is_archived"),
-            is_member: c.get("is_member").and_then(Value::as_bool),
+            is_member: flag_at(c, "is_member"),
             is_im: bool_at(c, "is_im"),
             is_mpim: bool_at(c, "is_mpim"),
             is_org_mandatory: bool_at(c, "is_org_mandatory"),
@@ -75,7 +74,7 @@ impl ConversationInfo {
             created: int_at(c, "created").filter(|t| *t > 0),
             topic: ConversationNote::from_value(c.get("topic")),
             purpose: ConversationNote::from_value(c.get("purpose")),
-            num_members: int_at(c, "num_members").and_then(|n| u32::try_from(n).ok()),
+            num_members: num_at(c, "num_members"),
         })
     }
 }

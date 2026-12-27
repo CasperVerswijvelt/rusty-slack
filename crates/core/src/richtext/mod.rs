@@ -13,6 +13,7 @@ pub(crate) use editing::{ends_address, find_url};
 mod markdown_typing;
 mod mrkdwn_in;
 mod mrkdwn_out;
+pub use mrkdwn_out::unknown_label;
 mod pill_names;
 mod plain;
 

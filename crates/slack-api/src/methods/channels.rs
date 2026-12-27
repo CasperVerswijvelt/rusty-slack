@@ -1,12 +1,12 @@
 //! Saved for later (`saved.*`, web only), channel browsing and membership, `files.list` and `files.info`.
 
-use serde::Deserialize;
+use serde_json::Value;
 
 use crate::client::Client;
 use crate::error::{Error, Result};
 use crate::types::{
     ChannelInfo, ChannelListing, ChannelsPage, FileEntry, FileInfo, FileTypes, FilesPage,
-    FilesQuery, SavedFilter, SavedItem, SavedPage, SavedUpdate,
+    FilesQuery, SavedFilter, SavedItem, SavedPage, SavedUpdate, need_obj, need_str,
 };
 
 impl Client {
@@ -25,12 +25,13 @@ impl Client {
 
     /// Save a message, with an optional reminder time (unix seconds).
     pub async fn saved_add(&self, channel: &str, ts: &str, due: Option<i64>) -> Result<SavedItem> {
-        let due = due.map(|d| d.to_string());
+        let at = due.map(|d| d.to_string());
         let mut params = vec![("item_type", "message"), ("item_id", channel), ("ts", ts)];
-        if let Some(due) = due.as_deref() {
+        if let Some(due) = at.as_deref() {
             params.push(("date_due", due));
         }
-        self.call("saved.add", &params).await
+        let read = |v: &Value| SavedItem::added(v, channel, ts, due);
+        self.call_with("saved.add", &params, read).await
     }
 
     pub async fn saved_update(&self, channel: &str, ts: &str, update: SavedUpdate) -> Result<()> {
@@ -117,22 +118,11 @@ impl Client {
     /// `conversations.open`: the DM or group DM with these users (opened if needed).
     /// Returns its channel id.
     pub async fn open_conversation(&self, users: &[String]) -> Result<String> {
-        #[derive(Deserialize)]
-        struct Opened {
-            channel: OpenedChannel,
-        }
-        #[derive(Deserialize)]
-        struct OpenedChannel {
-            id: String,
-        }
         let users = users.join(",");
-        let opened: Opened = self
-            .call(
-                "conversations.open",
-                &[("users", users.as_str()), ("return_im", "true")],
-            )
-            .await?;
-        Ok(opened.channel.id)
+        let params = [("users", users.as_str()), ("return_im", "true")];
+        let read = |v: &Value| need_str(need_obj(v, "channel")?, "id");
+        self.call_for("conversations.open", &params, "channel id", read)
+            .await
     }
 
     /// `conversations.open` of the closed DM or group DM `channel`, by its id.

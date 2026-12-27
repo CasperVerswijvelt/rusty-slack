@@ -5,6 +5,8 @@ use super::*;
 pub(crate) fn api_message(m: MessageRecord) -> Message {
     Message {
         root: (m.root.zip(m.thread_ts.clone())).map(|(r, ts)| slack_api::Root {
+            blocks: Vec::new(),
+            rich_text: Vec::new(),
             ts,
             text: r.text,
             files: r.files,
@@ -29,6 +31,7 @@ pub(crate) fn api_message(m: MessageRecord) -> Message {
                 image: b.image,
             }),
         username: m.author_name,
+        sender: None,
         reactions: m
             .reactions
             .into_iter()

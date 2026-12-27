@@ -210,29 +210,38 @@ fn refusal(job: &Job, e: &slack_api::Error) -> String {
     };
     let what = if job.folder { "folder" } else { "bookmark" };
     let why = match e {
-        slack_api::Error::Slack { code } => match code.as_str() {
-            "permission_denied" | "restricted_action" | "no_permission" => {
-                " You don't have permission to change this channel's bookmarks."
-            }
-            "enterprise_is_restricted" | "user_is_restricted" => " Your account can't do this.",
-            "not_in_channel" => " You are not in this channel.",
-            "channel_not_found" => " This channel is no longer available.",
-            "is_archived" => " This channel is archived.",
-            "not_found" => " It is no longer in the channel.",
-            "too_many_tabs" => " A channel can have at most 15 tabs, and each folder is one.",
-            "too_many_bookmarks" => " A channel can have at most 100 bookmarks.",
-            "invalid_link" => " Slack doesn't accept this link.",
-            "invalid_emoji" => " Slack doesn't know this emoji.",
-            "parent_with_link" => " A folder can't have a link.",
-            "invalid_parent_type" | "parent_bookmark_disabled" => " This folder can't hold links.",
-            "folder_not_empty" => " It holds more than links. Empty it in Slack first.",
-            _ => " Try again.",
-        },
-        slack_api::Error::RateLimited { .. } => " Slack is busy. Try again in a moment.",
-        slack_api::Error::Http(_) | slack_api::Error::Proxy(_) => {
-            " Check your connection and try again."
+        slack_api::Error::Slack { code } => {
+            let over = [
+                ("enterprise_is_restricted", "Your account can't do this."),
+                ("user_is_restricted", "Your account can't do this."),
+                ("channel_not_found", "This channel is no longer available."),
+                ("not_found", "It is no longer in the channel."),
+                (
+                    "too_many_tabs",
+                    "A channel can have at most 15 tabs, and each folder is one.",
+                ),
+                (
+                    "too_many_bookmarks",
+                    "A channel can have at most 100 bookmarks.",
+                ),
+                ("invalid_link", "Slack doesn't accept this link."),
+                ("invalid_emoji", "Slack doesn't know this emoji."),
+                ("parent_with_link", "A folder can't have a link."),
+                ("invalid_parent_type", "This folder can't hold links."),
+                ("parent_bookmark_disabled", "This folder can't hold links."),
+                (
+                    "folder_not_empty",
+                    "It holds more than links. Empty it in Slack first.",
+                ),
+            ];
+            let allowed = "change this channel's bookmarks";
+            format!(" {}", crate::refusal::of(code, allowed, &over))
         }
-        _ => " Try again.",
+        slack_api::Error::RateLimited { .. } => " Slack is busy. Try again in a moment.".into(),
+        slack_api::Error::Http(_) | slack_api::Error::Proxy(_) => {
+            " Check your connection and try again.".into()
+        }
+        _ => " Try again.".to_string(),
     };
     format!("Couldn't {verb} the {what}.{why}")
 }

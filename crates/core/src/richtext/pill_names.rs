@@ -3,6 +3,7 @@
 use super::Inline;
 use crate::display::{HourClock, NameForm};
 use crate::model::Users;
+use crate::said::{UNKNOWN_CHANNEL, UNKNOWN_USER};
 use chrono_tz::Tz;
 use slack_store::{ConversationRecord, UserRecord};
 use std::collections::{HashMap, HashSet};
@@ -99,14 +100,16 @@ impl PillNames {
         (!name.starts_with("mpdm-")).then_some(name)
     }
 
-    /// The pill text of a user, channel or user group mention: the name when known, else the
-    /// id. A group shows its `@handle`. A date element says what messages say of it. Any other
-    /// inline gives `None`.
+    /// The pill text of a user, channel or user group mention: the name when known, else
+    /// that it is not. A group shows its `@handle`. A date element says what messages say of
+    /// it. Any other inline gives `None`.
     pub fn label(&self, inline: &Inline) -> Option<String> {
         Some(match inline {
-            Inline::User(id, _) => format!("@{}", self.user(id).unwrap_or(id)),
-            Inline::Channel(id, _) => format!("#{}", self.channels.get(id).unwrap_or(id)),
-            Inline::Group(id, _) => format!("@{}", self.groups.get(id).unwrap_or(id)),
+            Inline::User(id, _) => format!("@{}", self.user(id).unwrap_or(UNKNOWN_USER)),
+            Inline::Channel(id, _) => {
+                format!("#{}", self.channels.get(id).map_or(UNKNOWN_CHANNEL, |n| n))
+            }
+            Inline::Group(id, _) => format!("@{}", self.groups.get(id).map_or("group", |n| n)),
             Inline::Other(v) => {
                 let (tz, clock) = self.time.unwrap_or((Tz::UTC, HourClock::default()));
                 let now = crate::saved::now_secs();
@@ -157,16 +160,22 @@ mod tests {
             label(Inline::User("U2".into(), Default::default())),
             "@Bob Real"
         );
-        assert_eq!(label(Inline::User("U9".into(), Default::default())), "@U9");
+        assert_eq!(
+            label(Inline::User("U9".into(), Default::default())),
+            "@Unknown user"
+        );
         assert_eq!(
             label(Inline::Channel("C1".into(), Default::default())),
             "#general"
         );
         assert_eq!(
             label(Inline::Channel("C9".into(), Default::default())),
-            "#C9"
+            "#unknown channel"
         );
-        assert_eq!(label(Inline::Group("S1".into(), Default::default())), "@S1");
+        assert_eq!(
+            label(Inline::Group("S1".into(), Default::default())),
+            "@group"
+        );
     }
 
     #[test]

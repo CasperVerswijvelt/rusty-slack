@@ -4,7 +4,7 @@
 use serde_json::Value;
 
 use super::blocks::{BlockText, text_object};
-use super::value::{bool_at, int_at, str_at, strs_at, ts_at};
+use super::value::{bool_at, list_at, list_of, num_at, str_at, strs_at, text_at};
 
 /// What an app gets back when a control is used. It can be the app's own secret, so `Debug`
 /// never prints it.
@@ -196,7 +196,7 @@ impl Element {
             legacy: Some(Box::new(LegacyIds {
                 callback_id,
                 attachment_id,
-                id: ts_at(v, "id"),
+                id: text_at(v, "id"),
                 name: str_at(v, "name"),
             })),
             raw: raw(v),
@@ -220,7 +220,7 @@ fn known(v: &Value, info: ControlInfo) -> Option<Element> {
             info,
             kind,
             placeholder: label_at(v, "placeholder"),
-            initial: ts_at(v, initial),
+            initial: text_at(v, initial),
         })
     };
     Some(match kind {
@@ -267,7 +267,7 @@ fn select(v: &Value, kind: &str, info: ControlInfo) -> Option<Element> {
         Some(base) => (true, base),
         None => (false, kind),
     };
-    let ids = |one: &str, many: &str| {
+    let ids = |one: &str, many: &'static str| {
         Picks::Ids(if multi {
             strs_at(v, many)
         } else {
@@ -333,10 +333,9 @@ fn legacy(v: &Value, info: ControlInfo) -> Option<Element> {
                     Picks::Options(options_at(v, "selected_options").unwrap_or_default())
                 }
                 _ => Picks::Ids(
-                    v.get("selected_options")
-                        .and_then(Value::as_array)
-                        .map(|a| a.iter().filter_map(|o| str_at(o, "value")).collect())
-                        .unwrap_or_default(),
+                    (list_at(v, "selected_options").into_iter())
+                        .filter_map(|o| str_at(o, "value"))
+                        .collect(),
                 ),
             };
             Some(Element::Select(Box::new(SelectElement {
@@ -360,7 +359,7 @@ fn external(v: &Value, default: u32) -> SelectSource {
 }
 
 pub(super) fn count(v: &Value, key: &str) -> Option<u32> {
-    int_at(v, key).and_then(|n| u32::try_from(n).ok())
+    num_at(v, key)
 }
 
 /// The options of a static menu; a group's heading is at `heading`. `None` for a static menu
@@ -375,8 +374,8 @@ pub(super) fn groups(v: &Value, source: &SelectSource, heading: &str) -> Option<
             options: options(g)?,
         })
     };
-    Some(match v.get("option_groups").and_then(Value::as_array) {
-        Some(list) => list.iter().filter_map(group).collect(),
+    Some(match v.get("option_groups").and_then(list_of) {
+        Some(list) => list.into_iter().filter_map(group).collect(),
         None => vec![OptionGroup {
             label: None,
             options: options(v)?,
@@ -421,7 +420,7 @@ pub(super) fn label_at(v: &Value, key: &str) -> Option<BlockText> {
 
 /// Adds the words of a `rich_text` node to `out`, without styles.
 fn rich_words(v: &Value, out: &mut String) {
-    if let Some(list) = v.get("elements").and_then(Value::as_array) {
+    if let Some(list) = v.get("elements").and_then(list_of) {
         for (i, e) in list.iter().enumerate() {
             if i > 0 && e.get("elements").is_some() {
                 out.push(' ');
@@ -455,8 +454,8 @@ fn options(v: &Value) -> Option<Vec<ElementOption>> {
 }
 
 fn options_at(v: &Value, key: &str) -> Option<Vec<ElementOption>> {
-    let list = v.get(key)?.as_array()?;
-    Some(list.iter().filter_map(option).collect())
+    let list = list_of(v.get(key)?)?;
+    Some(list.into_iter().filter_map(option).collect())
 }
 
 fn option(v: &Value) -> Option<ElementOption> {

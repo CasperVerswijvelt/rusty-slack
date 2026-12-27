@@ -10,7 +10,7 @@ use crate::ui::{
     theme::*,
 };
 use rune::{El, TextStyle, Tx, col, el, icon, row, spacer, text};
-use slack_core::{Command, DetailsView, normalize_rename_name};
+use slack_core::{Command, DetailsView, FormKey, FormText, normalize_rename_name};
 use std::sync::Arc;
 
 const ROW_PAD_X: f32 = 20.0;
@@ -305,6 +305,14 @@ impl State {
                 ),
                 Some(PREFIX.len()..PREFIX.len() + d.title.len()),
             )
+        };
+        let key = match purpose {
+            true => FormKey::Description(d.conversation.clone()),
+            false => FormKey::Topic(d.conversation.clone()),
+        };
+        let current = match self.take_refused(key) {
+            Some(FormText::Text(typed)) => typed,
+            _ => current,
         };
         let spec = form_modal::Spec {
             title: title.into(),

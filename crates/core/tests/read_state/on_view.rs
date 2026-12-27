@@ -205,7 +205,7 @@ async fn a_refused_partial_read_says_so() {
     let v = r.until(|v| v.toast.is_some()).await;
     assert_eq!(
         v.toast.as_ref().unwrap().text,
-        "Couldn't mark as read. Try again."
+        "Couldn't mark as read. Slack had a problem. Please try again."
     );
 }
 

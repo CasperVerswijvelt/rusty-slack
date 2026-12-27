@@ -11,8 +11,7 @@ use slack_store::{
 };
 
 /// Shown for a chosen id without a name.
-pub(super) const UNKNOWN_USER: &str = "Unknown user";
-pub(super) const UNKNOWN_CONVERSATION: &str = "Unknown conversation";
+pub(super) use crate::said::{UNKNOWN_CONVERSATION, UNKNOWN_USER};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {

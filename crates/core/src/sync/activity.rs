@@ -3,13 +3,14 @@
 
 use super::Command;
 use super::channel_admin::refusal;
-use super::ctx::try_again;
+use super::in_turn::{Change, change};
 use super::serve::{Ctx, SyncError, open_recorded, open_thread_pane, user_message};
 use super::users::{authors, fetch_users, records};
 use super::views::{after, jump_to};
 use crate::activity::{
     ACTIVITY_PAGE, ACTIVITY_REFRESH, ACTIVITY_SETTLE, ActivityKind, Entry, PAGES_IN_A_ROW, kind_of,
 };
+use crate::in_turn::InTurn;
 use crate::model::Model;
 use crate::source::SlackSource;
 use crate::views::{ActivityFilter, ViewKind, ViewStatus};
@@ -342,75 +343,78 @@ async fn hydrate<S: SlackSource + 'static>(
         .collect())
 }
 
-/// Sets `key` to `read` at once; returns its mark entry, `None` when no feed has it or it
-/// already is. The entry must go to [`send`].
-fn set_read<S: SlackSource + 'static>(
-    ctx: &Ctx<S>,
-    key: &str,
-    read: bool,
-) -> Option<ActivityEntry> {
-    let mut m = ctx.model.lock().unwrap();
-    let entry = m.views.activity.mark(key, !read)?;
-    m.views.touch();
-    Some(entry)
+impl<S: SlackSource + 'static> Change<S> for ActivityEntry {
+    /// Unread.
+    type Value = bool;
+
+    fn turns(m: &mut Model) -> &mut InTurn<Self, bool> {
+        &mut m.views.activity.turns
+    }
+
+    /// One feed may be older than another: unread in any counts.
+    fn now(&self, m: &Model) -> Option<bool> {
+        let feeds = m.views.activity.feeds.values();
+        let items = feeds.flat_map(|f| &f.entries).map(|e| &e.item);
+        let states = items.filter(|i| i.key == self.key).map(|i| i.is_unread);
+        states.reduce(|a, b| a || b)
+    }
+
+    /// A cleared item shows again when it stays unread.
+    fn show(&self, _: &Ctx<S>, m: &mut Model, unread: &bool) {
+        m.views.activity.mark(&self.key, *unread);
+        m.views.touch();
+    }
+
+    async fn send(&self, ctx: &Arc<Ctx<S>>, _: &bool, unread: &bool) -> slack_api::Result<()> {
+        let entry = std::slice::from_ref(self);
+        ctx.source.activity_mark(entry, !unread).await
+    }
+
+    async fn read(&self, ctx: &Arc<Ctx<S>>, _: &bool, _: &bool) -> Option<bool> {
+        let items = async {
+            let types = ActivityFilter::All.types();
+            let page = ctx.source.activity_feed(types, None, ACTIVITY_PAGE);
+            Some(page.await.ok()?.items)
+        };
+        let items = ctx.rereads.activity_read.read((), items).await?;
+        let item = items.iter().find(|i| i.key == self.key)?;
+        Some(item.is_unread)
+    }
+
+    fn words(&self, e: &slack_api::Error, _: &bool, unread: &bool) -> String {
+        let state = if *unread { "unread" } else { "read" };
+        let other = format!("Couldn't mark as {state}. Try again.");
+        refusal(e, &format!("mark this as {state}"), &other)
+    }
 }
 
-/// Sends a mark; a failure puts the state before back (and shows `key` again when `unhide`).
-fn send<S: SlackSource + 'static>(
-    ctx: &Arc<Ctx<S>>,
-    entry: ActivityEntry,
-    read: bool,
-    unhide: bool,
-) {
-    let ctx = ctx.clone();
-    tokio::spawn(async move {
-        let r = ctx
-            .source
-            .activity_mark(std::slice::from_ref(&entry), read)
-            .await;
-        {
-            let mut m = ctx.model.lock().unwrap();
-            // It was the other state before.
-            let undo = r.is_err().then_some(read);
-            m.views.activity.marked(&entry.key, undo);
-            if undo.is_none() {
-                return;
-            }
-            if unhide {
-                m.views.activity.hidden.remove(&entry.key);
-            }
-            m.views.touch();
-        }
-        let Err(e) = r else { return };
-        let state = if read { "read" } else { "unread" };
-        let other = try_again(&e, &format!("Couldn't mark as {state}."));
-        let text = refusal(&e, &format!("mark this as {state}"), &other);
-        ctx.write_failed(e, Some(&text));
-    });
+/// Marks `key` at once; the caller publishes.
+fn set_read<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, key: &str, read: bool) {
+    let entry = {
+        let m = ctx.model.lock().unwrap();
+        m.views.activity.entry(key).map(|e| e.item.entry())
+    };
+    if let Some(entry) = entry {
+        change(ctx, entry, |unread| (*unread == read).then_some(!read));
+    }
 }
 
 /// [`Command::ActivityMarkRead`].
 fn mark<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, key: String, read: bool) {
-    let changed = set_read(ctx, &key, read);
+    set_read(ctx, &key, read);
     ctx.publish();
-    if let Some(entry) = changed {
-        send(ctx, entry, read, false);
-    }
 }
 
 /// [`Command::ActivityClear`] (D8): read, and hidden for this run.
 fn clear<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, key: String) {
-    let changed = set_read(ctx, &key, true);
     {
         let mut m = ctx.model.lock().unwrap();
-        if m.views.activity.hidden.insert(key) {
+        if m.views.activity.hidden.insert(key.clone()) {
             m.views.touch();
         }
     }
+    set_read(ctx, &key, true);
     ctx.publish();
-    if let Some(entry) = changed {
-        send(ctx, entry, true, true);
-    }
 }
 
 /// [`Command::OpenActivityItem`]: marks it read and opens it. A thread opens in its pane,
@@ -431,9 +435,7 @@ fn open_item<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, key: String) {
     let Some((kind, channel, ts, thread_ts)) = target else {
         return;
     };
-    if let Some(entry) = set_read(ctx, &key, true) {
-        send(ctx, entry, true, false);
-    }
+    set_read(ctx, &key, true);
     match (kind, thread_ts) {
         (ActivityKind::Thread, Some(root)) => {
             if open_recorded(ctx, channel.clone()) {

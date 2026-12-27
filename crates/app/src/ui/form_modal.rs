@@ -18,6 +18,7 @@ use rune::{
     Color, El, Key, KeyEvent, Mods, Span, TextEdit, TextStyle, Tx, col, edit_access_opt, icon,
     rich, row, spacer, text, text_input,
 };
+use slack_core::{Command, FormKey, FormText};
 use std::sync::Arc;
 
 /// The field's inset on both sides: the "#" and the counter sit this far in.
@@ -128,6 +129,14 @@ impl Form {
 }
 
 impl State {
+    /// The text a refused form kept, for the form that now opens. Core forgets it, so closing
+    /// the form drops it.
+    pub(in crate::ui) fn take_refused(&mut self, key: FormKey) -> Option<FormText> {
+        let kept = self.view.refused_form(&key).cloned()?;
+        self.command(Command::DropRefusedForm(key));
+        Some(kept)
+    }
+
     /// Opens a form with its field focused. Nothing opens over another modal.
     pub(super) fn open_form(&mut self, spec: Spec, submit: Submit, tx: &mut Tx) {
         let Some(from) = self.begin_stacked_modal() else {

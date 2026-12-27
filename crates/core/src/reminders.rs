@@ -180,7 +180,7 @@ impl Model {
             let deleted = &self.hidden_files.deleted;
             crate::stand_in::line(b, &names, deleted)
         });
-        let body_line = match (&who, text.filter(|t| !t.is_empty())) {
+        let body_line = match (&who, text.filter(|t| t != crate::said::NOTHING)) {
             (Some(who), Some(text)) => format!("{who}{at}: {text}"),
             (Some(_), None) if own => format!("Your message{at}"),
             (Some(who), None) => format!("A message from {who}{at}"),

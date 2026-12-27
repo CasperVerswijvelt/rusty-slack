@@ -289,7 +289,7 @@ fn save<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, mut form: crate::ProfileEdi
                 if matches!(&e, Error::Slack { code } if code == "partial_profile_set_failed") {
                     changed(&ctx, &id);
                 }
-                SaveState::Failed(save_error(&e).into())
+                SaveState::Failed(save_error(&e))
             }
         };
         ctx.model.lock().unwrap().full_profile.answer_save(next);

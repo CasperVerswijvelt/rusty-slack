@@ -417,7 +417,7 @@ fn history_success_clears_error() {
     let v = wait_for(&core, &rx, |v| matches!(v.status, Status::Error(_)));
     assert_eq!(
         v.status,
-        Status::Error("Slack returned an error: channel_not_found".into())
+        Status::Error("This conversation is no longer available.".into())
     );
 
     core.send(Command::OpenChannel("C2".into()));
@@ -466,7 +466,7 @@ fn auth_test_url_becomes_api_base_only_on_slack_https() {
 }
 
 #[test]
-fn bot_messages_show_username_then_bot_id() {
+fn bot_messages_show_username_then_app() {
     let mut bot = api_msg("1700000000.000100", "x", "deployed");
     bot.user = None;
     bot.username = Some("Deploy bot".into());
@@ -488,7 +488,7 @@ fn bot_messages_show_username_then_bot_id() {
     core.send(Command::OpenChannel("C1".into()));
     let v = wait_for(&core, &rx, |v| v.messages.len() == 2);
     let authors: Vec<_> = v.messages.iter().map(|r| r.author.as_str()).collect();
-    assert_eq!(authors, ["Deploy bot", "B2"]);
+    assert_eq!(authors, ["Deploy bot", "App"]);
 }
 
 /// A `client.userBoot` and `client.counts` with the real field layout (slack-api fixtures).

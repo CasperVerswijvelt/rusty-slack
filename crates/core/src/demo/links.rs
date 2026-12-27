@@ -499,6 +499,9 @@ pub(crate) fn api_blocks(list: Vec<BlockRecord>) -> Vec<Block> {
                 width,
                 height,
             },
+            BlockRecord::RichText(v) => {
+                serde_json::from_value(v).map_or(Block::Other, Block::RichText)
+            }
             BlockRecord::Other => Block::Other,
         })
         .collect()

@@ -19,7 +19,7 @@ fn rows_group_same_author_within_five_minutes() {
     let headers: Vec<_> = rows.iter().map(|r| r.show_header).collect();
     assert_eq!(headers, [true, false, true, true, true]);
     assert_eq!(rows[0].author, "ann");
-    assert_eq!(rows[4].author, "U9");
+    assert_eq!(rows[4].author, "Unknown user");
     assert_eq!(rows[0].time_label, "14:00");
 }
 

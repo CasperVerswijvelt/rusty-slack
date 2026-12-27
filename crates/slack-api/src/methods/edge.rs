@@ -8,13 +8,13 @@ use std::time::Duration;
 use reqwest::StatusCode;
 use reqwest::header::{CONTENT_TYPE, RETRY_AFTER};
 use secrecy::ExposeSecret;
-use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use url::{Host, Url};
 
 use crate::client::{Client, DEFAULT_RETRY_AFTER, EDGE_HOST};
+use crate::decode::{Read, at, lost};
 use crate::error::{Error, Result};
-use crate::types::{User, str_at};
+use crate::types::{User, flag_at, items, list_of, str_at};
 
 /// Which members of a channel `users/list` returns.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -53,10 +53,8 @@ impl Client {
         count: u32,
         channel: Option<&str>,
     ) -> Result<(Vec<User>, usize)> {
-        let results = self
-            .edge_users_search_raw(scope_id, query, count, channel)
-            .await?;
-        Ok((readable(&results), results.len()))
+        let reply = self.search(scope_id, query, count, channel).await?;
+        users_of("users/search", &reply)
     }
 
     /// As [`Self::edge_users_search`], but every entry as Slack sent it, for `slack-live`.
@@ -67,6 +65,17 @@ impl Client {
         count: u32,
         channel: Option<&str>,
     ) -> Result<Vec<Value>> {
+        let reply = self.search(scope_id, query, count, channel).await?;
+        Ok(results_of(&reply)?.into_iter().cloned().collect())
+    }
+
+    async fn search(
+        &self,
+        scope_id: &str,
+        query: &str,
+        count: u32,
+        channel: Option<&str>,
+    ) -> Result<Value> {
         let mut body = Map::new();
         body.insert("query".into(), query.into());
         body.insert("count".into(), count.into());
@@ -76,8 +85,7 @@ impl Client {
         if let Some(channel) = channel {
             body.insert("current_channel".into(), channel.into());
         }
-        let mut reply = self.edge_call(scope_id, "users/search", body).await?;
-        results_of(&mut reply)
+        self.edge_call(scope_id, "users/search", body).await
     }
 
     /// Edge `users/list` scoped to one channel (not the banned `users.list`): one page of its
@@ -105,8 +113,8 @@ impl Client {
         if let Some(marker) = marker {
             body.insert("marker".into(), marker.into());
         }
-        let mut reply = self.edge_call(scope_id, "users/list", body).await?;
-        let users = readable(&results_of(&mut reply)?);
+        let reply = self.edge_call(scope_id, "users/list", body).await?;
+        let (users, _) = users_of("users/list", &reply)?;
         Ok((users, str_at(&reply, "next_marker")))
     }
 
@@ -168,7 +176,7 @@ impl Client {
         if !reply.is_object() {
             return Err(unreadable());
         }
-        if reply.get("ok").and_then(Value::as_bool) == Some(false) {
+        if flag_at(&reply, "ok") == Some(false) {
             return Err(Error::from_code(str_at(&reply, "error"), retry_after));
         }
         Ok(reply)
@@ -205,21 +213,24 @@ impl Client {
     }
 }
 
-/// Takes `results` out of the reply; a missing list is empty, any other shape an error.
-fn results_of(reply: &mut Value) -> Result<Vec<Value>> {
-    match reply.get_mut("results").map(Value::take) {
+/// The `results` of a reply; a missing list is empty, any other shape an error.
+fn results_of(reply: &Value) -> Result<Vec<&Value>> {
+    match reply.get("results") {
         None | Some(Value::Null) => Ok(Vec::new()),
-        Some(Value::Array(results)) => Ok(results),
-        Some(_) => Err(unreadable()),
+        Some(v) => list_of(v).ok_or_else(|| {
+            lost("results", "a list", Some(v));
+            unreadable()
+        }),
     }
 }
 
-fn readable(results: &[Value]) -> Vec<User> {
-    results
-        .iter()
-        .filter_map(|u| User::deserialize(u).ok())
-        .filter(|u| !u.id.is_empty())
-        .collect()
+/// The users of a reply to `path`, and how many results it had.
+pub(crate) fn users_of(path: &str, reply: &Value) -> Result<(Vec<User>, usize)> {
+    at(path, || {
+        let results = results_of(reply)?;
+        let sent = results.len();
+        Ok((items(results, "results", User::read), sent))
+    })
 }
 
 fn unreadable() -> Error {

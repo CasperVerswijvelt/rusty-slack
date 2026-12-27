@@ -58,6 +58,7 @@ impl Model {
             out: None,
             echo: None,
             echo_by_text: false,
+            unnamed: false,
             rich,
         });
         id
@@ -99,6 +100,19 @@ impl Model {
         self.confirmed(rec)
     }
 
+    /// Message `ts` is one of our sends: no other row is it.
+    pub fn note_post(&mut self, channel: &str, ts: &str) {
+        if self.recent_posts.len() == RECENT_POSTS {
+            self.recent_posts.pop_front();
+        }
+        self.recent_posts.push_back((channel.into(), ts.into()));
+    }
+
+    pub fn is_recent_post(&self, channel: &str, ts: &str) -> bool {
+        let mut posts = self.recent_posts.iter();
+        posts.any(|(c, t)| c == channel && t == ts)
+    }
+
     /// Shows `rec`, a message Slack confirmed posting without a local row (a send with
     /// files), as [`Model::posted`] does.
     pub fn confirmed(&mut self, rec: MessageRecord) -> Option<MessageRecord> {
@@ -108,11 +122,7 @@ impl Model {
                 l.echo_by_text = false;
             }
         }
-        if self.recent_posts.len() == RECENT_POSTS {
-            self.recent_posts.pop_front();
-        }
-        self.recent_posts
-            .push_back((rec.channel.clone(), rec.ts.clone()));
+        self.note_post(&rec.channel, &rec.ts);
         self.arrived(&rec);
         self.views.sent.posted(&rec);
         self.views.touch();
@@ -160,7 +170,7 @@ impl Model {
             }
             parent = Some(p.clone());
         });
-        parent.map(|p| self.pending_edits.cached(p))
+        parent.map(|p| self.cached(p))
     }
 
     /// Hides the pending message the own message `rec` echoes (D33): in its conversation and
@@ -171,11 +181,7 @@ impl Model {
     /// text is dropped: Slack took it, the answer was lost. A row sent with another id than
     /// the echo's is never taken. The echo of a message already posted changes nothing.
     pub fn echoed(&mut self, rec: &MessageRecord, client_msg_id: Option<&str>) {
-        if self
-            .recent_posts
-            .iter()
-            .any(|(c, ts)| *c == rec.channel && *ts == rec.ts)
-        {
+        if self.is_recent_post(&rec.channel, &rec.ts) {
             return;
         }
         let thread = rec.thread_ts.as_deref().filter(|t| *t != rec.ts);
@@ -274,6 +280,26 @@ impl Model {
         }
     }
 
+    /// Puts your changes on their way on the rows that came without them, from the cache or
+    /// from Slack.
+    pub(super) fn show_wishes(&mut self) {
+        let turns = std::mem::take(&mut self.turns);
+        let me = self.self_id.clone().unwrap_or_default();
+        for (channel, ts) in turns.messages() {
+            let emoji = self.emoji.clone();
+            let put = |r: &mut MessageRecord| turns.put(r, false, &me, &emoji);
+            let without = |r: &MessageRecord| {
+                let mut wished = r.clone();
+                put(&mut wished);
+                wished != *r
+            };
+            if self.copies(&channel, &ts).any(without) {
+                self.update(&channel, &ts, put);
+            }
+        }
+        self.turns = turns;
+    }
+
     /// A loaded copy of message `ts`.
     pub fn find(&self, channel: &str, ts: &str) -> Option<&MessageRecord> {
         self.copies(channel, ts).next()
@@ -296,7 +322,21 @@ impl Model {
     /// [`Model::find`], as the cache may keep it.
     pub fn find_cached(&self, channel: &str, ts: &str) -> Option<MessageRecord> {
         let row = self.find(channel, ts).cloned();
-        row.map(|r| self.pending_edits.cached(r))
+        row.map(|r| self.cached(r))
+    }
+
+    /// `row` as the cache may keep it: as Slack last confirmed it. Every cache write of a
+    /// loaded row goes through this.
+    pub fn cached(&self, row: MessageRecord) -> MessageRecord {
+        let mut row = self.pending_edits.cached(row);
+        let me = self.self_id.as_deref().unwrap_or_default();
+        self.turns.put(&mut row, true, me, &self.emoji);
+        row
+    }
+
+    /// [`Model::cached`] for each of `rows`.
+    pub fn cached_all(&self, rows: Vec<MessageRecord>) -> Vec<MessageRecord> {
+        rows.into_iter().map(|r| self.cached(r)).collect()
     }
 
     /// Removes every loaded copy of message `ts`; returns it and whether it was in the

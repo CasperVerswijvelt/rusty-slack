@@ -44,9 +44,9 @@ async fn history_parses_files() {
         .await
         .unwrap();
     let files = page.messages[0].files.as_ref().unwrap();
-    // Tombstones and hidden files (both with an id) and id-less entries are dropped.
+    // Tombstones (with an id) and id-less entries are dropped. One past the plan's limit stays.
     let ids: Vec<&str> = files.iter().map(|f| f.id.as_str()).collect();
-    assert_eq!(ids, ["F0IMAGE", "F0PDF"]);
+    assert_eq!(ids, ["F0IMAGE", "F0PDF", "F0OLD"]);
 
     let image = &files[0];
     let url = |u: &Option<String>| u.as_deref().unwrap().to_owned();
@@ -62,12 +62,12 @@ async fn history_parses_files() {
         (Some(480), Some(360))
     );
 
-    // Null and oddly typed fields read as none; the file survives.
+    // Null and oddly typed fields read as none, a number sent as text as that number.
     let pdf = &files[1];
     assert_eq!(pdf.thumb_360, None);
     assert_eq!(
         (pdf.size, pdf.thumb_360_w, pdf.original_w),
-        (None, None, None)
+        (Some(1_500_000), None, None)
     );
 
     // `files: null` and a missing key read as none (unknown); a list whose only
@@ -313,7 +313,7 @@ async fn user_boot_reads_muted_channels_both_forms() {
     Mock::given(path("/api/client.userBoot"))
         .respond_with(ResponseTemplate::new(200).set_body_raw(
             r#"{"ok":true,"self":{"id":"U1","prefs":{"muted_channels":"C7"}},
-            "team":{"id":"T1","name":"Team One"},
+            "team":{"id":"T1","name":"Team One"},"channels":[],
             "prefs":{"all_notifications_prefs":"{not json","muted_channels":42}}"#,
             "application/json",
         ))
@@ -342,7 +342,8 @@ async fn user_boot_reads_team_icon() {
     Mock::given(path("/api/client.userBoot"))
         .respond_with(ResponseTemplate::new(200).set_body_raw(
             r#"{"ok":true,"self":{"id":"U1"},
-            "team":{"id":"T1","name":"Team One","icon":{"image_68":"https://a.example/68.png","image_132":""}}}"#,
+            "team":{"id":"T1","name":"Team One","icon":{"image_68":"https://a.example/68.png","image_132":""}},
+            "channels":[]}"#,
             "application/json",
         ))
         .up_to_n_times(1)
@@ -350,7 +351,7 @@ async fn user_boot_reads_team_icon() {
         .await;
     Mock::given(path("/api/client.userBoot"))
         .respond_with(ResponseTemplate::new(200).set_body_raw(
-            r#"{"ok":true,"self":{"id":"U1"},"team":{"id":"T1","name":"Team One","icon":[]}}"#,
+            r#"{"ok":true,"self":{"id":"U1"},"team":{"id":"T1","name":"Team One","icon":[]},"channels":[]}"#,
             "application/json",
         ))
         .up_to_n_times(1)

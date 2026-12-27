@@ -10,6 +10,7 @@ use rune::{
     Color, El, Key, KeyEvent, Mods, ScrollSpec, TextEdit, TextStyle, Tx, col, el, icon, row,
     spacer, text,
 };
+use slack_core::{Command, FormKey, FormText};
 
 mod accessibility;
 mod appearance;
@@ -70,6 +71,8 @@ pub(super) struct Prefs {
     /// The Channel keywords field, and the text last sent from it.
     keywords: TextEdit,
     keywords_sent: String,
+    /// A refused text put back in the field: only Enter or an edit sends it again.
+    keywords_held: Option<String>,
     /// The VIP page's search field and highlighted match.
     vip_query: TextEdit,
     vip_at: usize,
@@ -110,11 +113,16 @@ impl State {
         };
         let custom = custom_theme::CustomState::new(self.theme_choice());
         let keywords = self.view_state().notify_pane.keywords_text.clone();
+        let held = match self.view_state().refused_form(&FormKey::Keywords) {
+            Some(FormText::Text(typed)) => Some(typed.clone()),
+            _ => None,
+        };
         self.prefs_last = Some(section);
         self.prefs = Some(Prefs {
             section,
             keywords_sent: keywords.clone(),
-            keywords: TextEdit::new(keywords),
+            keywords: TextEdit::new(held.clone().unwrap_or(keywords)),
+            keywords_held: held,
             vip_query: TextEdit::default(),
             vip_at: 0,
             custom,
@@ -148,6 +156,14 @@ impl State {
     }
 
     pub(super) fn close_prefs(&mut self) {
+        // Seen and closed: the refused keywords are dropped.
+        let seen = self
+            .prefs
+            .as_ref()
+            .is_some_and(|p| p.keywords_held.is_some() && p.section.nav == NOTIFICATIONS.nav);
+        if seen {
+            self.command(Command::DropRefusedForm(FormKey::Keywords));
+        }
         self.save_keywords();
         self.clear_vip_search();
         self.picker

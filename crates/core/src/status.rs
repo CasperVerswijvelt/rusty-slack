@@ -4,6 +4,7 @@
 use crate::custom_emoji::CustomTarget;
 use crate::display::HourClock;
 use crate::mrkdwn::{EmojiRef, emoji_ref_with};
+use crate::refused_forms::FormText;
 use crate::saved::now_secs;
 use crate::schedule::check_status_end;
 use chrono::{DateTime, Datelike, Duration, NaiveDate, TimeZone, Timelike, Utc, Weekday};
@@ -290,6 +291,31 @@ pub(crate) fn self_status(
         expires_at: u.status_expiration.filter(|e| *e > 0),
         end_label,
     })
+}
+
+/// What the status dialog held, for a refused save.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn typed_status(
+    text: &str,
+    emoji: &str,
+    clear: ClearAfter,
+    pause: bool,
+    now: i64,
+    tz: Tz,
+    clock: HourClock,
+    custom: impl FnOnce(&str) -> Option<CustomTarget>,
+) -> FormText {
+    let name = emoji.trim_matches(':');
+    FormText::Status {
+        text: text.into(),
+        emoji: (!name.is_empty()).then(|| emoji_ref_with(name, custom)),
+        clear,
+        end_label: match clear {
+            ClearAfter::At(end) => end_label(end, now, tz, clock),
+            c => c.label().into(),
+        },
+        pause,
+    }
 }
 
 fn at_in(t: i64, tz: Tz) -> DateTime<Tz> {
