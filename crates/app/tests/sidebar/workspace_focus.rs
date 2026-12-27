@@ -35,7 +35,13 @@ fn open_thread(rt: &mut Runtime<State>) {
         .expect("a thread root")
         .ts
         .clone();
-    rt.click(&format!("replies-{root}"));
+    // At the bar's left end: the stuck day chip can lie over the middle of a bar at the top.
+    let bar = support::info(rt, &format!("replies-{root}")).expect("the reply bar");
+    let (x, y) = (bar.rect[0] + 20.0, bar.rect[1] + bar.rect[3] / 2.0);
+    rt.pointer_move(x, y);
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.frame(1.0 / 60.0);
     wait(rt, "the thread", |s| s.view_state().thread.is_some());
 }
 

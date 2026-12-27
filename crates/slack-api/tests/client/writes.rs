@@ -318,3 +318,24 @@ async fn message_parses_reactions_and_latest_reply() {
     assert!(nulls.messages[0].reactions.is_empty());
     assert_eq!(nulls.messages[0].latest_reply, None);
 }
+
+#[test]
+fn a_parent_names_its_repliers() {
+    let users = |json: &str| {
+        let m: slack_api::Message = serde_json::from_str(json).unwrap();
+        m.reply_users
+    };
+    assert_eq!(
+        users(r#"{"ts":"1.0","reply_users":["U1","U2"]}"#),
+        ["U1", "U2"]
+    );
+    // Missing or of another type: nobody, and the message still reads.
+    for json in [
+        r#"{"ts":"1.0"}"#,
+        r#"{"ts":"1.0","reply_users":null}"#,
+        r#"{"ts":"1.0","reply_users":"U1"}"#,
+        r#"{"ts":"1.0","reply_users":{"a":1}}"#,
+    ] {
+        assert!(users(json).is_empty(), "{json}");
+    }
+}

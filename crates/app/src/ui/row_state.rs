@@ -41,11 +41,11 @@ impl State {
             match pane {
                 Pane::Channel => {
                     let mut rows = self.view.messages.iter().skip_while(|m| m.ts != ts);
-                    rows.nth(1).map(|m| m.ts.clone())
+                    rows.nth(1).map(|m| m.key().to_string())
                 }
                 Pane::Thread => self.thread_shown().and_then(|th| {
                     let mut rows = th.rows.iter().skip_while(|m| m.ts != ts);
-                    rows.nth(1).map(|m| super::thread::row_key(&m.ts))
+                    rows.nth(1).map(|m| super::thread::row_key(m.key()))
                 }),
             }
         } else {

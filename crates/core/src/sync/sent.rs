@@ -284,6 +284,7 @@ mod tests {
 
     fn mine(ts: &str, subtype: Option<&str>) -> MessageRecord {
         MessageRecord {
+            root: None,
             channel: "C1".into(),
             ts: ts.into(),
             user: Some("U0".into()),
@@ -297,6 +298,7 @@ mod tests {
             bot: None,
             thread_ts: None,
             latest_reply: None,
+            reply_users: Vec::new(),
             reactions: vec![],
             files: vec![],
             files_deleted: false,

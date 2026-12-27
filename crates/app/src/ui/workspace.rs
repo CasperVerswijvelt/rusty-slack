@@ -174,10 +174,14 @@ pub struct WsUi {
     pub(super) seen_sent: Option<String>,
     /// The message list is within one screen of its top.
     pub(super) near_top: bool,
+    /// Scroll reports of the channel list near its top, or away from it.
+    pub(super) top_reports: u64,
+    /// Set while an older page waits to be drawn: [`State::top_reports`] as it landed.
+    pub(super) top_recheck: Option<u64>,
     /// How far the message list is from its end, as it last reported it.
     pub(super) list_from_end: f64,
-    /// The row count an older page was last asked for: one request per page.
-    pub(super) older_asked: Option<usize>,
+    /// The oldest loaded ts an older page was last asked for: one request per page.
+    pub(super) older_asked: Option<String>,
     /// Avatars and previews: key to decoded image. Per workspace, so keys of two teams never mix.
     pub(super) media: media::Media,
     /// The New message pane (Cmd+N), while open.
@@ -356,6 +360,8 @@ impl WsUi {
             reported: None,
             seen_sent: None,
             near_top: false,
+            top_reports: 0,
+            top_recheck: None,
             list_from_end: 0.0,
             older_asked: None,
             media: media::Media::new(cache),

@@ -116,7 +116,7 @@ fn every_table_is_kept_or_disposable() {
 }
 
 /// A file of version 22 keeps the user's choices, opened by that version or a later one.
-/// Marked 21, it is a file from before a bump while `VERSION` is still 22.
+/// Marked 22 or 21, it is a file from before a bump.
 #[test]
 fn a_version_22_file_keeps_what_only_this_computer_knows() {
     for version in [22, 21] {
@@ -151,13 +151,9 @@ fn a_version_22_file_keeps_what_only_this_computer_knows() {
         s.touch_recent("C1", 12).unwrap();
         s.touch_search("budget", 12).unwrap();
         assert_eq!(s.recents().unwrap(), ["C1", "C2"]);
-        if version == VERSION {
-            assert_eq!(rows(&db)["muted"], before["muted"]);
-            assert_eq!(rows(&db)["sections"], before["sections"]);
-        } else {
-            assert!(s.muted().unwrap().is_empty());
-            assert!(s.sections().unwrap().is_empty());
-        }
+        assert!(s.muted().unwrap().is_empty());
+        assert!(s.sections().unwrap().is_empty());
+        assert!(before.contains_key("muted"));
     }
 }
 

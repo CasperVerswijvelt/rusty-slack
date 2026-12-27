@@ -59,6 +59,8 @@ async fn pane_view_over_side_list_keeps_side() {
 
 #[tokio::test(start_paused = true)]
 async fn opening_conversation_closes_pane_view_keeps_side() {
+    // Half past a minute: the side list is built again when the minute changes.
+    slack_core::status::advance_test_clock(90 - chrono::Utc::now().timestamp() % 60);
     let r = start().await;
     r.open("C1").await;
     r.show_side(ViewKind::Dms).await;

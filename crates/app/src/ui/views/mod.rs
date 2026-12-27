@@ -60,6 +60,16 @@ pub(super) struct ViewUi {
     opened: Option<String>,
 }
 
+/// Where Up or Down takes the focus from `at` of `len` rows: the first key shows the focus
+/// where it is, the next ones move it.
+fn step(keyed: bool, down: bool, at: usize, len: usize) -> usize {
+    match (keyed, down) {
+        (false, _) => at,
+        (true, true) => (at + 1).min(len - 1),
+        (true, false) => at.saturating_sub(1),
+    }
+}
+
 impl State {
     /// Opens view `kind` (`Home`: the channel sidebar and the conversation). Closes the search.
     /// A side list takes the keys: no composer keeps the focus.
@@ -549,17 +559,13 @@ impl State {
         (!ids.is_empty()).then(|| at.min(ids.len() - 1))
     }
 
-    /// Up or Down among the rows `ids`, keyed `prefix` and id: the first key shows the focus
-    /// where it is, the next ones move it. False with no row.
+    /// Up or Down among the rows `ids`, keyed `prefix` and id, as [`step`] does. False with no
+    /// row.
     fn move_focus(&mut self, prefix: &str, ids: &[String], down: bool, tx: &mut Tx) -> bool {
         let Some(at) = self.focused_row(ids) else {
             return false;
         };
-        let to = match (self.view_ui.keyed, down) {
-            (false, _) => at,
-            (true, true) => (at + 1).min(ids.len() - 1),
-            (true, false) => at.saturating_sub(1),
-        };
+        let to = step(self.view_ui.keyed, down, at, ids.len());
         // A control left focused would be read instead of the row, and take the next Enter.
         tx.blur();
         tx.scroll_into_view(format!("{prefix}{}", ids[to]));

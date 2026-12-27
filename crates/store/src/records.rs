@@ -95,6 +95,8 @@ pub struct MessageRecord {
     pub thread_ts: Option<String>,
     /// Ts of the newest reply, on a thread parent.
     pub latest_reply: Option<String>,
+    /// Who replied, on a thread parent: up to five user ids.
+    pub reply_users: Vec<String>,
     pub reactions: Vec<ReactionRecord>,
     pub files: Vec<FileRecord>,
     /// It had a file that was deleted. Kept as a file without an id in the same column.
@@ -108,6 +110,42 @@ pub struct MessageRecord {
     /// The message's `rich_text` blocks as Slack's JSON (what composers send), for loading
     /// an edit; drawing uses `text`. Empty when none.
     pub rich_text: Vec<serde_json::Value>,
+    /// On a reply also sent to the channel: its thread's parent. `None` when not known; a
+    /// later write without it keeps the cached one. Empty when the parent is gone.
+    pub root: Option<RootRecord>,
+}
+
+impl MessageRecord {
+    /// The ts of the parent of a reply also sent to the channel.
+    pub fn broadcast_of(&self) -> Option<&str> {
+        let broadcast = self.subtype.as_deref() == Some("thread_broadcast");
+        let root = self.thread_ts.as_deref().filter(|t| *t != self.ts);
+        root.filter(|_| broadcast)
+    }
+}
+
+/// What a reply also sent to the channel shows of its thread's parent.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct RootRecord {
+    pub text: String,
+    /// File names; empty for a file without one.
+    pub files: Vec<String>,
+}
+
+impl RootRecord {
+    /// Of a cached or loaded parent; empty for a deleted one.
+    pub fn of(parent: &MessageRecord) -> RootRecord {
+        if parent.subtype.as_deref() == Some("tombstone") {
+            return RootRecord::default();
+        }
+        let name = |f: &FileRecord| f.name.clone().or_else(|| f.title.clone());
+        RootRecord {
+            text: parent.text.clone(),
+            files: (parent.files.iter())
+                .map(|f| name(f).unwrap_or_default())
+                .collect(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]

@@ -101,6 +101,9 @@ impl NameLookup for Names<'_> {
     fn clock(&self) -> HourClock {
         self.display.clock
     }
+    fn zone(&self) -> chrono_tz::Tz {
+        self.users.tz.unwrap_or(chrono_tz::Tz::UTC)
+    }
     fn group(&self, id: &str) -> Option<(String, bool)> {
         let g = self
             .groups

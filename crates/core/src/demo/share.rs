@@ -62,6 +62,7 @@ impl DemoSource {
             ..AttachmentRecord::default()
         };
         let rec = MessageRecord {
+            root: None,
             channel: to.into(),
             ts: self.next_ts(),
             user: Some(self.p.self_id().into()),
@@ -75,6 +76,7 @@ impl DemoSource {
             bot: None,
             thread_ts: None,
             latest_reply: None,
+            reply_users: Vec::new(),
             reactions: Vec::new(),
             files: Vec::new(),
             files_deleted: false,

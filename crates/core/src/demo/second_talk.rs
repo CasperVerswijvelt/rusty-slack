@@ -2,7 +2,7 @@
 //! and a photo in #hardware. They follow the generated history, so snaps show talk that reads.
 
 use super::*;
-use crate::demo::reaction;
+use crate::demo::{join, reaction};
 
 /// (minutes before the newest time of the workspace, author, text, reactions).
 type Line = (
@@ -124,6 +124,7 @@ const PHOTO: usize = 1;
 
 fn message(channel: &str, secs: i64, seq: usize, user: &str, text: &str) -> MessageRecord {
     MessageRecord {
+        root: None,
         channel: channel.into(),
         ts: format!("{secs}.{seq:06}"),
         user: Some(user.into()),
@@ -137,6 +138,7 @@ fn message(channel: &str, secs: i64, seq: usize, user: &str, text: &str) -> Mess
         bot: None,
         thread_ts: None,
         latest_reply: None,
+        reply_users: Vec::new(),
         reactions: Vec::new(),
         files: Vec::new(),
         files_deleted: false,
@@ -173,6 +175,7 @@ pub(super) fn append(
             let mut m = message(channel, end - before * 60, 101 + k, user, text);
             m.thread_ts = root.thread_ts.clone();
             root.latest_reply = Some(m.ts.clone());
+            join(&mut root.reply_users, m.user.as_deref());
             replies.push(m);
         }
         top.extend(talk);

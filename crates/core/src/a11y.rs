@@ -5,7 +5,7 @@ pub(crate) mod rows;
 use crate::mrkdwn::Span;
 use crate::notify_prefs::BellChoice;
 use crate::shortcuts::MessageAction;
-use crate::view::{ChannelKind, ChannelRow, MessageRow, SendState, reply_label};
+use crate::view::{ChannelKind, ChannelRow, MessageRow, SendState};
 use slack_api::Presence;
 
 /// A message's text is read up to this many characters.
@@ -186,11 +186,41 @@ pub fn feed_label(conversation: &str, thread: bool) -> String {
     format!("{what} in {conversation}")
 }
 
+/// What the line over a reply also sent to the channel says of its thread's parent. A final
+/// full stop goes: what follows brings its own.
+fn replied_to(parent: Option<&str>) -> String {
+    match parent {
+        Some(parent) => format!("replied to a thread: {}", parent.trim_end_matches('.')),
+        None => "replied to a thread".into(),
+    }
+}
+
+/// The name of that line, which opens the thread.
+pub fn thread_line_label(parent: Option<&str>) -> String {
+    let said = replied_to(parent);
+    format!("R{}. Open thread", &said[1..])
+}
+
 impl MessageRow {
+    /// [`MessageRow::a11y_label`] in the channel, where a reply also sent there says so first:
+    /// "Ana, 10:42, replied to a thread: the parent, the reply".
+    pub fn channel_a11y_label(&self, today: chrono::NaiveDate) -> String {
+        let label = self.a11y_label(today);
+        if !self.broadcast {
+            return label;
+        }
+        let at = format!("{}, {}", self.author, self.time_label).len();
+        let said = replied_to(self.root_preview.as_deref());
+        format!("{}, {said}{}", &label[..at], &label[at..])
+    }
+
     /// "Ana, 10:42, Shipping today. plan.pdf. edited. pinned. saved for later. reactions:
     /// tada 2. 3 replies". A send says "sending" or "not sent" first of the states. Built when
-    /// the row is drawn.
-    pub fn a11y_label(&self) -> String {
+    /// the row is drawn. `today` words the thread's last reply.
+    pub fn a11y_label(&self, today: chrono::NaiveDate) -> String {
+        if let Some(run) = &self.run {
+            return format!("{}, {}", run.names, self.time_label);
+        }
         let mut s = format!("{}, {}", self.author, self.time_label);
         let (text, cut) = read_text(&self.spans);
         if !text.is_empty() {
@@ -238,7 +268,7 @@ impl MessageRow {
             part(&format!("reactions: {}", each.join(", ")));
         }
         if self.reply_count > 0 {
-            part(&reply_label(self.reply_count));
+            part(&self.replies_sentence(today));
         }
         s
     }
@@ -255,6 +285,8 @@ fn read_text<'a>(spans: impl IntoIterator<Item = &'a Span>) -> (String, bool) {
     let mut read = Reading::default();
     for span in spans {
         let (mark, text) = match span {
+            Span::QuoteStart => (" quote: ", ""),
+            Span::QuoteEnd => (" ", ""),
             Span::Text { text, .. } | Span::CodeBlock(text) | Span::Link { text, .. } => {
                 ("", text.as_str())
             }
@@ -419,6 +451,15 @@ pub fn row_actions<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_thread_line_ends_its_parent_with_one_stop() {
+        assert_eq!(
+            thread_line_label(Some("Ship it.")),
+            "Replied to a thread: Ship it. Open thread"
+        );
+        assert_eq!(thread_line_label(None), "Replied to a thread. Open thread");
+    }
 
     #[test]
     fn an_upload_says_its_state() {

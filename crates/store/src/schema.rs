@@ -5,7 +5,7 @@
 //! A new table is listed in `KEPT` or in `DISPOSABLE`: what Slack can give back may drop, what
 //! only this computer knows may not. A test fails for a table in neither.
 
-pub const VERSION: i32 = 22;
+pub const VERSION: i32 = 23;
 
 /// The tables a version change keeps, each created on every open.
 pub const KEPT: [(&str, &str); 13] = [
@@ -250,6 +250,8 @@ CREATE TABLE messages (
     blocks TEXT NOT NULL,
     pinned_to TEXT NOT NULL,
     rich_text TEXT NOT NULL,
+    reply_users TEXT NOT NULL,
+    root TEXT,
     PRIMARY KEY (channel, ts)
 );
 CREATE TABLE custom_emoji (

@@ -80,16 +80,20 @@ fn decode(s: &str) -> String {
 /// Code blocks between triple backticks (anywhere, as Slack reads them), lines around them.
 fn parse_doc(chars: &[Ch], mode: Mode) -> Doc {
     let mut blocks = Vec::new();
+    // Past a `>>>`: everything is quoted.
+    let mut all = false;
     let mut start = 0;
     let mut after_fence = false;
     loop {
         let open = (start..chars.len()).find(|&j| is_fence(chars, j));
         let close = open.and_then(|o| (o + 3..chars.len()).find(|&j| is_fence(chars, j)));
         let (Some(open), Some(close)) = (open, close) else {
-            lines(&chars[start..], after_fence, false, mode, &mut blocks);
+            let rest = &chars[start..];
+            lines(rest, after_fence, false, mode, &mut all, &mut blocks);
             break;
         };
-        lines(&chars[start..open], after_fence, true, mode, &mut blocks);
+        let before = &chars[start..open];
+        lines(before, after_fence, true, mode, &mut all, &mut blocks);
         let mut body = &chars[open + 3..close];
         if is(body.first(), '\n') {
             body = &body[1..];
@@ -97,7 +101,11 @@ fn parse_doc(chars: &[Ch], mode: Mode) -> Doc {
         if is(body.last(), '\n') {
             body = &body[..body.len() - 1];
         }
-        blocks.push(DocBlock::code(text_of(body, mode)));
+        blocks.push(DocBlock::Code {
+            text: text_of(body, mode),
+            border: all,
+            language: None,
+        });
         start = close + 3;
         after_fence = true;
     }
@@ -106,7 +114,14 @@ fn parse_doc(chars: &[Ch], mode: Mode) -> Doc {
 
 /// The lines of the text between fences. The line break right after a fence and the one
 /// right before the next separate blocks; one break between two fences is both.
-fn lines(seg: &[Ch], after: bool, before: bool, mode: Mode, blocks: &mut Vec<DocBlock>) {
+fn lines(
+    seg: &[Ch],
+    after: bool,
+    before: bool,
+    mode: Mode,
+    all: &mut bool,
+    blocks: &mut Vec<DocBlock>,
+) {
     if seg.is_empty() {
         return;
     }
@@ -125,12 +140,43 @@ fn lines(seg: &[Ch], after: bool, before: bool, mode: Mode, blocks: &mut Vec<Doc
         }
     }
     for line in s.split(|ch| *ch == ('\n', false)) {
-        line_block(line, mode, blocks);
+        let rest = (mode == Mode::Mrkdwn && !*all)
+            .then(|| triple_quote(line))
+            .flatten();
+        *all |= rest.is_some();
+        // A `>>>` alone on its line adds nothing of its own.
+        if rest.is_none_or(|r| !r.is_empty()) {
+            line_block(rest.unwrap_or(line), mode, *all, blocks);
+        }
     }
 }
 
-fn line_block(line: &[Ch], mode: Mode, blocks: &mut Vec<DocBlock>) {
-    let quoted = quote_body(line, mode);
+/// The line after its `>>>`, which quotes it and all that follows.
+fn triple_quote(line: &[Ch]) -> Option<&[Ch]> {
+    let mut rest = line;
+    for _ in 0..3 {
+        let n = if is(rest.first(), '>') {
+            1
+        } else if rest.iter().take(4).map(|c| c.0).eq("&gt;".chars()) {
+            4
+        } else {
+            return None;
+        };
+        rest = &rest[n..];
+    }
+    Some(if rest.first().is_some_and(|c| c.0 == ' ') {
+        &rest[1..]
+    } else {
+        rest
+    })
+}
+
+fn line_block(line: &[Ch], mode: Mode, all: bool, blocks: &mut Vec<DocBlock>) {
+    let quoted = if all {
+        Some(line)
+    } else {
+        quote_body(line, mode)
+    };
     let rest = quoted.unwrap_or(line);
     let border = quoted.is_some();
     if let Some((ordered, indent, number, content)) = list_marker(rest) {

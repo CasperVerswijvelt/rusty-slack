@@ -125,6 +125,7 @@ async fn dms_view_newest_first_with_preview() {
         .put_messages(
             "D2",
             &[MessageRecord {
+                root: None,
                 channel: "D2".into(),
                 ts: T3.into(),
                 user: Some(ME.into()),
@@ -138,6 +139,7 @@ async fn dms_view_newest_first_with_preview() {
                 bot: None,
                 thread_ts: None,
                 latest_reply: None,
+                reply_users: Vec::new(),
                 reactions: vec![],
                 files: vec![],
                 files_deleted: false,

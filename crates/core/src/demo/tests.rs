@@ -17,7 +17,7 @@ fn main_demo_unchanged() {
     let d = build();
     assert_eq!(d.convs.len(), 8);
     assert_eq!(d.users.len(), 6);
-    assert_eq!(d.messages.len(), 11_454);
+    assert_eq!(d.messages.len(), 11_472);
     let all = format!("{:?}{:?}{:?}", d.convs, d.users, d.messages);
     // Phase 5 T7 added `is_bot` and `deleted` to users, phase 7 T3a `attachments`, `blocks` and
     // `pinned_to` to messages (all empty here), phase 7 T7a the profile and status fields to
@@ -30,7 +30,11 @@ fn main_demo_unchanged() {
     // Files got `alt`: some of #design's pictures have a description (intended demo data).
     // Files got `user` (`None` here; `decorate::fill` sets the author).
     // Messages got `files_deleted` (all false).
-    assert_eq!(digest(&all), 17_434_921_430_628_034_636);
+    // The reply bar gave messages `reply_users` and #engineering three threads (of 12, 3 and 1
+    // replies; intended demo data).
+    // Messages got `root` (`None`), and #random and #design one reply also sent to the channel
+    // each: of a parent too long for a line, and of one older than a page (intended demo data).
+    assert_eq!(digest(&all), 7_167_956_829_751_725_305);
 }
 
 /// Each demo workspace mutes a conversation with unreads, and its sidebar row shows it.
@@ -100,7 +104,7 @@ fn links_channel_has_every_kind_with_demo_media() {
         .iter()
         .filter(|m| m.channel == "CDEMOLNK")
         .collect();
-    assert_eq!(msgs.len(), 10);
+    assert_eq!(msgs.len(), 12);
     let attachments: Vec<_> = msgs.iter().flat_map(|m| &m.attachments).collect();
     assert_eq!(attachments.len(), 8);
     assert!(msgs.iter().any(|m| !m.blocks.is_empty()));

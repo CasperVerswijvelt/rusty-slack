@@ -26,6 +26,7 @@ fn message(author: &str, text: &str) -> Arc<MessageRow> {
         ts: "1.0".into(),
         author: author.into(),
         time_label: "10:42".into(),
+        full_time: String::new(),
         date_label: String::new(),
         day: None,
         show_header: true,
@@ -33,6 +34,8 @@ fn message(author: &str, text: &str) -> Arc<MessageRow> {
         only_emoji: false,
         edited: false,
         reply_count: 0,
+        repliers: Vec::new(),
+        last_reply: None,
         reactions: Vec::new(),
         avatar: None,
         avatar_emoji: None,
@@ -43,8 +46,11 @@ fn message(author: &str, text: &str) -> Arc<MessageRow> {
         edit_text: None,
         edit_doc: None,
         broadcast: false,
+        root_preview: None,
         thread_ts: None,
         new_divider: false,
+        membership: None,
+        run: None,
         send_state: SendState::Sent,
         local_id: None,
         saved: false,
@@ -112,6 +118,7 @@ fn an_activity_item_says_what_happened() {
         ts: "1.0".into(),
         thread_ts: None,
         time_label: "Dec 14th at 16:28".into(),
+        full_time: String::new(),
         time_short: "Dec 14".into(),
         message: None,
         preview: "Shipping".into(),
@@ -157,7 +164,7 @@ fn a_thread_card_says_its_messages() {
     };
     // Without the root's count only the newest replies are known: no count is said.
     assert_eq!(
-        item.a11y_label(false),
+        item.a11y_label(false, Default::default()),
         "Thread in #dev, 1 unread reply. Ana, 10:42, Release?. Bo, 10:42, Friday. Cy, 10:42, Ok"
     );
 }
@@ -191,6 +198,7 @@ fn draft(title: &str) -> DraftRow {
         text: "Notes".into(),
         full: None,
         time: "12:03".into(),
+        full_time: String::new(),
         can_send: true,
     }
 }
@@ -292,6 +300,7 @@ fn a_sent_row_says_where_it_went() {
         ts: "1.0".into(),
         thread_ts: None,
         stamp_label: "Dec 14th at 16:28".into(),
+        full_time: String::new(),
         spans: spans("Done")
             .into_iter()
             .map(|span| SearchSpan {
@@ -354,4 +363,12 @@ fn a_search_tab_says_its_count_and_a_person_both_names() {
         status: None,
     };
     assert_eq!(person.a11y_label(), "radia, Radia Perlman");
+}
+
+#[test]
+fn a_quote_is_named_once() {
+    assert_eq!(
+        crate::spans_text(&spans("see\n&gt; one\n&gt; two\nok")),
+        "see quote: one two ok"
+    );
 }

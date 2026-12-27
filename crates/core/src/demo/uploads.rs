@@ -273,6 +273,7 @@ impl DemoSource {
         broadcast: bool,
     ) -> slack_api::Result<String> {
         let rec = MessageRecord {
+            root: None,
             channel: channel.into(),
             ts: self.next_ts(),
             user: Some(self.p.self_id().into()),
@@ -286,6 +287,7 @@ impl DemoSource {
             bot: None,
             thread_ts: thread_ts.map(Into::into),
             latest_reply: None,
+            reply_users: Vec::new(),
             reactions: Vec::new(),
             files: records.to_vec(),
             files_deleted: false,
@@ -296,7 +298,7 @@ impl DemoSource {
         };
         self.write(|s| s.put_messages(channel, std::slice::from_ref(&rec)))?;
         if let Some(root) = thread_ts {
-            self.add_reply(channel, root, &rec.ts)?;
+            self.add_reply(channel, root, &rec.ts, rec.user.as_deref())?;
         }
         Ok(rec.ts)
     }

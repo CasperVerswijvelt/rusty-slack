@@ -4,6 +4,7 @@ use slack_store::*;
 
 pub(crate) fn msg(ts: &str, text: &str) -> MessageRecord {
     MessageRecord {
+        root: None,
         channel: "C1".into(),
         ts: ts.into(),
         user: Some("U1".into()),
@@ -17,6 +18,7 @@ pub(crate) fn msg(ts: &str, text: &str) -> MessageRecord {
         bot: None,
         thread_ts: None,
         latest_reply: None,
+        reply_users: Vec::new(),
         reactions: vec![],
         files: vec![],
         files_deleted: false,

@@ -30,7 +30,7 @@ pub(super) fn saved_toggled(
         if let Some(i) = i {
             note(
                 &after.messages[i].ts,
-                after.messages.get(i + 1).map(|m| m.ts.clone()),
+                after.messages.get(i + 1).map(|m| m.key().to_string()),
             );
         }
     }
@@ -42,7 +42,7 @@ pub(super) fn saved_toggled(
     {
         note(
             &b.rows[i].ts,
-            b.rows.get(i + 1).map(|m| thread::row_key(&m.ts)),
+            b.rows.get(i + 1).map(|m| thread::row_key(m.key())),
         );
     }
     found
@@ -62,8 +62,9 @@ pub(super) fn saved_line_change(
         return 0.0;
     }
     let in_list = |ts: &String| after.messages.iter().find(|m| m.ts == *ts);
+    let kept = |k: &String| after.messages.iter().any(|m| m.key() == k);
     match in_list(ts) {
-        Some(row) if below.iter().any(|k| in_list(k).is_some()) => {
+        Some(row) if below.iter().any(kept) => {
             f64::from(SAVED_LABEL_H) * if row.saved { 1.0 } else { -1.0 }
         }
         _ => 0.0,

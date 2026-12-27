@@ -4,6 +4,7 @@ use super::SearchState;
 use crate::channels::{
     BrowseChoices, BrowserRow, Channels, browser_rows, joined_names, person_row,
 };
+use crate::day_chip::long_date;
 use crate::display::HourClock;
 use crate::files::file_items;
 use crate::hidden_files::HiddenFiles;
@@ -14,11 +15,22 @@ use crate::search_filters::{Known, chips};
 use crate::search_tabs::{SearchStatus, SearchTabs, SearchView, TabView};
 use crate::status::StatusChip;
 use crate::view::{conversation_name, ts_num};
-use chrono::{TimeZone, Timelike};
+use chrono::{Datelike, TimeZone, Timelike};
 use slack_api::{ChannelInfo, Presence, SearchMatch};
 use slack_store::{ConversationKind, ConversationRecord, UserRecord};
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
+
+/// The ending of the day `d` of a month: "st", "nd", "rd" or "th".
+pub(crate) fn ordinal(d: u32) -> &'static str {
+    match (d % 10, d / 10) {
+        (_, 1) => "th",
+        (1, _) => "st",
+        (2, _) => "nd",
+        (3, _) => "rd",
+        _ => "th",
+    }
+}
 
 /// "Dec 14th": the day with its ordinal. With `current_year`, the year follows ("Dec 14th,
 /// 2024") when `t` is in another one.
@@ -26,16 +38,8 @@ pub(crate) fn day_label<Tz: TimeZone>(t: &chrono::DateTime<Tz>, current_year: Op
 where
     Tz::Offset: std::fmt::Display,
 {
-    use chrono::Datelike;
     let d = t.day();
-    let suffix = match (d % 10, d / 10) {
-        (_, 1) => "th",
-        (1, _) => "st",
-        (2, _) => "nd",
-        (3, _) => "rd",
-        _ => "th",
-    };
-    let base = format!("{} {d}{suffix}", t.format("%b"));
+    let base = format!("{} {d}{}", t.format("%b"), ordinal(d));
     match current_year {
         Some(y) if y != t.year() => format!("{base}, {}", t.year()),
         _ => base,
@@ -49,6 +53,16 @@ where
 {
     let time = clock.padded(t.hour(), t.minute());
     format!("{} at {time}", day_label(t, None))
+}
+
+/// "Monday, 14 December 2026 at 16:28:05": the tooltip of a time.
+pub(crate) fn full_stamp<Tz: TimeZone>(t: &chrono::DateTime<Tz>, clock: HourClock) -> String
+where
+    Tz::Offset: std::fmt::Display,
+{
+    let time = clock.with_seconds(t.hour(), t.minute(), t.second());
+    let day = t.date_naive();
+    format!("{} {} at {time}", long_date(day), day.year())
 }
 
 /// One result.
@@ -66,6 +80,8 @@ pub struct SearchRow {
     pub thread_ts: Option<String>,
     /// "Dec 14th at 16:28".
     pub stamp_label: String,
+    /// [`full_stamp`], the tooltip of `stamp_label`.
+    pub full_time: String,
     pub spans: Vec<SearchSpan>,
 }
 
@@ -256,6 +272,7 @@ pub(crate) fn row(
         ts: m.ts.clone(),
         thread_ts: m.thread_ts.clone().filter(|t| *t != m.ts),
         stamp_label: stamp(&local, names.clock()),
+        full_time: full_stamp(&local, names.clock()),
         spans: spans(&m.text, names),
     }
 }

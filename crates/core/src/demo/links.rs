@@ -41,6 +41,7 @@ fn field(title: &str, value: &str, short: bool) -> AttachmentFieldRecord {
 
 fn message(i: usize, user: &str, body: &str, end: i64) -> MessageRecord {
     MessageRecord {
+        root: None,
         channel: LINKS.into(),
         ts: format!("{}.000100", end - (9 - i as i64) * 420),
         user: Some(user.into()),
@@ -54,6 +55,7 @@ fn message(i: usize, user: &str, body: &str, end: i64) -> MessageRecord {
         bot: None,
         thread_ts: None,
         latest_reply: None,
+        reply_users: Vec::new(),
         reactions: Vec::new(),
         files: Vec::new(),
         files_deleted: false,
@@ -195,6 +197,13 @@ pub(crate) fn links_messages(end: i64) -> Vec<MessageRecord> {
         BlockRecord::Other,
     ];
     out.push(m);
+    let deployed = end - 5 * 420;
+    for (after, body) in [
+        (60, "Release 2.4.0: smoke tests started"),
+        (120, "Release 2.4.0: smoke tests passed"),
+    ] {
+        out.push(release_bot(deployed + after, body));
+    }
     out.push(alert(end));
 
     let mut m = message(6, "UDEMO4", "", end);
@@ -269,6 +278,21 @@ pub(crate) fn links_messages(end: i64) -> Vec<MessageRecord> {
     }];
     out.push(m);
     out
+}
+
+/// A bot with no user of its own, as the realtime socket sends some.
+fn release_bot(secs: i64, body: &str) -> MessageRecord {
+    let mut m = message(4, BOT, body, secs);
+    m.ts = format!("{secs}.000100");
+    m.user = None;
+    m.subtype = some("bot_message");
+    m.author_name = some("Release Bot");
+    m.bot_id = some("BDEMO2");
+    m.bot = Some(slack_store::BotRecord {
+        emoji: some(":package:"),
+        ..Default::default()
+    });
+    m
 }
 
 /// An alert as a monitoring app posts it, with links and controls. Its blocks are Slack's own

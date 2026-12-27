@@ -100,7 +100,7 @@ pub(super) fn on_message<S: SlackSource + 'static>(
             if let Some(t) = m.thread.as_mut().filter(|t| t.is(channel, root)) {
                 insert_sorted(&mut t.messages, rec.clone());
             }
-            to_store.extend(m.reply_added(channel, root, &rec.ts));
+            to_store.extend(m.reply_added(channel, root, &rec.ts, rec.user.as_deref()));
         }
         let mentions = m.convs.iter().find(|c| c.id == channel).map(|c| c.mentions);
         // A reply only in its thread leaves the conversation's read state alone.
@@ -369,8 +369,22 @@ pub(super) fn on_changed<S: SlackSource + 'static>(
         if new.latest_reply.is_some() {
             r.latest_reply = new.latest_reply.clone();
         }
+        // A version without the list keeps the known repliers, unless no reply is left.
+        if !new.reply_users.is_empty() || new.reply_count == 0 {
+            r.reply_users = new.reply_users.clone();
+        }
         if new.thread_ts.is_some() {
             r.thread_ts = new.thread_ts.clone();
+        }
+        // A reply sent to the channel after its post, or a parent that was deleted.
+        if matches!(
+            new.subtype.as_deref(),
+            Some("thread_broadcast" | "tombstone")
+        ) {
+            r.subtype = new.subtype.clone();
+        }
+        if new.root.is_some() {
+            r.root = new.root.clone();
         }
         if new.user.is_some() {
             r.user = new.user.clone();
@@ -414,6 +428,7 @@ pub(super) fn on_changed<S: SlackSource + 'static>(
     if sent_row {
         m.views.touch();
     }
+    let joined = crate::thread_line::also_sent(ctx, &mut m, &new, apply)?;
     m.uses.update(channel, &new.ts, apply);
     m.update(channel, &new.ts, |r| {
         apply(r);
@@ -424,7 +439,7 @@ pub(super) fn on_changed<S: SlackSource + 'static>(
     people.retain(|u| !m.users.contains_key(u));
     drop(m);
     let Some(rec) = updated else {
-        return Ok(lifted || sent_row);
+        return Ok(lifted || sent_row || joined);
     };
     if !people.is_empty() {
         tokio::spawn(fetch_authors(ctx.clone(), people.into_iter().collect()));

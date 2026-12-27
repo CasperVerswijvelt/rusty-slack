@@ -8,6 +8,7 @@ use slack_store::{ConversationKind, ConversationRecord, MessageRecord, UserRecor
 
 mod one_user;
 mod previews;
+mod runs;
 mod views;
 
 const CH: &str = "C1";
@@ -72,6 +73,7 @@ fn user(id: &str, display: &str) -> UserRecord {
 
 fn rec(secs: i64, user: &str, text: &str) -> MessageRecord {
     MessageRecord {
+        root: None,
         channel: CH.into(),
         ts: format!("{secs}.000100"),
         user: Some(user.into()),
@@ -85,6 +87,7 @@ fn rec(secs: i64, user: &str, text: &str) -> MessageRecord {
         bot: None,
         thread_ts: None,
         latest_reply: None,
+        reply_users: Vec::new(),
         reactions: Vec::new(),
         files: vec![],
         files_deleted: false,
@@ -246,7 +249,7 @@ fn step(rng: &mut Rng, m: &mut Model, removed: &mut Vec<MessageRecord>) {
                     if let Some(t) = m.thread.as_mut() {
                         insert_sorted(&mut t.messages, r.clone());
                     }
-                    m.reply_added(CH, &root, &r.ts);
+                    m.reply_added(CH, &root, &r.ts, r.user.as_deref());
                 }
                 _ => {}
             }
@@ -512,6 +515,39 @@ fn day_label_is_ordinal_without_current_year() {
             day_label(&d(2026, 1, *n), Some(2026)),
             format!("Jan {want}")
         );
+    }
+}
+
+#[test]
+fn a_time_is_written_out_in_full_in_the_users_zone_and_clock() {
+    use crate::display::HourClock;
+    use crate::search_state::full_stamp;
+    use chrono::{TimeZone, Utc};
+    let t = Utc
+        .with_ymd_and_hms(2026, 12, 14, 15, 28, 5)
+        .unwrap()
+        .with_timezone(&chrono_tz::Europe::Brussels);
+    for (clock, want) in [
+        (HourClock::TwentyFour, "16:28:05"),
+        (HourClock::Twelve, "4:28:05 PM"),
+    ] {
+        assert_eq!(
+            full_stamp(&t, clock),
+            format!("Monday, 14 December 2026 at {want}")
+        );
+    }
+}
+
+#[test]
+fn the_avatar_column_time_has_no_half_of_the_day() {
+    let mut row = row_of(rec(1_700_000_000, ME, "a"));
+    for (label, want) in [
+        ("10:42 AM", "10:42"),
+        ("1:05 PM", "1:05"),
+        ("16:28", "16:28"),
+    ] {
+        row.time_label = label.into();
+        assert_eq!(row.lead_time(), want);
     }
 }
 

@@ -12,6 +12,7 @@ confirm (see "The press").
 
 By hand in the app (`scripts/run`), writing only in a test channel or the self-DM.
 
+- Reply bar: `reply_users` of a real parent gives the right pictures, a reply from another device adds its picture once, and deleting a reply updates the bar.
 - VoiceOver pass over the rail, sidebar, messages, composer, a dialog and a toast.
 - F6 and Shift+F6 order, and Tab order inside each section; the avatar menu by keyboard.
 - Increase Contrast on and off.
@@ -1487,3 +1488,16 @@ Search: only a real account shows that Slack reads `with:<@id>` and `is:saved` i
 (`search.modules`) and in file search (`search.files`).
 
 Preferences: only Windows and Linux machines show that "System font" picks the named family there.
+
+Message rows: only a real account shows that a bot's messages arriving over the realtime socket
+carry the same bot id, name and picture as those from history, and so group.
+
+Replies also sent to the channel: only a real account shows that history and the realtime socket
+send `root` with a `thread_broadcast`, and how a reply sent to the channel after its post arrives.
+
+Message text: only a real account shows that Slack's `text` carries `>` and `>>>` as `&gt;` and
+that the underlined words of a sent message are found (a message with underline, a link and a
+quote).
+
+Join and leave lines: only a real account shows that they arrive with `channel_join`,
+`channel_leave`, `group_join` and `group_leave`, so that runs of them collapse.

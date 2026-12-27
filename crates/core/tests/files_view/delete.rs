@@ -253,7 +253,7 @@ async fn a_message_left_with_nothing_says_so() {
     assert_eq!([0, 1, 2, 3].map(|i| note(&v, i)), [said, None, said, None]);
     assert!(
         v.messages[0]
-            .a11y_label()
+            .a11y_label(Default::default())
             .ends_with("This file was deleted")
     );
 }

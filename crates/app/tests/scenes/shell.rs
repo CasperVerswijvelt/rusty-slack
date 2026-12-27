@@ -21,6 +21,11 @@ pub fn open_channel(rt: &mut Runtime<State>, id: &'static str) {
 }
 
 /// A channel whose last unread messages sit under the red "New" line.
+/// #announcements: its runs of join and leave lines.
+pub fn join_runs(rt: &mut Runtime<State>) {
+    open_channel(rt, "CDEMOANN");
+}
+
 pub fn new_divider(rt: &mut Runtime<State>) {
     open_channel(rt, "CDEMOENG");
 }

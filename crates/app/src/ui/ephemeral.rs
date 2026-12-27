@@ -80,12 +80,7 @@ fn line(s: &State, r: &EphemeralRow, pane: Pane, t: &Theme) -> El {
         if compact {
             name
         } else {
-            name.child(
-                text(m.time_label.clone())
-                    .font(TextStyle::new(TIMESTAMP_FONT, 400.0))
-                    .color(t.text_tertiary)
-                    .a11y_hidden(),
-            )
+            name.child(compact_row::time_of(&m.time_label, m, t))
         }
     });
     let words = if inline_name {
@@ -115,7 +110,7 @@ fn line(s: &State, r: &EphemeralRow, pane: Pane, t: &Theme) -> El {
     col()
         .key(format!("{pre}ephemeral-{id}"))
         .w_full()
-        .label(r.a11y_label())
+        .label(r.a11y_label(s.today))
         .child(label)
         .child(
             row()

@@ -259,10 +259,18 @@ fn the_unreads_button_asks_too() {
 
 #[test]
 fn a_mark_button_that_goes_leaves_the_keys_on_the_filter() {
+    for ask in [true, false] {
+        mark_by_keys(ask);
+    }
+}
+
+fn mark_by_keys(ask: bool) {
     let mut rt = demo_runtime_keys();
     // The dialog hands the focus back there.
     rt.poll = Some(ui::poll);
-    ask_first(&mut rt);
+    if ask {
+        ask_first(&mut rt);
+    }
     let shift = Mods {
         shift: true,
         ..support::primary()
@@ -281,12 +289,15 @@ fn a_mark_button_that_goes_leaves_the_keys_on_the_filter() {
     }
     press(&mut rt, Key::Enter, Mods::NONE);
     settle(&mut rt);
-    assert!(info(&rt, "mark-all-confirm").is_some(), "it asks");
-    press(&mut rt, Key::Enter, Mods::NONE);
+    if ask {
+        assert!(info(&rt, "mark-all-confirm").is_some(), "it asks");
+        press(&mut rt, Key::Enter, Mods::NONE);
+    }
     wait(&mut rt, "all read", |s| !s.view_state().any_unread);
     settle(&mut rt);
     assert!(!has_key(&rt, "unreads-mark-all"), "nothing left to mark");
-    assert_eq!(focused_key(&rt).as_deref(), Some("unreads-filter"));
+    let at = focused_key(&rt);
+    assert_eq!(at.as_deref(), Some("unreads-filter"), "ask {ask}");
 }
 
 #[test]

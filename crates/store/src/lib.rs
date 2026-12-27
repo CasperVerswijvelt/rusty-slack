@@ -21,11 +21,12 @@ pub use elements::{
 };
 pub use records::{
     BotRecord, ClipRecord, ConversationKind, ConversationRecord, FileRecord, MessageRecord,
-    OutboxRecord, ReactionRecord, SectionRecord, StatusRecentRecord, ThumbRecord, UserRecord,
-    WorkspaceRecord,
+    OutboxRecord, ReactionRecord, RootRecord, SectionRecord, StatusRecentRecord, ThumbRecord,
+    UserRecord, WorkspaceRecord,
 };
 
 use rusqlite::{Connection, OptionalExtension, ToSql, Transaction, params, params_from_iter};
+use std::borrow::Cow;
 use std::cell::RefCell;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -82,7 +83,7 @@ const TOP_LEVEL: &str = "(thread_ts IS NULL OR thread_ts = ts OR subtype = 'thre
 
 const MESSAGE_COLS: &str = "channel, ts, user, text, edited, reply_count, subtype, author_name, \
                             thread_ts, latest_reply, reactions, files, attachments, blocks, pinned_to, rich_text, \
-                            bot, bot_id, app_id";
+                            bot, bot_id, app_id, reply_users, root";
 
 /// The message `?2` of channel `?1` and its replies. Not an OR of the two: SQLite would read
 /// the whole channel for it.
@@ -123,6 +124,7 @@ fn message_from_row(r: &rusqlite::Row) -> rusqlite::Result<MessageRecord> {
         author_name: r.get(7)?,
         thread_ts: r.get(8)?,
         latest_reply: r.get(9)?,
+        reply_users: json_col(r, 19)?,
         reactions: json_col(r, 10)?,
         files,
         files_deleted,
@@ -133,6 +135,10 @@ fn message_from_row(r: &rusqlite::Row) -> rusqlite::Result<MessageRecord> {
         bot: json_col(r, 16)?,
         bot_id: r.get(17)?,
         app_id: r.get(18)?,
+        root: match r.get::<_, Option<String>>(20)? {
+            Some(_) => Some(json_col(r, 20)?),
+            None => None,
+        },
     })
 }
 
@@ -564,7 +570,8 @@ impl Store {
     ) -> Result<()> {
         let keys: Vec<i64> = m.iter().map(|r| ts_key(&r.ts)).collect::<Result<_>>()?;
         let tx = self.conn.unchecked_transaction()?;
-        self.insert_messages(&tx, channel, m, &keys)?;
+        let m = self.keeping_roots(channel, m)?;
+        self.insert_messages(&tx, channel, &m, &keys)?;
         if let Some(conv) = conv {
             insert_conversations(&tx, std::slice::from_ref(conv))?;
         }
@@ -585,9 +592,10 @@ impl Store {
         let keys: Vec<i64> = m.iter().map(|r| ts_key(&r.ts)).collect::<Result<_>>()?;
         let from = from_ts.map(ts_key).transpose()?.unwrap_or(i64::MIN);
         let tx = self.conn.unchecked_transaction()?;
+        let m = self.keeping_roots(channel, m)?;
         let dropped = format!("channel = ?1 AND ts_key >= ?2 AND {TOP_LEVEL}");
-        self.drop_rows(channel, &dropped, params![channel, from], m)?;
-        self.insert_messages(&tx, channel, m, &keys)?;
+        self.drop_rows(channel, &dropped, params![channel, from], &m)?;
+        self.insert_messages(&tx, channel, &m, &keys)?;
         tx.commit()?;
         Ok(())
     }
@@ -667,7 +675,43 @@ impl Store {
             "DELETE FROM messages WHERE channel = ?1 AND ts = ?2",
             params![channel, ts],
         )?;
+        // Its replies in the channel no longer quote it.
+        self.conn.execute(
+            "UPDATE messages SET root = ?3 WHERE channel = ?1 AND thread_ts = ?2 AND ts != ?2
+             AND subtype = 'thread_broadcast'",
+            params![channel, ts, serde_json::to_string(&RootRecord::default())?],
+        )?;
         Ok(())
+    }
+
+    /// `m`, its broadcasts without a parent taking the one cached for them: asked before a
+    /// write drops or replaces their rows.
+    fn keeping_roots<'a>(
+        &self,
+        channel: &str,
+        m: &'a [MessageRecord],
+    ) -> Result<Cow<'a, [MessageRecord]>> {
+        let mut out = Cow::Borrowed(m);
+        for (i, r) in m.iter().enumerate() {
+            if r.root.is_none()
+                && r.broadcast_of().is_some()
+                && let Some(root) = self.message(channel, &r.ts)?.and_then(|c| c.root)
+            {
+                out.to_mut()[i].root = Some(root);
+            }
+        }
+        Ok(out)
+    }
+
+    /// The cached messages of `channel` among `ts`, in one query.
+    pub fn messages_at(&self, channel: &str, ts: &[&str]) -> Result<Vec<MessageRecord>> {
+        let mut st = self.conn.prepare(&format!(
+            "SELECT {MESSAGE_COLS} FROM messages
+             WHERE channel = ?1 AND ts IN (SELECT value FROM json_each(?2))"
+        ))?;
+        let ts = serde_json::to_string(ts)?;
+        let rows = st.query_map(params![channel, ts], message_from_row)?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
 
     pub fn set_last_read(&self, channel: &str, ts: &str) -> Result<()> {
@@ -690,9 +734,10 @@ impl Store {
         let keys: Vec<i64> = m.iter().map(|r| ts_key(&r.ts)).collect::<Result<_>>()?;
         let (from, to) = (ts_key(from_ts)?, ts_key(to_ts)?);
         let tx = self.conn.unchecked_transaction()?;
+        let m = self.keeping_roots(channel, m)?;
         let dropped = format!("channel = ?1 AND ts_key > ?2 AND ts_key < ?3 AND {TOP_LEVEL}");
-        self.drop_rows(channel, &dropped, params![channel, from, to], m)?;
-        self.insert_messages(&tx, channel, m, &keys)?;
+        self.drop_rows(channel, &dropped, params![channel, from, to], &m)?;
+        self.insert_messages(&tx, channel, &m, &keys)?;
         tx.commit()?;
         Ok(())
     }
@@ -708,8 +753,9 @@ impl Store {
     ) -> Result<()> {
         let keys: Vec<i64> = m.iter().map(|r| ts_key(&r.ts)).collect::<Result<_>>()?;
         let tx = self.conn.unchecked_transaction()?;
+        let m = self.keeping_roots(channel, m)?;
         tx.execute(DROP_REPLIES, params![channel, thread_ts])?;
-        self.insert_messages(&tx, channel, m, &keys)?;
+        self.insert_messages(&tx, channel, &m, &keys)?;
         tx.commit()?;
         Ok(())
     }

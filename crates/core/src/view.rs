@@ -9,7 +9,7 @@ use slack_store::{ConversationKind, ConversationRecord};
 use std::sync::Arc;
 
 pub(crate) use crate::view_rows::{
-    build_row, clock_label, divider_index, ts_key, ts_num, unread_of,
+    build_row, clock_label, divider_index, local_time, ts_key, ts_num, unread_of,
 };
 pub use crate::view_rows::{
     day_neighbour, message_neighbours, message_rows, newest_message, oldest_message, page_neighbour,
@@ -18,6 +18,8 @@ pub use crate::view_rows::{
 mod files;
 pub use files::{FileLook, FileRow, ImagePreview, size_label};
 pub(crate) use files::{INLINE, PREVIEW_MAX, file_row, kind_label};
+
+pub use crate::rows::runs::{JoinRun, Membership};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ChannelKind {
@@ -143,6 +145,8 @@ pub struct MessageRow {
     pub ts: String,
     pub author: String,
     pub time_label: String,
+    /// "Monday, 14 December 2026 at 16:28:05": the time's tooltip.
+    pub full_time: String,
     /// "Nov 14th, 2023": the forward modal's "Posted in #channel | date" line.
     pub date_label: String,
     /// The local day this message opens: the first of its day in the list, else `None`.
@@ -153,6 +157,10 @@ pub struct MessageRow {
     pub only_emoji: bool,
     pub edited: bool,
     pub reply_count: u32,
+    /// Who replied, on a thread parent with replies.
+    pub repliers: Vec<crate::Replier>,
+    /// The newest reply of that thread.
+    pub last_reply: Option<crate::LastReply>,
     pub reactions: Vec<ReactionRow>,
     /// The author's profile image.
     pub avatar: Option<MediaKey>,
@@ -172,6 +180,8 @@ pub struct MessageRow {
     pub edit_doc: Option<crate::Doc>,
     /// A thread reply also sent to the channel.
     pub broadcast: bool,
+    /// Of such a reply: its thread's parent on one line; `None` while not known.
+    pub root_preview: Option<String>,
     /// The ts of the thread's root when the message starts a thread or is in one (for a
     /// broadcast, its parent's); `None` otherwise.
     pub thread_ts: Option<String>,
@@ -201,9 +211,44 @@ pub struct MessageRow {
     pub keyword_hits: Vec<(usize, std::ops::Range<usize>)>,
     /// A theme written in the message, offered under it.
     pub theme: Option<crate::theme::SharedTheme>,
+    /// The line says someone joined or left.
+    pub membership: Option<Membership>,
+    /// Set on a row that stands for a run of join and leave lines. Its `ts` is the newest.
+    pub run: Option<Box<JoinRun>>,
 }
 
 impl MessageRow {
+    /// The time as the avatar's column has room for it: without AM or PM, as Slack shows it.
+    pub fn lead_time(&self) -> &str {
+        let t = self.time_label.as_str();
+        t.strip_suffix(" AM")
+            .or_else(|| t.strip_suffix(" PM"))
+            .unwrap_or(t)
+    }
+}
+
+impl MessageRow {
+    /// Whether message `ts` is shown by this row.
+    pub fn holds(&self, ts: &str) -> bool {
+        self.ts == ts || (self.run.as_ref()).is_some_and(|r| r.older.iter().any(|t| t == ts))
+    }
+
+    /// What the list names the row by: the ts, or a run's key, which stays as the run grows.
+    pub fn key(&self) -> &str {
+        self.run.as_ref().map_or(&self.ts, |r| &r.key)
+    }
+
+    /// The oldest message the row shows.
+    pub fn oldest_ts(&self) -> &str {
+        (self.run.as_ref().and_then(|r| r.older.first())).unwrap_or(&self.ts)
+    }
+
+    /// The ts of every message the row shows, oldest first.
+    pub fn all_ts(&self) -> impl Iterator<Item = &str> {
+        let older = self.run.iter().flat_map(|r| &r.older);
+        older.chain([&self.ts]).map(String::as_str)
+    }
+
     /// The ts of the thread this message opens: its parent's for a reply (also a broadcast),
     /// its own otherwise.
     pub fn thread_root(&self) -> &str {

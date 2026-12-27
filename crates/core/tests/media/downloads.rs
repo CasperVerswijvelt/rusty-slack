@@ -81,6 +81,7 @@ async fn download_finds_stored_message() {
     s.put_messages(
         "C1",
         &[MessageRecord {
+            root: None,
             channel: "C1".into(),
             ts: TS.into(),
             user: Some(ME.into()),
@@ -94,6 +95,7 @@ async fn download_finds_stored_message() {
             bot: None,
             thread_ts: None,
             latest_reply: None,
+            reply_users: Vec::new(),
             reactions: vec![],
             attachments: vec![],
             blocks: vec![],

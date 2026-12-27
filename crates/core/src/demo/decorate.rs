@@ -3,6 +3,8 @@
 use super::*;
 
 pub(crate) const BROADCAST: &str = "thread_broadcast";
+/// From this many replies on, more people than a bar pictures took part.
+pub(super) const MANY_REPLIES: u32 = 12;
 /// #design: image-heavy, for previews, file cards and the scroll bench (ruling 16).
 pub(super) const DESIGN: &str = "CDEMODSN";
 pub(super) const DESIGN_COUNT: usize = 300;
@@ -209,14 +211,18 @@ pub(crate) fn decorate(
         m.thread_ts = Some(m.ts.clone());
         let secs: i64 = m.ts.split('.').next().unwrap().parse().unwrap();
         for k in 1..=m.reply_count as i64 {
-            // Every second reply is yours.
-            let author = if k % 2 == 0 {
+            // A long thread takes everyone in turn; else every second reply is yours.
+            let author = if m.reply_count >= MANY_REPLIES {
+                authors[k as usize % authors.len()]
+            } else if k % 2 == 0 {
                 p.self_id()
             } else {
                 authors[rng.below(authors.len() as u64) as usize]
             };
             let broadcast = broadcast_in == Some(i) && k == 2;
+            join(&mut m.reply_users, Some(author));
             replies.push(MessageRecord {
+                root: None,
                 channel: m.channel.clone(),
                 // `.0001xx`: never the ts of a top-level message (`.000100`) or another reply.
                 ts: format!("{}.{:06}", secs + 20 * k, 100 + k),
@@ -231,6 +237,7 @@ pub(crate) fn decorate(
                 bot: None,
                 thread_ts: Some(m.ts.clone()),
                 latest_reply: None,
+                reply_users: Vec::new(),
                 reactions: Vec::new(),
                 files: Vec::new(),
                 files_deleted: false,
@@ -243,6 +250,14 @@ pub(crate) fn decorate(
         m.latest_reply = replies.last().map(|r| r.ts.clone());
     }
     replies
+}
+
+/// Adds `user` to a parent's repliers, as Slack lists them: once, the first five.
+pub(super) fn join(repliers: &mut Vec<String>, user: Option<&str>) {
+    let Some(user) = user else { return };
+    if repliers.len() < crate::replies::MAX_REPLIERS && !repliers.iter().any(|u| u == user) {
+        repliers.push(user.to_string());
+    }
 }
 
 /// Writes `data` into `store`, as a sync would have.

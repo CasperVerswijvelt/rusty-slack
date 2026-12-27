@@ -44,6 +44,8 @@ pub(super) struct Sim {
     elsewhere: usize,
     /// Thread replies so far: every fourth is also sent to the channel.
     replies: usize,
+    /// People who joined #announcements so far.
+    arrived: usize,
     /// What the core sent over the "gateway"; drained at each tick.
     pub(super) frames: Option<UnboundedReceiver<OutFrame>>,
     /// Each user's presence, by index in [`Profile::users`].
@@ -84,6 +86,7 @@ impl DemoSource {
                 step: 0,
                 elsewhere: 0,
                 replies: 0,
+                arrived: 0,
                 frames: None,
                 presence: start_presence(data.profile),
                 planned: None,
@@ -221,9 +224,16 @@ impl DemoSource {
 }
 
 impl DemoSource {
-    /// A reply `ts` joins the thread of `root`.
-    pub(super) fn add_reply(&self, channel: &str, root: &str, ts: &str) -> slack_api::Result<()> {
+    /// A reply `ts` by `user` joins the thread of `root`.
+    pub(super) fn add_reply(
+        &self,
+        channel: &str,
+        root: &str,
+        ts: &str,
+        user: Option<&str>,
+    ) -> slack_api::Result<()> {
         self.change(channel, root, |p| {
+            join(&mut p.reply_users, user);
             p.reply_count += 1;
             p.thread_ts = Some(root.into());
             p.latest_reply = Some(ts.into());
@@ -258,6 +268,23 @@ impl DemoSource {
         let Some(open) = self.busy(&all, open) else {
             return;
         };
+        // In #announcements someone joins, and the sequence of the others stays as it was.
+        if open == super::channels::ANNOUNCEMENTS {
+            let who = super::channels::ARRIVING;
+            let user = who[sim.arrived % who.len()];
+            sim.arrived += 1;
+            let line = super::channels::membership_line(open, self.next_ts(), user, true);
+            if self
+                .write(|s| s.put_messages(open, std::slice::from_ref(&line)))
+                .is_ok()
+            {
+                let _ = tx.send(GatewayEvent::Event(Event::Message {
+                    channel: open.into(),
+                    message: api_message(line),
+                }));
+            }
+            return;
+        }
         // The channels `demo_channels` adds stay out of the pools: the sequence stays as it was.
         let convs: Vec<ConversationRecord> = all
             .iter()
@@ -389,6 +416,7 @@ impl DemoSource {
             _ => self.other_user(&mut sim.rng, conv),
         };
         let rec = MessageRecord {
+            root: None,
             channel: conv.id.clone(),
             ts: self.next_ts(),
             user: Some(user),
@@ -402,6 +430,7 @@ impl DemoSource {
             bot: None,
             thread_ts: thread.map(|t| t.0.into()),
             latest_reply: None,
+            reply_users: Vec::new(),
             reactions: Vec::new(),
             files: Vec::new(),
             files_deleted: false,
@@ -413,7 +442,8 @@ impl DemoSource {
         self.write(|s| s.put_messages(&conv.id, std::slice::from_ref(&rec)))
             .ok()?;
         if let Some((root, _)) = thread {
-            self.add_reply(&conv.id, root, &rec.ts).ok()?;
+            self.add_reply(&conv.id, root, &rec.ts, rec.user.as_deref())
+                .ok()?;
         }
         // The sidebar counts it as the core does (D8), unless it is only in a thread.
         if thread.is_none_or(|t| t.1) {

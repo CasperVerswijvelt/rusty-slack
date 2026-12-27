@@ -10,6 +10,7 @@ mod decorate;
 mod details;
 mod dialogs;
 mod emoji;
+mod format;
 mod links;
 mod media;
 mod notify;
@@ -39,6 +40,7 @@ pub(crate) use decorate::{BROADCAST, decorate, drafts, fill, reaction};
 use decorate::{
     DESIGN, DESIGN_COUNT, DRAFTS, DemoDraft, GENERAL, GENERAL_COUNT, add_custom_emoji, attach_files,
 };
+use decorate::{MANY_REPLIES, join};
 pub(crate) use dialogs::open as open_dialog;
 #[cfg(feature = "test-support")]
 pub use dialogs::submits as dialog_submits;
@@ -200,6 +202,7 @@ pub(crate) fn build_for(w: DemoWorkspace) -> Data {
         DemoWorkspace::Main => {
             let mut d = build();
             channels::extend(&mut d);
+            format::extend(&mut d);
             links::extend(&mut d);
             apps::extend(&mut d);
             clips::extend(&mut d);
@@ -307,6 +310,7 @@ pub(crate) fn messages(
             author = authors[rng.below(authors.len() as u64) as usize];
         }
         out.push(MessageRecord {
+            root: None,
             channel: channel.to_string(),
             ts: format!("{t}.000100"),
             user: Some(author.to_string()),
@@ -324,6 +328,7 @@ pub(crate) fn messages(
             bot: None,
             thread_ts: None,
             latest_reply: None,
+            reply_users: Vec::new(),
             reactions: Vec::new(),
             files: Vec::new(),
             files_deleted: false,
@@ -431,6 +436,14 @@ pub(crate) fn build() -> Data {
                 reaction("party_parrot", &["UDEMO2"]),
             ];
         }
+        if c.id == "CDEMOENG" {
+            // Threads of one and of more repliers than a bar pictures, in view beside each
+            // other with one of three, above the unread rows.
+            let n = top.len();
+            top[n - 11].reply_count = MANY_REPLIES;
+            top[n - 9].reply_count = 3;
+            top[n - 7].reply_count = 1;
+        }
         if c.id == FIREHOSE {
             // The default view shows a mention of you and a broadcast, beside the others'.
             let n = top.len();
@@ -443,7 +456,21 @@ pub(crate) fn build() -> Data {
             attach_files(&mut top);
             add_custom_emoji(&mut top);
         }
-        let replies = decorate(&MAIN, &mut top, &authors, seed, plain_tail, broadcast_in);
+        let mut replies = decorate(&MAIN, &mut top, &authors, seed, plain_tail, broadcast_in);
+        let n = top.len();
+        if c.id == "CDEMORND" {
+            // A parent too long for one line, in view.
+            top[n - 6].text = "Can someone look at the release checklist before Friday? The \
+                notes, the screenshots and the download page all still say the old version, \
+                and I would rather not find that out from a customer."
+                .into();
+            also_sent(&mut top, &mut replies, n - 6, n - 2);
+        }
+        if c.id == DESIGN {
+            // A parent from before the latest page: the line cannot name it until its thread
+            // was opened. Above what the gate measures at the end of the channel.
+            also_sent(&mut top, &mut replies, n - 150, n - 40);
+        }
         let back = match c.id.as_str() {
             FIREHOSE => 300,
             "CDEMOENG" => 6,
@@ -461,6 +488,39 @@ pub(crate) fn build() -> Data {
         users: user_records(&MAIN),
         messages: all_msgs,
     }
+}
+
+/// Adds a reply to the first message without a thread at `from` or before, also sent to the
+/// channel just before message `before`.
+fn also_sent(
+    top: &mut [MessageRecord],
+    replies: &mut Vec<MessageRecord>,
+    from: usize,
+    before: usize,
+) {
+    let quiet = |m: &MessageRecord| m.reply_count == 0 && m.files.is_empty();
+    let parent = (0..=from).rev().find(|&i| quiet(&top[i])).unwrap();
+    // `.000150`: the ts of no other message.
+    let secs: i64 = top[before].ts.split('.').next().unwrap().parse().unwrap();
+    let ts = format!("{}.000150", secs - 1);
+    let parent = &mut top[parent];
+    parent.thread_ts = Some(parent.ts.clone());
+    parent.reply_count = 1;
+    parent.latest_reply = Some(ts.clone());
+    parent.reply_users = vec!["UDEMO2".into()];
+    replies.push(MessageRecord {
+        ts,
+        user: Some("UDEMO2".into()),
+        text: "Done, this one is closed.".into(),
+        edited: false,
+        reply_count: 0,
+        subtype: Some(BROADCAST.into()),
+        latest_reply: None,
+        reply_users: Vec::new(),
+        reactions: Vec::new(),
+        files: Vec::new(),
+        ..parent.clone()
+    });
 }
 
 /// Sets the read cursor of an unread `c` (`back` messages from the end, so the "New" divider

@@ -180,7 +180,7 @@ fn folding_by_key_brings_the_header_into_view() {
     for rows in [14, 30] {
         for above in [60.0, 200.0, 400.0, 700.0] {
             let mut rt = long_unreads(rows);
-            for _ in 0..2 {
+            for _ in 0..3 {
                 support::press(&mut rt, Key::Down, Mods::NONE);
             }
             let top = scroll_past(&mut rt, head, above);

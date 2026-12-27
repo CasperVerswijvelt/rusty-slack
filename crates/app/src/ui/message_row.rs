@@ -1,26 +1,26 @@
 //! One message row: of the open conversation's lists, and of the views.
 
 use super::{
-    Pane, State,
-    clickable::{roomy_line, tall_below},
-    compact_row, day_chip, files, icons,
+    Pane, State, compact_row, day_chip, files, icons,
     inline::{NO_HITS, content, keyword_ranges, large, named},
     message_actions,
     message_parts::{edit_box, failed_line, new_divider},
     motion::Motion,
-    profile, reactions,
+    profile, reactions, reply_bar,
     switcher::{fade_through, fade_through_slot},
+    system_row::system_row,
     theme::*,
-    theme_offer,
+    theme_offer, thread_line,
 };
 use rune::{Color, El, Mods, TextStyle, Transition, Tx, col, el, icon, row, text};
-use slack_core::{
-    MessageLayout, MessageRow, SendState, has_links, reply_label, starts_with_paragraph,
-};
+use slack_core::{MessageLayout, MessageRow, SendState, has_links, starts_with_paragraph};
 use std::time::Duration;
 
 /// One message row of `pane`'s list.
 pub(super) fn message(s: &State, m: &MessageRow, t: &Theme, pane: Pane) -> El {
+    if let Some(run) = &m.run {
+        return system_row(s, m, run, t, pane);
+    }
     row_in(s, m, t, Some(pane))
 }
 
@@ -80,7 +80,7 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
     } else if m.show_header {
         profile::avatar_lead(s, m, pane, AVATAR, t)
     } else {
-        el().w(AVATAR)
+        lead_time(s, m, list, pane, t)
     };
     let lead = hush(lead);
     if own_name {
@@ -94,12 +94,7 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
             .gap(TIMESTAMP_GAP)
             .center_y()
             .child(profile::author_name(s, m, pane, quiet, t))
-            .child(
-                text(m.time_label.clone())
-                    .font(TextStyle::new(TIMESTAMP_FONT, 400.0))
-                    .color(t.text_tertiary)
-                    .a11y_hidden(),
-            );
+            .child(compact_row::time_of(&m.time_label, m, t));
         text_col = text_col.child(if list.is_some() && m.edit_doc.is_some() {
             // Yours: the line fades out as the box opens and back in as it closes.
             fade_through_slot(editing.is_none().then(|| ("name".to_string(), name)))
@@ -109,13 +104,9 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
         });
     }
     if broadcast {
-        text_col = text_col.child(
-            text("replied to a thread")
-                .font(TextStyle::new(SECONDARY_FONT, 400.0))
-                .color(t.text_tertiary),
-        );
+        text_col = text_col.child(thread_line::line(m, t));
     }
-    let tint = list.and_then(|p| super::jump::tint(s, p, &m.ts, t));
+    let tint = list.and_then(|p| super::jump::tint(s, p, m, t));
     let hits = keyword_ranges(m);
     // The message menu, as on More: a sent row of a list, not the one being edited.
     let menu = list.filter(|_| m.send_state == SendState::Sent && editing.is_none());
@@ -171,7 +162,7 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
     }
     // In a thread the root's count is the separator row under it instead.
     if m.reply_count > 0 && list == Some(Pane::Channel) {
-        text_col = text_col.child(replies_link(m, t));
+        text_col = text_col.child(reply_bar::bar(s, m, t));
     }
     if let (SendState::Failed, Some(id), Some(_)) = (m.send_state, m.local_id, list) {
         let place = match (pane, s.thread_shown()) {
@@ -278,7 +269,12 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
         .child(eased(message_line, glide))
         .children(toolbar);
     if !quiet {
-        line = line.role("article").label(m.a11y_label());
+        let label = if list == Some(Pane::Channel) {
+            m.channel_a11y_label(s.today)
+        } else {
+            m.a11y_label(s.today)
+        };
+        line = line.role("article").label(label);
     }
     if m.pinned_by.is_some() {
         line = line.fill(t.pinned_row);
@@ -331,6 +327,20 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
     c.child(line.key(super::right_click::line_key(pane, &m.ts)))
 }
 
+/// The empty avatar column of a message that follows another: the time in it on hover. It takes
+/// no height and the time lies over the row, so nothing moves.
+fn lead_time(s: &State, m: &MessageRow, list: Option<Pane>, pane: Pane, t: &Theme) -> El {
+    let time = || compact_row::time_of(m.lead_time(), m, t).key("lead-time");
+    let line = compact_row::follow_up(s, m, list, pane, time).map(|time| {
+        row()
+            .pin(Some(0.0), None, Some(0.0), None)
+            .h(BODY_LINE_H)
+            .center_y()
+            .child(time)
+    });
+    col().w(AVATAR).h(0.0).children(line)
+}
+
 /// "Sending…" at the row's lower right, over its padding: it takes no room. It fades in only
 /// once the send takes long. The row's sentence says "sending" at once.
 fn sending_mark(pane: Pane, ts: &str, t: &Theme) -> El {
@@ -354,7 +364,7 @@ fn sending_mark(pane: Pane, ts: &str, t: &Theme) -> El {
 }
 
 /// The mark of the keyboard's message: a bar at the row's leading edge, which moves nothing.
-fn focus_bar(t: &Theme) -> El {
+pub(super) fn focus_bar(t: &Theme) -> El {
     el().key("focus-bar")
         .pin(Some(0.0), Some(0.0), None, Some(0.0))
         .w(FOCUS_BAR_W)
@@ -434,21 +444,4 @@ fn saved_label(m: &MessageRow, list: Option<Pane>, inset: f32, t: &Theme) -> El 
                 .font(TextStyle::new(SAVED_LABEL_FONT, 400.0))
                 .color(t.text_tertiary),
         )
-}
-
-/// "N replies" under a thread's root: opens the thread pane.
-fn replies_link(m: &MessageRow, t: &Theme) -> El {
-    let ts = m.ts.clone();
-    roomy_line(
-        row().key(format!("replies-{}", m.ts)).role("button"),
-        row().child(
-            text(reply_label(m.reply_count))
-                .font(TextStyle::new(SECONDARY_FONT, 600.0))
-                .color(t.link),
-        ),
-        tall_below(),
-        z(3.0),
-        t.hover_pane,
-        Some(move |s: &mut State| s.open_thread(&ts)),
-    )
 }

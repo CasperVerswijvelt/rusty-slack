@@ -262,8 +262,8 @@ impl State {
                 };
                 if let Some(below) = below {
                     tx.keep_on_screen(match pane {
-                        Pane::Channel => below.ts.clone(),
-                        Pane::Thread => thread::row_key(&below.ts),
+                        Pane::Channel => below.key().to_string(),
+                        Pane::Thread => thread::row_key(below.key()),
                     });
                 }
             }

@@ -207,7 +207,7 @@ fn pin_row(s: &State, channel: &str, m: &MessageRow, rule: bool, t: &Theme) -> E
         col()
             .key(format!("pin-row-{}", m.ts))
             .role("button")
-            .label(m.a11y_label())
+            .label(m.a11y_label(s.today))
             .w_full()
             .h(ROW_H)
             .px(PAD_X)
@@ -241,17 +241,19 @@ fn pin_row(s: &State, channel: &str, m: &MessageRow, rule: bool, t: &Theme) -> E
                                 .a11y_hidden()
                         })),
                     )
-                    .child(
+                    .child(super::tooltip::tip(
                         text(m.time_label.clone())
                             .font(TextStyle::new(TIME_FONT, 400.0))
                             .color(t.text_tertiary)
                             .a11y_hidden(),
-                    ),
+                        m.full_time.clone(),
+                        Vec::new(),
+                    )),
             )
             // The formatted text on one line, cut with an ellipsis.
             .child({
                 let body = col().w_full().h(ROW_TEXT_H).clip_soft(0.0).children(
-                    attachments::spans(s, &m.spans, t)
+                    attachments::spans(s, &slack_core::one_line(&m.spans), t)
                         .into_iter()
                         .take(1)
                         .map(|e| e.max_lines(1)),

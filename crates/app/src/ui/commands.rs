@@ -573,7 +573,7 @@ impl State {
         let Some(p) = pane_info(&self.view, pane) else {
             return;
         };
-        let (scope, key) = jump::centre_target(pane, p.channel, ts);
+        let (scope, key) = jump::centre_target(pane, p.channel, &self.element_ts(pane, ts));
         let id = p.id.clone();
         self.composer_mut(&id).focused = false;
         tx.blur();

@@ -259,6 +259,7 @@ impl<S> Ctx<S> {
             crate::outbox::clear(&mut m, &self.store);
             // Stored under the model lock: else another thread's newer view can be stored
             // first and this older one stays.
+            crate::thread_line::fill(&mut m, &self.store);
             self.shared.store_view(m.view(self.tz));
         }
         self.published.notify_one();

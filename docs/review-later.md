@@ -90,6 +90,7 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 
 ## Threads
 
+- The reply bar words an old last reply as "N days ago", then months from 30 days and years from 365; a repliers list is only what Slack or a live reply names, so a deleted reply's author stays until Slack sends the parent again · alt: a date after a week.
 - A long thread keeps the newest 1000 replies and drops older cached ones · alt: keep them.
 - Thread pane width 400, 320 to 720 (derived) · alt: measure Slack.
 - Opening another conversation closes the thread or profile pane · alt: keep it open.
@@ -653,6 +654,33 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - With file previews off an audio clip keeps its player, sound being no preview; a video clip becomes a card.
 - "Show pictures and previews" is now "Show pictures unfolded". It stays usable with file previews off, as pictures in app messages still fold.
 - The Files view and tab are file lists, not messages, and keep their thumbnails.
+
+## Message times and bot grouping
+
+- A grouped message's time in the avatar column leaves AM or PM off in the 12-hour setting, as Slack does.
+- The full date is "Monday, December 14, 2026 at 16:28:05", in English, under the time · alt: above it.
+- Messages of one bot group only under one name and picture.
+
+## Replies also sent to the channel
+
+- The quoted parent is one line cut with an ellipsis, in link colour. A parent of files only shows their names. With no parent known, or a deleted one, the line is "replied to a thread" and all of it is the link.
+- A screen reader says "replied to a thread: ..." before the reply's text. The thread pane shows no line, as before.
+- The demo: a long parent in #random, a parent older than a page further up in #design.
+
+## Message text: quotes, underline, dates
+
+- Copying a quote gives its words without "> ", as copying a code block gives no backticks.
+- Underline shows on words and links, not on mentions or emoji.
+- Dates say "yesterday", "today" and "tomorrow" in lower case. "ago" counts from when the row was built: it and the day words move on only when the rows are next rebuilt (a change, or the first update of a new day) · alt: a minute timer.
+- A rich text date in the edit box stays "[unsupported]" and is kept as sent.
+
+## Runs of join and leave lines
+
+- The collapsed row has no avatar, shows its time always and offers no actions, mark unread included · alt: mark unread from its oldest line.
+- One person who joined then left reads "ada joined and left" (or "left and joined"); in a longer run they count under the last thing they did. A mixed run does not name the channel.
+- The full sentence names up to 20 people per part, then "N others".
+- Only the channel's list collapses; the Unreads view shows each line.
+- All the names of a run show in a tooltip on hover only (a focused row is not a toolkit focus) · alt: show it while the row has the keyboard focus. A screen reader hears them.
 
 ## Wording
 

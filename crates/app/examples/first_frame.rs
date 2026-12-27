@@ -169,6 +169,7 @@ fn fill(dir: &Path) -> slack_store::Result<()> {
         let count = per_conversation + usize::from(i < MESSAGES % total);
         let messages: Vec<MessageRecord> = (0..count)
             .map(|n| MessageRecord {
+                root: None,
                 channel: c.id.clone(),
                 ts: ts(i, n),
                 user: Some(user_id((i + n) % USERS)),
@@ -186,6 +187,7 @@ fn fill(dir: &Path) -> slack_store::Result<()> {
                 bot: None,
                 thread_ts: None,
                 latest_reply: None,
+                reply_users: Vec::new(),
                 reactions: Vec::new(),
                 files: Vec::new(),
                 files_deleted: false,

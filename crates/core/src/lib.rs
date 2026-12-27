@@ -16,6 +16,7 @@ pub mod clip;
 mod compose;
 mod composer_bar;
 mod custom_emoji;
+mod date_token;
 mod day_chip;
 mod demo;
 mod details;
@@ -78,6 +79,7 @@ mod realtime;
 mod realtime_messages;
 mod realtime_sections;
 pub mod record;
+mod replies;
 mod richtext;
 mod rows;
 mod saved;
@@ -104,10 +106,12 @@ mod sync;
 mod take_back;
 mod text_files;
 mod theme;
+mod thread_line;
 mod toolbar_place;
 mod tray;
 mod typing;
 mod tz;
+mod underline;
 mod unread_bar;
 mod unsent;
 mod update;
@@ -131,7 +135,7 @@ pub use a11y::{
     ListCount, ListNoun, OPENS_CONVERSATION, SEND_FAILED, TAB_IS_TEXT, bell_label, card_open_label,
     details_label, feed_label, menu_value_label, option_label, person_label, picture_name,
     rail_item_label, rail_self_label, rail_tile_label, row_actions, schedule_time_name, spans_text,
-    spoken_emoji, top_item_label, upload_bar_label, upload_label,
+    spoken_emoji, thread_line_label, top_item_label, upload_bar_label, upload_label,
 };
 pub use absent::{
     Absent, AbsentInvite, AbsentPerson, AbsentWords, InviteState, Roster, mentioned_people,
@@ -224,7 +228,7 @@ pub use min_window::{
     LowWindow, MIN_WINDOW, grown_to_min, low_window, min_window, screen_points, zoom_factor,
 };
 pub use mrkdwn::{
-    EmojiRef, NameLookup, Span, TextStyle, emoji_ref, parse_mrkdwn, starts_with_paragraph,
+    EmojiRef, NameLookup, Span, TextStyle, emoji_ref, one_line, parse_mrkdwn, starts_with_paragraph,
 };
 pub use nav::{
     HISTORY_CAP, History, NavDir, NavTarget, Place, first_unread_ts, next_row, next_unread,
@@ -256,6 +260,7 @@ pub use profile::full::{AboutGroup, Contact, FieldView, FullProfileView};
 pub use rail_tab::RailTab;
 pub use read_state::ts_before;
 pub use realtime::Realtime;
+pub use replies::{LastReply, Replier};
 pub use richtext::{
     Broadcast, Doc, DocBlock, Inline, MarkdownConversion, PillNames, Style, fence_trigger,
     link_url, markdown_trigger, pasted_url, quote_trigger,
@@ -344,9 +349,10 @@ pub use uploads::{
     new_message_can_send,
 };
 pub use view::{
-    ChannelKind, ChannelRow, FileLook, FileRow, ImagePreview, MessageRow, ReactionRow, RowContext,
-    SendState, SidebarSection, ThreadView, badge_text, day_neighbour, initial, message_neighbours,
-    message_rows, newest_message, oldest_message, page_neighbour, reply_label, size_label,
+    ChannelKind, ChannelRow, FileLook, FileRow, ImagePreview, JoinRun, Membership, MessageRow,
+    ReactionRow, RowContext, SendState, SidebarSection, ThreadView, badge_text, day_neighbour,
+    initial, message_neighbours, message_rows, newest_message, oldest_message, page_neighbour,
+    reply_label, size_label,
 };
 pub use view_sidebar::{SectionKind, Show, SidebarLayout, Sort, out_of_sight, sidebar};
 pub use viewer::{FullImage, ImageViewer, ViewerKind, pinch_factor, wheel_factor};

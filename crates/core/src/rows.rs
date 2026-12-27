@@ -2,6 +2,7 @@
 //! whose message, previous message (grouping, day separator) or "New" divider changed.
 
 pub(crate) mod content;
+pub(crate) mod runs;
 
 use crate::mrkdwn::{NameLookup, UserMark};
 use crate::view::{MessageRow, RowContext, SendState, build_row, divider_index, ts_num};
@@ -22,6 +23,8 @@ pub(crate) struct Messages {
     built_for: Option<RowKey>,
     /// The ts of the message whose row carries the "New" divider.
     divider: Option<String>,
+    /// The rows of runs of join and leave lines.
+    runs: runs::Runs,
 }
 
 /// A row and the users it shows, as [`NameLookup::noting`] gives them.
@@ -155,6 +158,11 @@ impl Messages {
         self.recs.iter().filter(has).map(|m| m.ts.clone()).collect()
     }
 
+    /// Whether the row of the message at `at` is still to be built.
+    pub fn unbuilt(&self, at: usize) -> bool {
+        self.rows.get(at).is_some_and(|r| r.is_none())
+    }
+
     /// Builds the row of message `ts` again: something it shows besides its message changed.
     pub fn redraw(&mut self, ts: &str) {
         for (m, row) in self.recs.iter().zip(&mut self.rows) {
@@ -162,6 +170,20 @@ impl Messages {
                 *row = None;
             }
         }
+    }
+
+    /// [`Messages::rows`] as the conversation `channel` ("#general") lists them: runs of join
+    /// and leave lines are one row each.
+    pub fn channel_rows(
+        &mut self,
+        local: &[(&MessageRecord, u64, SendState)],
+        names: &impl NameLookup,
+        key: RowKey,
+        ctx: RowContext,
+        channel: &str,
+    ) -> Vec<Arc<MessageRow>> {
+        let rows = self.rows(local, names, key, ctx);
+        self.runs.collapse(rows, channel)
     }
 
     /// The rows of the messages, then of `local` (messages not sent yet), equal to

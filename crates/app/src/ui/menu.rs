@@ -657,7 +657,7 @@ fn item_el(s: &State, item: &Item, at: (usize, Option<usize>), hot: bool, t: &Th
         None => line.child(text(item.label.clone()).font(font).color(color)),
         Some((words, description)) => {
             let one_line = |list: &[Span], font: TextStyle, color: Color| {
-                let lines = spans(s, list, t).into_iter();
+                let lines = spans(s, &slack_core::one_line(list), t).into_iter();
                 lines.map(move |e| e.font(font).color(color).max_lines(1))
             };
             let small = TextStyle::new(SIDEBAR_FONT - z(1.0), 400.0);

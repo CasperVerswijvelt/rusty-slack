@@ -8,9 +8,9 @@ use crate::media::MediaKey;
 use crate::mrkdwn::{NameLookup, Span, emoji_ref_with};
 use crate::reactors::reactors;
 use crate::rows::content::{attachment_rows, block_rows, body_spans};
-use crate::view::{FileRow, MessageRow, ReactionRow, RowContext, SendState, file_row};
+use crate::view::{FileRow, Membership, MessageRow, ReactionRow, RowContext, SendState, file_row};
 use chrono::{DateTime, Datelike, TimeZone, Timelike};
-use slack_store::{FileRecord, MessageRecord};
+use slack_store::{BotRecord, FileRecord, MessageRecord};
 use std::borrow::Borrow;
 
 const GROUP_SECS: i64 = 5 * 60;
@@ -43,7 +43,7 @@ pub fn message_neighbours<'a, R: Borrow<MessageRow>>(
     let sent = |r: &&'a R| (**r).borrow().send_state == SendState::Sent;
     let Some(at) = rows
         .iter()
-        .position(|r| r.borrow().ts == ts && r.borrow().send_state == SendState::Sent)
+        .position(|r| r.borrow().holds(ts) && r.borrow().send_state == SendState::Sent)
     else {
         return (None, None);
     };
@@ -65,7 +65,7 @@ fn sent_at<'a, R: Borrow<MessageRow>>(
         .filter(|(_, r)| r.send_state == SendState::Sent)
         .map(|(i, r)| (i, r.ts.as_str()))
         .collect();
-    let at = sent.iter().position(|(_, t)| *t == ts)?;
+    let at = sent.iter().position(|(i, _)| rows[*i].borrow().holds(ts))?;
     Some((sent, at))
 }
 
@@ -201,7 +201,7 @@ pub(crate) fn clock_label(ts: &str, tz: chrono_tz::Tz, clock: HourClock) -> Stri
 }
 
 /// The local time of a ts.
-fn local_time(ts: &str, tz: chrono_tz::Tz) -> DateTime<chrono_tz::Tz> {
+pub(crate) fn local_time(ts: &str, tz: chrono_tz::Tz) -> DateTime<chrono_tz::Tz> {
     tz.timestamp_opt(ts_secs(ts), 0)
         .single()
         .unwrap_or_else(|| tz.timestamp_opt(0, 0).unwrap())
@@ -250,8 +250,11 @@ pub(crate) fn build_row(
     let local = local_time(&m.ts, tz);
     let date = local.date_naive();
     let new_day = prev.is_none_or(|p| local_time(&p.ts, tz).date_naive() != date);
+    // A join or leave line is no start of a group.
     let same_author = prev.is_some_and(|p| {
-        m.user.is_some() && p.user == m.user && secs - ts_secs(&p.ts) <= GROUP_SECS
+        Membership::of(p).is_none()
+            && same_sender(p, m, names)
+            && secs - ts_secs(&p.ts) <= GROUP_SECS
     });
     let author = match &m.user {
         Some(id) => names.user(id).unwrap_or_else(|| id.clone()),
@@ -260,11 +263,7 @@ pub(crate) fn build_row(
             .clone()
             .unwrap_or_else(|| "unknown".to_string()),
     };
-    // A person's message sent through an app names the app too: it stays the person's.
-    let bot = m
-        .bot
-        .as_ref()
-        .filter(|_| m.user.as_deref().is_none_or(|u| names.is_bot(u)));
+    let bot = shown_bot(m, names);
     let saved_entry = ctx
         .saved
         .and_then(|s| s.get(&m.channel))
@@ -306,6 +305,7 @@ pub(crate) fn build_row(
         ts: m.ts.clone(),
         author,
         time_label,
+        full_time: crate::search_state::full_stamp(&local, names.clock()),
         date_label: crate::search_state::day_label(&local, Some(chrono::Utc::now().year())),
         day: new_day.then_some(date),
         show_header: new_day || !same_author,
@@ -313,6 +313,8 @@ pub(crate) fn build_row(
         only_emoji,
         edited: m.edited,
         reply_count: m.reply_count,
+        repliers: crate::replies::repliers(m, names),
+        last_reply: crate::replies::last_reply(m, tz, names.clock()),
         reactions,
         avatar: bot
             .and_then(|b| b.image.as_deref())
@@ -335,6 +337,7 @@ pub(crate) fn build_row(
         // save would drop them: such a message is not edited.
         edit_doc: (own && m.blocks.is_empty()).then(|| edit_doc(&m.rich_text, &m.text)),
         broadcast: m.subtype.as_deref() == Some("thread_broadcast"),
+        root_preview: (m.root.as_ref()).and_then(|r| crate::thread_line::preview(r, names)),
         thread_ts: m.thread_ts.clone(),
         new_divider,
         send_state: pending.map_or(SendState::Sent, |l| l.1),
@@ -347,7 +350,32 @@ pub(crate) fn build_row(
         author_status: m.user.as_deref().and_then(|u| names.status(u)),
         author_id: m.user.clone(),
         keyword_hits: Vec::new(),
+        membership: Membership::of(m),
+        run: None,
     }
+}
+
+/// The bot whose picture `m` shows. A person's message sent through an app names the app too:
+/// it stays the person's.
+fn shown_bot<'a>(m: &'a MessageRecord, names: &impl NameLookup) -> Option<&'a BotRecord> {
+    m.bot
+        .as_ref()
+        .filter(|_| m.user.as_deref().is_none_or(|u| names.is_bot(u)))
+}
+
+/// Whether `p` and `m` are of one sender who looks the same: the same user, else the same bot,
+/// under one name and picture.
+fn same_sender(p: &MessageRecord, m: &MessageRecord, names: &impl NameLookup) -> bool {
+    let one = match (&p.user, &m.user) {
+        (Some(p), Some(m)) => p == m,
+        // Without a user the row is named by the message itself.
+        (None, None) => {
+            m.bot_id.is_some() && p.bot_id == m.bot_id && p.author_name == m.author_name
+        }
+        _ => false,
+    };
+    let picture = |m| shown_bot(m, names).map(|b| (b.image.as_deref(), b.emoji.as_deref()));
+    one && picture(p).unwrap_or_default() == picture(m).unwrap_or_default()
 }
 
 pub(crate) fn ts_key(ts: &Option<String>) -> (i64, i64) {

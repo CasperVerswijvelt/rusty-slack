@@ -1,7 +1,7 @@
 //! The focused message and the real keyboard focus: which one a screen reader is on, the Tab
 //! into the row and when the message is let go.
 
-use super::{Pane, State, keys, message_actions, right_click};
+use super::{Pane, State, keys, message_actions, pane_info, right_click};
 use rune::{KeyEvent, Tx};
 use slack_core::shortcuts::{Chord, Key};
 
@@ -70,9 +70,13 @@ impl State {
         }
         let last = (self.last_message.as_ref())
             .filter(|(channel, _)| self.view.selected.as_ref() == Some(channel))
-            .filter(|(_, ts)| self.message_in(pane, ts).is_some())
-            .map(|(_, ts)| ts.clone());
-        let Some(ts) = last.or_else(|| self.newest_in_sight(pane)) else {
+            // Its row, when it is a hidden line of a run since.
+            .and_then(|(_, ts)| {
+                let rows = pane_info(&self.view, pane)?.rows;
+                let row = rows.iter().find(|m| m.holds(ts))?;
+                self.message_in(pane, &row.ts).map(|m| m.ts.clone())
+            });
+        let Some(ts) = last.or_else(|| self.newest_in_sight(pane, |_| true)) else {
             return false;
         };
         self.focus_message(pane, &ts, tx);
@@ -89,6 +93,11 @@ impl State {
         }
         if shift {
             self.leave_for_box(pane, tx);
+            return true;
+        }
+        // A run of join lines holds nothing to Tab into.
+        if self.message_in(pane, ts).is_some_and(|m| m.run.is_some()) {
+            self.focus_composer(pane);
             return true;
         }
         let toolbar = self

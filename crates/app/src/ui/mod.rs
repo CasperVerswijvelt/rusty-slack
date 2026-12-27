@@ -77,6 +77,7 @@ mod modal;
 pub mod motion;
 mod nav_bar;
 mod new_message;
+mod notice_clicks;
 mod notify_menu;
 mod pane_widths;
 mod pending_edit;
@@ -94,6 +95,7 @@ mod read_keys;
 mod read_report;
 mod record;
 mod recorder;
+mod reply_bar;
 mod rich_input;
 mod richtext_edit;
 mod right_click;
@@ -116,12 +118,14 @@ mod slash_open;
 mod status_modal;
 mod switch;
 mod switcher;
+mod system_row;
 mod tabs;
 mod take_back;
 mod text_files;
 pub mod theme;
 mod theme_offer;
 mod thread;
+mod thread_line;
 mod time_field;
 mod toast;
 mod tooltip;
@@ -146,7 +150,7 @@ use slack_auth::{SessionStore, data_dir};
 use slack_core::{
     Command, Core, Doc, DownloadFolder, Folds, FullProfileView, MediaKey, MediaState, MessageRow,
     RailPolicy, SendState, Settings, Source, Status, ThreadView, UpdateChecker, ViewState,
-    bookmarks_bar_change, composer_key, rail_policy, signed_in_count,
+    bookmarks_bar_change, composer_key, rail_policy,
 };
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};

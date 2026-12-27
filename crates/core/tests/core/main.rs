@@ -35,6 +35,7 @@ fn styled(s: &str, bold: bool, italic: bool, strike: bool, code: bool) -> Span {
             italic,
             strike,
             code,
+            underline: false,
         },
     }
 }
@@ -44,6 +45,7 @@ fn p(s: &str) -> Vec<Span> {
 
 fn msg(ts: i64, user: Option<&str>, text: &str) -> MessageRecord {
     MessageRecord {
+        root: None,
         channel: "C1".into(),
         ts: format!("{ts}.000100"),
         user: user.map(Into::into),
@@ -57,6 +59,7 @@ fn msg(ts: i64, user: Option<&str>, text: &str) -> MessageRecord {
         bot: None,
         thread_ts: None,
         latest_reply: None,
+        reply_users: Vec::new(),
         reactions: vec![],
         files: vec![],
         files_deleted: false,

@@ -28,6 +28,7 @@ impl NameLookup for Names {
 
 pub(super) fn msg(text: &str) -> MessageRecord {
     MessageRecord {
+        root: None,
         channel: "C1".into(),
         ts: "1700000000.000100".into(),
         user: Some("U1".into()),
@@ -41,6 +42,7 @@ pub(super) fn msg(text: &str) -> MessageRecord {
         bot: None,
         thread_ts: None,
         latest_reply: None,
+        reply_users: Vec::new(),
         reactions: vec![],
         files: vec![],
         files_deleted: false,

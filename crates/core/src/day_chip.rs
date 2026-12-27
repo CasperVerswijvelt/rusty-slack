@@ -44,12 +44,17 @@ pub fn day_chip_label(day: NaiveDate, today: NaiveDate) -> String {
     if today.pred_opt() == Some(day) {
         return "Yesterday".into();
     }
-    let base = day.format("%A, %-d %B");
+    let base = long_date(day);
     if day.year() == today.year() {
-        base.to_string()
+        base
     } else {
         format!("{base} {}", day.year())
     }
+}
+
+/// "Thursday, 17 December": the app's order for a day written out.
+pub(crate) fn long_date(day: NaiveDate) -> String {
+    day.format("%A, %-d %B").to_string()
 }
 
 /// A short date, month first: "Dec 14".

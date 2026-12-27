@@ -640,3 +640,37 @@ fn text_file_fields_parse_and_odd_ones_read_as_missing() {
     };
     assert_eq!(odd, want);
 }
+
+#[test]
+fn a_deleted_parent_of_a_broadcast_is_no_root() {
+    let json = r#"{"ts":"2.0","text":"hi","root":{"ts":"1.0","subtype":"tombstone",
+        "text":"This message was deleted."}}"#;
+    assert_eq!(serde_json::from_str::<Message>(json).unwrap().root, None);
+}
+
+#[test]
+fn a_broadcast_root_parses_leniently() {
+    let read = |root: &str| {
+        let json = format!(r#"{{"ts":"2.0","text":"hi","root":{root}}}"#);
+        serde_json::from_str::<slack_api::Message>(&json)
+            .unwrap()
+            .root
+    };
+    let root = read(
+        r#"{"ts":"1.0","text":"ready?","reply_count":2,"root":{"ts":"0.5"},
+            "files":[{"name":"a.pdf"},{"id":"F2"},{"mode":"tombstone"},7]}"#,
+    );
+    assert_eq!(
+        root,
+        Some(slack_api::Root {
+            ts: "1.0".into(),
+            text: "ready?".into(),
+            files: vec!["a.pdf".into(), String::new()],
+        })
+    );
+    for odd in ["null", "7", r#""x""#, "[]", "{}", r#"{"ts":5}"#] {
+        assert_eq!(read(odd), None, "{odd}");
+    }
+    let without: slack_api::Message = serde_json::from_str(r#"{"ts":"2.0"}"#).unwrap();
+    assert_eq!(without.root, None);
+}

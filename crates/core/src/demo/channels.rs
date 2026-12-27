@@ -5,7 +5,7 @@
 
 use crate::demo::{Data, MAIN, Rng, conv, messages, place};
 use slack_api::ChannelInfo;
-use slack_store::{ConversationKind, ConversationRecord, Store, UserRecord};
+use slack_store::{ConversationKind, ConversationRecord, MessageRecord, Store, UserRecord};
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -26,6 +26,13 @@ const JOINED: [(&str, &str, &str, u32); 3] = [
         23,
     ),
 ];
+
+/// The channel whose past is people joining and leaving, and where a simulated event is one
+/// more joining.
+pub(super) const ANNOUNCEMENTS: &str = "CDEMOANN";
+
+/// The people who join #announcements as the demo runs, in turn.
+pub(super) const ARRIVING: [&str; 3] = ["UDEMO9", "UDEMO12", "UDEMO14"];
 
 /// The newest message of #releases holds a theme to apply.
 const THEME_MESSAGE: &str = "A greener look for our board, try it: #14342B,#F2C744,#FF8C42,#3D5AFE";
@@ -196,6 +203,9 @@ pub(crate) fn extend(data: &mut Data) {
         {
             last.text = THEME_MESSAGE.into();
         }
+        if id == ANNOUNCEMENTS {
+            top.splice(0..0, joined_and_left(&top[0]));
+        }
         if id == "CDEMOHLP"
             && let Some(last) = top.last_mut()
         {
@@ -250,6 +260,80 @@ pub(crate) fn extend(data: &mut Data) {
         data.messages.extend(top);
         data.convs.push(c);
     }
+}
+
+/// The line of `user` joining or leaving `channel` at `ts`.
+pub(super) fn membership_line(
+    channel: &str,
+    ts: String,
+    user: &str,
+    joined: bool,
+) -> MessageRecord {
+    let (subtype, did) = match joined {
+        true => ("channel_join", "joined"),
+        false => ("channel_leave", "left"),
+    };
+    let mut m = messages(&[""], channel, 1, &[user], 1, 0).remove(0);
+    m.ts = ts;
+    m.text = format!("<@{user}> has {did} the channel");
+    m.subtype = Some(subtype.into());
+    (m.edited, m.reply_count) = (false, 0);
+    m
+}
+
+/// The past of #announcements before message `first`: a run across a day line, one join alone,
+/// five joins, and a run of joins and leaves.
+fn joined_and_left(first: &MessageRecord) -> Vec<MessageRecord> {
+    let secs: i64 = (first.ts.split('.').next())
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(0);
+    let today = secs - 3600;
+    let yesterday = today - 24 * 3600;
+    let mut out = Vec::new();
+    let mut add = |at: i64, user: &str, joined: bool| {
+        let ts = format!("{at}.000100");
+        out.push(membership_line(ANNOUNCEMENTS, ts, user, joined));
+    };
+    add(yesterday, "UDEMO15", true);
+    add(yesterday + 60, "UDEMO8", true);
+    add(today, "UDEMO11", true);
+    add(today + 60, "UDEMO13", true);
+    add(today + 120, "UDEMO7", true);
+    add(today + 400, "UDEMO4", true);
+    for (i, user) in ["UDEMO6", "UDEMO9", "UDEMO10", "UDEMO12", "UDEMO14"]
+        .into_iter()
+        .enumerate()
+    {
+        add(today + 800 + 60 * i as i64, user, true);
+    }
+    let mixed = [
+        ("UDEMO1", true),
+        ("UDEMO3", true),
+        ("UDEMO2", false),
+        ("UDEMO5", true),
+        ("UDEMO5", false),
+    ];
+    for (i, (user, joined)) in mixed.into_iter().enumerate() {
+        add(today + 1500 + 60 * i as i64, user, joined);
+    }
+    // A message between the runs keeps them apart.
+    for (at, text) in [
+        (
+            today + 200,
+            "Welcome, the onboarding notes are in the files tab",
+        ),
+        (today + 600, "Town hall moves to Thursday"),
+        (
+            today + 1200,
+            "New badges can be picked up at the front desk",
+        ),
+    ] {
+        let mut m = messages(&[text], ANNOUNCEMENTS, 1, &["UDEMO15"], 1, at).remove(0);
+        (m.edited, m.reply_count) = (false, 0);
+        out.push(m);
+    }
+    out.sort_by_key(|m| crate::view::ts_num(&m.ts));
+    out
 }
 
 /// The presence of the people of [`DMS`] at the start, as the demo's own users have theirs: only

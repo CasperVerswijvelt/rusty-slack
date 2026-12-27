@@ -31,6 +31,8 @@ pub struct Message {
     pub thread_ts: Option<String>,
     /// Ts of the newest reply, on a thread parent.
     pub latest_reply: Option<String>,
+    /// Up to five ids of who replied, on a thread parent.
+    pub reply_users: Vec<String>,
     /// `channel_join`, `bot_message` and so on. `None` for a plain message.
     pub subtype: Option<String>,
     pub bot_id: Option<String>,
@@ -69,6 +71,39 @@ pub struct Message {
     pub subscribed: Option<bool>,
     /// On a reply: who wrote the thread's parent.
     pub parent_user_id: Option<String>,
+    /// On a reply also sent to the channel: what its thread's parent says. `None` when absent
+    /// or not an object with a `ts`.
+    pub root: Option<Root>,
+}
+
+/// The parent of a thread, as a `thread_broadcast` carries it. Only what a preview needs; it
+/// holds no `root` of its own.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Root {
+    pub ts: String,
+    pub text: String,
+    /// Names (else titles) of its files; empty for a file without either.
+    pub files: Vec<String>,
+}
+
+fn root_of(v: &serde_json::Value) -> Option<Root> {
+    // A deleted parent says nothing.
+    if str_at(v, "subtype").as_deref() == Some("tombstone") {
+        return None;
+    }
+    let files = v.get("files").and_then(|f| f.as_array());
+    Some(Root {
+        ts: str_at(v, "ts")?,
+        text: str_at(v, "text").unwrap_or_default(),
+        files: (files.into_iter().flatten())
+            .filter(|f| f.is_object() && mode(f) != Some("tombstone"))
+            .map(|f| {
+                str_at(f, "name")
+                    .or_else(|| str_at(f, "title"))
+                    .unwrap_or_default()
+            })
+            .collect(),
+    })
 }
 
 /// A file attached to a message. All but `id` may be missing; a number or
@@ -217,6 +252,8 @@ struct RawMessage {
     #[serde(default, deserialize_with = "opt_ts")]
     latest_reply: Option<String>,
     #[serde(default)]
+    reply_users: Option<serde_json::Value>,
+    #[serde(default)]
     subtype: Option<String>,
     #[serde(default)]
     bot_id: Option<String>,
@@ -248,6 +285,8 @@ struct RawMessage {
     subscribed: Option<serde_json::Value>,
     #[serde(default, deserialize_with = "lenient_str")]
     parent_user_id: Option<String>,
+    #[serde(default)]
+    root: Option<serde_json::Value>,
 }
 
 impl From<RawMessage> for Message {
@@ -260,6 +299,7 @@ impl From<RawMessage> for Message {
             reply_count: raw.reply_count,
             thread_ts: raw.thread_ts,
             latest_reply: raw.latest_reply,
+            reply_users: raw.reply_users.as_ref().map(strs_of).unwrap_or_default(),
             subtype: raw.subtype,
             bot_id: raw.bot_id,
             app_id: raw
@@ -304,6 +344,7 @@ impl From<RawMessage> for Message {
             is_ephemeral: raw.is_ephemeral,
             subscribed: raw.subscribed.and_then(|v| v.as_bool()),
             parent_user_id: raw.parent_user_id,
+            root: raw.root.as_ref().and_then(root_of),
         }
     }
 }

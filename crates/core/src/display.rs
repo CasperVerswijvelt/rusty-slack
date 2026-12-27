@@ -23,6 +23,18 @@ impl HourClock {
         }
     }
 
+    /// A full date line: "16:28:05", or "4:28:05 PM".
+    pub fn with_seconds(self, h: u32, m: u32, s: u32) -> String {
+        match self {
+            HourClock::TwentyFour => format!("{h:02}:{m:02}:{s:02}"),
+            HourClock::Twelve => {
+                let time = twelve(h, m);
+                let (time, half) = time.split_at(time.len() - 3);
+                format!("{time}:{s:02}{half}")
+            }
+        }
+    }
+
     /// Pickers and sentences: "9:30", or "9:30 AM".
     pub fn unpadded(self, h: u32, m: u32) -> String {
         match self {

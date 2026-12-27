@@ -97,7 +97,7 @@ fn message_row_a11y_label_reads_author_time_and_replies() {
     let mut m = msg(utc(2023, 11, 14, 10, 42), Some("U1"), "Shipping *today*.");
     let plain = row_of(&m);
     assert_eq!(
-        plain.a11y_label(),
+        plain.a11y_label(Default::default()),
         format!("ann, {}, Shipping today", plain.time_label)
     );
 
@@ -116,18 +116,32 @@ fn message_row_a11y_label_reads_author_time_and_replies() {
     ];
     let r = row_of(&m);
     assert_eq!(
-        r.a11y_label(),
+        r.a11y_label(Default::default()),
         format!(
             "ann, {}, Shipping today. reactions: tada 1, eyes 1. 3 replies",
             r.time_label
         )
     );
 
+    // With the newest reply known the sentence says when, seen from the day it is read on.
+    m.latest_reply = Some(m.ts.clone());
+    let on = |d| chrono::NaiveDate::from_ymd_opt(2023, 11, d).unwrap();
+    let said = row_of(&m).a11y_label(on(14));
+    assert!(
+        said.ends_with(&format!("3 replies, last reply today at {}", r.time_label)),
+        "{said}"
+    );
+    assert_eq!(
+        row_of(&m).reply_bar_label(on(17)),
+        "3 replies, last reply 3 days ago. View thread"
+    );
+    m.latest_reply = None;
+
     m.reply_count = 1;
     m.reactions.truncate(1);
     assert!(
         row_of(&m)
-            .a11y_label()
+            .a11y_label(Default::default())
             .ends_with("Shipping today. reactions: tada 1. 1 reply")
     );
 
@@ -138,17 +152,17 @@ fn message_row_a11y_label_reads_author_time_and_replies() {
     m.files = vec![file_record("F1"), file_record("F2")];
     assert!(
         row_of(&m)
-            .a11y_label()
+            .a11y_label(Default::default())
             .ends_with("Shipping today. F1.png, F2.png. edited"),
         "{}",
-        row_of(&m).a11y_label()
+        row_of(&m).a11y_label(Default::default())
     );
     m.edited = false;
     m.files.clear();
 
     // Long text is cut.
     m.text = "word ".repeat(200);
-    let long = row_of(&m).a11y_label();
+    let long = row_of(&m).a11y_label(Default::default());
     assert!(long.chars().count() < 400, "{long}");
     assert!(long.ends_with("word… message continues"), "{long}");
 }
@@ -169,11 +183,20 @@ fn message_row_a11y_label_reads_state_between_files_and_reactions() {
     row.saved = true;
     let head = format!("ann, {}, Plan. F1.png", row.time_label);
     let tail = "edited. pinned. saved for later. reactions: sweat smile 4. 2 replies";
-    assert_eq!(row.a11y_label(), format!("{head}. {tail}"));
+    assert_eq!(
+        row.a11y_label(Default::default()),
+        format!("{head}. {tail}")
+    );
     row.send_state = SendState::Pending;
-    assert_eq!(row.a11y_label(), format!("{head}. sending. {tail}"));
+    assert_eq!(
+        row.a11y_label(Default::default()),
+        format!("{head}. sending. {tail}")
+    );
     row.send_state = SendState::Failed;
-    assert_eq!(row.a11y_label(), format!("{head}. not sent. {tail}"));
+    assert_eq!(
+        row.a11y_label(Default::default()),
+        format!("{head}. not sent. {tail}")
+    );
 }
 
 #[test]

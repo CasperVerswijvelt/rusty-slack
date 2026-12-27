@@ -209,6 +209,7 @@ fn message(channel: &str, i: usize, users: usize) -> MessageRecord {
         _ => format!("Update {i}: the invented report is ready, nothing else changed since."),
     };
     MessageRecord {
+        root: None,
         channel: channel.into(),
         ts: ts(i),
         user: Some(author),
@@ -222,6 +223,7 @@ fn message(channel: &str, i: usize, users: usize) -> MessageRecord {
         bot: None,
         thread_ts: None,
         latest_reply: None,
+        reply_users: Vec::new(),
         reactions: if i.is_multiple_of(10) {
             vec![ReactionRecord {
                 name: "eyes".into(),

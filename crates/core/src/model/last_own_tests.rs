@@ -3,6 +3,7 @@ use slack_store::MessageRecord;
 
 fn rec(ts: &str, user: &str, text: &str) -> MessageRecord {
     MessageRecord {
+        root: None,
         channel: "C1".into(),
         ts: ts.into(),
         user: Some(user.into()),
@@ -15,6 +16,7 @@ fn rec(ts: &str, user: &str, text: &str) -> MessageRecord {
         app_id: None,
         thread_ts: None,
         latest_reply: None,
+        reply_users: Vec::new(),
         reactions: Vec::new(),
         files: Vec::new(),
         files_deleted: false,

@@ -24,6 +24,34 @@ fn rows_group_same_author_within_five_minutes() {
 }
 
 #[test]
+fn rows_group_one_bot_under_one_name_and_picture() {
+    let base = utc(2026, 5, 4, 12, 0);
+    let bot = |at: i64, id: &str, name: &str, emoji: &str| {
+        let mut m = msg(base + at, None, "x");
+        m.bot_id = Some(id.into());
+        m.author_name = Some(name.into());
+        m.bot = Some(slack_store::BotRecord {
+            emoji: Some(emoji.into()),
+            ..Default::default()
+        });
+        m
+    };
+    let msgs = [
+        bot(0, "B1", "CI", ":a:"),
+        bot(60, "B1", "CI", ":a:"),
+        bot(120, "B2", "CI", ":a:"),
+        bot(180, "B2", "Deploy", ":a:"),
+        bot(240, "B2", "Deploy", ":b:"),
+        bot(240 + 301, "B2", "Deploy", ":b:"),
+        msg(base + 600, Some("U1"), "a person"),
+        bot(620, "B2", "Deploy", ":b:"),
+    ];
+    let rows = message_rows(&msgs, &Names, chrono_tz::Tz::UTC, RowContext::default());
+    let headers: Vec<_> = rows.iter().map(|r| r.show_header).collect();
+    assert_eq!(headers, [true, false, true, true, true, true, true, true]);
+}
+
+#[test]
 fn rows_open_a_day_on_local_date_change() {
     // Brussels switches to summer time on 2026-03-29 at 01:00 UTC.
     let msgs = [

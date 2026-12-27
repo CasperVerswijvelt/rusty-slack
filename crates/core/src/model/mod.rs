@@ -36,7 +36,7 @@ use crate::view_sidebar::{SidebarLayout, channel_row, out_of_sight, sidebar};
 use crate::window::Window;
 pub(crate) use owners::{Owners, search_write};
 use slack_api::{ConversationCounts, Counts, Presence};
-use slack_store::{ConversationKind, ConversationRecord, MessageRecord, UserRecord};
+use slack_store::{ConversationKind, ConversationRecord, MessageRecord, RootRecord, UserRecord};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 use tokio::time::Instant;

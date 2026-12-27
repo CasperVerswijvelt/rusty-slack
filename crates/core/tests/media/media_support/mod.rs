@@ -116,6 +116,7 @@ impl SlackSource for Fake {
                 reply_count: 0,
                 thread_ts: None,
                 latest_reply: None,
+                reply_users: Vec::new(),
                 subtype: None,
                 bot_id: None,
                 username: None,
