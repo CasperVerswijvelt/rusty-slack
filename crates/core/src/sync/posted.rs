@@ -82,16 +82,19 @@ async fn refetch<S: SlackSource + 'static>(
     stub
 }
 
-/// Message `ts` as Slack has it, when it is loaded here.
+/// Message `ts` as Slack has it, loaded here or not. A reply neither loaded nor cached is not
+/// found.
 pub(super) async fn read<S: SlackSource + 'static>(
     ctx: &Ctx<S>,
     channel: &str,
     ts: &str,
 ) -> Option<slack_api::Message> {
-    let root = {
-        let m = ctx.model.lock().unwrap();
-        m.find(channel, ts)?.thread_ts.clone()
-    };
+    let loaded = ctx.model.lock().unwrap().find(channel, ts).cloned();
+    let row = loaded.or_else(|| {
+        let store = ctx.store.lock().unwrap();
+        store.message(channel, ts).ok().flatten()
+    });
+    let root = row.and_then(|r| r.thread_ts);
     fetch(ctx, channel, ts, root.as_deref()).await
 }
 

@@ -146,8 +146,10 @@ impl<S: SlackSource + 'static> Change<S> for PinOf {
     }
 
     async fn read(&self, ctx: &Arc<Ctx<S>>, _: &Pin, _: &Pin) -> Option<Pin> {
-        let list = fetch(ctx, &self.channel).await.ok()?;
-        let item = list.into_iter().find(|i| i.ts == self.ts);
+        let list = async { fetch(ctx, &self.channel).await.ok() };
+        let shared = &ctx.rereads.pins_read;
+        let list = shared.read(self.channel.clone(), list).await?;
+        let item = list.iter().find(|i| i.ts == self.ts).cloned();
         Some(Pin {
             pinned: item.is_some(),
             item,

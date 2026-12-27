@@ -254,8 +254,12 @@ fn counts(id: &str) -> ConversationCounts {
     }
 }
 
+/// `503` is a lost answer.
 fn slack(code: &str) -> slack_api::Error {
-    slack_api::Error::Slack { code: code.into() }
+    match code {
+        "503" => slack_api::Error::Status(503),
+        _ => slack_api::Error::Slack { code: code.into() },
+    }
 }
 
 impl Fake {

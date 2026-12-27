@@ -128,7 +128,7 @@ fn begin<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, tab: LaterTab, quiet: bool
 }
 
 /// The items Slack has for a tab, and whether there are more than were read.
-type Items = (Vec<Entry>, bool);
+pub(super) type Items = (Vec<Entry>, bool);
 
 /// The pages of `tab`, at most as many as [`asks`] says.
 async fn fetch<S: SlackSource>(ctx: &Ctx<S>, tab: LaterTab) -> slack_api::Result<Items> {
@@ -148,9 +148,27 @@ async fn fetch<S: SlackSource>(ctx: &Ctx<S>, tab: LaterTab) -> slack_api::Result
     Ok((items, more))
 }
 
-/// Takes Slack's list of `tab`. A read of it still running is dropped.
+/// Every tab's items, and whether these are all.
+async fn fetch_all<S: SlackSource>(ctx: &Ctx<S>) -> slack_api::Result<Items> {
+    let (mut all, mut whole) = (Vec::new(), true);
+    for tab in TABS {
+        let (items, more) = fetch(ctx, tab).await?;
+        all.extend(items);
+        whole &= !more;
+    }
+    Ok((all, whole))
+}
+
+/// Takes Slack's list of `tab`, with your changes on their way. A read of it still running is
+/// dropped.
 fn apply(saved: &mut Saved, tab: LaterTab, (items, more): Items) {
     saved.set_all(tab, items, more);
+    let wishes: Vec<_> = (saved.turns.wishes())
+        .map(|(of, to)| (of.clone(), to.clone()))
+        .collect();
+    for (of, to) in wishes {
+        saved.put(&of.channel, &of.ts, to);
+    }
     if tab == LaterTab::InProgress {
         saved.read_at = Some(tokio::time::Instant::now());
     }
@@ -423,16 +441,14 @@ impl<S: SlackSource + 'static> Change<S> for SavedOf {
     }
 
     async fn read(&self, ctx: &Arc<Ctx<S>>, _: &Placed, _: &Placed) -> Option<Placed> {
-        let mut whole = true;
-        for tab in TABS {
-            let (items, more) = fetch(ctx, tab).await.ok()?;
-            whole &= !more;
-            let mut items = items.into_iter();
-            if let Some(e) = items.find(|e| e.channel == self.channel && e.ts == self.ts) {
-                return Some(ctx.model.lock().unwrap().views.saved.place_of(Some(e)));
-            }
+        let shared = &ctx.rereads.saved_read;
+        let read = shared.read((), async { fetch_all(ctx).await.ok() }).await?;
+        let (items, whole) = &*read;
+        let ours = |e: &&Entry| e.channel == self.channel && e.ts == self.ts;
+        match items.iter().find(ours).cloned() {
+            Some(e) => Some(ctx.model.lock().unwrap().views.saved.place_of(Some(e))),
+            None => whole.then(Placed::default),
         }
-        whole.then(Placed::default)
     }
 
     fn words(&self, _: &slack_api::Error, from: &Placed, to: &Placed) -> String {

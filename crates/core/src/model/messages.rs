@@ -280,6 +280,26 @@ impl Model {
         }
     }
 
+    /// Puts your changes on their way on the rows that came without them, from the cache or
+    /// from Slack.
+    pub(super) fn show_wishes(&mut self) {
+        let turns = std::mem::take(&mut self.turns);
+        let me = self.self_id.clone().unwrap_or_default();
+        for (channel, ts) in turns.messages() {
+            let emoji = self.emoji.clone();
+            let put = |r: &mut MessageRecord| turns.put(r, false, &me, &emoji);
+            let without = |r: &MessageRecord| {
+                let mut wished = r.clone();
+                put(&mut wished);
+                wished != *r
+            };
+            if self.copies(&channel, &ts).any(without) {
+                self.update(&channel, &ts, put);
+            }
+        }
+        self.turns = turns;
+    }
+
     /// A loaded copy of message `ts`.
     pub fn find(&self, channel: &str, ts: &str) -> Option<&MessageRecord> {
         self.copies(channel, ts).next()
