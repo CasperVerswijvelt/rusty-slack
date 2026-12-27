@@ -4,6 +4,9 @@
 //! Run, one at a time, each test a process of its own:
 //! `cargo nextest run --release -p rusty-slack --test bench picture_bench:: --run-ignored only --no-capture -j1`
 //!
+//! `PICTURES_VMMAP=1` adds `footprint` and `vmmap -summary` of the test's own process to every
+//! memory report.
+//!
 //! Wired as `action_bench` is: core and the decoders wake the UI through the `AppHandle`, frames
 //! run at 60 Hz of real time. Painting and the GPU are not in it, so no atlas memory either.
 
@@ -40,6 +43,23 @@ fn usage() -> (u64, u64, u64) {
     (r[9], r[30], r[31])
 }
 
+/// With `PICTURES_VMMAP` set, macOS's own account of this process's memory, by region.
+fn dump_memory() {
+    if std::env::var_os("PICTURES_VMMAP").is_none() {
+        return;
+    }
+    let pid = std::process::id().to_string();
+    for (tool, flag) in [("footprint", None), ("vmmap", Some("-summary"))] {
+        let run = std::process::Command::new(tool)
+            .args(flag)
+            .arg(&pid)
+            .status();
+        if let Err(e) = run {
+            println!("{tool}: {e}");
+        }
+    }
+}
+
 static ALLOCS: AtomicU64 = AtomicU64::new(0);
 static UI_ALLOCS: AtomicU64 = AtomicU64::new(0);
 static UI_THREAD: AtomicUsize = AtomicUsize::new(0);
@@ -63,6 +83,8 @@ pub(crate) struct Bench {
     pub(crate) rt: Runtime<State>,
     handle: rune::AppHandle<State>,
     scale: f32,
+    /// The window's height in points.
+    height: f32,
     /// When the next frame is due.
     due: Instant,
     peak_live: f64,
@@ -78,6 +100,16 @@ fn start(scene: &Scene, scale: f32, decode: bool) -> Bench {
 
 /// [`start`], with `slow` as the network and no disk cache: every picture is fetched.
 pub(crate) fn start_on(scene: &Scene, scale: f32, decode: bool, slow: Option<SlowSource>) -> Bench {
+    start_sized(scene, SIZE, scale, decode, slow)
+}
+
+fn start_sized(
+    scene: &Scene,
+    size: (f32, f32),
+    scale: f32,
+    decode: bool,
+    slow: Option<SlowSource>,
+) -> Bench {
     let core_threads = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
         .enable_all()
@@ -89,7 +121,7 @@ pub(crate) fn start_on(scene: &Scene, scale: f32, decode: bool, slow: Option<Slo
         fonts: rusty_slack::FONTS,
         families: ("Lato, Inter", "ui-monospace"),
         setup: decode.then_some(|s: &mut State, waker| s.setup(waker)),
-        ..AppSpec::without_init("bench", SIZE, ui::view)
+        ..AppSpec::without_init("bench", size, ui::view)
     };
     let app = App::new(spec);
     let handle = app.handle();
@@ -125,11 +157,12 @@ pub(crate) fn start_on(scene: &Scene, scale: f32, decode: bool, slow: Option<Slo
             s.add_launched(vec![core], None);
             s
         })
-        .headless_runtime(SIZE, Env::new(true, scale));
+        .headless_runtime(size, Env::new(true, scale));
     let mut b = Bench {
         rt,
         handle,
         scale,
+        height: size.1,
         due: Instant::now(),
         peak_live: 0.0,
         peak_footprint: 0,
@@ -211,7 +244,7 @@ impl Bench {
             .filter_map(|e| {
                 let [_, y, _, h] = e.rect;
                 let key = e.key?;
-                let shown = !e.exiting && y + h > 0.0 && y < SIZE.1;
+                let shown = !e.exiting && y + h > 0.0 && y < self.height;
                 (shown && keys.contains(key.as_str())).then_some((key, h))
             })
             .collect()
@@ -286,6 +319,7 @@ impl Bench {
         );
         println!("  gauges MB: {}", gauges());
         self.peak_live = 0.0;
+        dump_memory();
     }
 
     /// To the top of the channel and settled.
@@ -390,7 +424,7 @@ fn pass(b: &mut Bench, dir: f32, done: impl Fn(&Bench) -> bool) -> Pass {
 /// The message list's height in points: what a screen of it is.
 fn screen(b: &Bench) -> f32 {
     let list = (b.rt.elements().into_iter()).find(|e| e.key.as_deref() == Some("rows"));
-    list.map_or(SIZE.1, |e| e.rect[3].min(SIZE.1))
+    list.map_or(b.height, |e| e.rect[3].min(b.height))
 }
 
 fn print_pass(name: &str, p: &Pass, screen: f32) {
@@ -467,6 +501,7 @@ fn text_scroll() {
         rt,
         handle,
         scale: 1.0,
+        height: SIZE.1,
         due: Instant::now(),
         peak_live: 0.0,
         peak_footprint: 0,
@@ -574,6 +609,61 @@ fn pictures_flick() {
         decoded.len(),
         b.held(&scene)
     );
+}
+
+/// The pictures the rows in view draw that are not decoded, and the decoded bytes of those that
+/// are.
+fn in_view_pictures(b: &Bench, scene: &Scene) -> (usize, usize) {
+    let (_, held) = b.rt.state.held_images();
+    let held: HashMap<&MediaKey, usize> = (held.iter())
+        .filter(|h| h.size.is_some())
+        .map(|h| (&h.key, h.bytes))
+        .collect();
+    let shown: HashSet<&MediaKey> = (b.rows().iter())
+        .filter_map(|(ts, _)| scene.rows.get(ts))
+        .flatten()
+        .collect();
+    let missing = shown.iter().filter(|k| !held.contains_key(*k)).count();
+    (missing, shown.iter().filter_map(|k| held.get(k)).sum())
+}
+
+/// What scrolling back costs in placeholders in a large window at 2x: ten screens up, then five
+/// back down and up again.
+#[test]
+#[ignore]
+fn pictures_back() {
+    let scene = scene();
+    let mut b = start_sized(&scene, (1800.0, 1200.0), 2.0, true, None);
+    b.open(PICTURES);
+    b.settle();
+    let h = screen(&b);
+    let steps = |screens: f32| (screens * h / STEP) as usize;
+    let mut most = 0;
+    for _ in 0..steps(10.0) {
+        b.wheel(STEP);
+        b.frame();
+        most = most.max(in_view_pictures(&b, &scene).1);
+    }
+    b.settle();
+    println!(
+        "largest view: {:.1} MB of pixels, {}",
+        most as f64 / MB,
+        b.held(&scene)
+    );
+    for (dir, name) in [(-1.0, "back down"), (1.0, "up again")] {
+        let (mut frames, mut most) = (0, 0);
+        for _ in 0..steps(5.0) {
+            b.wheel(dir * STEP);
+            b.frame();
+            let missing = in_view_pictures(&b, &scene).0;
+            frames += usize::from(missing > 0);
+            most = most.max(missing);
+        }
+        println!(
+            "{name} 5 screens: {frames} of {} frames with a placeholder, at most {most} at once",
+            steps(5.0)
+        );
+    }
 }
 
 /// Puts the row `ts` into view.
