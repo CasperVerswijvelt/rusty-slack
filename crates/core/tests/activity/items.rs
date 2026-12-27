@@ -111,6 +111,81 @@ async fn activity_mark_failure_restores_and_toasts() {
     assert_eq!(v.activity_unread, 2);
 }
 
+/// The toast after `KEY_M` was marked read, or `KEY_R` unread, and Slack answered `e`.
+async fn mark_toast(e: slack_api::Error, read: bool) -> String {
+    let r = start().await;
+    *r.s.mark_error.lock().unwrap() = Some(e);
+    r.activity(ActivityFilter::All, 3).await;
+    let key = if read { KEY_M } else { KEY_R };
+    r.send(Command::ActivityMarkRead {
+        key: key.into(),
+        read,
+    });
+    let v = r.until(|v| v.toast.is_some()).await;
+    assert_eq!(unread_of(&v, key), Some(read), "put back");
+    v.toast.as_ref().unwrap().text.clone()
+}
+
+fn refused(code: &str) -> slack_api::Error {
+    slack_api::Error::Slack { code: code.into() }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_refused_mark_says_no_try_again() {
+    assert_eq!(
+        mark_toast(refused("invalid_arguments"), true).await,
+        "Couldn't mark as read."
+    );
+    assert_eq!(
+        mark_toast(refused("invalid_arguments"), false).await,
+        "Couldn't mark as unread."
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_mark_without_access_says_so() {
+    assert_eq!(
+        mark_toast(refused("no_permission"), true).await,
+        "You don't have permission to mark this as read."
+    );
+    assert_eq!(
+        mark_toast(refused("user_is_restricted"), false).await,
+        "Guest accounts can't mark this as unread."
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_rate_limited_or_failed_mark_offers_a_retry() {
+    let rate = slack_api::Error::RateLimited {
+        retry_after: Duration::from_secs(5),
+    };
+    for e in [
+        rate,
+        slack_api::Error::Status(503),
+        refused("internal_error"),
+    ] {
+        assert_eq!(
+            mark_toast(e, true).await,
+            "Couldn't mark as read. Try again."
+        );
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_mark_with_an_ended_session_signs_out() {
+    let r = start().await;
+    *r.s.mark_error.lock().unwrap() = Some(slack_api::Error::InvalidAuth);
+    r.activity(ActivityFilter::All, 3).await;
+    r.send(Command::ActivityMarkRead {
+        key: KEY_M.into(),
+        read: true,
+    });
+    let v = r
+        .until(|v| v.status == Status::SignedOut { by_user: false })
+        .await;
+    assert!(v.toast.is_none(), "{:?}", v.toast);
+}
+
 #[tokio::test(start_paused = true)]
 async fn activity_clear_hides_until_restart() {
     let r = start().await;

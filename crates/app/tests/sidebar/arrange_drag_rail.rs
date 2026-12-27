@@ -5,12 +5,8 @@ use crate::support;
 use rune::{Env, Key, Mods, Runtime};
 use rusty_slack::ui::{self, State};
 use slack_core::RailTab;
-use std::sync::{PoisonError, RwLock};
 use support::folds::{FRAME, rect};
 use support::{demo_state, has_key, launch, press, settle, step, wait};
-
-/// Reduce Motion is one global switch: the test that turns it on runs alone.
-static MOTION: RwLock<()> = RwLock::new(());
 
 const LINE: &str = "drop-line";
 const FIRST: &str = "workspace-tile-TDEMO";
@@ -73,7 +69,6 @@ fn tabs(rt: &Runtime<State>) -> Vec<RailTab> {
 
 #[test]
 fn a_dragged_workspace_takes_its_new_place_and_cmd_1_follows() {
-    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
     let mut rt = two();
     let was = rect(&rt, FIRST)[1];
     let to = point(&rt, SECOND, 0.8);
@@ -94,7 +89,6 @@ fn a_dragged_workspace_takes_its_new_place_and_cmd_1_follows() {
 #[test]
 fn a_dragged_tile_glides_and_lands_at_once_with_reduce_motion() {
     for reduced in [false, true] {
-        let _motion = MOTION.write().unwrap_or_else(PoisonError::into_inner);
         let mut rt = two();
         rt.set_system_reduced_motion(reduced);
         rt.frame(FRAME);
@@ -119,7 +113,6 @@ fn a_dragged_tile_glides_and_lands_at_once_with_reduce_motion() {
 
 #[test]
 fn escape_cancels_a_tile_drag_and_clicks_still_work() {
-    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
     let mut rt = two();
     let to = point(&rt, SECOND, 0.8);
     drag(&mut rt, FIRST, to);
@@ -139,7 +132,6 @@ fn escape_cancels_a_tile_drag_and_clicks_still_work() {
 
 #[test]
 fn one_workspace_the_add_tile_and_the_items_do_not_drag() {
-    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
     let mut rt = launch(demo_state(), true);
     wait(&mut rt, "the view", |s| s.view_state().sections_editable);
     for key in [FIRST, "rail-add", "rail-tile-DMs", "rail-tile-More"] {
@@ -159,7 +151,6 @@ fn one_workspace_the_add_tile_and_the_items_do_not_drag() {
 
 #[test]
 fn a_short_rail_scrolls_under_a_dragged_tile() {
-    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
     let state = State::demo(None, false, chrono_tz::Tz::UTC, None);
     let mut rt = Runtime::new(state, ui::view, (1200.0, 340.0), Env::new(true, 1.0));
     rt.frame(0.0);
@@ -181,7 +172,6 @@ fn a_short_rail_scrolls_under_a_dragged_tile() {
 
 #[test]
 fn a_tab_row_drags_past_a_hidden_one() {
-    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
     let mut rt = two();
     navigation(&mut rt);
     rt.click("nav-tab-dms");
@@ -212,7 +202,6 @@ fn a_tab_row_drags_past_a_hidden_one() {
 
 #[test]
 fn escape_cancels_only_the_row_drag_and_preferences_stay_open() {
-    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
     let mut rt = two();
     navigation(&mut rt);
     let before = tabs(&rt);

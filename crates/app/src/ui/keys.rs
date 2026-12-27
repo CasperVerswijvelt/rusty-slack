@@ -177,9 +177,9 @@ impl State {
             }
             MessageAction::Next => match next {
                 Some(next) => self.focus_message(pane, &next, tx),
-                None => self.focus_composer(pane),
+                None => self.leave_for_box(pane, tx),
             },
-            MessageAction::Leave => self.focus_composer(pane),
+            MessageAction::Leave => self.leave_for_box(pane, tx),
             MessageAction::First
             | MessageAction::Last
             | MessageAction::PageUp
@@ -274,8 +274,9 @@ impl State {
     }
 
     /// Left on a message of the thread pane: the thread's message in the channel takes the
-    /// focus, or the channel's box while it is not loaded. A pane that covers the channel
-    /// closes; nothing happens while the thread's channel is not the one behind it.
+    /// focus, or the channel's box (or the bar in its place) while it is not loaded. A pane that
+    /// covers the channel closes; nothing happens while the thread's channel is not the one
+    /// behind it.
     fn leave_thread(&mut self, tx: &mut Tx) {
         let Some(thread) = &self.view.thread else {
             return;
@@ -291,7 +292,7 @@ impl State {
         if self.message_in(Pane::Channel, &root).is_some() {
             self.focus_message(Pane::Channel, &root, tx);
         } else {
-            self.focus_composer(Pane::Channel);
+            self.leave_for_box(Pane::Channel, tx);
         }
     }
 

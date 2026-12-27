@@ -6,15 +6,11 @@ use rune::{Env, Key, Mods, Runtime};
 use rusty_slack::ui::{self, State};
 use slack_core::arrange::Side;
 use slack_core::{BookmarkCommand, Command};
-use std::sync::{PoisonError, RwLock};
 use support::folds::{
     FRAME, HEADER, HIDDEN, NEXT, PROJECTS, answered, answered_with, biggest, collapsed, press,
     ready, rect,
 };
 use support::{demo_state, has_key, info, pointer_away, settle, step, wait};
-
-/// Reduce Motion is one global switch: the test that turns it on runs alone.
-static MOTION: RwLock<()> = RwLock::new(());
 
 const STARRED: &str = "LDEMOSTAR";
 const CHANNELS: &str = "LDEMOCHAN";
@@ -111,7 +107,6 @@ fn moves(rt: &Runtime<State>) -> usize {
 
 #[test]
 fn a_moved_section_glides_with_those_it_passes() {
-    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
     let mut rt = ready();
     let heads = [HEADER, NEXT];
     let from = heads.map(|k| rect(&rt, k)[1]);
@@ -148,7 +143,6 @@ fn a_moved_section_glides_with_those_it_passes() {
 
 #[test]
 fn a_moved_section_and_a_moved_row_are_there_at_once_with_reduce_motion() {
-    let _motion = MOTION.write().unwrap_or_else(PoisonError::into_inner);
     let mut rt = ready();
     rt.set_system_reduced_motion(true);
     rt.frame(FRAME);
@@ -170,7 +164,6 @@ fn a_moved_section_and_a_moved_row_are_there_at_once_with_reduce_motion() {
 
 #[test]
 fn a_row_drops_on_a_custom_section_starred_and_its_built_in_one() {
-    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
     let mut rt = ready();
     let channels = || vec![STARRED_ROW.to_string()];
     drag_onto(&mut rt, STARRED_ROW, PROJECTS);
@@ -208,7 +201,6 @@ fn a_row_drops_on_a_custom_section_starred_and_its_built_in_one() {
 
 #[test]
 fn a_section_that_does_not_take_the_row_is_not_marked() {
-    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
     let mut rt = ready();
     // A channel on Direct messages, a DM on Channels, a row on its own section.
     for (row, section) in [
@@ -237,7 +229,6 @@ fn a_section_that_does_not_take_the_row_is_not_marked() {
 
 #[test]
 fn a_folded_section_takes_a_row_and_stays_folded() {
-    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
     let mut rt = ready();
     support::folds::click(&mut rt);
     settle(&mut rt);
@@ -250,7 +241,6 @@ fn a_folded_section_takes_a_row_and_stays_folded() {
 /// would change.
 #[test]
 fn a_header_goes_before_or_after_the_hovered_section() {
-    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
     let mut rt = ready();
     let down = half(&rt, CHANNELS, Side::Before);
     drag(&mut rt, HEADER, down);
@@ -291,7 +281,6 @@ fn a_header_goes_before_or_after_the_hovered_section() {
 
 #[test]
 fn escape_a_drop_outside_and_a_switch_of_workspace_cancel() {
-    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
     let state = State::demo(None, false, chrono_tz::Tz::UTC, None);
     let mut rt = support::launch(state, true);
     rt.state.record_commands();
@@ -334,7 +323,6 @@ fn escape_a_drop_outside_and_a_switch_of_workspace_cancel() {
 
 #[test]
 fn a_click_and_a_right_click_work_as_before() {
-    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
     let mut rt = ready();
     // A hand that shakes a little is no drag.
     let (x, y) = middle(&rt, "CDEMOENG");
@@ -362,7 +350,6 @@ fn a_click_and_a_right_click_work_as_before() {
 /// pointer is what the drop is for.
 #[test]
 fn the_list_scrolls_at_its_edge_under_a_still_pointer() {
-    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
     let env = Env::new(true, 1.0);
     let mut rt = Runtime::new(demo_state(), ui::view, (1200.0, 400.0), env);
     rt.frame(0.0);
@@ -405,7 +392,6 @@ fn tops(rt: &mut Runtime<State>, key: &str, n: usize) -> Vec<f32> {
 /// A row that moves folds out where it was and in where it goes; the rows after both glide.
 #[test]
 fn a_moved_row_folds_out_and_in_and_a_refused_one_folds_back() {
-    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
     let mut rt = ready();
     let row = rect(&rt, STARRED_ROW)[3];
     let from = [HEADER, NEXT].map(|k| rect(&rt, k)[1]);
@@ -445,7 +431,6 @@ fn a_moved_row_folds_out_and_in_and_a_refused_one_folds_back() {
 /// A row held in sight stays while something is dragged, also with the pointer off the sidebar.
 #[test]
 fn held_rows_last_through_a_drag() {
-    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
     let mut rt = ready();
     // Only unread rows show, and the open one.
     press(&mut rt, HIDDEN);
@@ -482,7 +467,6 @@ fn ready_short() -> Runtime<State> {
 /// lies at the edge of what shows.
 #[test]
 fn the_line_stays_in_sight_in_a_tall_section() {
-    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
     let mut rt = ready_short();
     rt.state.edit_view(|v| {
         let projects = v.sections.iter_mut().find(|s| s.id == PROJECTS).unwrap();
@@ -586,7 +570,6 @@ fn drag_chip(rt: &mut Runtime<State>, id: &str, to: (f32, f32)) {
 
 #[test]
 fn a_chip_lands_on_the_side_it_is_dropped_on_and_does_not_open() {
-    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
     let mut rt = bookmarks();
     // Its own place: no line, and a drop sends nothing.
     let to = chip_half(&rt, "BkDemo1", Side::After);
@@ -628,7 +611,6 @@ fn a_chip_lands_on_the_side_it_is_dropped_on_and_does_not_open() {
 
 #[test]
 fn without_an_order_no_chip_drags_and_the_move_items_do_nothing() {
-    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
     let mut rt = bookmarks();
     rt.state.edit_view(|v| v.switches.bookmark_order = false);
     rt.invalidate();

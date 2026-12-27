@@ -5,12 +5,8 @@ use crate::support;
 use rune::{Key, Mods, Runtime};
 use rusty_slack::ui::State;
 use slack_core::ViewState;
-use std::sync::{PoisonError, RwLock};
 use support::folds::{FRAME, NEXT, PROJECTS, answered, biggest, press, ready, rect};
 use support::{has_key, info, settle, step, wait};
-
-/// Reduce Motion is one global switch: the test that turns it on runs alone.
-static MOTION: RwLock<()> = RwLock::new(());
 
 /// The pointer off the sidebar, which would hold a row in sight.
 fn away(rt: &mut Runtime<State>) {
@@ -116,7 +112,6 @@ fn tops(rt: &mut Runtime<State>, key: &str, n: usize) -> Vec<f32> {
 
 #[test]
 fn a_section_folds_away_with_its_last_conversation() {
-    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
     for case in [CLOSED_DM, LEFT_CHANNEL] {
         let mut rt = case.ready();
         let from = rect(&rt, case.next)[1];
@@ -156,7 +151,6 @@ fn a_section_folds_away_with_its_last_conversation() {
 
 #[test]
 fn a_section_that_comes_back_turns_round_and_one_that_appears_folds_in() {
-    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
     let case = CLOSED_DM;
     let mut rt = case.ready();
     // The DM is where Cmd+[ goes.
@@ -210,7 +204,6 @@ fn a_section_that_comes_back_turns_round_and_one_that_appears_folds_in() {
 
 #[test]
 fn a_section_leaves_at_once_with_reduce_motion() {
-    let _motion = MOTION.write().unwrap_or_else(PoisonError::into_inner);
     let case = CLOSED_DM;
     let mut rt = case.ready();
     rt.set_system_reduced_motion(true);
@@ -261,7 +254,6 @@ fn new_headers(rt: &Runtime<State>) -> usize {
 /// Slack's id for a section just made changes nothing on screen, in the middle of its fold too.
 #[test]
 fn a_new_section_stays_one_section_when_it_gets_its_id() {
-    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
     for wait in [4, 40] {
         let mut rt = ready();
         away(&mut rt);
@@ -294,7 +286,6 @@ fn a_new_section_stays_one_section_when_it_gets_its_id() {
 /// Slack's event can add the section before the answer to our own call says which it is.
 #[test]
 fn a_new_section_whose_event_came_first_does_not_fold_away() {
-    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
     let mut rt = ready();
     away(&mut rt);
     let base = rt.state.view_state().clone();

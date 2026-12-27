@@ -176,6 +176,13 @@ fn memory_bench() {
     );
 }
 
+/// Footprint, live heap and Rune's gauges under `what`.
+fn report(what: &str, rt: &Runtime<State>) {
+    let rows = rt.state.view_state().messages.len();
+    println!("{what}: {rows} rows, {}, live {:?}", footprint(), live());
+    println!("  gauges MB: {}", gauges());
+}
+
 /// Scrolls #firehose (10,000 distinct messages) up for `STEPS` wheel steps, printing the RSS.
 /// Growth that never levels off is a cache keyed by what was seen.
 #[test]
@@ -219,12 +226,20 @@ fn scroll_growth() {
         rss_mb(),
         live()
     );
+    report("far back", &rt);
+    rt.core_mut().trim_unused();
+    report("far back, trimmed", &rt);
     for round in 1..=3 {
         open(&mut rt, "CDEMODSN");
         for _ in 0..120 {
             pump(&mut rt);
         }
-        println!("away {round}: RSS {:.1} MB, live {:?}", rss_mb(), live());
+        report(&format!("away {round}"), &rt);
+        // What Rune does every 30 s while busy, and once at rest; headless does neither.
+        rt.core_mut().trim_unused();
+        report(&format!("away {round}, trimmed"), &rt);
+        rt.core_mut().rest();
+        report(&format!("away {round}, rested"), &rt);
         open(&mut rt, "CDEMOFIRE");
         for i in 1..=steps / 2 {
             rt.wheel(700.0, 400.0, 500.0);
@@ -489,6 +504,54 @@ fn long_session() {
         );
         println!("  gauges MB: {}", gauges());
     }
+    // Rune's 30 s trim, which headless never runs.
+    rt.core_mut().trim_unused();
+    report("trimmed", &rt);
+    // GIF tiles, then a video's poster in the viewer.
+    open(&mut rt, "CDEMOHLP");
+    rt.click("composer-emoji");
+    for _ in 0..30 {
+        pump(&mut rt);
+    }
+    rt.click("picker-kind-gifs");
+    until(&mut rt, "the GIFs", |s| {
+        let gifs = s.view_state().gifs.as_ref();
+        gifs.is_some_and(|g| g.status == slack_core::GifStatus::Ready) && s.images_settled()
+    });
+    report("gifs", &rt);
+    key(&mut rt, Key::Escape, Mods::NONE);
+    rt.update(|s, tx| {
+        let v = s.view_state();
+        let clip = (v.messages.iter()).find(|m| m.files.iter().any(|f| f.id == "FDEMOCLIP1"));
+        tx.scroll_into_view(clip.expect("the demo video").ts.clone());
+    });
+    for _ in 0..30 {
+        pump(&mut rt);
+    }
+    // Play it in its row, then open it large; a failure says so in the label below.
+    for k in ["clip-big-FDEMOCLIP1", "clip-large-FDEMOCLIP1"] {
+        try_click(&mut rt, k);
+        for _ in 0..60 {
+            pump(&mut rt);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+    let shown = if has(&rt, "viewer") {
+        ""
+    } else {
+        " (not shown)"
+    };
+    report(&format!("video in the viewer{shown}"), &rt);
+    key(&mut rt, Key::Escape, Mods::NONE);
+    for _ in 0..30 {
+        pump(&mut rt);
+    }
+    rt.core_mut().trim_unused();
+    report("video closed, trimmed", &rt);
+    // What Rune does for a closed window.
+    rt.core_mut().drop_images();
+    rt.core_mut().rest();
+    report("closed", &rt);
     let hold = env("HOLD_SECS", 0);
     if hold > 0 {
         println!("holding {hold} s, pid {}", std::process::id());

@@ -83,6 +83,7 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - The text of that question is ours · alt: Slack's, once known.
 - Large emoji: on, 32 pt, 1 to 23 emoji only, own line in Compact; typed Unicode emoji are not enlarged · alt: other limit or size; count Unicode.
 - Animations are on; off, a GIF plays under the pointer and in the large view, custom emoji never · alt: play emoji on hover.
+- An animated picture or emoji in view keeps moving while the window is open but not in front (about 1.6% of a core) · alt: pause it · cost: a visible change.
 - The animation switch is in Messages, under Pictures · alt: Accessibility, as Slack.
 - One-click reactions start as your most used · alt: three of your own, or none.
 - Skin tone is your account's until picked here; it applies to picker, `:` and one-click inserts · alt: per emoji.
@@ -430,6 +431,7 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - A sidebar row or rail item left focused by a click gives Up, Down, Enter and Space to the view beside it, as before; one reached by keyboard keeps them · alt: the clicked row keeps them too.
 - The DMs, Activity, Later and Files lists keep a Tab stop per row: Activity's arrows already belong to its cursor · alt: one Tab stop per list · cost: moving that cursor onto the real focus.
 - A dialog that opens with nothing to use yet (a group still loading) starts on its title, not on its X · alt: on the X, where Enter closes it.
+- Where a bar stands in the box's place, F6, Shift+Tab, Esc and Down from a message (Tab too on a run of join lines, and Left from a thread whose first message is not loaded) land on its first button (Join, Unarchive, else Close channel), and stay on the message while a join or unarchive runs. What would give the focus back to the box (a closed dialog, thread or search, a deleted message) gives it to that button · alt: Esc and Down stay on the message, so Enter cannot join by surprise.
 
 ## Sign-in and workspaces
 
@@ -691,6 +693,10 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 
 - The Mac app menu says "Settings…", the rest "Preferences" · alt: one name.
 - Dialog titles stay "Create a channel" and "Create a section" while the menu items say "Create channel" and "Create section" · alt: one name.
+
+## Memory
+
+- A closed window keeps its decoded pictures, up to the 64 MB budget (24 MB after a session with GIFs and the viewer, demo) · alt: drop them on close · pictures load again from memory on reopen, with a flash.
 
 ## Messages with only files, and notifications taken back
 

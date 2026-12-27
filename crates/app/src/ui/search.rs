@@ -13,6 +13,7 @@ use rune::{
 };
 use slack_core::shortcuts::{self, Action, Platform, WindowAction};
 use slack_core::{Command, MenuOpen, SearchHint, SearchTab, Status, ViewKind, search_placeholder};
+use std::cell::Cell;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
@@ -45,6 +46,9 @@ pub(super) struct SearchUi {
     pub(super) glide: bool,
     /// The menu as last built.
     pub(super) menus: search_menu::MenuCache,
+    /// Whether the open menu came up with Reduce Motion, which draws it as another layer. Held
+    /// until it closes: a change of the setting would swap the layer and lose the focus.
+    pub(super) reduced: Cell<Option<bool>>,
     /// The menu closed where nothing could blur its input, which still holds Rune's focus: the
     /// next of the workspace's mark and the input to mount blurs it.
     closing: bool,
@@ -80,6 +84,7 @@ impl SearchUi {
             prefilled: false,
             shown: Vec::new(),
             glide: true,
+            reduced: Cell::new(None),
             closing: false,
             lost_menu: false,
             paging: Paging::default(),
@@ -379,6 +384,7 @@ impl State {
         }
         self.search.paging.reset();
         self.focus_composer(super::Pane::Channel);
+        self.ask_uncovering_bar(super::Pane::Channel);
     }
 
     /// The view changed: a closed search forgets its paging, a session that is back the menu it

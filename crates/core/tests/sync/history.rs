@@ -133,6 +133,31 @@ fn refetch_latest_keeps_older_pages() {
     assert_eq!(calls.lock().unwrap().len(), 1);
 }
 
+#[test]
+fn leaving_drops_the_far_scrollback_and_the_cache_gives_it_back() {
+    let store = Store::open_in_memory().unwrap();
+    let msgs: Vec<_> = (0..250)
+        .map(|i| cached_msg("C1", &format!("{}.000100", 1_700_000_000 + i), "old"))
+        .collect();
+    store.put_messages("C1", &msgs).unwrap();
+    let mut f = fake(AuthResult::Ok);
+    // Slack answers neither the latest page nor an older one: the rows come from the cache.
+    f.history_gate = Some(Arc::new(Semaphore::new(0)));
+    f.range_errors.insert("C1".into());
+    let (core, rx) = start(store, f);
+    wait_for(&core, &rx, |v| v.status == Status::Ready);
+    open(&core, &rx, "C1", 100);
+    core.send(Command::LoadOlder);
+    wait_for(&core, &rx, |v| v.messages.len() == 200);
+
+    core.send(Command::OpenChannel("C2".into()));
+    wait_for(&core, &rx, |v| v.selected.as_deref() == Some("C2"));
+    let v = open(&core, &rx, "C1", 100);
+    assert!(v.has_older);
+    core.send(Command::LoadOlder);
+    wait_for(&core, &rx, |v| v.messages.len() == 200);
+}
+
 fn divider_at(v: &ViewState) -> Option<usize> {
     v.messages.iter().position(|r| r.new_divider)
 }

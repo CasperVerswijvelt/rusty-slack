@@ -6,7 +6,7 @@ use tokio::sync::mpsc::UnboundedSender;
 /// You.
 const ME: &str = "U0";
 const TS: &str = "1700000500.000000";
-const REFUSED: &str = "Couldn't delete the file. Try again.";
+const REFUSED: &str = "Couldn't delete the file.";
 
 fn file(id: &str, user: Option<&str>) -> File {
     File {

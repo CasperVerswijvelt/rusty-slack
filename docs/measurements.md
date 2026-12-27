@@ -54,27 +54,126 @@ Core CPU per event, at 500 channels and 3,000 users (M) and 5,000 and 30,000 (L)
 
 The three changed user rows compare `8fa9bd7c` (before) with `f77c84a8` (after).
 
-To repeat (for 12-22, copy the bench files into that commit and adapt them):
+## Third pass
+
+2026-12-26 and 27. Apple M2 Pro, 32 GB, release, demo, headless, load 2 to 22. "Instructions" are instructions retired, which load hardly moves. "UI ms" is UI thread CPU.
+
+### Accessibility part 2
+
+12 rounds, the builds interleaved.
+
+| Step | Instructions per action | UI ms |
+|---|---|---|
+| 1, `2c0d5533` to `ca1ef299` | about +2 to 4% on most (start and a few fell) | no change that repeats |
+| 2, `9077e611` to `8c1b4fb6` | no change | no change that repeats |
+
+The 3 to 27% seen before was noise. The cost stays: the names are the feature.
+
+### No extra view run after a mount (`c0171253`)
+
+12 interleaved rounds, load 4 to 14. Million instructions, median.
+
+| Open | First frame, before | after | Whole open, before | after |
+|---|---|---|---|---|
+| Emoji picker, first | 226 | 182 | 597 | 575 |
+| Emoji picker, first in a new window | 216 | 174 | 587 | 566 |
+| Emoji picker, later | 124 | 100 | 485 | 469 |
+| Thread, first | 159 | 142 | 347 | 330 |
+
+A later thread open is the same (108 and 274). UI ms are too noisy to claim a change.
+
+### What a user feels
+
+`ff6850d0` (before the change above), 12 rounds (24 for picker, search and Preferences), load 2 to 17. The slowest frame of the action in ms, unless said.
+
+| Action | Median | Best round |
+|---|---|---|
+| Start, first frame done | 141 | 116 |
+| Start, slowest frame after it | 9.0 | 5.7 |
+| Switch to #firehose, first time | 12.4 | 8.7 |
+| Switch to #design, first time | 15.9 | 8.9 |
+| Open a thread / close it | 22.9 / 13.5 | 13.8 / 9.3 |
+| Typing in #firehose, per key, median / p99 | 6.1 / 12.1 | 5.0 / 8.7 |
+| Typing in #design, per key, median / p99 | 4.2 / 9.5 | 1.6 / 2.5 |
+| Scroll #firehose, p50 / p95 | 0.6 / 3.5 | 0.5 / 1.0 |
+| Scroll #design, p50 / p95 | 0.4 / 2.5 | 0.4 / 0.8 |
+| Search open / Enter | 10.1 / 9.7 | 5.6 / 4.9 |
+| Emoji picker open | 25.4 | 13.2 |
+| Preferences open | 10.3 | 6.9 |
+
+### Memory
+
+Rune trims its pools in the app every 30 s and at rest. Headless runs do neither, so the trim was called by hand here. MB of footprint / live heap.
+
+| #firehose, 10,000 rows loaded | Footprint | Live heap |
+|---|---|---|
+| Scrolled far back | 114 | 97 |
+| After leaving | 127 | 81 |
+| After the trim | 82 | 29 |
+| At rest | 82 | 22 |
+
+Two more rounds rest at 93 and 100 MB of footprint, live heap 23. 48 MB of what stayed after leaving was Rune's element pool. Trimmed while still far back: 80 / 45.
+
+| Long session (3 cycles of channels, scrollback, thread, search, viewer) | Footprint | Live heap |
+|---|---|---|
+| Start | 85 | 47 |
+| Cycle 1 / 2 / 3 | 121 / 129 / 135 (peak 142) | 70 / 105 / 114 |
+| After the trim | 92 | 53 |
+| GIF picker | 93 | 70 |
+| Video in the viewer | 101 | 64 |
+| Video closed, trimmed | 101 | 50 |
+| Window closed | 101 | 45 |
+
+Over 8 cycles without the trim it levels off: live heap 112 from cycle 3 on, footprint 132 from cycle 6 on.
+
+### Idle
+
+Frames, 60 s of the headless runtime:
+
+| State | Frames |
+|---|---|
+| Still, animation scrolled away, window hidden, closed to the tray | 0 |
+| Animated emoji in view | 750 |
+| GIF in view | 999 |
+
+The app, 30 s each (no package idle wakeups in any):
+
+| State | CPU ms | Interrupt wakeups |
+|---|---|---|
+| Still | 0.5 to 1.1 | 10 to 25 |
+| #firehose, just opened | 31 | 57 |
+| Animated emoji in view | 446 (1.5% of a core) | 190 |
+| GIF in view | 518 (1.7%) | 211 |
+
+## To repeat
+
+For 12-22, copy the bench files into that commit and adapt them.
 
 ```sh
-cargo nextest run --release -p rusty-slack --test bench action_bench:: scroll_bench:: memory_bench::memory_bench --run-ignored only --no-capture -j1 --no-fail-fast
+cargo nextest run --release -p rusty-slack --test bench action_bench:: scroll_bench:: memory_bench::memory_bench memory_bench::scroll_growth memory_bench::long_session --run-ignored only --no-capture -j1 --no-fail-fast
 cargo run --release -p rusty-slack --features snap --example first_frame -- --first-pixels
 BENCH_SIZES=M,L cargo test -p slack-core --release --lib sync::launch::bench -- --ignored --nocapture --test-threads=1
 cargo build --release -p rusty-slack --features snap
 /usr/bin/time -l target/release/rusty-slack --demo --snap /tmp/snap.png --settle
 ```
 
-Idle: with nothing animating, or the window hidden, the app draws no frames; an animated emoji or GIF in view costs about 2% of a core.
+To compare two builds under load, run one bench of each test binary in turn under `/usr/bin/time -l` and read `instructions retired`: `/usr/bin/time -l <bench binary> action_bench::switching --exact --ignored --nocapture --test-threads=1`.
+
+`scroll_growth` prints far back, then away, trimmed and rested for three rounds. `long_session` prints each cycle, then the trim, the GIF picker, a video, and the closed window (`CYCLES=3` for the table above).
+
+Idle: with nothing animating, or the window hidden, the app draws no frames; an animated emoji or GIF in view costs 1.5 to 1.7% of a core.
 
 Known costs left:
 
 - Peak RSS of a demo start is 7 MB over 12-22. About 4 MB is more binary code resident (24.8 to 29.0 MB, with the Lato Black font, 0.66 MB, which is static and not copied to the heap). The rest is not split. The code and the font are in use, so both stay.
-- Footprint differs by about 30 MB between runs of one build, while the live heap stays the same.
+- Footprint at rest after #firehose was 82 to 100 MB over three rounds of one build while the live heap stayed at 23 MB. The older table shows 39 to 49 MB between runs.
 - With "Drafts & sent" open beside a thread, a key that changes the draft's shown line builds every draft row again.
 - The whole view is built for every event and grows with channels and loaded rows: 0.4 ms at 500 channels, 4 to 7 ms at 5,000. Goes with the planned move of the open conversation out of the model.
 - A changed user still builds an open side list or pane whole: 0.85 ms with DMs open and 2.1 ms with People open at 3,000 users, 8.5 and 43 ms at 30,000. Search results and a channel's Files tab are built whole too (not measured). So is everything after more than 64 changed users at once.
 - All cached users are read before the first view: about 4 ms at 3,000.
-- A stream of events (100, 10 ms apart, #firehose open) costs more UI time than on 12-22: 357 and 345 ms against 309 and 291, measured side by side in two runs on one day, with the same number of frames. The earlier 252 against 110 came from different runs under different load.
+- A stream of events (100, 10 ms apart, #firehose open) costs 414 ms of UI time, median of 12 (2026-12-27), and 420 before accessibility part 2: no change there, about 5% more instructions. Median frame 6.8 ms, slowest 18.8 (best round 11.4). The older comparison with 12-22 (357 and 345 against 309 and 291) was not repeated.
 - 100 events at once with another channel open cost 58 to 61 ms of UI time against 15: the "VIP unreads" section folds in, which is intended motion.
 - Each view taken walks every sidebar row for folds: 0.2 ms at 500 channels, 3.5 ms at 5,000.
 - A demo start reads the whole temp folder once (about 180 ms with 166,000 entries; tests no longer leave folders there). A signed-in start does not.
+- Samples of repeat opens, painting / commit: a thread 44 / 36%, the emoji picker 62 / 26%. Our view code is 11 and 5%. The emoji picker's first frame is 100 M instructions of 469 M for the whole open, a thread's first one 142 M of 330 M. It stays: fewer frames is a visible change, and the painting is Rune's.
+- A thread and the quick switcher open with 8 to 9% more instructions than before accessibility part 2, more than that step alone (2 to 4%). No UI time change repeats.

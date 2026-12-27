@@ -1,21 +1,13 @@
-//! The search menu with Reduce Motion. Its own test binary: the setting is one global, and
-//! tests that run beside it would see it flip.
+//! Reduce Motion: the search menu with it, and where the setting reaches.
 
 mod support;
 
 use rune::{Key, Mods, Runtime};
 use rusty_slack::ui::State;
 use rusty_slack::ui::motion::Motion;
-use std::sync::{Mutex, MutexGuard, PoisonError};
 use support::{demo_runtime_keys, focused_key, has_key, info, press, settle, step, type_text};
 
 const FRAME: f64 = 1.0 / 60.0;
-
-/// Held by every test here: run as threads of one process, they would see each other's setting.
-fn one_at_a_time() -> MutexGuard<'static, ()> {
-    static LOCK: Mutex<()> = Mutex::new(());
-    LOCK.lock().unwrap_or_else(PoisonError::into_inner)
-}
 
 fn rect(rt: &Runtime<State>, key: &str) -> [f32; 4] {
     info(rt, key)
@@ -27,7 +19,6 @@ fn rect(rt: &Runtime<State>, key: &str) -> [f32; 4] {
 /// the focus and takes the keys at once.
 #[test]
 fn reduce_motion_opens_in_place_and_keeps_the_focus() {
-    let _one = one_at_a_time();
     let mut rt = demo_runtime_keys();
     rt.set_system_reduced_motion(true);
     step(&mut rt, FRAME);
@@ -59,7 +50,6 @@ fn reduce_motion_opens_in_place_and_keeps_the_focus() {
 /// that goes must not end the menu it opened.
 #[test]
 fn reduce_motion_tab_or_f6_onto_the_bar_keeps_the_menu() {
-    let _one = one_at_a_time();
     for key in [Key::Tab, Key::Function(6)] {
         let mut rt = demo_runtime_keys();
         rt.set_system_reduced_motion(true);
@@ -88,7 +78,6 @@ fn accessibility(rt: &mut Runtime<State>) {
 
 #[test]
 fn our_reduce_motion_switch_reaches_motion_and_rune() {
-    let _one = one_at_a_time();
     let mut rt = demo_runtime_keys();
     accessibility(&mut rt);
     assert!(!Motion::reduced() && !rt.reduced_motion());
@@ -102,11 +91,50 @@ fn our_reduce_motion_switch_reaches_motion_and_rune() {
 
 #[test]
 fn the_system_setting_wins() {
-    let _one = one_at_a_time();
     let mut rt = demo_runtime_keys();
     rt.set_system_reduced_motion(true);
     accessibility(&mut rt);
     assert!(Motion::reduced() && rt.reduced_motion());
     assert!(info(&rt, "prefs-reduce-motion").unwrap().disabled);
     assert!(has_key(&rt, "prefs-reduce-motion-note"));
+}
+
+/// Tests run as threads of one process: the setting of one must not reach another's window,
+/// whose search field would lose the focus as its layer is swapped.
+#[test]
+fn a_window_on_another_thread_keeps_its_own_setting() {
+    let _rt = demo_runtime_keys();
+    let other = std::thread::spawn(|| {
+        let mut other = demo_runtime_keys();
+        other.set_system_reduced_motion(true);
+        step(&mut other, FRAME);
+        assert!(Motion::reduced() && Motion::system_reduced());
+    });
+    other.join().unwrap();
+    assert!(!Motion::reduced() && !Motion::system_reduced());
+}
+
+/// The setting changes while the menu is open: it stays, with the focus and what was typed.
+#[test]
+fn a_change_of_the_setting_leaves_the_open_menu_alone() {
+    for reduced in [true, false] {
+        let mut rt = demo_runtime_keys();
+        rt.set_system_reduced_motion(!reduced);
+        step(&mut rt, FRAME);
+        press(&mut rt, Key::Command('k'), Mods::CMD);
+        type_text(&mut rt, "gr");
+        settle(&mut rt);
+        rt.set_system_reduced_motion(reduced);
+        settle(&mut rt);
+        assert_eq!(Motion::reduced(), reduced);
+        assert!(has_key(&rt, "search-menu"), "to {reduced}");
+        type_text(&mut rt, "e");
+        settle(&mut rt);
+        assert_eq!(focused_key(&rt).as_deref(), Some("search-field"));
+        assert_eq!(rt.state.search_text(), "gre", "to {reduced}");
+        press(&mut rt, Key::Escape, Mods::NONE);
+        settle(&mut rt);
+        assert!(!has_key(&rt, "search-menu"), "to {reduced}");
+        assert_eq!(focused_key(&rt).as_deref(), Some("composer-input"));
+    }
 }
