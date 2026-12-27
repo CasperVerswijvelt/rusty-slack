@@ -226,7 +226,7 @@ impl State {
     fn working_button(&self, pane: Pane) -> Option<String> {
         match self.composer_bar(pane)? {
             ComposerBar::Join(bar) => (!bar.joining).then(|| button_key(pane)),
-            ComposerBar::Archived(bar) => Some(match bar.can_unarchive && !bar.unarchiving {
+            ComposerBar::Archived(bar) => (!bar.unarchiving).then(|| match bar.can_unarchive {
                 true => button_key(pane),
                 false => close_key(pane),
             }),
@@ -338,8 +338,7 @@ impl State {
             .into_iter()
             .filter(|p| went(*p))
             .find(|p| match &held {
-                // "Close channel" may hold it: the bar was asked while "Unarchive" waited.
-                Some(k) => *k == button_key(*p) || *k == close_key(*p),
+                Some(k) => *k == button_key(*p),
                 None => self.focused().is_none(),
             });
         if let Some(pane) = to {

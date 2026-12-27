@@ -186,27 +186,37 @@ fn closing_a_thread_that_covers_a_bar_leaves_the_focus_on_it() {
     assert_eq!(focused_key(&rt).as_deref(), Some("join-button"));
 }
 
-/// Core may say "unarchiving" before the closed dialog has given the focus back.
+/// Core may say "unarchiving" before the closed dialog has given the focus back, and may show
+/// a Join bar for one round trip before the box.
 #[test]
 fn unarchiving_by_keyboard_ends_in_the_box() {
-    let mut rt = demo_runtime_keys();
-    rt.poll = Some(ui::poll);
-    wait(&mut rt, "sections", |s| s.view_state().sections_editable);
-    let before = rt.state.view_state().clone();
-    archive(&mut rt);
-    let archived = rt.state.view_state().clone();
-    rt.update(|_, tx| tx.focus("join-button", true));
-    settle(&mut rt);
-    key(&mut rt, Key::Enter, Mods::NONE);
-    assert_eq!(focused_key(&rt).as_deref(), Some("details-confirm-ok"));
-    rt.key(KeyEvent {
-        key: Key::Enter,
-        mods: Mods::NONE,
-    });
-    let busy = running(&archived, true);
-    rt.update(|s, tx: &mut Tx| s.wake_with(busy, tx));
-    settle(&mut rt);
-    take(&mut rt, before);
-    assert!(!has_key(&rt, "archived-bar"));
-    assert_eq!(focused_key(&rt).as_deref(), Some("composer-input"));
+    for join_between in [false, true] {
+        let mut rt = demo_runtime_keys();
+        rt.poll = Some(ui::poll);
+        wait(&mut rt, "sections", |s| s.view_state().sections_editable);
+        let before = rt.state.view_state().clone();
+        archive(&mut rt);
+        let archived = rt.state.view_state().clone();
+        rt.update(|_, tx| tx.focus("join-button", true));
+        settle(&mut rt);
+        key(&mut rt, Key::Enter, Mods::NONE);
+        assert_eq!(focused_key(&rt).as_deref(), Some("details-confirm-ok"));
+        rt.key(KeyEvent {
+            key: Key::Enter,
+            mods: Mods::NONE,
+        });
+        let busy = running(&archived, true);
+        rt.update(|s, tx: &mut Tx| s.wake_with(busy, tx));
+        settle(&mut rt);
+        if join_between {
+            let mut join = before.clone();
+            join.composer_bar = join_here(join.selected.as_deref().unwrap());
+            take(&mut rt, join);
+            assert!(has_key(&rt, "join-bar"));
+        }
+        take(&mut rt, before);
+        assert!(!has_key(&rt, "archived-bar") && !has_key(&rt, "join-bar"));
+        let focused = focused_key(&rt);
+        assert_eq!(focused.as_deref(), Some("composer-input"), "{join_between}");
+    }
 }

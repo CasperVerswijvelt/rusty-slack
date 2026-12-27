@@ -712,7 +712,7 @@ fn keys_from_a_message_land_on_the_archived_bar() {
     }
 }
 
-/// With nothing on the bar to press, the message keeps the keyboard.
+/// With nothing on the bar to press, or its action running, the message keeps the keyboard.
 #[test]
 fn a_bar_without_a_working_button_leaves_the_focus_on_the_message() {
     for (k, mods) in TO_THE_BOX {
@@ -721,6 +721,12 @@ fn a_bar_without_a_working_button_leaves_the_focus_on_the_message() {
         let held = rt.state.focused_message().map(str::to_string);
         let joining = running(rt.state.view_state(), true);
         take(&mut rt, joining);
+        key(&mut rt, k.clone(), mods);
+        assert_eq!(rt.state.focused_message(), held.as_deref(), "{k:?}");
+
+        archive(&mut rt);
+        let unarchiving = running(rt.state.view_state(), true);
+        take(&mut rt, unarchiving);
         key(&mut rt, k.clone(), mods);
         assert_eq!(rt.state.focused_message(), held.as_deref(), "{k:?}");
     }
