@@ -77,6 +77,7 @@ pub(super) fn toolbar_top(s: &State, m: &MessageRow, pane: Pane) -> Option<f32> 
     let Some((row, chip)) = room.row(pane, &m.ts).zip(room.chips[pane as usize]) else {
         return Some(top);
     };
+    let floor = s.list_floor(pane).unwrap_or(f32::MAX);
     Some(slack_core::clear_of_chip(
         top,
         row.y,
@@ -84,6 +85,7 @@ pub(super) fn toolbar_top(s: &State, m: &MessageRow, pane: Pane) -> Option<f32> 
         TOOLBAR_BUTTON + 2.0 * TOOLBAR_PAD,
         chip,
         COMPACT_FOLLOW_PAD_Y,
+        floor,
     ))
 }
 
