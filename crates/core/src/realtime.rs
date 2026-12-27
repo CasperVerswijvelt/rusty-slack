@@ -250,6 +250,7 @@ async fn catch_up_once<S: SlackSource + 'static>(
         }
         ctx.publish();
     }
+    crate::sync::resend_marks(ctx);
     let (selected, thread) = {
         let m = ctx.model.lock().unwrap();
         let thread = m

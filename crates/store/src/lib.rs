@@ -4,6 +4,7 @@
 mod content;
 mod elements;
 mod files;
+mod kept;
 mod outbox;
 mod records;
 mod rows;
@@ -20,16 +21,18 @@ pub use elements::{
     ElementOptionRecord, ElementRecord, ElementValue, LegacyIdsRecord, OptionGroupRecord,
     OverflowRecord, PickerKindRecord, PickerRecord, PicksRecord, SelectRecord, SelectSourceRecord,
 };
+pub use kept::{Trouble, cache_files};
 pub use records::{
     BotRecord, ClipRecord, ConversationKind, ConversationRecord, FileRecord, MessageRecord,
     OutboxRecord, ReactionRecord, RootRecord, SectionRecord, StatusRecentRecord, ThumbRecord,
     UserRecord, WorkspaceRecord,
 };
 
-use rows::{message_row, readable};
+use kept::Waiting;
+use rows::{message_row, readable, unreadable};
 use rusqlite::{Connection, OptionalExtension, ToSql, Transaction, params, params_from_iter};
 use std::borrow::Cow;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -40,10 +43,10 @@ pub enum Error {
     Sqlite(#[from] rusqlite::Error),
     #[error("invalid message ts: {0:?}")]
     BadTs(String),
-    #[error("corrupt cache row: {0}")]
-    Corrupt(&'static str),
     #[error("reactions, files or content json: {0}")]
     Json(#[from] serde_json::Error),
+    #[error("cache file: {0}")]
+    File(#[from] std::io::Error),
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
@@ -60,6 +63,12 @@ pub struct Store {
     conn: Connection,
     /// [`Store::drop_file`].
     dropped_files: RefCell<HashSet<String>>,
+    /// Kept writes the file did not take ([`Store::keep`]).
+    waiting: RefCell<Waiting>,
+    /// Why a load of [`Store::loaded`] failed.
+    unread: Cell<Option<Trouble>>,
+    /// The file, while its rebuild has not succeeded ([`Store::repair`]).
+    broken: Option<PathBuf>,
 }
 
 /// Slack ts ("1700000000.000100") as microseconds, so ordering is numeric.
@@ -134,12 +143,12 @@ fn kind_to_int(k: ConversationKind) -> i64 {
     }
 }
 
-fn kind_from_int(i: i64) -> Result<ConversationKind> {
+fn kind_from_int(i: i64) -> rusqlite::Result<ConversationKind> {
     match i {
         0 => Ok(ConversationKind::Channel),
         1 => Ok(ConversationKind::Im),
         2 => Ok(ConversationKind::Mpim),
-        _ => Err(Error::Corrupt("conversation kind")),
+        _ => Err(rusqlite::Error::IntegralValueOutOfRange(2, i)),
     }
 }
 
@@ -174,6 +183,7 @@ impl Store {
             for t in tables.iter().filter(|t| !kept(t)) {
                 tx.execute_batch(&format!("DROP TABLE \"{t}\""))?;
             }
+            kept::fit(&tx)?;
             tx.execute_batch(schema::SQL)?;
             tx.commit()?;
             conn.pragma_update(None, "user_version", schema::VERSION)?;
@@ -181,6 +191,7 @@ impl Store {
         for (_, sql) in schema::KEPT {
             conn.execute_batch(sql)?;
         }
+        kept::check(&conn)?;
         // Only speed: when another process has the file locked, the next open makes it.
         conn.busy_timeout(Duration::ZERO)?;
         let _ = conn.execute_batch(schema::THREAD_INDEX);
@@ -188,6 +199,9 @@ impl Store {
         Ok(Store {
             conn,
             dropped_files: RefCell::default(),
+            waiting: RefCell::default(),
+            unread: Cell::default(),
+            broken: None,
         })
     }
 
@@ -251,33 +265,24 @@ impl Store {
         )?;
         let rows = st.query_map([], |r| {
             let members: String = r.get(8)?;
-            Ok((
-                r.get::<_, i64>(2)?,
-                ConversationRecord {
-                    id: r.get(0)?,
-                    name: r.get(1)?,
-                    kind: ConversationKind::Channel,
-                    is_private: r.get(3)?,
-                    unread: r.get(4)?,
-                    mentions: r.get(5)?,
-                    latest_ts: r.get(6)?,
-                    dm_peer: r.get(7)?,
-                    mpim_members: members
-                        .split(',')
-                        .filter(|s| !s.is_empty())
-                        .map(String::from)
-                        .collect(),
-                    last_read: r.get(9)?,
-                },
-            ))
+            Ok(ConversationRecord {
+                id: r.get(0)?,
+                name: r.get(1)?,
+                kind: kind_from_int(r.get(2)?)?,
+                is_private: r.get(3)?,
+                unread: r.get(4)?,
+                mentions: r.get(5)?,
+                latest_ts: r.get(6)?,
+                dm_peer: r.get(7)?,
+                mpim_members: members
+                    .split(',')
+                    .filter(|s| !s.is_empty())
+                    .map(String::from)
+                    .collect(),
+                last_read: r.get(9)?,
+            })
         })?;
-        let mut out = Vec::new();
-        for row in rows {
-            let (kind, mut rec) = row?;
-            rec.kind = kind_from_int(kind)?;
-            out.push(rec);
-        }
-        Ok(out)
+        readable(rows)
     }
 
     /// Makes `emoji` the whole custom emoji set: (name, `emoji.list` value) pairs, the value
@@ -300,7 +305,7 @@ impl Store {
             .conn
             .prepare("SELECT name, value FROM custom_emoji ORDER BY name")?;
         let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
-        Ok(rows.collect::<std::result::Result<_, _>>()?)
+        readable(rows)
     }
 
     /// Muted conversation ids, replacing the ones stored.
@@ -320,7 +325,7 @@ impl Store {
     pub fn muted(&self) -> Result<Vec<String>> {
         let mut st = self.conn.prepare("SELECT id FROM muted ORDER BY id")?;
         let rows = st.query_map([], |r| r.get(0))?;
-        Ok(rows.collect::<std::result::Result<_, _>>()?)
+        readable(rows)
     }
 
     /// Saves the draft of composer `key` (see `slack_core::composer_key`), `updated_at` in
@@ -345,44 +350,49 @@ impl Store {
             .conn
             .prepare("SELECT key, text, updated_at FROM drafts ORDER BY key")?;
         let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
-        Ok(rows.collect::<std::result::Result<_, _>>()?)
+        readable(rows)
     }
 
     /// Remembers that file `file_id` was saved at `path` (replaces an earlier copy).
     pub fn put_download(&self, file_id: &str, path: &str) -> Result<()> {
-        self.conn.execute(
-            "INSERT OR REPLACE INTO downloads (file_id, path) VALUES (?1, ?2)",
-            params![file_id, path],
-        )?;
-        Ok(())
+        let (id, path) = (file_id.to_string(), path.to_string());
+        self.set_row(format!("download:{id}"), move |db| {
+            let sql = "INSERT OR REPLACE INTO downloads (file_id, path) VALUES (?1, ?2)";
+            db.execute(sql, params![id, path])
+        })
     }
 
     pub fn delete_download(&self, file_id: &str) -> Result<()> {
-        self.conn
-            .execute("DELETE FROM downloads WHERE file_id = ?1", params![file_id])?;
-        Ok(())
+        let id = file_id.to_string();
+        self.set_row(format!("download:{id}"), move |db| {
+            db.execute("DELETE FROM downloads WHERE file_id = ?1", params![id])
+        })
     }
 
     /// Every saved file as (file id, path).
     pub fn downloads(&self) -> Result<Vec<(String, String)>> {
         let mut st = self.conn.prepare("SELECT file_id, path FROM downloads")?;
         let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
-        Ok(rows.collect::<std::result::Result<_, _>>()?)
+        readable(rows)
     }
 
     /// Remembers that scheduled message `id` replies in `thread_ts` (the list does not say).
     pub fn put_scheduled_thread(&self, id: &str, channel: &str, thread_ts: &str) -> Result<()> {
-        self.conn.execute(
-            "INSERT OR REPLACE INTO scheduled_threads (id, channel, thread_ts) VALUES (?1, ?2, ?3)",
-            params![id, channel, thread_ts],
-        )?;
-        Ok(())
+        let row = [id, channel, thread_ts].map(String::from);
+        self.set_row(format!("scheduled:{id}"), move |db| {
+            db.execute(
+                "INSERT OR REPLACE INTO scheduled_threads (id, channel, thread_ts)
+                 VALUES (?1, ?2, ?3)",
+                params_from_iter(&row),
+            )
+        })
     }
 
     pub fn delete_scheduled_thread(&self, id: &str) -> Result<()> {
-        self.conn
-            .execute("DELETE FROM scheduled_threads WHERE id = ?1", params![id])?;
-        Ok(())
+        let id = id.to_string();
+        self.set_row(format!("scheduled:{id}"), move |db| {
+            db.execute("DELETE FROM scheduled_threads WHERE id = ?1", params![id])
+        })
     }
 
     /// The thread scheduled message `id` replies in, `""` for top level; `None` when unknown.
@@ -415,16 +425,18 @@ impl Store {
     /// Records that `channel` was opened at `opened_at` (milliseconds). Keeps the newest
     /// [`MAX_RECENTS`].
     pub fn touch_recent(&self, channel: &str, opened_at: i64) -> Result<()> {
-        self.conn.execute(
-            "INSERT OR REPLACE INTO recents (channel, opened_at) VALUES (?1, ?2)",
-            params![channel, opened_at],
-        )?;
-        self.conn.execute(
-            "DELETE FROM recents WHERE channel NOT IN
-             (SELECT channel FROM recents ORDER BY opened_at DESC, rowid DESC LIMIT ?1)",
-            params![MAX_RECENTS as i64],
-        )?;
-        Ok(())
+        let channel = channel.to_string();
+        self.set_row(format!("recent:{channel}"), move |db| {
+            db.execute(
+                "INSERT OR REPLACE INTO recents (channel, opened_at) VALUES (?1, ?2)",
+                params![channel, opened_at],
+            )?;
+            db.execute(
+                "DELETE FROM recents WHERE channel NOT IN
+                 (SELECT channel FROM recents ORDER BY opened_at DESC, rowid DESC LIMIT ?1)",
+                params![MAX_RECENTS as i64],
+            )
+        })
     }
 
     /// Opened conversations, most recent first; the later touch wins a tie.
@@ -433,7 +445,7 @@ impl Store {
             .conn
             .prepare("SELECT channel FROM recents ORDER BY opened_at DESC, rowid DESC")?;
         let rows = st.query_map([], |r| r.get(0))?;
-        Ok(rows.collect::<std::result::Result<_, _>>()?)
+        readable(rows)
     }
 
     /// Records a search typed at `at` (milliseconds): the same text moves to the top, a blank
@@ -443,16 +455,18 @@ impl Store {
         if text.is_empty() {
             return Ok(());
         }
-        self.conn.execute(
-            "INSERT OR REPLACE INTO searches (text, searched_at) VALUES (?1, ?2)",
-            params![text, at],
-        )?;
-        self.conn.execute(
-            "DELETE FROM searches WHERE text NOT IN
-             (SELECT text FROM searches ORDER BY searched_at DESC, rowid DESC LIMIT ?1)",
-            params![MAX_SEARCHES as i64],
-        )?;
-        Ok(())
+        let text = text.to_string();
+        self.set_row(format!("search:{text}"), move |db| {
+            db.execute(
+                "INSERT OR REPLACE INTO searches (text, searched_at) VALUES (?1, ?2)",
+                params![text, at],
+            )?;
+            db.execute(
+                "DELETE FROM searches WHERE text NOT IN
+                 (SELECT text FROM searches ORDER BY searched_at DESC, rowid DESC LIMIT ?1)",
+                params![MAX_SEARCHES as i64],
+            )
+        })
     }
 
     /// Kept searches, newest first; the later touch wins a tie.
@@ -461,7 +475,7 @@ impl Store {
             .conn
             .prepare("SELECT text FROM searches ORDER BY searched_at DESC, rowid DESC")?;
         let rows = st.query_map([], |r| r.get(0))?;
-        Ok(rows.collect::<std::result::Result<_, _>>()?)
+        readable(rows)
     }
 
     pub fn put_users(&self, u: &[UserRecord]) -> Result<()> {
@@ -506,7 +520,7 @@ impl Store {
             "SELECT {USER_COLUMNS} FROM users WHERE id IN ({marks}) ORDER BY id"
         ))?;
         let rows = st.query_map(params_from_iter(ids), user_row)?;
-        Ok(rows.collect::<std::result::Result<_, _>>()?)
+        readable(rows)
     }
 
     /// Every cached user, bots and deleted accounts included, by id.
@@ -515,7 +529,7 @@ impl Store {
             .conn
             .prepare(&format!("SELECT {USER_COLUMNS} FROM users ORDER BY id"))?;
         let rows = st.query_map([], user_row)?;
-        Ok(rows.collect::<std::result::Result<_, _>>()?)
+        readable(rows)
     }
 
     /// Upserts by (channel, ts). The `channel` argument wins over each record's field.
@@ -620,15 +634,12 @@ impl Store {
 
     /// Message `ts` of `channel`, reply or not.
     pub fn message(&self, channel: &str, ts: &str) -> Result<Option<MessageRecord>> {
-        Ok(self
-            .conn
-            .query_row(
-                &format!("SELECT {MESSAGE_COLS} FROM messages WHERE channel = ?1 AND ts = ?2"),
-                params![channel, ts],
-                message_row,
-            )
-            .optional()?
-            .flatten())
+        let sql = format!("SELECT {MESSAGE_COLS} FROM messages WHERE channel = ?1 AND ts = ?2");
+        let row = self.conn.query_row(&sql, params![channel, ts], message_row);
+        match row.optional() {
+            Err(e) if unreadable(&e) => Ok(None),
+            row => Ok(row?),
+        }
     }
 
     /// Its unsaved edit goes with it.

@@ -55,7 +55,11 @@ impl Model {
         {
             self.pending_mark = None;
         }
-        if !self.raise_mark_all(channel, ts) && self.wished(channel) {
+        // A kept mark Slack has after all: its counts are right.
+        let kept = self.reads.kept.contains(channel);
+        let wish = self.reads.wishes.get(channel).filter(|_| kept);
+        let ours = wish.is_some_and(|w| ts_num(w) == ts_num(ts));
+        if !self.raise_mark_all(channel, ts) && self.wished(channel) && !ours {
             return None;
         }
         self.read_elsewhere(channel, Some(ts));
@@ -77,7 +81,7 @@ impl Model {
     }
 
     /// `client.counts` after a (re)connect overrides the read state of every conversation it
-    /// lists (D8), except one with a local mark still to send or whose read state changed here
+    /// lists (D8), except one with a local mark still to send ([`ReadMarks::beside_kept`]) or whose read state changed here
     /// after the fetch noted `since` (`reads.generation`, #35). Returns the conversations that changed.
     pub fn apply_counts(&mut self, counts: &Counts, since: u64) -> Vec<ConversationRecord> {
         let by_id: HashMap<&str, &ConversationCounts> =
@@ -107,8 +111,14 @@ impl Model {
             if n.latest.is_some() {
                 c.latest_ts = n.latest.clone();
             }
-            let local = reads.wishes.contains_key(&c.id) || reads.touched_since(&c.id, since);
-            if !local || raised.contains(c.id.as_str()) {
+            let touched = reads.touched_since(&c.id, since);
+            let wished = reads.wishes.contains_key(&c.id);
+            if wished && !touched && !raised.contains(c.id.as_str()) {
+                let shown = (c.unread, c.mentions, c.last_read.take());
+                let slack = (n.has_unreads, n.mention_count, n.last_read.as_deref());
+                (c.unread, c.mentions, c.last_read) =
+                    reads.beside_kept(&c.id, shown, slack, n.latest.as_deref());
+            } else if !touched || raised.contains(c.id.as_str()) {
                 c.unread = n.has_unreads;
                 c.mentions = n.mention_count;
                 if n.last_read.is_some() {

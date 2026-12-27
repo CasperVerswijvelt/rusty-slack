@@ -39,7 +39,7 @@ pub(crate) struct ClosedDms {
 
 impl ClosedDms {
     pub(super) fn load(store: &Store) -> Self {
-        let saved = store.pref(PREF).ok().flatten();
+        let saved = store.loaded(store.pref(PREF));
         ClosedDms {
             at: saved
                 .and_then(|s| serde_json::from_str(&s).ok())

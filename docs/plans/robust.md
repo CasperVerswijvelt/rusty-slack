@@ -51,7 +51,7 @@ Landing 1 after review.
   (wall clock ran ahead of the monotonic one) reconnects at once. A long gap refetches the
   conversation list. Upgrade 429 honours Retry-After. A wrong clock: a pending message stays last, the
   posted check uses Slack's times. Bad characters in the `d` cookie do not panic.
-- [ ] F3 nothing sent twice, nothing lost. `Model: opus`. "Send now" of a scheduled one, file sends
+- [x] F3 nothing sent twice, nothing lost. `Model: opus`. "Send now" of a scheduled one, file sends
   after a lost answer: check before sending again. Broken cache: put aside (kept, not deleted), a new
   one made, what can be read of drafts, unsent and choices carried over. Disk full or read-only: said at
   once, also offline; typed text stays in memory and is written when there is room. Read marks survive a failed call.
@@ -71,6 +71,8 @@ Landing 2 after review.
 ## Log
 
 - D1 done (e0a82eec).
+- F1 and F2 review fixes done (131d03b6).
+- F3 done: broken, full and read-only cache, lost answers of files, text, scheduled ones and read marks.
 
 ## Rulings from the plan review (they win over the task text above)
 

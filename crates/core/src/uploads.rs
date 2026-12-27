@@ -292,6 +292,8 @@ pub(crate) struct SendJob {
     pub draft: Option<u64>,
     /// The row of its text in the outbox ([`crate::outbox::keep_files`]).
     pub stored: Option<i64>,
+    /// The outbox could not take it: tried again.
+    pub unkept: bool,
     /// The complete call runs: the files are fixed.
     pub completing: bool,
     /// The pending files it posts, once `completing`.
@@ -309,10 +311,10 @@ pub(crate) struct KeptRecording {
     pub doubt: Option<Doubt>,
 }
 
-/// Slack's answer to a send was lost, so a message may hold the recording.
+/// Slack's answer to a send was lost, so a message may hold its files.
 #[derive(Clone)]
 pub(crate) struct Doubt {
-    /// The recording's file id in each such attempt.
+    /// Ids of the files in each such attempt; of a recording's send only the recording's.
     pub files: Vec<String>,
     /// No such message is older than this ts.
     pub since: String,
@@ -348,6 +350,8 @@ pub(crate) struct Composer {
     /// When the last of `gifs` was added, in milliseconds.
     pub gifs_at: i64,
     pub send: Option<SendJob>,
+    /// The answer to a send of some of `files` was lost: the next one looks for it first.
+    pub doubt: Option<Doubt>,
 }
 
 impl Composer {

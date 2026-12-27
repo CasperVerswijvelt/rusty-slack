@@ -18,7 +18,7 @@ const UNREAD_FILTER_PREF: &str = "unreads_filter";
 
 /// The cached choices. A value that cannot be read is the default.
 pub(super) fn load(store: &Store, m: &mut Model) {
-    let pref = |name| store.pref(name).ok().flatten();
+    let pref = |name| store.loaded(store.pref(name));
     let on = |name| pref(name).is_some_and(|v| v == "true");
     m.side_choices = SideChoices {
         dms_unreads: on(DMS_UNREADS_PREF),

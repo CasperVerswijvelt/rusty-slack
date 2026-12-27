@@ -399,3 +399,19 @@ pub fn blank_info() -> slack_api::ConversationInfo {
         num_members: None,
     }
 }
+
+pub fn row_names(v: &ViewState, section: usize) -> Vec<String> {
+    v.sections[section]
+        .rows
+        .iter()
+        .map(|r| r.name.clone())
+        .collect()
+}
+
+pub fn empty_page() -> HistoryPage {
+    HistoryPage {
+        messages: vec![],
+        has_more: false,
+        next_cursor: None,
+    }
+}

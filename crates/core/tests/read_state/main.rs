@@ -36,6 +36,8 @@ struct Shared {
     mark_gate: Mutex<Option<Arc<Semaphore>>>,
     /// Unread channels `C4`, `C5`, ... the boot lists beyond the fixed ones.
     extra: AtomicUsize,
+    /// Marks do not reach Slack.
+    down: std::sync::atomic::AtomicBool,
     /// Channels whose next mark is rate limited for this long.
     limit_once: Mutex<HashMap<String, Duration>>,
     /// Marks fail with `invalid_auth`.
@@ -278,6 +280,9 @@ impl SlackSource for Fake {
         }
         if let Some(wait) = self.s.limit_once.lock().unwrap().remove(channel) {
             return Err(slack_api::Error::RateLimited { retry_after: wait });
+        }
+        if self.s.down.load(Ordering::SeqCst) {
+            return Err(slack_api::Error::Status(503));
         }
         if self.s.dead.load(Ordering::SeqCst) {
             return Err(slack_api::Error::InvalidAuth);
@@ -571,6 +576,7 @@ async fn mark_c1_read(r: &Run) {
 }
 
 mod failed_store;
+mod kept_marks;
 mod mark_all;
 mod mark_unread;
 mod on_view;

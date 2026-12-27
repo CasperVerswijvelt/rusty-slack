@@ -748,6 +748,7 @@ mod files;
 mod held_files;
 mod kept_files;
 mod kept_text;
+mod lost_send;
 mod new_message;
 mod pipeline;
 mod recording;

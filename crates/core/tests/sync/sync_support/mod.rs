@@ -375,17 +375,18 @@ impl SlackSource for Fake {
             });
         }
         assert!(oldest.is_none() && !inclusive, "older pages only");
-        let latest = latest.unwrap();
+        // The newest page, asked to look for a post.
+        let Some(latest) = latest else {
+            let now = self.history_now.lock().unwrap().get(channel).cloned();
+            let page = now.or_else(|| self.history.get(channel).cloned());
+            return Ok(page.unwrap_or_else(empty_page));
+        };
         self.older_calls
             .lock()
             .unwrap()
             .push(format!("{channel} {latest}"));
         let key = (channel.to_string(), latest.to_string());
-        Ok(self.older.get(&key).cloned().unwrap_or(HistoryPage {
-            messages: vec![],
-            has_more: false,
-            next_cursor: None,
-        }))
+        Ok(self.older.get(&key).cloned().unwrap_or_else(empty_page))
     }
     async fn conversation_history(
         &self,
@@ -412,11 +413,11 @@ impl SlackSource for Fake {
         if let Some(p) = self.history_now.lock().unwrap().get(channel) {
             return Ok(p.clone());
         }
-        Ok(self.history.get(channel).cloned().unwrap_or(HistoryPage {
-            messages: vec![],
-            has_more: false,
-            next_cursor: None,
-        }))
+        Ok(self
+            .history
+            .get(channel)
+            .cloned()
+            .unwrap_or_else(empty_page))
     }
     async fn replies(
         &self,
@@ -786,14 +787,6 @@ pub fn wait_for(
             panic!("no matching publish; last view: {:?}", core.view());
         }
     }
-}
-
-pub fn row_names(v: &ViewState, section: usize) -> Vec<String> {
-    v.sections[section]
-        .rows
-        .iter()
-        .map(|r| r.name.clone())
-        .collect()
 }
 
 mod helpers;

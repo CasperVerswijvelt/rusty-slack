@@ -1,9 +1,9 @@
 //! The timer behind the reminders of saved messages: when one falls due the badge counts it and
 //! a notification goes out, once per item and time ([`crate::reminders`]).
 
-use super::later;
 use super::reread::Outcome;
 use super::serve::Ctx;
+use super::{disk, later};
 use crate::saved::{Entry, now_secs};
 use crate::source::SlackSource;
 use std::collections::HashMap;
@@ -23,7 +23,7 @@ const PAUSE_LOOKS: usize = 5;
 
 /// Waits for the next due time, over and over, until the session ends.
 pub(super) async fn watch<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>) {
-    let kept = ctx.store.lock().unwrap().pref(PREF).ok().flatten();
+    let kept = disk::load(&ctx, |store| store.pref(PREF));
     ctx.model.lock().unwrap().reminders = crate::reminders::Told::load(kept.as_deref(), now_secs());
     let mut stop = ctx.stop.subscribe();
     loop {

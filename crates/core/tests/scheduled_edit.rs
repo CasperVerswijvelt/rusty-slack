@@ -215,16 +215,22 @@ async fn edit_scheduled_failure_keeps_old_and_errors() {
         edit_status(&v),
         Some(("Qold".into(), 1, EditOutcome::Failed))
     );
-    // Another refusal reads as an edit failure.
+    // Slack may have scheduled it: the list is read again.
+    let lists = || {
+        r.s.sched_log
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|l| *l == "list")
+            .count()
+    };
+    let read = lists();
     *r.s.sched_error.lock().unwrap() = Some("internal_error");
     r.send(edit("Qold", "new text"));
-    let v = r
-        .until(|v| v.toast.as_ref().is_some_and(|t| t.text.contains("edit")))
-        .await;
-    assert_eq!(
-        v.toast.as_ref().unwrap().text,
-        "Couldn't edit the scheduled message. Slack had a problem. Please try again."
-    );
+    let twice = |t: &Toast| t.text.contains("may be scheduled twice");
+    let v = r.until(|v| v.toast.as_ref().is_some_and(twice)).await;
+    r.settle().await;
+    assert_eq!(lists(), read + 1);
     assert_eq!(rows(&v), before);
     // A blank edit and an unknown id send nothing.
     r.send(edit("Qold", "  "));
@@ -280,7 +286,7 @@ async fn edit_failure_reaches_a_cached_view() {
     *r.s.sched_error.lock().unwrap() = Some("internal_error");
     r.s.sched_release.notify_one();
     let v = r
-        .until(|v| v.toast.as_ref().is_some_and(|t| t.text.contains("edit")))
+        .until(|v| v.toast.as_ref().is_some_and(|t| t.text.contains("twice")))
         .await;
     assert_eq!(
         edit_status(&v),

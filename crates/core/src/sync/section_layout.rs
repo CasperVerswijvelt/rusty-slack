@@ -34,7 +34,7 @@ pub(super) fn load(store: &Store, m: &mut Model) {
     m.layout
         .section_show
         .retain(|id, _| !id.starts_with(PENDING));
-    let kept = |name| store.sidebar_local(name).ok().flatten().unwrap_or_default();
+    let kept = |name| store.loaded(store.sidebar_local(name)).unwrap_or_default();
     let mut order: Vec<String> = serde_json::from_str(&kept(ORDER)).unwrap_or_default();
     order.retain(|key| !key.starts_with(PENDING));
     m.layout.order = order;

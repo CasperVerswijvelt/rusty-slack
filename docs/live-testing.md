@@ -49,6 +49,8 @@ By hand in the app (`scripts/run`), writing only in a test channel or the self-D
 - A due reminder completed or moved on the phone: its notification goes and the badge drops. One that falls due while this machine sleeps comes on wake.
 - Close the lid for a minute and for more than ten: live again within seconds of opening it, missed messages there, also with Wi-Fi coming back later than the screen.
 - End a session from Slack's own "Sign out of all other sessions", with two workspaces: the banner names the right one, and after "Sign in again" drafts and unsent messages are there.
+- Lost answers: Wi-Fi off just as a message, and one with a file, is sent: Retry or a second Send shows the first one instead of posting again. Whether Slack drops a second post under one `client_msg_id` is not known.
+- A read mark made with Wi-Fi off arrives on the phone after the connection is back.
 - This computer's clock an hour off: a sent message keeps its place at the bottom and shows once.
 - New DM and group DM; Option+Up/Down, Cmd+[ and Cmd+], Cmd+J.
 - Search with modifiers, and jump to a result far back.

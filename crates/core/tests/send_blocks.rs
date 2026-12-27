@@ -411,7 +411,7 @@ async fn send_now_keeps_blocks_and_deletes_after_post() {
         let log = r.s.sched_log.lock().unwrap();
         log.iter().filter(|l| l.starts_with("delete ")).count()
     };
-    // A refused post deletes nothing.
+    // A lost answer deletes nothing.
     r.send(Command::Scheduled(ScheduledCommand::SendScheduledNow {
         channel: "C1".into(),
         id: "Qblocks1".into(),
@@ -419,7 +419,7 @@ async fn send_now_keeps_blocks_and_deletes_after_post() {
     r.until(|v| {
         v.toast
             .as_ref()
-            .is_some_and(|t| t.text.starts_with("Couldn't"))
+            .is_some_and(|t| t.text.contains("may have been sent"))
     })
     .await;
     assert_eq!(delete(), 0);
@@ -433,6 +433,8 @@ async fn send_now_keeps_blocks_and_deletes_after_post() {
     let posts = r.s.block_posts.lock().unwrap();
     assert_eq!(posts.len(), 2);
     assert_eq!(posts[1].blocks, blocks_of(&hello()));
+    // Slack drops a second post under one id.
+    assert_eq!(posts[1].client_msg_id, posts[0].client_msg_id);
     assert_eq!(posts[1].thread_ts.as_deref(), Some(T2));
     assert_eq!(delete(), 1);
     assert!(r.s.posts.lock().unwrap().is_empty());

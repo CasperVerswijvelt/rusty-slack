@@ -295,7 +295,8 @@ pub(crate) fn conv_record(
 }
 
 /// Keeps the known read cursor of conversations for which Slack gave none, and the read
-/// state of those with a local mark still to send ([`Model::wished`]) or changed here after the
+/// state of those with a local mark still to send ([`Model::wished`]; a message newer than a kept
+/// one counts, `ReadMarks::beside_kept`) or changed here after the
 /// fetch noted `since` (#35), unless Slack's cursor would raise a mark all read wish
 /// ([`Model::would_raise`]). Changes nothing in `model`; [`Model::apply_raises`] applies the
 /// raises after it, under the same lock.
@@ -315,9 +316,16 @@ pub(super) fn keep_last_read(convs: &mut [ConversationRecord], model: &Model, si
         let Some(k) = known.get(c.id.as_str()) else {
             continue;
         };
-        let local = model.wished(&c.id) || model.reads.touched_since(&c.id, since);
+        let touched = model.reads.touched_since(&c.id, since);
+        let local = model.wished(&c.id) || touched;
         if local && !raised.contains(&c.id) {
-            (c.unread, c.mentions, c.last_read) = (k.unread, k.mentions, k.last_read.clone());
+            let shown = (k.unread, k.mentions, k.last_read.clone());
+            let slack = (c.unread, c.mentions, c.last_read.as_deref());
+            let latest = c.latest_ts.as_deref();
+            (c.unread, c.mentions, c.last_read) = match touched {
+                true => shown,
+                false => (model.reads).beside_kept(&c.id, shown, slack, latest),
+            };
         } else if c.last_read.is_none() {
             c.last_read = k.last_read.clone();
         }

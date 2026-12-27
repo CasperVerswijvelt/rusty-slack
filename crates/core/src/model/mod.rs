@@ -365,11 +365,16 @@ pub(crate) struct Local {
     pub rec: MessageRecord,
     pub broadcast: bool,
     pub failed: bool,
+    /// Slack's answer was lost, or an earlier run left it: it may be there, so a retry looks
+    /// before it posts.
+    pub lost: bool,
     /// Its composer's draft generation at Send: a post, also a retry, deletes the draft only
     /// when the composer had no edit since. `None` once the outbox has it.
     pub draft: Option<u64>,
     /// Its row in the outbox; `None` when that could not be written.
     pub stored: Option<i64>,
+    /// What held its text, when the outbox could not take it: tried again.
+    pub unkept: Option<crate::outbox::Held>,
     /// What its composer gets back should Slack refuse it as archived.
     pub out: Option<Outgoing>,
     /// The ts of the gateway echo that arrived before Slack answered (D33): the real row is

@@ -6,32 +6,23 @@ use rusqlite::Error::{FromSqlConversionFailure, IntegralValueOutOfRange, Invalid
 
 use crate::{FileRecord, MessageRecord, Result, files};
 
-/// The message of row `r`, `None` for a row that cannot be read: it is left out alone, and
-/// comes back with the next page from Slack.
-pub(crate) fn message_row(r: &rusqlite::Row) -> rusqlite::Result<Option<MessageRecord>> {
+/// Whether `e` is about one value of a row, not about the read.
+pub(crate) fn unreadable(e: &rusqlite::Error) -> bool {
     static NOTED: Once = Once::new();
-    match message_from_row(r) {
-        Err(
-            FromSqlConversionFailure(i, ..)
-            | InvalidColumnType(i, ..)
-            | IntegralValueOutOfRange(i, _),
-        ) => {
-            NOTED.call_once(|| {
-                eprintln!("rusty-slack: cache: a message has an unreadable column {i}")
-            });
-            Ok(None)
-        }
-        other => other.map(Some),
-    }
+    let (FromSqlConversionFailure(i, ..)
+    | InvalidColumnType(i, ..)
+    | IntegralValueOutOfRange(i, _)) = e
+    else {
+        return false;
+    };
+    NOTED.call_once(|| eprintln!("rusty-slack: cache: a row has an unreadable column {i}"));
+    true
 }
 
-/// The messages of `rows` that can be read.
-pub(crate) fn readable(
-    rows: impl Iterator<Item = rusqlite::Result<Option<MessageRecord>>>,
-) -> Result<Vec<MessageRecord>> {
-    Ok(rows
-        .filter_map(rusqlite::Result::transpose)
-        .collect::<rusqlite::Result<_>>()?)
+/// The rows of `rows` that can be read: one that cannot is left out alone.
+pub(crate) fn readable<T>(rows: impl Iterator<Item = rusqlite::Result<T>>) -> Result<Vec<T>> {
+    let read = rows.filter(|r| !r.as_ref().is_err_and(unreadable));
+    Ok(read.collect::<rusqlite::Result<_>>()?)
 }
 
 /// Column `i` read as JSON.
@@ -42,7 +33,7 @@ fn json_col<T: serde::de::DeserializeOwned>(r: &rusqlite::Row, i: usize) -> rusq
     })
 }
 
-fn message_from_row(r: &rusqlite::Row) -> rusqlite::Result<MessageRecord> {
+pub(crate) fn message_row(r: &rusqlite::Row) -> rusqlite::Result<MessageRecord> {
     let mut files: Vec<FileRecord> = json_col(r, 11)?;
     let files_deleted = files::take_mark(&mut files);
     Ok(MessageRecord {

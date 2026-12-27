@@ -31,7 +31,7 @@ struct Saved {
     blocks: Vec<RichTextBlock>,
 }
 
-fn key(channel: &str, ts: &str) -> String {
+pub(crate) fn key(channel: &str, ts: &str) -> String {
     format!("{PREFIX}{channel}:{ts}")
 }
 
@@ -64,7 +64,7 @@ pub(crate) fn message_of(key: &str) -> Option<(&str, &str)> {
 
 /// What an earlier run left, the last one typed in first.
 pub(crate) fn load(store: &Store) -> Arc<Vec<KeptEdit>> {
-    let rows = store.edits().unwrap_or_default().into_iter();
+    let rows = store.loaded(store.edits()).into_iter();
     let edits = rows.filter_map(|(channel, ts, value)| {
         let saved: Saved = serde_json::from_str(&value).ok()?;
         Some(KeptEdit {

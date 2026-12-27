@@ -1,5 +1,6 @@
 //! Sidebar sections, prefs, the collapsed set and the local arrangement.
 
+use crate::rows::readable;
 use crate::{Result, SectionRecord, Store};
 use rusqlite::{OptionalExtension, params};
 
@@ -34,24 +35,21 @@ impl Store {
         let mut st = self
             .conn
             .prepare("SELECT id, name, emoji, kind, next_id FROM sections ORDER BY position")?;
-        let mut sections: Vec<SectionRecord> = st
-            .query_map([], |r| {
-                Ok(SectionRecord {
-                    id: r.get(0)?,
-                    name: r.get(1)?,
-                    emoji: r.get(2)?,
-                    kind: r.get(3)?,
-                    next_id: r.get(4)?,
-                    channel_ids: Vec::new(),
-                })
-            })?
-            .collect::<std::result::Result<_, _>>()?;
+        let mut sections = readable(st.query_map([], |r| {
+            Ok(SectionRecord {
+                id: r.get(0)?,
+                name: r.get(1)?,
+                emoji: r.get(2)?,
+                kind: r.get(3)?,
+                next_id: r.get(4)?,
+                channel_ids: Vec::new(),
+            })
+        })?)?;
         let mut st = self.conn.prepare(
             "SELECT section_id, channel_id FROM section_channels ORDER BY section_id, position",
         )?;
         let rows = st.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get(1)?)))?;
-        for row in rows {
-            let (section, channel) = row?;
+        for (section, channel) in readable(rows)? {
             if let Some(s) = sections.iter_mut().find(|s| s.id == section) {
                 s.channel_ids.push(channel);
             }
@@ -60,11 +58,11 @@ impl Store {
     }
 
     pub fn set_pref(&self, name: &str, value: &str) -> Result<()> {
-        self.conn.execute(
-            "INSERT OR REPLACE INTO prefs (name, value) VALUES (?1, ?2)",
-            params![name, value],
-        )?;
-        Ok(())
+        let (name, value) = (name.to_string(), value.to_string());
+        self.set_row(format!("pref:{name}"), move |db| {
+            let sql = "INSERT OR REPLACE INTO prefs (name, value) VALUES (?1, ?2)";
+            db.execute(sql, params![name, value])
+        })
     }
 
     pub fn pref(&self, name: &str) -> Result<Option<String>> {
@@ -80,11 +78,11 @@ impl Store {
 
     /// Keeps `value` of the local sidebar arrangement, through a schema reset too.
     pub fn set_sidebar_local(&self, name: &str, value: &str) -> Result<()> {
-        self.conn.execute(
-            "INSERT OR REPLACE INTO sidebar_local (name, value) VALUES (?1, ?2)",
-            params![name, value],
-        )?;
-        Ok(())
+        let (name, value) = (name.to_string(), value.to_string());
+        self.set_row(format!("sidebar:{name}"), move |db| {
+            let sql = "INSERT OR REPLACE INTO sidebar_local (name, value) VALUES (?1, ?2)";
+            db.execute(sql, params![name, value])
+        })
     }
 
     pub fn sidebar_local(&self, name: &str) -> Result<Option<String>> {
@@ -105,8 +103,10 @@ impl Store {
         } else {
             "DELETE FROM collapsed WHERE section_id = ?1"
         };
-        self.conn.execute(sql, params![section_id])?;
-        Ok(())
+        let id = section_id.to_string();
+        self.set_row(format!("collapsed:{id}"), move |db| {
+            db.execute(sql, params![id])
+        })
     }
 
     /// The collapsed section ids, sorted.
@@ -115,6 +115,6 @@ impl Store {
             .conn
             .prepare("SELECT section_id FROM collapsed ORDER BY section_id")?;
         let rows = st.query_map([], |r| r.get(0))?;
-        Ok(rows.collect::<std::result::Result<_, _>>()?)
+        readable(rows)
     }
 }

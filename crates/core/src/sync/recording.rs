@@ -167,6 +167,7 @@ fn send<S: SlackSource + 'static>(
             out: Outgoing::Doc(doc),
             draft: Some(draft),
             stored: None,
+            unkept: false,
             completing: false,
             posting: Vec::new(),
             recording: Some(id),
@@ -560,8 +561,12 @@ fn refused<S>(ctx: &Ctx<S>, id: &str, e: Api) -> Failure {
 
 /// The `since` of a send that starts now.
 pub(super) fn since_now<S: SlackSource>(ctx: &Ctx<S>) -> String {
-    let now = chrono::Utc::now().timestamp() + ctx.source.clock_offset();
-    format!("{}.000000", now - CLOCK_SLACK)
+    since(chrono::Utc::now().timestamp() + ctx.source.clock_offset())
+}
+
+/// The `since` of a send that started at `secs`.
+pub(super) fn since(secs: i64) -> String {
+    format!("{}.000000", secs - CLOCK_SLACK)
 }
 
 /// What a look for a message whose answer was lost found.
@@ -585,10 +590,11 @@ pub(super) async fn look<S: SlackSource>(
     since: &str,
 ) -> Look {
     let root = post.thread_ts.as_deref();
-    let found = look_in(ctx, &post.channel, root, files, since).await;
+    let ours = |m: &Message| holds(m, |id| files.iter().any(|f| f == id));
+    let found = look_for(ctx, &post.channel, root, ours, since).await;
     match found {
         Look::Found(_) if post.broadcast => {
-            match look_in(ctx, &post.channel, None, files, since).await {
+            match look_for(ctx, &post.channel, None, ours, since).await {
                 Look::Nothing => Look::ThreadOnly,
                 // The thread holds it already.
                 Look::TooFar => Look::Unknown,
@@ -599,12 +605,13 @@ pub(super) async fn look<S: SlackSource>(
     }
 }
 
-/// Looks through conversation `channel`, or its thread `root`, from the newest message back.
-async fn look_in<S: SlackSource>(
+/// Looks for the message that is `ours` through conversation `channel`, or its thread `root`,
+/// from the newest message back to `since`.
+pub(super) async fn look_for<S: SlackSource>(
     ctx: &Ctx<S>,
     channel: &str,
     root: Option<&str>,
-    files: &[String],
+    ours: impl Fn(&Message) -> bool,
     since: &str,
 ) -> Look {
     let mut before: Option<String> = None;
@@ -630,8 +637,7 @@ async fn look_in<S: SlackSource>(
             .map(|m| m.ts.clone())
             .filter(|ts| Some(ts.as_str()) != root)
             .min_by_key(|ts| ts_num(ts));
-        let ours = |m: &Message| holds(m, |id| files.iter().any(|f| f == id));
-        if let Some(msg) = page.messages.into_iter().find(ours) {
+        if let Some(msg) = page.messages.into_iter().find(|m| ours(m)) {
             return Look::Found(Box::new(msg));
         }
         let past = oldest.as_ref().is_none_or(|ts| ts_num(ts) < ts_num(since));

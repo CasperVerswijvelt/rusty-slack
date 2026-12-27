@@ -50,6 +50,8 @@ pub struct Shared {
     pub post_unnamed: AtomicBool,
     /// The error code of a post that fails; "internal_error" without one.
     pub post_error: Mutex<Option<&'static str>>,
+    /// History and threads answer with a 5xx.
+    pub history_down: AtomicBool,
     pub posts: Mutex<Vec<(String, String)>>,
     /// C1 has unread messages while set.
     pub unread: AtomicBool,
