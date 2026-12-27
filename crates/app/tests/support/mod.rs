@@ -265,6 +265,18 @@ pub fn hover(rt: &mut Runtime<State>, k: &str) {
     rt.frame(1.0 / 60.0);
 }
 
+/// Opens rail tab `name` ("DMs"): its item, or in a low window its row under More.
+pub fn open_tab(rt: &mut Runtime<State>, name: &str) {
+    let tile = format!("rail-tile-{name}");
+    if has_key(rt, &tile) {
+        rt.click(&tile);
+    } else {
+        rt.click("rail-tile-More");
+        settle(rt);
+        rt.click(&format!("more-{}", name.to_lowercase()));
+    }
+}
+
 /// A press and release on the middle of element `k`, and one frame.
 pub fn click(rt: &mut Runtime<State>, k: &str) {
     let r = info(rt, k).unwrap_or_else(|| panic!("{k} not shown")).rect;

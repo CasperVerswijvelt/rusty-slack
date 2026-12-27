@@ -27,6 +27,29 @@ pub fn hidden_tabs(s: &Settings) -> Vec<RailTab> {
     tabs
 }
 
+/// The rail's tabs and the ones under More, for a rail with `room` for items `item_h` high: the
+/// shown tabs that fit whole beside More stay, Home always, and the rest join the hidden ones in
+/// the rail's order. With no room for even Home and More nothing folds: the rail scrolls.
+pub fn rail_split(s: &Settings, room: f32, item_h: f32) -> (Vec<RailTab>, Vec<RailTab>) {
+    let mut kept = shown_tabs(s);
+    // Half a point of room for rounding.
+    let fit = ((room + 0.5) / item_h).max(0.0) as usize;
+    if fit >= 2 && kept.len() >= fit {
+        // One place is Home's and one More's.
+        let mut others = fit - 2;
+        kept.retain(|&t| {
+            let stays = t == RailTab::Home || others > 0;
+            if t != RailTab::Home {
+                others = others.saturating_sub(1);
+            }
+            stays
+        });
+    }
+    let mut under = s.rail_order.clone();
+    under.retain(|t| !kept.contains(t));
+    (kept, under)
+}
+
 pub fn set_tab_shown(s: &mut Settings, tab: RailTab, shown: bool) {
     s.rail_hidden.retain(|t| *t != tab);
     if !shown && tab != RailTab::Home {
@@ -102,6 +125,35 @@ mod tests {
     fn ordered<'a>(ids: &[&'a str], s: &Settings) -> Vec<&'a str> {
         let at = ordered_workspaces(&teams(ids), s);
         at.into_iter().map(|i| ids[i]).collect()
+    }
+
+    #[test]
+    fn a_low_rail_folds_the_last_tabs_under_more_and_keeps_home() {
+        let mut s = Settings {
+            rail_order: vec![Dms, Home, Activity, Later, Files],
+            rail_hidden: vec![Activity],
+            ..Settings::default()
+        };
+        // Room for four tabs and More.
+        let all = (vec![Dms, Home, Later, Files], vec![Activity]);
+        assert_eq!(rail_split(&s, 500.0, 100.0), all);
+        assert_eq!(rail_split(&s, 499.6, 100.0), all, "rounding");
+        // The folded ones join the hidden one in the rail's order.
+        assert_eq!(
+            rail_split(&s, 499.0, 100.0),
+            (vec![Dms, Home, Later], vec![Activity, Files])
+        );
+        // Home stays, wherever it stands.
+        assert_eq!(
+            rail_split(&s, 200.0, 100.0),
+            (vec![Home], vec![Dms, Activity, Later, Files])
+        );
+        // Not even Home and More fit, or nothing is measured: the rail scrolls as before.
+        assert_eq!(rail_split(&s, 199.0, 100.0), all);
+        assert_eq!(rail_split(&s, -100.0, 100.0), all);
+        // Home alone and More fit: nothing to fold.
+        s.rail_hidden = vec![Dms, Activity, Later, Files];
+        assert_eq!(rail_split(&s, 200.0, 100.0).0, [Home]);
     }
 
     #[test]

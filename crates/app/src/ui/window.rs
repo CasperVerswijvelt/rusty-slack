@@ -281,7 +281,10 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .on_focus_within_change(State::window_focus_within)
         .on_window_focus(|s: &mut State, focused, _| s.window_focus(focused))
         // The window in view points: it changes with the window's size and with the zoom.
-        .on_layout(|s: &mut State, r: [f32; 4]| {
+        .on_layout_tx(|s: &mut State, r: [f32; 4], tx: &mut Tx| {
+            // The rail folds its tabs by this: in an instant commit, as a resize moves nothing.
+            s.window_h = r[3];
+            tx.instant();
             // Grown: the strip Aa brought back counts for the low window only.
             s.low_strip_shown &= slack_core::low_window(r[3]).strip;
             s.view_resized([r[2], r[3]])

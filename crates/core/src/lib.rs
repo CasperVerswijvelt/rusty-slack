@@ -246,8 +246,8 @@ pub use nav::{
     HISTORY_CAP, History, NavDir, NavTarget, Place, first_unread_ts, next_row, next_unread,
 };
 pub use nav_prefs::{
-    NavRow, hidden_tabs, move_tab, move_workspace, nav_rows, ordered_workspaces, set_tab_shown,
-    shown_tabs, step_tab,
+    NavRow, hidden_tabs, move_tab, move_workspace, nav_rows, ordered_workspaces, rail_split,
+    set_tab_shown, shown_tabs, step_tab,
 };
 pub use notify::{NoticeTarget, Notification, NotifyKind, batch_sounds};
 pub use notify_prefs::{

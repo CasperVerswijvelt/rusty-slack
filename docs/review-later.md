@@ -682,6 +682,11 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - Only the channel's list collapses; the Unreads view shows each line.
 - All the names of a run show in a tooltip, on hover and while the row has the message keys' focus. The forced one beats hover tooltips until the focus moves on · alt: a second line in the row · cost: the row grows as the focus passes it.
 
+## A low window's rail
+
+- Workspace tiles shrink to the first one and the add tile, then the last tabs fold under More, Home never · alt: keep Home, DMs and Activity and scroll the tiles away · cost: none.
+- At 200% on a 13 inch screen only Home and More stay. With no room for both the rail scrolls as before · alt: smaller items at high zoom · cost: a second rail size.
+
 ## Wording
 
 - The Mac app menu says "Settings…", the rest "Preferences" · alt: one name.

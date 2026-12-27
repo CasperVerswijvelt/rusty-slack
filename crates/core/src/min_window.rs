@@ -2,7 +2,8 @@
 
 /// Smallest window in view points (width, height) at any zoom, measured: below it the channel
 /// header's tab strip needs more than the card has (728 plus the frame). The rail needs 533 plus
-/// the frame; shorter, it scrolls (its create and avatar tiles stay pinned at the bottom).
+/// the frame; shorter, its last tabs fold under More (`rail_split`), and with no room for even
+/// Home and More it scrolls (its create and avatar tiles stay pinned at the bottom).
 pub const MIN_WINDOW: (f32, f32) = (732.0, 540.0);
 
 /// The zoom the window draws at: the saved step times the system's text size.
