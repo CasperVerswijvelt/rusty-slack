@@ -1,5 +1,6 @@
 //! Images from Slack (avatars, previews, custom emoji): a loader that dedups requests, keeps
-//! encoded bytes in a memory LRU and on disk (ruling 3), and file downloads (ruling 6).
+//! encoded bytes in a memory LRU (16 MB beside a disk cache, else 64 MB; the newest one stays
+//! even when it is larger) and on disk (ruling 3), and file downloads (ruling 6).
 
 mod clips;
 mod disk;
@@ -36,8 +37,10 @@ use tokio::time::Instant;
 
 /// Disk cache size before the oldest files go.
 pub const DEFAULT_CACHE_CAP: u64 = 300 * 1024 * 1024;
-/// Encoded bytes kept in memory.
+/// Encoded bytes kept in memory when they are nowhere else (the demo, no cache folder).
 pub const DEFAULT_MEMORY_CAP: usize = 64 * 1024 * 1024;
+/// The most kept in memory when the disk cache holds them too.
+const DISK_MEMORY_CAP: usize = 16 * 1024 * 1024;
 /// Media fetches in flight at once.
 const FETCHES: usize = 6;
 /// A failed key is fetched again only after this long; each further failure doubles it.
@@ -67,7 +70,8 @@ pub struct MediaOptions {
     /// Where clips go without a `cache_dir` (the demo); with neither, no clip loads.
     pub clip_dir: Option<PathBuf>,
     pub cache_cap_bytes: u64,
-    /// Encoded bytes kept in memory before the least recently used go.
+    /// Encoded bytes kept in memory before the least recently used go. With a disk cache never
+    /// more than 16 MB: what goes is read again from disk, off the UI thread.
     pub memory_cap_bytes: usize,
     /// Where downloads are saved; with no folder every download fails.
     pub downloads: DownloadFolder,
@@ -150,7 +154,10 @@ impl MediaCache {
             generation: AtomicU64::new(0),
             fetches: queue::FetchQueue::new(FETCHES),
             asks: AtomicU64::new(0),
-            memory_cap: opts.memory_cap_bytes,
+            memory_cap: match &disk {
+                Some(_) => opts.memory_cap_bytes.min(DISK_MEMORY_CAP),
+                None => opts.memory_cap_bytes,
+            },
             clips: disk.clone().or_else(|| opts.clip_dir.map(open)),
             disk,
             downloads: opts.downloads,
@@ -442,6 +449,25 @@ mod tests {
         assert!(ready(&c, "big"));
         assert!(!ready(&c, "a") && !ready(&c, "c"));
         assert_eq!(c.slots.lock().unwrap().bytes, 300);
+    }
+
+    /// With a disk cache to give them back, fewer bytes stay in memory after many pictures; a
+    /// picture over the cap on its own is still served.
+    #[test]
+    fn a_disk_cache_keeps_less_in_memory() {
+        let dir = tempfile::tempdir().unwrap();
+        let c = MediaCache::new(MediaOptions {
+            cache_dir: Some(dir.path().into()),
+            ..MediaOptions::default()
+        });
+        for n in 0..100 {
+            put(&c, &format!("p{n}"), 1 << 20);
+        }
+        assert!(c.slots.lock().unwrap().bytes <= DISK_MEMORY_CAP);
+        assert!(ready(&c, "p99"));
+        put(&c, "big", DISK_MEMORY_CAP + 1);
+        assert!(ready(&c, "big"));
+        assert_eq!(c.slots.lock().unwrap().bytes, DISK_MEMORY_CAP + 1);
     }
 
     fn fail(c: &MediaCache, key: &MediaKey) {
