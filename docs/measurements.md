@@ -212,7 +212,16 @@ The second pass makes more allocations than at `498ed418` (7.4k) and 3% more ins
 
 The roughly 100 MB nobody had explained is memory `malloc` keeps after it was freed. At rest after leaving, `vmmap` showed 208 MB of dirty `MALLOC_SMALL` against 120 MB of live heap (`498ed418`), plus 12 MB of empty `MALLOC_LARGE`. It is not GPU memory (headless has none) or the bench's own data. The app uses the same allocator, so it has this too, with its textures on top (not measured).
 
-It does not come back: `malloc_zone_pressure_relief` returned 0 MB, and dropping every handle and byte when the window closed took the live heap from 120 to 6 MB and the footprint from 271 to 271 MB. Only a lower peak lowers it. So leaving a picture channel still does not give the memory back, and neither dropping handles at rest nor on close is done.
+Asking for it back does nothing here: `malloc_zone_pressure_relief(NULL, 0)` returned 0 and left the footprint as it was (macOS 26.5.2, 3 rounds at `ad696d6b`, a temporary probe in the bench). Each call took under 0.01 ms, and the next scroll pass cost the same as without it (393 M instructions per screen, #firehose 241 against 240). A 30 line C program that frees 511 of every 512 blocks of 1 KB, 16 KB or 1 MB gets nothing from it either. So the app does not call it.
+
+| Median (range), MB | Footprint | Live heap |
+|---|---|---|
+| At rest after leaving, 6 runs | 160 (148-189) | 77-79 |
+| Left a second time, 6 runs | 107 (88-124) | 80 |
+| Then window closed, every handle and byte dropped | 107 (88-124) | 6 |
+| Text only, #firehose at rest, 6 runs | 59 (46-64) | 39 |
+
+The footprint can fall later without a lower peak (the second leave), but not by dropping handles: the close took 73 MB of live heap and no footprint. So neither dropping handles at rest nor on close is done.
 
 The decoded budget was tried at three sizes, with 16 MB of encoded bytes:
 
@@ -240,3 +249,5 @@ cargo nextest run --release -p rusty-slack --test bench picture_bench::pictures_
 cargo nextest run --release -p rusty-slack --test bench picture_bench::pictures_idle picture_bench::text_scroll picture_bench::pictures_rows slow_source::pictures_flick_fetch --run-ignored only --no-capture -j1
 PICTURES_VMMAP=1 cargo nextest run --release -p rusty-slack --test bench picture_bench::pictures_memory --run-ignored only --no-capture -j1
 ```
+
+The pressure relief probe is not kept. To repeat it, call the function after `rest()` in `picture_bench::pictures_memory` and report again.
