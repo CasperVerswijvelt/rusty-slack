@@ -12,6 +12,9 @@ impl State {
     pub(super) fn message_image(&self, key: &MediaKey, pt: f32) -> Option<Image> {
         let moves = self.animations_play.get() || self.hovered_picture.as_ref() == Some(key);
         if moves {
+            if let Some(w) = self.workspaces.get(self.active) {
+                w.media.in_message(key);
+            }
             self.image_sized(key, pt)
         } else {
             self.still_sized(key, pt)

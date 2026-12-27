@@ -792,4 +792,4 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 
 - A free fetch slot goes to the newest ask waiting, and a picture keeps its place when scrolled back to · alt: move it to the front when it is drawn again · cost: core has to be told what is in view.
 - A link image with no reported size is shown whole in the fixed box, inside its edge, with room beside or above it · alt: size the box once the picture is in · cost: the row changes height.
-- Message pictures, posters and GIFs in messages are decoded for their box; icons, thumbs and GIF picker tiles stay at source size, being stretched into squares or small already · alt: size those too · cost: the source ratio has to be known first.
+- Message pictures and posters are decoded for their box; icons, thumbs, GIF picker tiles and playing GIFs stay at source size (a scaled playing GIF costs about 30% more instructions) · alt: size those too · cost: CPU for the GIFs; the source ratio has to be known first for icons and thumbs.

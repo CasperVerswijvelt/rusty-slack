@@ -14,7 +14,8 @@
 //! attachments and the viewer). The decode is downscaled to the largest `px` asked for so far,
 //! frames of an animation too, and a larger ask decodes again from the bytes core holds, or asks
 //! core for them once when it dropped them; the smaller picture shows until the larger one lands.
-//! A source smaller than `px` is never upscaled.
+//! A source smaller than `px` is never upscaled. A GIF playing in a message is the exception: it
+//! keeps its source size, since a scaled one that streams resamples every frame as it plays.
 //!
 //! A still draw holds the first frame alone, as its own handle beside the full one. It shows
 //! until the full one has landed, and a full decode that turns out not to move serves both.
@@ -145,6 +146,8 @@ pub(super) struct Media {
     images: RefCell<HashMap<Slot, Loaded>>,
     /// Keys asked for, with the `px` they were asked at.
     pending: RefCell<HashMap<Slot, u32>>,
+    /// Keys drawn playing in a message: a GIF among them is decoded at source size.
+    in_messages: RefCell<HashSet<MediaKey>>,
     /// Keys that failed and have not loaded since, also while a retry runs.
     failed: RefCell<HashSet<MediaKey>>,
     /// Keys whose bytes failed to decode: core is told when they decode after all.
@@ -164,6 +167,7 @@ impl Media {
             cache,
             images: RefCell::default(),
             pending: RefCell::default(),
+            in_messages: RefCell::default(),
             failed: RefCell::default(),
             struck: RefCell::default(),
             generation: Cell::new(0),
@@ -189,6 +193,30 @@ impl Media {
     /// The shared cache was replaced: bytes that arrived before it existed are taken next refresh.
     pub(super) fn cache_changed(&self) {
         self.generation.set(u64::MAX);
+    }
+
+    /// `key` is drawn playing in a message.
+    pub(super) fn in_message(&self, key: &MediaKey) {
+        let mut keys = self.in_messages.borrow_mut();
+        if !keys.contains(key) {
+            keys.insert(key.clone());
+        }
+    }
+
+    /// Starts decoding `bytes` for `slot`, asked at `px`: the image and the `px` it was made for.
+    fn decode(
+        &self,
+        cache: &ImageCache,
+        slot: &Slot,
+        bytes: std::sync::Arc<[u8]>,
+        px: u32,
+    ) -> (Image, u32) {
+        let (key, still) = slot;
+        let whole = !still && bytes.starts_with(b"GIF8") && self.in_messages.borrow().contains(key);
+        let px = if whole { 0 } else { px };
+        let img = load(cache, bytes, px, *still);
+        img.warm();
+        (img, px)
     }
 
     /// The image for `key` once it is decoded, for a draw of `px` device pixels (0: source size),
@@ -231,8 +259,7 @@ impl Media {
                 match state() {
                     Some(MediaState::Ready(bytes)) => {
                         if let Some(cache) = &*self.cache.borrow() {
-                            let img = load(cache, bytes, px, slot.1);
-                            img.warm();
+                            let (img, px) = self.decode(cache, &slot, bytes, px);
                             l.replace(img, px);
                         }
                     }
@@ -252,8 +279,7 @@ impl Media {
             if let Some(cache) = &*self.cache.borrow()
                 && let Some(MediaState::Ready(bytes)) = state
             {
-                let img = load(cache, bytes, px, slot.1);
-                img.warm();
+                let (img, px) = self.decode(cache, &slot, bytes, px);
                 self.failed.borrow_mut().remove(key);
                 self.images
                     .borrow_mut()
@@ -303,16 +329,16 @@ impl Media {
                 self.failed.borrow_mut().remove(key);
                 let (used, epoch) = (self.tick.get(), self.epoch.get());
                 let mut images = self.images.borrow_mut();
-                let img = || {
-                    let img = load(cache, bytes, px, slot.1);
-                    img.warm();
-                    img
-                };
+                let decode = || self.decode(cache, slot, bytes, px);
                 match images.get_mut(slot) {
-                    Some(l) if l.too_small_for(px) => l.replace(img(), px),
+                    Some(l) if l.too_small_for(px) => {
+                        let (img, px) = decode();
+                        l.replace(img, px);
+                    }
                     Some(_) => {}
                     None => {
-                        images.insert(slot.clone(), Loaded::new(img(), used, epoch, px));
+                        let (img, px) = decode();
+                        images.insert(slot.clone(), Loaded::new(img, used, epoch, px));
                     }
                 }
                 false

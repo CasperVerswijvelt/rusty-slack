@@ -236,6 +236,22 @@ fn small_source_is_not_decoded_again() {
     assert_eq!(media.images.borrow()[&(key.clone(), false)].img.id(), id);
 }
 
+/// A playing GIF in a message keeps its source size: scaled, every frame is resampled as it
+/// plays. Its first frame alone is scaled like any picture.
+#[test]
+fn a_gif_in_a_message_is_decoded_at_source() {
+    let (media, bytes) = media_with(gif(128, 3, 0));
+    let key = MediaKey("k".into());
+    media.in_message(&key);
+    assert_eq!(ask(&media, &bytes, 44), [128, 128]);
+    let state = || Some(MediaState::Ready(bytes.clone()));
+    media.set_playing(false);
+    media.images.borrow_mut().clear();
+    media.image(&key, 44, true, state, || {});
+    let still = media.images.borrow()[&(key.clone(), true)].img.clone();
+    assert_eq!(still.wait(), Ok([44, 44]));
+}
+
 /// What core holds for a key, and how often it was asked for it.
 struct Held<'a> {
     media: &'a Media,
