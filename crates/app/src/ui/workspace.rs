@@ -28,6 +28,12 @@ impl DerefMut for Workspace {
 pub struct WsUi {
     /// The last view published by the workspace's core: rows borrow from it while the UI draws.
     pub(super) view: Arc<ViewState>,
+    /// A test changed `view`: `settle` leaves it until the next refresh.
+    #[cfg(feature = "test-support")]
+    pub(super) faked: bool,
+    /// [`Core::wakes`] when `view` was taken.
+    #[cfg(feature = "test-support")]
+    pub(super) taken_wakes: u64,
     /// Composer text per conversation id: app UI state, kept while the app runs.
     pub(super) composers: HashMap<String, TextEdit>,
     /// The message being edited in place (D16).
@@ -284,6 +290,10 @@ impl WsUi {
     pub(super) fn new(cache: media::SharedCache) -> WsUi {
         WsUi {
             view: Arc::new(ViewState::default()),
+            #[cfg(feature = "test-support")]
+            faked: false,
+            #[cfg(feature = "test-support")]
+            taken_wakes: 0,
             composers: HashMap::new(),
             editing: None,
             parked_edits: HashMap::new(),

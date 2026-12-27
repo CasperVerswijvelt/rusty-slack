@@ -435,13 +435,14 @@ fn a_pane_brought_back_takes_cmd_o_from_a_thread_reply() {
     settle(&mut rt);
     send(&mut rt, "one");
     press(&mut rt, Key::Escape, Mods::NONE);
-    settle(&mut rt);
+    // The message's DM, once sent, would replace the thread.
+    support::settle_frames(&mut rt);
     rt.click("thread-composer-input");
     rt.frame(1.0 / 60.0);
     assert_eq!(focused_key(&rt).as_deref(), Some("thread-composer-input"));
     // A reply has the message focus, not the reply field.
     press(&mut rt, Key::Up, Mods::SHIFT);
-    settle(&mut rt);
+    support::settle_frames(&mut rt);
     assert_ne!(focused_key(&rt).as_deref(), Some("thread-composer-input"));
     open(&mut rt);
     assert_eq!(rt.state.new_message_people().map(|p| p.len()), Some(1));

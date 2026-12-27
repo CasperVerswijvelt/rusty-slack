@@ -179,7 +179,7 @@ fn a_second_submit_before_the_answer_sends_one() {
     // Core's answer to the first is not in yet. From the long text too, Cmd+Return submits.
     let text = field(&rt, "question-0");
     rt.update(|_, tx| tx.focus(text, true));
-    settle(&mut rt);
+    support::settle_frames(&mut rt);
     press(&mut rt, Key::Enter, Mods::CMD);
     assert_eq!(count(&rt, |c| matches!(c, Command::SubmitDialog { .. })), 2);
     wake(&mut rt, "the dialog gone", |s| dialog(s).is_none());

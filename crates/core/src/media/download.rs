@@ -1,6 +1,7 @@
 //! Saving a message's file to the downloads folder (ruling 6).
 
 use super::{DownloadFolder, OpenAction};
+use crate::idle::{counted, spawn_blocking_counted};
 use crate::model::Model;
 use crate::source::SlackSource;
 use crate::sync::Ctx;
@@ -231,7 +232,7 @@ async fn save_one<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, file: FileRecord)
             // Done can be stale: the file is looked for, off this thread.
             (Some(DownloadState::Done), Some(path)) => {
                 let look = path.clone();
-                let there = tokio::task::spawn_blocking(move || is_file(&look)).await;
+                let there = counted(tokio::task::spawn_blocking(move || is_file(&look))).await;
                 if there.unwrap_or(false) {
                     return Saved::Before;
                 }
@@ -285,7 +286,7 @@ async fn fetch<S: SlackSource + 'static>(
     url: String,
     folder: DownloadFolder,
 ) -> Option<(PathBuf, Option<String>)> {
-    let to = tokio::task::spawn_blocking(move || folder.resolve())
+    let to = counted(tokio::task::spawn_blocking(move || folder.resolve()))
         .await
         .ok()?;
     let notice = to.notice();
@@ -305,11 +306,11 @@ async fn fetch<S: SlackSource + 'static>(
         guard.claim();
         return None;
     }
-    let saved = tokio::task::spawn_blocking(move || {
+    let saved = counted(tokio::task::spawn_blocking(move || {
         let saved = finish(&guard.path, &dir, &name).ok();
         guard.claim();
         saved
-    })
+    }))
     .await
     .ok()??;
     Some((saved, notice))
@@ -325,7 +326,7 @@ fn is_file(path: &Path) -> bool {
 /// drive, so they are looked for on a blocking thread.
 pub(crate) fn restore<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
     let ctx = ctx.clone();
-    tokio::task::spawn_blocking(move || {
+    spawn_blocking_counted(move || {
         let rows = ctx.store.lock().unwrap().downloads().unwrap_or_default();
         let found: Vec<(String, PathBuf)> = rows
             .into_iter()
@@ -380,7 +381,7 @@ pub(crate) fn open<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: String, reve
         return;
     };
     let ctx = ctx.clone();
-    tokio::task::spawn_blocking(move || {
+    spawn_blocking_counted(move || {
         if path.is_absolute() && is_file(&path) {
             let action = if reveal {
                 OpenAction::Reveal
@@ -412,7 +413,7 @@ pub(crate) fn open<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: String, reve
 pub(crate) fn open_folder<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
     let ctx = ctx.clone();
     let runtime = tokio::runtime::Handle::current();
-    tokio::task::spawn_blocking(move || {
+    spawn_blocking_counted(move || {
         let media = ctx.media();
         let dir = media.downloads.resolve().dir.filter(|d| d.is_dir());
         if !dir.is_some_and(|d| media.opener.run(OpenAction::Open, &d)) {

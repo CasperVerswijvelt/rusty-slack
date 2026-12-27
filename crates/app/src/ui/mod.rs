@@ -170,6 +170,8 @@ mod snippet_modal;
 mod spelling;
 mod state;
 mod state_launch;
+#[cfg(feature = "test-support")]
+mod steady;
 mod tray;
 mod window;
 mod workspace;

@@ -18,11 +18,18 @@ pub fn scratch() -> (tempfile::TempDir, std::path::PathBuf) {
     (tmp, dir)
 }
 
-/// How long a wait for the core lasts before the test fails.
-const WAIT: Duration = Duration::from_secs(20);
+/// How long a wait for the core lasts before the test fails: longer for a core slowed on purpose.
+fn wait_limit() -> Duration {
+    Duration::from_secs(20) + slack_core::core_delay() * 200
+}
 
 /// The document of a field holding `text` and then emoji `name` as a pill.
 pub fn emoji_doc(text: &str, name: &str) -> Doc {
+    toned_emoji_doc(text, name, None)
+}
+
+/// [`emoji_doc`] in a skin tone.
+pub fn toned_emoji_doc(text: &str, name: &str, skin_tone: Option<u8>) -> Doc {
     Doc {
         blocks: vec![DocBlock::Paragraph(vec![
             Inline::Text {
@@ -31,7 +38,7 @@ pub fn emoji_doc(text: &str, name: &str) -> Doc {
             },
             Inline::Emoji {
                 name: name.into(),
-                skin_tone: None,
+                skin_tone,
                 style: Default::default(),
             },
         ])],
@@ -69,8 +76,34 @@ pub fn step(rt: &mut Runtime<State>, dt: f64) {
     }
 }
 
-/// One second of frames: animations and fades end.
+/// Lets the app come to rest: every core is idle, its view is taken as the window does, and a
+/// second of frames ended the animations and fades. Again when a frame asked core for more. A
+/// view a test made itself stays. See [`settle_frames`] for an in-between state.
 pub fn settle(rt: &mut Runtime<State>) {
+    for _ in 0..5 {
+        rt.state.settle_cores(wait_limit());
+        let sent = rt.state.commands_sent();
+        if rt.state.has_news() {
+            rt.update(|s, tx| s.take_news(tx));
+            step(rt, 1.0 / 60.0);
+        }
+        if rt.state.commands_sent() != sent {
+            continue;
+        }
+        settle_frames(rt);
+        if rt.state.commands_sent() == sent {
+            return;
+        }
+    }
+    let sent = rt.state.sent_commands();
+    let last = &sent[sent.len().saturating_sub(5)..];
+    let media = rt.state.media_requests();
+    let media = &media[media.len().saturating_sub(5)..];
+    panic!("the app keeps asking core for more, last: {last:?}, media: {media:?}");
+}
+
+/// One second of frames, with nothing new from core: animations and fades end.
+pub fn settle_frames(rt: &mut Runtime<State>) {
     for _ in 0..20 {
         step(rt, 0.05);
     }
@@ -123,9 +156,9 @@ pub fn arrow_to(rt: &mut Runtime<State>, list: &str, key: &str) {
     panic!("{key} never focused");
 }
 
-/// Polls `state` (the core's updates) until `done`, failing after 20 s.
+/// Polls `state` (the core's updates) until `done`, failing after [`wait_limit`].
 pub fn wait_state(state: &mut State, what: &str, done: impl Fn(&State) -> bool) {
-    let deadline = Instant::now() + WAIT;
+    let deadline = Instant::now() + wait_limit();
     while !done(state) {
         assert!(Instant::now() < deadline, "timed out waiting for {what}");
         std::thread::sleep(Duration::from_millis(10));

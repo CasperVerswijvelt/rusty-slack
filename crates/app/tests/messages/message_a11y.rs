@@ -75,18 +75,13 @@ fn the_name_is_the_one_way_to_a_profile_in_the_tree() {
     let name = info(&rt, &format!("author-{}", m.ts)).expect("drawn");
     assert!(name.focusable);
     let buttons = nodes(&rt, Role::Button);
-    let in_tree = buttons
-        .iter()
-        .filter(|n| n.label() == Some(m.author.as_str()) && !n.is_hidden())
-        .count();
-    let elements = rt.elements().into_iter().filter(|e| !e.exiting);
-    let names = elements
-        .filter_map(|e| e.key)
-        .filter(|k| k.starts_with("author-"))
-        .filter(|k| !k.starts_with("author-avatar") && !k.starts_with("author-status"))
-        .filter(|k| info(&rt, k).is_some_and(|e| e.accessible_name.as_ref() == Some(&m.author)))
-        .count();
-    assert_eq!(in_tree, names, "only the name buttons");
+    let of_author = |k: &&str| k.starts_with("author-") && k.ends_with(m.ts.as_str());
+    let shown = buttons.iter().filter(|n| !n.is_hidden());
+    let in_tree: Vec<&str> = shown
+        .filter_map(|n| n.author_id())
+        .filter(of_author)
+        .collect();
+    assert_eq!(in_tree, [format!("author-{}", m.ts)], "only the name");
     let times = nodes(&rt, Role::Label);
     assert!(
         !times

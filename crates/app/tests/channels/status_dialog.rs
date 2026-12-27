@@ -156,6 +156,10 @@ fn pause_needs_an_end() {
     click(&mut rt, "status-save");
     assert_eq!(saved(&rt), Some((ClearAfter::Never, false)));
     open(&mut rt);
+    // The presets show without a text.
+    press(&mut rt, Key::Command('a'), Mods::CMD);
+    press(&mut rt, Key::Backspace, Mods::NONE);
+    settle(&mut rt);
     click(&mut rt, "status-preset-0");
     click(&mut rt, "status-pause");
     click(&mut rt, "status-save");

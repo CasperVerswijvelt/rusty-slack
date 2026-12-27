@@ -75,7 +75,7 @@ fn look_with<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, look: fn(&Kept) -> boo
         // In the order of the boxes, whichever answers first.
         let mut late = Vec::new();
         loop {
-            let next = looks.join_next();
+            let next = crate::idle::counted(looks.join_next());
             let looked = match gone.is_empty() && late.is_empty() {
                 true => next.await,
                 false => match timeout_at(until, next).await {

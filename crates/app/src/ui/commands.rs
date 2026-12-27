@@ -394,6 +394,7 @@ impl State {
     /// Takes `view` as `Core`'s next publish, as `refresh` would. For tests.
     #[cfg(feature = "test-support")]
     pub fn publish_view(&mut self, view: Arc<ViewState>) {
+        self.faked = true;
         self.take_view(view);
         self.update_badge();
     }
@@ -721,6 +722,7 @@ impl State {
     #[cfg(feature = "test-support")]
     pub fn publish_view_in(&mut self, team: &str, view: Arc<ViewState>) {
         if let Some(i) = self.workspaces.iter().position(|w| w.view.team_id == team) {
+            self.workspaces[i].faked = true;
             self.take_view_at(i, view);
         }
     }
@@ -729,6 +731,7 @@ impl State {
     /// a state `Core` cannot be made to produce on demand (a failed send).
     #[cfg(feature = "test-support")]
     pub fn edit_view(&mut self, f: impl FnOnce(&mut ViewState)) {
+        self.faked = true;
         f(Arc::make_mut(&mut self.view));
     }
 
@@ -736,6 +739,7 @@ impl State {
     #[cfg(feature = "test-support")]
     pub fn edit_view_in(&mut self, team: &str, f: impl FnOnce(&mut ViewState)) {
         if let Some(w) = self.workspaces.iter_mut().find(|w| w.view.team_id == team) {
+            w.faked = true;
             f(Arc::make_mut(&mut w.ui.view));
         }
     }

@@ -152,12 +152,12 @@ pub trait SlackSource: AppSource + PeopleSource + ChannelAdminSource {
                 return Err(MediaError::Html);
             }
             let bytes = m.bytes;
-            tokio::task::spawn_blocking(move || {
+            crate::idle::counted(tokio::task::spawn_blocking(move || {
                 std::fs::write(&dest, bytes).inspect_err(|_| {
                     // A partial write must not leave `dest` behind.
                     let _ = std::fs::remove_file(&dest);
                 })
-            })
+            }))
             .await
             .map_err(|_| MediaError::Io(std::io::ErrorKind::Other))?
             .map_err(|e| MediaError::Io(e.kind()))?;

@@ -359,7 +359,9 @@ fn the_composers_picker_stops_and_keeps() {
     wait(&mut rt, "the GIF pref", |s| s.view_state().gifs_allowed);
     record(&mut rt, MIC);
     click(&mut rt, "composer-plus");
-    click(&mut rt, "attach-gif");
+    // Its grid loads a row at a time: not waited for.
+    rt.click("attach-gif");
+    support::settle_frames(&mut rt);
     kept(&rt, &dir, "the GIF picker");
 
     // The answer to `/gif` opens it as a click does.

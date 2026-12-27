@@ -789,12 +789,12 @@ pub enum Command {
     /// in the strips (once each), then acknowledges the ticket. Only the core can make a ticket.
     #[doc(hidden)]
     FlushDrafts(FlushTicket),
-    /// Demo only: emits the next simulated event at once, live or not (tests and scene snaps).
-    /// Other sources ignore it.
+    #[cfg(feature = "test-support")]
+    Idle(crate::idle::IdleTicket),
+    /// Demo only: emits the next simulated event at once, live or not.
     #[cfg(feature = "test-support")]
     DemoTick,
-    /// Demo only: the link drops, this many messages of others reach the open conversation
-    /// meanwhile, and it is back.
+    /// Demo only: the link drops, misses this many messages of the open conversation, is back.
     #[cfg(feature = "test-support")]
     DemoMiss(usize),
 }

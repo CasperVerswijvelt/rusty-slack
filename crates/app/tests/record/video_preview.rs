@@ -106,10 +106,6 @@ fn a_video_that_cannot_play_can_still_be_sent() {
     clip_rig::redraw(&mut rt);
     assert!(has_text(&rt, CANT));
     click(&mut rt, "composer-send");
-    wait(&mut rt, "the outcome", |s| {
-        !s.view_state().recordings_sent.is_empty()
-    });
-    settle(&mut rt);
     assert!(!has_key(&rt, PREVIEW));
     assert_eq!(fs::read_dir(&dir).unwrap().count(), 0);
 }
@@ -187,12 +183,8 @@ fn the_frame_stays_while_sending() {
     let (_tmp, mut rt, players, _) = watching();
     shoot(&mut rt);
     click(&mut rt, BIG);
-    // Nothing takes the outcome.
-    rt.poll = None;
+    slack_core::set_command_hold(true);
     click(&mut rt, "composer-send");
-    rt.poll = Some(ui::poll);
-    rt.invalidate();
-    rt.frame(0.0);
     assert!(has_text(&rt, "Sending") && has_key(&rt, PREVIEW));
     assert!(disabled(&rt, BIG) && disabled(&rt, BIN));
     assert!(player(&players, 1).borrow().dropped, "playback stops");
@@ -206,10 +198,6 @@ fn a_sent_video_leaves_no_files() {
     shoot(&mut rt);
     click(&mut rt, BIG);
     click(&mut rt, "composer-send");
-    wait(&mut rt, "the outcome", |s| {
-        !s.view_state().recordings_sent.is_empty()
-    });
-    settle(&mut rt);
     assert!(!has_key(&rt, PREVIEW));
     assert_eq!(fs::read_dir(&dir).unwrap().count(), 0);
     for n in 0..2 {
