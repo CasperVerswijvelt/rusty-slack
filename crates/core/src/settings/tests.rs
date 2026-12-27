@@ -32,6 +32,7 @@ fn notification_choices_roundtrip_and_bad_values_reset_one_field() {
         notifications: NotifyChoices {
             thread_replies: false,
             show_text: false,
+            focused_sound: true,
             sounds: SoundChoices {
                 direct: Sound::Ping,
                 mention: Sound::None,
@@ -47,6 +48,8 @@ fn notification_choices_roundtrip_and_bad_values_reset_one_field() {
     std::fs::write(d.join(FILE), file).unwrap();
     let got = Settings::load(&d).notifications;
     assert_eq!((got.thread_replies, got.show_text), (true, false));
+    // A file from before the field: no sound on screen.
+    assert!(!got.focused_sound);
     assert_eq!(
         (got.sounds.direct, got.sounds.mention, got.sounds.other),
         (Sound::System, Sound::Knock, Sound::System)

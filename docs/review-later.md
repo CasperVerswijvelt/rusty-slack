@@ -740,3 +740,10 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - Automatic proxy scripts (PAC) are ignored: such a network connects directly or not at all · alt: ask the system per address · cost: separate code for macOS and Windows.
 - With channels already cached, a proxy that asks for a sign-in shows as offline; the reason shows only with nothing cached · alt: say it in the banner.
 - A SOCKS proxy is used too, with the host name resolved by the proxy.
+
+## Sound for the open conversation
+
+- With "System default" picked, a message on screen plays our Ping, as no notification carries the system's sound · alt: stay silent.
+- The tone plays during the system's Do not disturb, as our other sounds do · alt: ask the system first · cost: separate code per system.
+- A thread reply in the open conversation counts as on screen with its thread closed, as it never notified there · alt: notify for it.
+- In the demo, live messages still sound only while the window is unfocused.

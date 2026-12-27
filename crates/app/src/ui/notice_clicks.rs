@@ -47,7 +47,8 @@ impl State {
     pub fn deliver_notifications(&self, notes: &[slack_core::Notification]) {
         let mut notes = notes.to_vec();
         let sound = slack_core::batch_sounds(&mut notes);
-        notes.iter().for_each(|n| self.notifier.post(n));
+        let posted = notes.iter().filter(|n| !n.quiet);
+        posted.for_each(|n| self.notifier.post(n));
         if let Some(sound) = sound {
             self.sound_player.play(sound);
         }

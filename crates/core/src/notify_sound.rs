@@ -60,6 +60,8 @@ pub struct NotifyChoices {
     /// A notification says the message's text.
     pub show_text: bool,
     pub sounds: SoundChoices,
+    /// A message in the conversation or thread on screen plays its sound, with no notification.
+    pub focused_sound: bool,
 }
 
 impl Default for NotifyChoices {
@@ -68,6 +70,7 @@ impl Default for NotifyChoices {
             thread_replies: true,
             show_text: true,
             sounds: SoundChoices::default(),
+            focused_sound: false,
         }
     }
 }
@@ -94,6 +97,9 @@ impl NotifyChoices {
                 mention: sound("mention"),
                 other: sound("other"),
             },
+            focused_sound: get("focused_sound")
+                .and_then(Value::as_bool)
+                .unwrap_or(d.focused_sound),
         }
     }
 }

@@ -127,7 +127,22 @@ fn note(kind: NotifyKind, sound: Sound) -> Notification {
         kind,
         sound,
         reminder: None,
+        quiet: false,
     }
+}
+
+#[test]
+fn a_sound_only_note_plays_and_posts_nothing() {
+    let (notes, sounds) = (RecordingNotifier::default(), RecordingPlayer::default());
+    let mut s = state(&notes);
+    s.set_sound_player(Arc::new(sounds.clone()));
+    let quiet = Notification {
+        quiet: true,
+        ..note(NotifyKind::Direct, Sound::Ping)
+    };
+    s.deliver_notifications(&[quiet]);
+    assert_eq!(sounds.played(), [Sound::Ping]);
+    assert!(notes.posted().is_empty());
 }
 
 #[test]
