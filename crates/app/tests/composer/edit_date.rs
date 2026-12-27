@@ -1,7 +1,7 @@
 //! A rich text date in the edit box shows its words and is saved as it was.
 
 use crate::support;
-use rune::{Key, Mods, Runtime};
+use rune::{Ime, Key, Mods, Runtime};
 use rusty_slack::ui::State;
 use slack_core::{
     Command, Doc, DocBlock, Inline, ScheduledRow, ScheduledView, Style, ViewBody, ViewData,
@@ -100,6 +100,114 @@ fn a_deleted_dates_words_typed_again_save() {
     assert!(!info(&rt, "edit-save").unwrap().disabled);
     let want = vec![text("due 2014-02-18")];
     assert_eq!(saved(&mut rt).blocks, vec![DocBlock::Paragraph(want)]);
+}
+
+/// The edit box with its date just deleted, "due " left.
+fn date_deleted() -> Runtime<State> {
+    let mut rt = editing(vec![DocBlock::Paragraph(vec![text("due "), date()])]);
+    press(&mut rt, Key::Backspace, Mods::NONE);
+    rt
+}
+
+fn saves_as_text(rt: &mut Runtime<State>, want: &str) {
+    settle(rt);
+    assert_eq!(rt.state.edit_field_text(), Some(want));
+    assert!(!info(rt, "edit-save").unwrap().disabled);
+    let want = vec![text(want)];
+    assert_eq!(saved(rt).blocks, vec![DocBlock::Paragraph(want)]);
+}
+
+/// The words need not be typed front to back.
+#[test]
+fn a_deleted_dates_words_finished_in_the_middle_save() {
+    let mut rt = date_deleted();
+    type_text(&mut rt, "2014-2-18");
+    for _ in 0..4 {
+        press(&mut rt, Key::Left, Mods::NONE);
+    }
+    type_text(&mut rt, "0");
+    saves_as_text(&mut rt, "due 2014-02-18");
+}
+
+#[test]
+fn a_deleted_dates_words_left_by_a_delete_save() {
+    let mut rt = date_deleted();
+    type_text(&mut rt, "2014-022-18");
+    for _ in 0..3 {
+        press(&mut rt, Key::Left, Mods::NONE);
+    }
+    press(&mut rt, Key::Backspace, Mods::NONE);
+    saves_as_text(&mut rt, "due 2014-02-18");
+}
+
+#[test]
+fn a_deleted_dates_words_committed_by_an_input_method_save() {
+    let mut rt = date_deleted();
+    rt.ime(Ime::Commit("2014-02-18 ok".into()));
+    saves_as_text(&mut rt, "due 2014-02-18 ok");
+}
+
+/// The words typed beside the date first, the date deleted after.
+#[test]
+fn words_typed_beside_a_date_save_once_it_is_deleted() {
+    let mut rt = editing(vec![DocBlock::Paragraph(vec![text("due "), date()])]);
+    type_text(&mut rt, " 2014-02-18");
+    for _ in 0..11 {
+        press(&mut rt, Key::Left, Mods::NONE);
+    }
+    press(&mut rt, Key::Backspace, Mods::NONE);
+    saves_as_text(&mut rt, "due  2014-02-18");
+}
+
+/// Redo puts the words back without anyone typing them.
+#[test]
+fn a_deleted_dates_words_redone_refuse_the_save() {
+    let mut rt = date_deleted();
+    // A caret move, so that the typing is its own undo step.
+    press(&mut rt, Key::Left, Mods::NONE);
+    press(&mut rt, Key::Right, Mods::NONE);
+    type_text(&mut rt, LABEL);
+    for _ in 0..20 {
+        if rt.state.edit_field_text() == Some("due ") {
+            break;
+        }
+        press(&mut rt, Key::Command('z'), primary());
+    }
+    assert_eq!(rt.state.edit_field_text(), Some("due "));
+    let redo = Mods {
+        shift: true,
+        ..primary()
+    };
+    for _ in 0..20 {
+        press(&mut rt, Key::Command('z'), redo);
+    }
+    settle(&mut rt);
+    assert_eq!(rt.state.edit_field_text(), Some("due 2014-02-18"));
+    refused(&mut rt);
+}
+
+/// Pasted words stay refused when undo brings them back.
+#[test]
+fn a_pasted_date_back_by_undo_refuses_the_save() {
+    let mut rt = date_deleted();
+    rt.paste(LABEL);
+    settle(&mut rt);
+    for _ in 0..LABEL.len() {
+        press(&mut rt, Key::Backspace, Mods::NONE);
+    }
+    assert_eq!(rt.state.edit_field_text(), Some("due "));
+    press(&mut rt, Key::Command('z'), primary());
+    settle(&mut rt);
+    assert!(rt.state.edit_field_text().unwrap().contains("2014"));
+    for _ in 0..LABEL.len() {
+        if rt.state.edit_field_text() == Some("due 2014-02-18") {
+            break;
+        }
+        press(&mut rt, Key::Command('z'), primary());
+    }
+    settle(&mut rt);
+    assert_eq!(rt.state.edit_field_text(), Some("due 2014-02-18"));
+    refused(&mut rt);
 }
 
 fn refused(rt: &mut Runtime<State>) {

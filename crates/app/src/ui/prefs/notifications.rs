@@ -208,17 +208,16 @@ pub(super) fn select(
             .child(spacer())
             .child(icon(&icons::CHEVRON_DOWN_14, 14.0).color(t.toolbar_glyph)),
         t.hover_pane,
-        enabled.then_some(move |s: &mut State| {
+        enabled.then_some(move |s: &mut State, tx: &mut Tx| {
             let anchor = Anchor::Element {
                 key: anchor.clone(),
                 placement: Placement::BottomStart,
                 gap: MENU_GAP,
             };
-            s.open_menu(
-                Menu::new(&menu_key, anchor, items())
-                    .width(w)
-                    .max_height(MENU_MAX_H),
-            );
+            let menu = Menu::new(&menu_key, anchor, items())
+                .width(w)
+                .max_height(MENU_MAX_H);
+            s.open_menu_at_choice(menu, tx);
         }),
     );
     field.press_on_return()

@@ -256,7 +256,8 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
         && message_actions::toolbar_top(s, m, pane).is_some_and(|top| top < 0.0)
     {
         c = c.paint_order(HOVERED_ORDER);
-        strip = list.and_then(|p| message_actions::bridge(s, m, p));
+        let reach = list.filter(|_| toolbar.is_some());
+        strip = reach.and_then(|p| message_actions::bridge(s, m, p));
     }
     let mut line = eased(col(), glide)
         .w_full()

@@ -5,7 +5,8 @@ use crate::compact::pick;
 use crate::support;
 use rune::{Env, Key, Mods, Runtime};
 use rusty_slack::ui::{self, State, theme::MIN_WINDOW};
-use slack_core::{ListItem, MessageLayout, list_items};
+use slack_core::{ListItem, MessageLayout, SendState, list_items};
+use std::sync::Arc;
 use support::{
     click, demo_runtime, demo_runtime_keys, demo_state, has_key, hover, info, message_rows,
     overlap_points, pointer_away, press, settle, step, topmost_in, wait,
@@ -593,6 +594,41 @@ fn a_row_scrolling_out_keeps_its_toolbar_clear_and_within_reach() {
             }
         }
     }
+}
+
+/// A row without a toolbar (not yet sent) has no strip for the pointer to reach one.
+#[test]
+fn a_row_without_a_toolbar_has_no_strip_under_it() {
+    let mut rt = under_chip_runtime(MIN_WINDOW);
+    let rows = rt.state.view_state().messages.clone();
+    let i = (1..rows.len() - 20)
+        .rev()
+        .find(|&i| rows[i + 1].day.is_none());
+    let i = i.expect("a row mid day");
+    let ts = rows[i].ts.clone();
+    rt.update(|_, tx| tx.scroll_into_view(ts.clone()));
+    settle(&mut rt);
+    let list = rect_of(&rt, LIST).expect("the list")[1];
+    let stuck = top_pills(&rt, list)
+        .iter()
+        .fold(f32::MAX, |y, p| y.min(p[1]));
+    leave_in_sight(&mut rt, &ts, stuck - PILL_BELOW_TOP, 14.0);
+    let row = rect_of(&rt, &ts).expect("the row");
+    let at = (row[0] + 4.0, row[1] + row[3] - 2.0);
+    let strip = format!("bridge-{ts}");
+    rt.pointer_move(at.0, at.1);
+    settle(&mut rt);
+    assert!(has_key(&rt, &strip), "no strip under a sent row");
+    pointer_away(&mut rt);
+    settle(&mut rt);
+    rt.state.edit_view(|v| {
+        Arc::make_mut(&mut v.messages[i]).send_state = SendState::Pending;
+    });
+    rt.invalidate();
+    settle(&mut rt);
+    rt.pointer_move(at.0, at.1);
+    settle(&mut rt);
+    assert!(!has_key(&rt, &strip), "a strip without a toolbar");
 }
 
 /// Whether the pointer at `at` is on the element keyed `key`. A stuck chip's row lies over it

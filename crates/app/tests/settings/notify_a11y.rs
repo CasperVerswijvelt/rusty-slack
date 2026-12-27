@@ -103,6 +103,43 @@ fn a_select_says_its_value_and_what_it_sets_and_its_menu_reads_by_arrows() {
 }
 
 #[test]
+fn a_schedule_time_menu_opens_at_its_ticked_time() {
+    let mut rt = pane();
+    rt.click("notif-days");
+    settle(&mut rt);
+    rt.click("notif-days-every");
+    wait(&mut rt, "the hours", |s| {
+        s.view_state().notify_pane.schedule_view.hours.is_some()
+    });
+    let pane = &rt.state.view_state().notify_pane;
+    let hours = pane.schedule_view.hours.as_ref().unwrap();
+    let ticked = |key: &str, sel: &slack_core::TimeSelect| {
+        let (h, m) = sel
+            .options
+            .iter()
+            .find(|c| c.checked)
+            .expect("a tick")
+            .value;
+        (key.to_string(), format!("{key}-{h}-{m}"))
+    };
+    let menus = [
+        ticked("notif-from", &hours.from),
+        ticked("notif-to", &hours.to),
+    ];
+    for (field, row) in menus {
+        rt.click(&field);
+        settle(&mut rt);
+        let e = info(&rt, &row).unwrap_or_else(|| panic!("{row}"));
+        assert!(
+            e.rect[3] > 0.0 && e.rect[3] - e.visible[3] < 1.0,
+            "{row}: {e:?}"
+        );
+        press(&mut rt, Key::Escape, Mods::NONE);
+        settle(&mut rt);
+    }
+}
+
+#[test]
 fn the_bell_says_its_level_and_its_menu_reads_by_arrows() {
     let mut rt = demo_runtime_keys();
     wait_synced(&mut rt);

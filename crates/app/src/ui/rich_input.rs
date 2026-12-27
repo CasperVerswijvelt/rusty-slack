@@ -78,20 +78,18 @@ impl State {
     pub(super) fn typed_markdown(&mut self, field: &Field, tx: &mut Tx) {
         self.typed_emoticon(field, tx);
         self.long_paste_edited(field, tx);
-        let typed = matches!(
-            tx.input_cause(),
-            Some(InputCause::Typed | InputCause::ImeCommit)
-        );
+        let cause = tx.input_cause();
+        let typed = matches!(cause, Some(InputCause::Typed | InputCause::ImeCommit));
         // Before any conversion below: the words as they were typed.
         match field {
             Field::Edit => {
                 if let Some(e) = &mut self.editing {
-                    e.opened.observe(&e.edit, typed);
+                    e.opened.observe(&e.edit, cause);
                 }
             }
             Field::Scheduled => {
                 if let Some(e) = &mut self.scheduled_edit {
-                    e.observe(typed);
+                    e.observe(cause);
                 }
             }
             Field::Composer(_) | Field::New => {}

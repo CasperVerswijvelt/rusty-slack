@@ -104,7 +104,7 @@ fn write(blocks: &[DocBlock], mode: Mode) -> String {
                 lines.push(kept_token(DRAFT_BLOCK, v));
             }
             Out::Block(DocBlock::Other(v)) => {
-                other_lines(v, mode, MAX_DEPTH, &mut lines);
+                other_lines(v, MAX_DEPTH, &mut lines);
             }
             Out::Block(DocBlock::List { .. }) => unreachable!("lists are grouped"),
         }
@@ -116,7 +116,7 @@ fn write(blocks: &[DocBlock], mode: Mode) -> String {
 const MAX_DEPTH: usize = 16;
 
 /// The words of a block this client does not edit: a line for each `rich_text_*` element in it.
-fn other_lines(v: &Value, mode: Mode, depth: usize, lines: &mut Vec<String>) {
+fn other_lines(v: &Value, depth: usize, lines: &mut Vec<String>) {
     if depth == 0 {
         return;
     }
@@ -129,7 +129,7 @@ fn other_lines(v: &Value, mode: Mode, depth: usize, lines: &mut Vec<String>) {
     if children.iter().any(|c| is(c, "rich_text_")) {
         let from = lines.len();
         for child in children {
-            other_lines(child, mode, depth - 1, lines);
+            other_lines(child, depth - 1, lines);
         }
         if is(v, "rich_text_list") {
             lines[from..].iter_mut().for_each(|l| l.insert_str(0, "• "));
@@ -145,7 +145,7 @@ fn other_lines(v: &Value, mode: Mode, depth: usize, lines: &mut Vec<String>) {
             .collect(),
     };
     for line in split_lines(inlines) {
-        lines.push(write_line(&line, mode));
+        lines.push(write_line(&line, Mode::Mrkdwn));
     }
 }
 
@@ -200,7 +200,7 @@ pub fn unknown_label(v: &Value) -> Option<String> {
         }
     }
     let mut lines = Vec::new();
-    other_lines(v, Mode::Mrkdwn, MAX_DEPTH, &mut lines);
+    other_lines(v, MAX_DEPTH, &mut lines);
     let text = crate::notify::plain(&lines.join(" "), &NoNames);
     let short = crate::cut::cut(&text, MOST);
     match text.is_empty() {
