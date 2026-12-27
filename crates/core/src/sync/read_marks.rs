@@ -87,7 +87,19 @@ pub(crate) fn send_wishes<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, start: bo
     }
 }
 
-/// Sends the queued wishes until none is left: single ones at once, batch ones
+/// Slack is there again: the marks it did not get go out. Call after its positions are applied.
+pub(crate) fn resend<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
+    let start = ctx.model.lock().unwrap().resend_wishes();
+    send_wishes(ctx, start);
+}
+
+/// Whether the call did not reach Slack, or its answer was lost.
+fn unreached(e: &slack_api::Error) -> bool {
+    use slack_api::Error;
+    matches!(e, Error::Http(_) | Error::Proxy(_)) || e.may_have_run()
+}
+
+/// Sends the queued wishes until none is left or Slack cannot be reached: single ones at once, batch ones
 /// [`MARK_ALL_SPACING`] apart.
 async fn drain<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>) {
     let wake = ctx.model.lock().unwrap().reads.wake.clone();
@@ -106,7 +118,9 @@ async fn drain<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>) {
                 if batch {
                     last = Some(tokio::time::Instant::now());
                 }
-                send_wish(&ctx, &channel).await;
+                if !send_wish(&ctx, &channel).await {
+                    return;
+                }
             }
         }
     }
@@ -115,21 +129,26 @@ async fn drain<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>) {
 /// `conversations.mark` with the wish `channel` has at each call ([`Model::send_wish`]): tried
 /// again after a rate limit's `Retry-After`, and sent again when the wish changed during a
 /// call. A wish Slack took is dropped; one it refused too, with a toast, and the next server
-/// value shows.
+/// value shows. False when Slack could not be reached: this wish and the others are kept.
 ///
 /// [`Model::send_wish`]: crate::model::Model::send_wish
-async fn send_wish<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: &str) {
+async fn send_wish<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: &str) -> bool {
     let mut tries = 1;
     loop {
         let Some(wish) = ctx.model.lock().unwrap().send_wish(channel) else {
-            return;
+            return true;
         };
         let r = ctx.source.mark(channel, &wish.0).await;
         let current = ctx.model.lock().unwrap().send_wish(channel).as_ref() == Some(&wish);
         match r {
             Ok(()) if current => {
                 ctx.model.lock().unwrap().reads.settle(channel);
-                return store_convs(ctx, &[channel.to_string()]);
+                store_convs(ctx, &[channel.to_string()]);
+                return true;
+            }
+            Err(e) if current && unreached(&e) => {
+                ctx.model.lock().unwrap().keep_wishes();
+                return false;
             }
             // The full wait, never shorter: an early call can extend the limit. A changed wish
             // starts its tries again, still after the wait.
@@ -155,7 +174,8 @@ async fn send_wish<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: &str) {
                 } else {
                     "Couldn't mark as read. Try again."
                 };
-                return ctx.write_failed(e, Some(text));
+                ctx.write_failed(e, Some(text));
+                return true;
             }
             // The wish changed during the call: send the new one.
             _ => tries = 1,

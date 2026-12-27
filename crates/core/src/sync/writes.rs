@@ -2,7 +2,7 @@
 
 use super::VIEWED_DELAY;
 use super::ctx::api_message;
-use super::recording::unclear;
+use super::recording::{Look, look_for, since, unclear};
 use super::serve::Ctx;
 use super::users::records;
 use crate::compose::{Outgoing, rich_values};
@@ -14,6 +14,7 @@ use crate::outbox;
 use crate::pending_edits::Content;
 use crate::source::SlackSource;
 use crate::take_back::Answer;
+use crate::view::ts_num;
 use slack_store::{MessageRecord, ReactionRecord};
 use std::sync::Arc;
 
@@ -42,6 +43,11 @@ fn send_refused(e: &slack_api::Error) -> String {
     }
 }
 
+const UNCONFIRMED: &str = "Slack did not confirm this message: it may have been sent. Press \
+                           Retry to check, and to send it if it is not there.";
+const CHECK: &str = "This message may have been sent. Look in the conversation before you press \
+                     Retry again.";
+
 /// Whether Slack answered that the conversation is archived.
 pub(super) fn is_archived(e: &slack_api::Error) -> bool {
     matches!(e, slack_api::Error::Slack { code } if code == "is_archived")
@@ -51,9 +57,10 @@ pub(super) fn is_archived(e: &slack_api::Error) -> bool {
 /// (D1). Sent, it becomes the posted message in the model and the store, and its composer's
 /// draft goes unless edited since its Send ([`Drafts::generation`]); failed, it stays as a
 /// failed row (signed out on invalid auth). Refused as archived, it goes back to its composer
-/// instead, as a send refused before it went out.
+/// instead, as a send refused before it went out. One that may be there already is looked for
+/// first, and stays failed when that cannot be told.
 pub(super) async fn post<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, id: u64) {
-    let Some((channel, thread_ts, text, broadcast, draft, rich)) = ({
+    let Some((channel, thread_ts, text, broadcast, draft, rich, lost)) = ({
         let mut m = ctx.model.lock().unwrap();
         m.local_mut(id).map(|l| {
             (
@@ -65,13 +72,28 @@ pub(super) async fn post<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, id: u64) {
                 l.rich
                     .as_ref()
                     .map(|r| (r.blocks.clone(), r.gifs.clone(), r.client_msg_id.clone())),
+                l.lost.then(|| since(ts_num(&l.rec.ts).0)),
             )
         })
     }) else {
         return;
     };
     let thread = thread_ts.as_deref();
+    let mut there = None;
+    if let Some(since) = lost {
+        let ours = |msg: &slack_api::Message| ctx.model.lock().unwrap().is_sent_as(id, msg);
+        match look_for(&ctx, &channel, thread, ours, &since).await {
+            Look::Found(msg) => there = Some(*msg),
+            Look::Nothing if ctx.model.lock().unwrap().local_mut(id).is_some() => {}
+            // A page fetched meanwhile had it.
+            Look::Nothing => return ctx.publish(),
+            // Asking again gives the same: the next Retry posts.
+            Look::TooFar => return unsure(&ctx, id, false),
+            Look::ThreadOnly | Look::Unknown => return unsure(&ctx, id, true),
+        }
+    }
     let r = match &rich {
+        _ if there.is_some() => Ok(there.unwrap_or_default()),
         Some((blocks, gifs, client_msg_id)) => if gifs.is_empty() {
             ctx.source
                 .post_blocks(&channel, blocks, client_msg_id, thread, broadcast)
@@ -114,8 +136,12 @@ pub(super) async fn post<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, id: u64) {
                 return ctx.answered_archived(&channel);
             } else if let Some(l) = m.local_mut(id) {
                 l.failed = true;
+                l.lost = unclear(&e);
                 l.echo = None;
-                let why = send_refused(&e);
+                let why = match l.lost {
+                    true => UNCONFIRMED.into(),
+                    false => send_refused(&e),
+                };
                 m.send_errors.insert(id, why);
                 ctx.announce_send_failure();
             }
@@ -167,6 +193,20 @@ pub(super) async fn post<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, id: u64) {
     if let Some(sent) = asked {
         super::take_back::take(&ctx, sent);
     }
+}
+
+/// Local message `id` may be on Slack: it fails again, not posted. `look`: the next Retry looks
+/// for it again.
+fn unsure<S: SlackSource + 'static>(ctx: &Ctx<S>, id: u64, look: bool) {
+    {
+        let mut m = ctx.model.lock().unwrap();
+        let Some(l) = m.local_mut(id) else { return };
+        (l.failed, l.lost) = (true, look);
+        let why = if look { UNCONFIRMED } else { CHECK };
+        m.send_errors.insert(id, why.into());
+    }
+    ctx.announce_send_failure();
+    ctx.publish();
 }
 
 /// Slack took local message `id` without saying as which message. It is sent, so it is not

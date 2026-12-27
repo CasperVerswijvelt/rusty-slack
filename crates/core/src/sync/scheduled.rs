@@ -3,6 +3,7 @@
 //! cleared only after Slack accepted the schedule.
 //! The rules of each command are on [`ScheduledCommand`].
 
+use super::recording::unclear;
 use super::serve::{Ctx, SyncError, user_message};
 use super::{Command, ScheduledCommand, views};
 use crate::compose::{Outgoing, new_client_msg_id};
@@ -228,6 +229,7 @@ async fn schedule<S: SlackSource + 'static>(
             }
             item
         }
+        Err(e) if unclear(&e) => return unsure(&ctx, MAYBE_SCHEDULED),
         Err(e) => {
             let why = refusal(&e);
             return ctx.write_failed(e, Some(&why));
@@ -318,6 +320,18 @@ fn find<S>(ctx: &Ctx<S>, id: &str) -> Option<Found> {
     Some((item, thread))
 }
 
+const MAYBE_SCHEDULED: &str = "Slack did not confirm it: it may be scheduled. Check the scheduled messages before you try again.";
+const MAYBE_CHANGED: &str = "Slack did not confirm the change: it may be scheduled twice. Check \
+                             the scheduled messages before you try again.";
+const MAYBE_SENT: &str =
+    "Slack did not confirm it: it may have been sent. Check the conversation before you try again.";
+
+/// Slack's answer was lost: the list is read again and `words` say what to look at.
+fn unsure<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, words: &str) {
+    begin(ctx, true);
+    ctx.toast(words, None);
+}
+
 async fn send_now<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, channel: String, id: String) {
     let Some((item, thread)) = find(&ctx, &id) else {
         return;
@@ -332,19 +346,26 @@ async fn send_now<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, channel: String, i
             .await
             .map(|_| ())
     } else {
+        let client_msg_id = {
+            let mut m = ctx.model.lock().unwrap();
+            let posting = m.scheduled.posting.entry(id.clone());
+            posting.or_insert_with(new_client_msg_id).clone()
+        };
         ctx.source
             .post_blocks(
                 &channel,
                 &item.blocks,
-                &new_client_msg_id(),
+                &client_msg_id,
                 thread.as_deref(),
                 false,
             )
             .await
             .map(|_| ())
     };
-    if let Err(e) = r {
-        return ctx.write_failed(e, Some("Couldn't send the message now. Try again."));
+    match r {
+        Ok(()) => {}
+        Err(e) if unclear(&e) => return unsure(&ctx, MAYBE_SENT),
+        Err(e) => return ctx.write_failed(e, Some("Couldn't send the message now. Try again.")),
     }
     let open = ctx.model.lock().unwrap().selected.as_deref() == Some(channel.as_str());
     if open {
@@ -451,6 +472,9 @@ async fn replace<S: SlackSource + 'static>(
                 let mut m = ctx.model.lock().unwrap();
                 m.scheduled.edit_reached(id, EditOutcome::Failed);
                 m.views.touch();
+            }
+            if unclear(&e) {
+                return unsure(&ctx, MAYBE_CHANGED);
             }
             let why = match edit {
                 true => refusal_or(&e, "Couldn't edit the scheduled message. Try again."),

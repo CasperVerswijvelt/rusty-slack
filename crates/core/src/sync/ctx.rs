@@ -2,14 +2,14 @@
 //!
 //! [`crate::Command::SignOut`]: Signs out of this workspace locally; Slack is never called. Stops the live connection,
 //! closes the cache, and for a core from [`Core::launch_team`] or [`Core::launch`] deletes
-//! `cache-<team>.sqlite` (with `-wal`, `-shm` and `-journal`) and the saved session. A cache
+//! `cache-<team>.sqlite` (with `-wal`, `-shm`, `-journal` and the `.damaged` copy) and the saved session. A cache
 //! it cannot delete gets the mark `cache-<team>.sqlite.forget`, and a later start tries again.
 //! The demo and [`Core::start`] change memory only. Ends in
 //! `Status::SignedOut { by_user: true }`, shown once the files are gone; the core then handles
 //! no more commands.
 
 use super::launch::Forget;
-use super::{Shared, Status, reread, sidebar_filter};
+use super::{Shared, Status, disk, reread, sidebar_filter};
 use crate::drafts::{Drafts, Unsaved};
 use crate::idle::counted_blocking;
 use crate::media::MediaCache;
@@ -52,7 +52,10 @@ impl SyncError {
 pub(super) fn user_message(e: &SyncError) -> String {
     match e {
         SyncError::Api(e) => api_message(e),
-        SyncError::Store(_) => "Couldn't read or write the local cache.".into(),
+        SyncError::Store(e) => match e.trouble() {
+            Some(trouble) => disk::words(trouble).into(),
+            None => "Couldn't read or write the local cache.".into(),
+        },
         SyncError::Unreadable => "Slack sent a conversation list this app cannot read.".into(),
     }
 }
@@ -111,8 +114,8 @@ pub(crate) struct Ctx<S> {
     pub(super) pref_turn: tokio::sync::Mutex<()>,
     /// Set on sign-out: the realtime stream stops.
     pub stop: watch::Sender<bool>,
-    /// The cache is in memory (its file could not be opened) and that was not shown yet.
-    pub(super) in_memory: AtomicBool,
+    /// What the cache file has trouble with.
+    pub(crate) disk: disk::Disk,
     /// Run by [`Command::SignOut`]: deletes the team's files and saved session.
     pub(super) forget: Mutex<Option<Forget>>,
     /// Writes frames to the live connection, while the realtime stream runs.
@@ -222,7 +225,7 @@ impl<S> Ctx<S> {
             section_queue: Mutex::default(),
             pref_turn: Default::default(),
             stop: watch::Sender::new(false),
-            in_memory: AtomicBool::new(false),
+            disk: Default::default(),
             forget: Mutex::default(),
             gateway: Mutex::default(),
             away: Mutex::default(),
@@ -258,6 +261,10 @@ impl<S> Ctx<S> {
             // Stored under the model lock: else another thread's newer view can be stored
             // first and this older one stays.
             crate::thread_line::fill(&mut m, &self.store);
+            // Of the choices, whose writers say nothing.
+            if let Some(trouble) = self.store.lock().unwrap().waiting() {
+                self.disk.met(trouble);
+            }
             let mut notices = self.shared.notices.lock().unwrap();
             if !notices.is_empty() {
                 notices.read(|channel| {
@@ -360,6 +367,9 @@ impl<S> Ctx<S> {
     /// Signing out also stops the realtime stream and its banner. An ended session stays
     /// ended, whatever fails after it.
     pub fn fail(&self, e: SyncError) {
+        if let SyncError::Store(e) = &e {
+            self.disk.failed(e);
+        }
         if !self.model.lock().unwrap().status.session_ended() {
             self.set_failed(e);
         }
@@ -469,7 +479,7 @@ mod tests {
             user_message(&proxy),
             "Your network's proxy asks for a sign-in this app can't give."
         );
-        let cache = SyncError::Store(slack_store::Error::Corrupt("row"));
+        let cache = SyncError::Store(slack_store::Error::BadTs("row".into()));
         assert_eq!(
             user_message(&cache),
             "Couldn't read or write the local cache."

@@ -253,7 +253,7 @@ fn launch_sign_out_removes_recent_searches() {
     drop(core);
 }
 
-fn cache_with(dir: &std::path::Path, team: &str, id: &str, name: &str) {
+pub(super) fn cache_with(dir: &std::path::Path, team: &str, id: &str, name: &str) {
     let cache = Store::open(&dir.join(format!("cache-{team}.sqlite"))).unwrap();
     cache
         .put_conversations(&[ConversationRecord {
@@ -333,7 +333,7 @@ fn launch_switches_to_the_team_whose_session_loads() {
 /// A session store whose clones share state. `secrets` holds the teams with a saved session.
 /// Records the thread of each `load`, and each `delete`.
 #[derive(Clone, Default)]
-struct FakeSessions {
+pub(super) struct FakeSessions {
     teams: Arc<Mutex<Vec<String>>>,
     secrets: Arc<Mutex<HashMap<String, slack_auth::StoredSession>>>,
     loads: Arc<Mutex<Vec<(String, std::thread::ThreadId)>>>,
@@ -343,7 +343,7 @@ struct FakeSessions {
 impl FakeSessions {
     /// Lists `teams`; those in `with_secret` have a session aimed at a closed local port, so
     /// sync fails at once and never reaches the network.
-    fn new(teams: &[&str], with_secret: &[&str]) -> Self {
+    pub(super) fn new(teams: &[&str], with_secret: &[&str]) -> Self {
         let f = FakeSessions::default();
         *f.teams.lock().unwrap() = teams.iter().map(|t| t.to_string()).collect();
         for t in with_secret {
@@ -385,7 +385,10 @@ impl slack_auth::SessionStore for FakeSessions {
     }
 }
 
-fn launch_all(dir: &std::path::Path, sessions: FakeSessions) -> (Vec<Core>, Receiver<()>) {
+pub(super) fn launch_all(
+    dir: &std::path::Path,
+    sessions: FakeSessions,
+) -> (Vec<Core>, Receiver<()>) {
     let (tx, rx) = channel();
     let tx = Arc::new(Mutex::new(tx));
     let cores = Core::launch_all(
@@ -403,7 +406,7 @@ fn launch_all(dir: &std::path::Path, sessions: FakeSessions) -> (Vec<Core>, Rece
 
 /// Drops the cores and waits until their threads let go of the change callback: one still
 /// opening its cache would make the data folder again after the test removed it.
-fn stop(cores: Vec<Core>, rx: Receiver<()>) {
+pub(super) fn stop(cores: Vec<Core>, rx: Receiver<()>) {
     drop(cores);
     loop {
         match rx.recv_timeout(Duration::from_secs(10)) {
@@ -475,6 +478,7 @@ fn sign_out_deletes_session_and_cache_file() {
     let sidecars = [
         dir.join("cache-TA.sqlite-wal"),
         dir.join("cache-TA.sqlite-shm"),
+        dir.join("cache-TA.sqlite.damaged"),
     ];
     for s in &sidecars {
         std::fs::write(s, b"").unwrap();

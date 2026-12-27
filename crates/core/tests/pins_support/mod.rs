@@ -227,6 +227,9 @@ impl SlackSource for Fake {
         if let Some(gate) = gate {
             let _ = gate.await;
         }
+        if self.s.history_down.load(Ordering::SeqCst) {
+            return Err(slack_api::Error::Status(503));
+        }
         Ok(HistoryPage {
             messages: self.s.history.lock().unwrap().clone(),
             has_more: false,

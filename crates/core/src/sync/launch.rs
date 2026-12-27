@@ -1,5 +1,6 @@
 //! Starting a core: the launch variants, session and store plumbing.
 
+use super::disk::Opened;
 use super::no_session::{Waited, wait_without_session};
 use super::recording::refuse_queued;
 use super::sections::SORT_PREF;
@@ -25,7 +26,6 @@ use slack_store::{Store, UserRecord};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::Ordering;
 use tokio::sync::mpsc::UnboundedReceiver;
 
 impl Core {
@@ -63,12 +63,12 @@ impl Core {
                 core
             }
             Source::Session(s) => {
-                let (store, in_memory) = open_store(&data_dir, &s.team_id);
+                let (store, opened) = open_store(&data_dir, &s.team_id);
                 let team = s.team_id.clone();
                 let media = media_options(&data_dir, Some(&team), downloads);
                 let client = session_client(&store, s);
                 let team = Some(team);
-                Self::start_thread(store, client, tz, media, prefs, on_change, in_memory, team)
+                Self::start_thread(store, client, tz, media, prefs, on_change, opened, team)
             }
         }
     }
@@ -100,12 +100,12 @@ impl Core {
                 }
                 let team = teams.and_then(|t| t.into_iter().next());
                 let mut cached = team.map(|t| {
-                    let (store, in_memory) = open_store(&data_dir, &t);
-                    let mut model = load_cache(&store);
+                    let opened = open_store(&data_dir, &t);
+                    let mut model = load_cache(&opened.0);
                     if !model.convs.is_empty() {
                         shared.publish(model.view(tz));
                     }
-                    (t, (store, in_memory), model)
+                    (t, opened, model)
                 });
                 // Errors carry no secrets. A failed read is not "no session": signing in again
                 // could replace a session that still exists.
@@ -114,7 +114,7 @@ impl Core {
                     if let Ok(s) = sessions.load_all() {
                         break s.into_iter().next();
                     }
-                    let preview = |cached: &mut Option<(String, (Store, bool), Model)>,
+                    let preview = |cached: &mut Option<(String, (Store, Opened), Model)>,
                                    prefs: &Prefs,
                                    status| {
                         if let Some(c) = cached {
@@ -160,7 +160,7 @@ impl Core {
                     return refuse_queued(&mut rx, &shared);
                 };
                 keep_cache(&data_dir, &s.team_id);
-                let ((store, in_memory), mut model) = match cached {
+                let ((store, opened), mut model) = match cached {
                     Some((t, store, model)) if t == s.team_id => (store, model),
                     previewed => {
                         let store = open_store(&data_dir, &s.team_id);
@@ -177,7 +177,7 @@ impl Core {
                 model.home_team = Some(team.clone());
                 let client = session_client(&store, s);
                 let ctx = Ctx::new(store, model, client, shared, tz);
-                ctx.in_memory.store(in_memory, Ordering::SeqCst);
+                ctx.disk.opened(opened);
                 *ctx.forget.lock().unwrap() = Some(forget_team(data_dir, team, sessions));
                 run(ctx, rx);
             })
@@ -215,7 +215,10 @@ impl Core {
         std::thread::Builder::new()
             .name("slack-core".into())
             .spawn(move || {
-                let (store, in_memory) = open_store(&data_dir, &team);
+                // A quit writes no draft to a file being rebuilt.
+                let disk = shared.unsaved.lock_disk();
+                let (store, opened) = open_store(&data_dir, &team);
+                drop(disk);
                 let mut model = load_cache(&store);
                 let mut prefs = prefs;
                 model.set_prefs(prefs.clone());
@@ -260,7 +263,7 @@ impl Core {
                 };
                 let client = session_client(&store, session);
                 let ctx = Ctx::new(store, model, client, shared, tz);
-                ctx.in_memory.store(in_memory, Ordering::SeqCst);
+                ctx.disk.opened(opened);
                 *ctx.forget.lock().unwrap() = Some(forget_team(data_dir, team, sessions));
                 run(ctx, rx);
             })
@@ -321,12 +324,12 @@ impl Core {
             media,
             Prefs::default(),
             on_change,
-            false,
+            Opened::File,
             None,
         )
     }
 
-    /// [`Core::start_with`]; `in_memory`: the cache file could not be opened. `team`: the team
+    /// [`Core::start_with`]; `opened`: how the cache file did. `team`: the team
     /// it runs for, when known before the cache.
     #[allow(clippy::too_many_arguments)]
     fn start_thread<S: SlackSource + 'static>(
@@ -336,7 +339,7 @@ impl Core {
         media: MediaOptions,
         prefs: Prefs,
         on_change: impl Fn() + Send + Sync + 'static,
-        in_memory: bool,
+        opened: Opened,
         team: Option<String>,
     ) -> Core {
         let mut model = load_cache(&store);
@@ -344,7 +347,7 @@ impl Core {
         model.home_team = team;
         let (core, rx) = Self::new(model.view(tz), media, on_change);
         let ctx = Ctx::new(store, model, source, core.shared.clone(), tz);
-        ctx.in_memory.store(in_memory, Ordering::SeqCst);
+        ctx.disk.opened(opened);
         std::thread::Builder::new()
             .name("slack-core".into())
             .spawn(move || run(ctx, rx))
@@ -536,13 +539,18 @@ fn file_team(team_id: &str) -> String {
         .collect()
 }
 
-/// The team's cache file, or an in-memory cache (`true`) when it cannot be opened.
-fn open_store(data_dir: &Path, team_id: &str) -> (Store, bool) {
+/// The team's cache file, rebuilt when it is damaged, or an in-memory cache when it cannot be
+/// opened.
+fn open_store(data_dir: &Path, team_id: &str) -> (Store, Opened) {
     // A missing directory makes `Store::open` fail, which falls back below.
     let _ = std::fs::create_dir_all(data_dir);
-    match Store::open(&cache_path(data_dir, team_id)) {
-        Ok(store) => (store, false),
-        Err(_) => (Store::open_in_memory().expect("in-memory SQLite"), true),
+    match Store::open_repaired(&cache_path(data_dir, team_id)) {
+        Ok((store, false)) => (store, Opened::File),
+        Ok((store, true)) => (store, Opened::Rebuilt),
+        Err(_) => {
+            let store = Store::open_in_memory().expect("in-memory SQLite");
+            (store, Opened::Memory)
+        }
     }
 }
 
@@ -615,7 +623,7 @@ mod tests {
     use super::*;
     use crate::on_view::Choices;
     use crate::{Display, FilesCommand, OnView};
-    use std::sync::atomic::AtomicBool;
+    use std::sync::atomic::{AtomicBool, Ordering};
 
     #[test]
     fn a_choice_made_while_signed_out_is_kept() {

@@ -5,6 +5,7 @@ mod notify_support;
 mod sync_support;
 
 mod crossed_reads;
+mod damaged_cache;
 mod demo;
 mod display;
 mod dm_notice;

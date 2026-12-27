@@ -9,7 +9,7 @@ use crate::view::{ChannelKind, title};
 use crate::view_sidebar::channel_row;
 use crate::views::ViewStatus;
 use slack_api::ScheduledMessage;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 /// How long a locally scheduled id keeps its stored thread while Slack's list lags behind it.
 pub(crate) const THREAD_GRACE_SECS: i64 = 120;
@@ -96,6 +96,9 @@ pub(crate) struct Scheduled {
     /// [`THREAD_GRACE_SECS`] even when the list lacks them.
     pub recent: Vec<(String, i64)>,
     pub edit: Option<EditStatus>,
+    /// The `client_msg_id` "Send now" posts each with, kept between presses: Slack drops a second
+    /// post under one id.
+    pub posting: HashMap<String, String>,
     /// Ids whose destination (thread or top level) the cache holds.
     pub known: HashSet<String>,
 }
@@ -150,6 +153,7 @@ impl Scheduled {
 
     pub fn remove(&mut self, id: &str) {
         self.seq += 1;
+        self.posting.remove(id);
         self.items.retain(|i| i.id != id);
     }
 

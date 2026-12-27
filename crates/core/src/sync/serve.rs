@@ -9,11 +9,11 @@ use super::writes::{delete, edit, mark, mark_after_delay};
 use super::{Command, FlushTicket, NoticeCommand, display};
 use super::{
     absent, ac, activity, attach, availability, back, bookmarks, channel_admin, channel_files,
-    channels, closed_dms, details, dialogs, dnd, emoji, files, gifs, groups, interact, kept_files,
-    later, link_open, notify, options, outgoing, pdf, people, pins, profile, profile_full,
-    read_marks, recording, reminders, scheduled, section_layout, section_writes, sections, sent,
-    share, side_choices, sidebar_filter, slash, snippet, status, take_back, text_files, unfurl,
-    views, vip,
+    channels, closed_dms, details, dialogs, disk, dnd, emoji, files, gifs, groups, interact,
+    kept_files, later, link_open, notify, options, outgoing, pdf, people, pins, profile,
+    profile_full, read_marks, recording, reminders, scheduled, section_layout, section_writes,
+    sections, sent, share, side_choices, sidebar_filter, slash, snippet, status, take_back,
+    text_files, unfurl, views, vip,
 };
 use crate::compose::Outgoing;
 use crate::demo;
@@ -61,6 +61,7 @@ pub(super) async fn serve<S: SlackSource + 'static>(
     media::restore_downloads(&ctx);
     kept_files::bring_back(&ctx);
     tokio::spawn(status::watch_expiry(ctx.clone()));
+    tokio::spawn(disk::watch(ctx.clone()));
     tokio::spawn(sync(ctx.clone(), false));
     while let Some(cmd) = inbox.next().await {
         if link_open::navigates(&cmd) {
@@ -318,8 +319,8 @@ pub(super) async fn serve<S: SlackSource + 'static>(
             #[cfg(feature = "test-support")]
             Command::Idle(_) => {}
             Command::FlushDrafts(FlushTicket(ticket)) => {
+                disk::write_again(&ctx);
                 drafts::flush(&ctx);
-                crate::unsent::write_waiting(&ctx);
                 attach::delete_orphans(&ctx, super::FLUSH_WAIT / 2).await;
                 ctx.shared.flushed(ticket);
             }

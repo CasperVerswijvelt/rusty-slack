@@ -168,6 +168,7 @@ impl Uploads {
                 out: out.clone(),
                 draft: None,
                 stored: None,
+                unkept: false,
                 completing: false,
                 posting: Vec::new(),
                 recording: None,

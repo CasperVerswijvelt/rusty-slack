@@ -72,28 +72,24 @@ pub(crate) fn keep<S>(ctx: &Ctx<S>, keys: &[&str], ended: Option<i64>) {
 
 /// [`keep`] with the model and the store at hand.
 pub(crate) fn write(m: &Model, store: &Store, keys: &[&str], ended: Option<i64>) {
-    let _ = store.in_one_write(|| {
-        if let Some(row) = ended {
-            store.set_outbox_rich(row, None)?;
-        }
-        for key in keys {
-            let composer = m.uploads.composers.get(*key);
-            let send = composer.and_then(|c| c.send.as_ref());
-            let posting = send.map_or(&[][..], |j| &j.posting);
-            let files = composer.into_iter().flat_map(|c| &c.files);
-            let held = json(files.filter(|f| !posting.contains(&f.local_id)));
-            let row = send.and_then(|j| Some((j.stored?, j.completing)));
-            let (box_, sending) = match row {
-                Some((_, false)) => (None, held),
-                _ => (held, None),
-            };
-            store.set_unsent(&name(key), box_.as_deref())?;
-            if let Some((row, _)) = row {
-                store.set_outbox_rich(row, sending.as_deref())?;
-            }
-        }
-        Ok(())
-    });
+    let mut unsent = Vec::new();
+    let mut rich: Vec<_> = ended.map(|row| (row, None)).into_iter().collect();
+    for key in keys {
+        let composer = m.uploads.composers.get(*key);
+        let send = composer.and_then(|c| c.send.as_ref());
+        let posting = send.map_or(&[][..], |j| &j.posting);
+        let files = composer.into_iter().flat_map(|c| &c.files);
+        let held = json(files.filter(|f| !posting.contains(&f.local_id)));
+        let row = send.and_then(|j| Some((j.stored?, j.completing)));
+        let (box_, sending) = match row {
+            Some((_, false)) => (None, held),
+            _ => (held, None),
+        };
+        unsent.push((name(key), box_));
+        rich.extend(row.map(|(row, _)| (row, sending)));
+    }
+    // A full disk does not lose it: the store tries again.
+    let _ = store.set_unsent_rows(&unsent, &rich);
 }
 
 /// The files `sent`, of an outbox row an earlier run left, wait in composer `key` again.

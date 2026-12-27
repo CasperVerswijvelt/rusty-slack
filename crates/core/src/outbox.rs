@@ -49,7 +49,7 @@ impl Held {
 }
 
 /// Stores local message `id`; the outbox holds the text then, so what `held` it goes. When a
-/// write fails that stays, until the post succeeds.
+/// write fails that stays, until the post succeeds or [`keep_again`] could write.
 pub(crate) fn keep<S>(ctx: &Ctx<S>, id: u64, held: Held) {
     let rec = ctx
         .model
@@ -60,9 +60,11 @@ pub(crate) fn keep<S>(ctx: &Ctx<S>, id: u64, held: Held) {
     let Some(rec) = rec else { return };
     let key = composer_key(&rec.channel, rec.thread_ts.as_deref());
     let kept: Vec<String> = held.kept(&key).into_iter().collect();
-    let Ok(row) = put(ctx, &rec, &kept) else {
-        return;
-    };
+    let row = put(ctx, &rec, &kept);
+    if let Some(l) = ctx.model.lock().unwrap().local_mut(id) {
+        l.unkept = row.is_none().then_some(held);
+    }
+    let Some(row) = row else { return };
     let draft = held.draft();
     let gone = draft.is_some_and(|draft| drafts::sent(ctx, &key, draft).is_ok());
     if let Some(l) = ctx.model.lock().unwrap().local_mut(id) {
@@ -73,9 +75,40 @@ pub(crate) fn keep<S>(ctx: &Ctx<S>, id: u64, held: Held) {
     }
 }
 
-fn put<S>(ctx: &Ctx<S>, rec: &OutboxRecord, kept: &[String]) -> slack_store::Result<i64> {
-    let store = ctx.store.lock().unwrap();
-    unsent::moving(&store, kept, || store.put_outbox(rec))
+/// `None` when the file did not take it.
+fn put<S>(ctx: &Ctx<S>, rec: &OutboxRecord, kept: &[String]) -> Option<i64> {
+    let row = {
+        let store = ctx.store.lock().unwrap();
+        unsent::moving(&store, kept, || store.put_outbox(rec))
+    };
+    row.inspect_err(|e| ctx.disk.failed(e)).ok()
+}
+
+/// Whether a message is in memory only.
+pub(crate) fn unkept<S>(ctx: &Ctx<S>) -> bool {
+    let m = ctx.model.lock().unwrap();
+    let mut sends = m.uploads.composers.values().filter_map(|c| c.send.as_ref());
+    sends.any(|j| j.unkept) || m.local.iter().any(|l| l.unkept.is_some() && !l.unnamed)
+}
+
+/// Tries to store them again.
+pub(crate) fn keep_again<S: SlackSource>(ctx: &Ctx<S>) {
+    let (local, sends) = {
+        let m = ctx.model.lock().unwrap();
+        // One without a name is sent.
+        let local = m.local.iter().filter(|l| !l.unnamed);
+        let local = local.filter_map(|l| Some((l.id, l.unkept?)));
+        let sends = m.uploads.composers.iter();
+        let sends = sends.filter(|(_, c)| c.send.as_ref().is_some_and(|j| j.unkept));
+        let keys: Vec<String> = sends.map(|(key, _)| key.clone()).collect();
+        (local.collect::<Vec<_>>(), keys)
+    };
+    for (id, held) in local {
+        keep(ctx, id, held);
+    }
+    for key in sends {
+        keep_files(ctx, &key, false);
+    }
 }
 
 /// `None` when its document cannot be written.
@@ -112,7 +145,9 @@ pub(crate) fn keep_files<S: SlackSource>(ctx: &Ctx<S>, key: &str, kept: bool) {
                 text: j.out.typed(),
                 broadcast: j.broadcast,
                 files: true,
-                rich: unsent::files::json(&c.files),
+                rich: unsent::files::json(
+                    c.files.iter().filter(|f| !j.posting.contains(&f.local_id)),
+                ),
             };
             (rec, j.draft)
         })
@@ -125,9 +160,13 @@ pub(crate) fn keep_files<S: SlackSource>(ctx: &Ctx<S>, key: &str, kept: bool) {
         from.push(unsent::NEW_MESSAGE.into());
         from.push(unsent::files::name(NEW_MESSAGE_KEY));
     }
-    let Ok(row) = put(ctx, &rec, &from) else {
-        return;
-    };
+    let row = put(ctx, &rec, &from);
+    if let Some(job) =
+        (ctx.model.lock().unwrap().uploads.composers.get_mut(key)).and_then(|c| c.send.as_mut())
+    {
+        job.unkept = row.is_none();
+    }
+    let Some(row) = row else { return };
     let gone = draft.is_some_and(|draft| drafts::sent(ctx, key, draft).is_ok());
     let mut m = ctx.model.lock().unwrap();
     let composer = m.uploads.composers.get_mut(key);
@@ -159,7 +198,7 @@ pub(crate) fn keep_text<S: SlackSource>(
         files: true,
         rich: None,
     };
-    put(ctx, &rec, &[])
+    ctx.store.lock().unwrap().put_outbox(&rec)
 }
 
 /// Composer `key` gets back `out`, a Send with files that did not go; `stored` is its row.
@@ -269,6 +308,7 @@ pub(crate) fn load(store: &Store, m: &mut Model) {
         );
         if let Some(l) = m.local_mut(id) {
             l.failed = true;
+            l.lost = true;
             l.rec.user = o.user;
             l.stored = Some(row);
             l.out = Some(out);
@@ -295,13 +335,13 @@ impl Model {
         l
     }
 
-    /// Slack listed `msgs` of `channel`: a failed row among them was sent after all,
+    /// Slack listed `msgs` of `channel`: a failed row, or one being looked for, among them was sent after all,
     /// and one Slack did not name is found.
     pub(crate) fn fetched(&mut self, channel: &str, msgs: &[slack_api::Message]) {
         self.follows.seen(channel, msgs);
         while let Some(at) = self.local.iter().position(|l| {
             let id = l.rich.as_ref().map(|r| r.client_msg_id.as_str());
-            (l.failed || l.unnamed)
+            (l.failed || l.unnamed || l.lost)
                 && l.rec.channel == channel
                 && id.is_some()
                 && msgs.iter().any(|m| m.client_msg_id.as_deref() == id)
@@ -317,21 +357,33 @@ impl Model {
     /// A row Slack did not name and that has no id either, and the ts of the message it is: the
     /// first own one of `msgs` since the send with its text, unless that is another send's.
     fn found_by_text(&self, channel: &str, msgs: &[slack_api::Message]) -> Option<(usize, String)> {
-        let me = self.self_id.as_deref()?;
         self.local.iter().enumerate().find_map(|(at, l)| {
             if !l.unnamed || l.rich.is_some() || l.rec.channel != channel {
                 return None;
             }
-            let text = unlinked(&l.rec.text);
-            let is = |m: &&slack_api::Message| {
-                m.user.as_deref() == Some(me)
-                    && m.thread_ts.as_deref().filter(|t| *t != m.ts) == l.rec.thread_ts.as_deref()
-                    && ts_num(&m.ts).0 + slack_api::CLOCK_TOLERANCE >= ts_num(&l.rec.ts).0
-                    && unlinked(&m.text) == text
-                    && !self.is_recent_post(channel, &m.ts)
-            };
+            let is = |m: &&slack_api::Message| self.has_text_of(l, m);
             let first = msgs.iter().filter(is).min_by_key(|m| ts_num(&m.ts))?;
             Some((at, first.ts.clone()))
+        })
+    }
+
+    /// Whether `msg` of its conversation is an own message since `l` with its text that no other
+    /// send is known to have made.
+    fn has_text_of(&self, l: &Local, msg: &slack_api::Message) -> bool {
+        self.self_id.is_some()
+            && msg.user == self.self_id
+            && msg.thread_ts.as_deref().filter(|t| *t != msg.ts) == l.rec.thread_ts.as_deref()
+            && ts_num(&msg.ts).0 + slack_api::CLOCK_TOLERANCE >= ts_num(&l.rec.ts).0
+            && unlinked(&msg.text) == unlinked(&l.rec.text)
+            && !self.is_recent_post(&l.rec.channel, &msg.ts)
+    }
+
+    /// Whether `msg` of its conversation is local message `id`: by its id, else by its text.
+    pub(crate) fn is_sent_as(&self, id: u64, msg: &slack_api::Message) -> bool {
+        let local = self.local.iter().find(|l| l.id == id);
+        local.is_some_and(|l| match &l.rich {
+            Some(rich) => msg.client_msg_id.as_ref() == Some(&rich.client_msg_id),
+            None => self.has_text_of(l, msg),
         })
     }
 }

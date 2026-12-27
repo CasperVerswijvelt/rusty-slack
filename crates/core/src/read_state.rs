@@ -5,15 +5,17 @@
 //! leaves its cursor as the conversation's wish; one drain sends each wish as it is at send
 //! time, so Slack ends at the user's last action. A mark all read wish keeps the position of
 //! its press, so later messages stay unread; a newer cursor from Slack raises it (another
-//! device read further), nothing lowers it. Server values never cancel a wish. A single mark
-//! goes first; the marks of a batch (mark all read, its undo) go `MARK_ALL_SPACING` apart.
+//! device read further), nothing lowers it. Server values never cancel a wish
+//! on its way. One whose call Slack may not have seen (no network, a 5xx, a lost answer) is kept
+//! ([`Model::keep_wishes`]): it goes out again with the next mark or connection, unless Slack
+//! reports a newer position first. A single mark goes first; the marks of a batch (mark all read, its undo) go `MARK_ALL_SPACING` apart.
 //! A fetch that started before a conversation's read state last changed here leaves that
 //! state alone (#35): its value may predate the change; the next server value corrects it.
 
 use crate::model::{Model, ReadState};
 use crate::view::ts_num;
 use slack_store::ConversationRecord;
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 use tokio::sync::Notify;
 
@@ -38,6 +40,11 @@ pub(crate) struct ReadMarks {
     pub queue: VecDeque<String>,
     /// Where each wish came from: a batch's wishes are spaced.
     pub kinds: HashMap<String, Wish>,
+    /// The conversations whose wish did not reach Slack.
+    pub kept: BTreeSet<String>,
+    /// The position a mark unread or an undo moved back from: only a newer one is another
+    /// device's.
+    was: HashMap<String, String>,
     /// Wakes the drain from its spacing when a single mark comes.
     pub wake: Arc<Notify>,
     /// The drain of the queue runs.
@@ -72,7 +79,26 @@ impl ReadMarks {
     /// Drops the wish of `channel` (Slack took it, or refused it).
     pub(crate) fn settle(&mut self, channel: &str) {
         self.wishes.remove(channel);
+        self.kept.remove(channel);
+        self.was.remove(channel);
         self.touch(channel);
+    }
+
+    /// The position of `channel` moves back from `from`.
+    fn moved_back(&mut self, channel: &str, from: Option<&str>) {
+        let Some(from) = from else { return };
+        let was = self.was.entry(channel.to_string()).or_default();
+        if ts_num(from) > ts_num(was) {
+            *was = from.to_string();
+        }
+    }
+
+    /// Slack's position `ts` is newer than what the kept wish of `channel` was made from.
+    fn outdated(&self, channel: &str, ts: &str) -> bool {
+        let after = |other: Option<&String>| other.is_none_or(|o| ts_num(ts) > ts_num(o));
+        self.kept.contains(channel)
+            && self.wishes.get(channel).is_some_and(|w| after(Some(w)))
+            && after(self.was.get(channel))
     }
 }
 
@@ -116,7 +142,8 @@ impl Model {
         let Some(c) = self.convs.iter_mut().find(|c| c.id == channel) else {
             return false;
         };
-        c.last_read = Some(cursor.clone());
+        let from = c.last_read.replace(cursor.clone());
+        self.reads.moved_back(channel, from.as_deref());
         c.unread = latest
             .or_else(|| c.latest_ts.clone())
             .is_some_and(|l| ts_num(&l) > ts_num(&cursor));
@@ -148,11 +175,13 @@ impl Model {
     }
 
     /// Slack reports cursor `ts` for `channel`: a mark all read wish older than it moves up to
-    /// it and stays queued, so a read on another device is not undone. Returns whether it
-    /// moved; then the server value shows.
+    /// it and stays queued, so a read on another device is not undone, and a kept wish made from
+    /// an older one goes. Returns whether either happened; then the server value shows.
     pub(crate) fn raise_mark_all(&mut self, channel: &str, ts: &str) -> bool {
         let raise = self.would_raise(channel, ts);
-        if raise {
+        if raise && self.reads.outdated(channel, ts) {
+            self.reads.settle(channel);
+        } else if raise {
             self.reads
                 .wishes
                 .insert(channel.to_string(), ts.to_string());
@@ -160,17 +189,19 @@ impl Model {
         raise
     }
 
-    /// Whether Slack's cursor `ts` for `channel` would raise its mark all read wish
-    /// ([`Model::raise_mark_all`]), without changing it.
+    /// Whether Slack's cursor `ts` for `channel` beats its wish ([`Model::raise_mark_all`]),
+    /// without changing it.
     pub(crate) fn would_raise(&self, channel: &str, ts: &str) -> bool {
         let r = &self.reads;
-        r.kinds.get(channel).is_some_and(|k| *k == Wish::MarkAll)
-            && r.wishes
+        let newer = || {
+            r.wishes
                 .get(channel)
                 .is_some_and(|w| ts_num(ts) > ts_num(w))
+        };
+        r.outdated(channel, ts) || r.kinds.get(channel) == Some(&Wish::MarkAll) && newer()
     }
 
-    /// Applies the cursors of a full sync's `fetched` convs that raise a mark all read wish
+    /// Applies the cursors of a full sync's `fetched` convs that beat a wish
     /// ([`Model::would_raise`]): the wish and the row take them together, also when the rest of
     /// the sync is not applied (its store write failed).
     pub(crate) fn apply_raises(&mut self, fetched: &[ConversationRecord]) {
@@ -198,6 +229,10 @@ impl Model {
         };
         self.reads.touch(channel);
         self.reads.wishes.insert(channel.to_string(), ts);
+        self.reads.kept.remove(channel);
+        if matches!(kind, Wish::Read | Wish::MarkAll) {
+            self.reads.was.remove(channel);
+        }
         self.reads.kinds.insert(channel.to_string(), kind);
         if !self.reads.queue.iter().any(|q| q == channel) {
             self.reads.queue.push_back(channel.to_string());
@@ -205,7 +240,33 @@ impl Model {
         if kind.single() {
             self.reads.wake.notify_one();
         }
+        self.send_kept();
         !std::mem::replace(&mut self.reads.draining, true)
+    }
+
+    /// Slack could not be reached: the drain ends, and every wish waits for the next mark or
+    /// connection.
+    pub(crate) fn keep_wishes(&mut self) {
+        let r = &mut self.reads;
+        r.kept.extend(r.wishes.keys().cloned());
+        r.queue.clear();
+        r.draining = false;
+    }
+
+    /// Queues the kept wishes again.
+    fn send_kept(&mut self) {
+        let r = &mut self.reads;
+        for channel in &r.kept {
+            if !r.queue.contains(channel) {
+                r.queue.push_back(channel.clone());
+            }
+        }
+    }
+
+    /// Slack is there again and its positions are applied. Returns whether the drain must start.
+    pub(crate) fn resend_wishes(&mut self) -> bool {
+        self.send_kept();
+        !self.reads.queue.is_empty() && !std::mem::replace(&mut self.reads.draining, true)
     }
 
     /// What the drain sends next: a single wish first, a batch one only when `spaced` (its
@@ -300,10 +361,11 @@ impl Model {
             };
             (c.unread, c.mentions, c.last_read) = before;
             self.reads.touch(&channel);
+            self.reads.moved_back(&channel, after.as_deref());
             if c.last_read.is_some() {
                 start |= self.wish(&channel, Wish::Undo);
             } else {
-                self.reads.wishes.remove(&channel);
+                self.reads.settle(&channel);
             }
             restored.push(channel);
         }

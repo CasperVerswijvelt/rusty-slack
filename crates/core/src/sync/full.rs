@@ -231,7 +231,7 @@ async fn sync_inner<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) -> Result<(), S
     let mut m = ctx.model.lock().unwrap();
     // It may have ended meanwhile.
     if !matches!(m.status, Status::SignedOut { .. }) {
-        m.status = if ctx.in_memory.swap(false, Ordering::SeqCst) {
+        m.status = if ctx.disk.in_memory.swap(false, Ordering::SeqCst) {
             Status::Error(MEMORY_CACHE.into())
         } else {
             Status::Ready

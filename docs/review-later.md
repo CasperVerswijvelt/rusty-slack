@@ -848,3 +848,16 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - The rail's gap above Home shrinks when there is no room, so as many workspace tiles show as before · alt: one tile less.
 - The sidebar search placeholder is our own text under the field, so it can end in an ellipsis · alt: a shorter placeholder.
 - At 200% the Add channels menu, the VIP row menu and the bookmark folder menu are not snapped: their sidebar or bookmark bar is not shown there.
+
+## Nothing sent twice, nothing lost
+
+- A disk that is full or cannot be written shows the workspace banner once until it is over, tried again every 30 s · alt: a toast · cost: gone after 5 s, and the text is still in memory only.
+- Quit with a full disk does not hold the app back: what could not be written is lost, a count goes to stderr · alt: ask before quitting · cost: a dialog on quit.
+- The damaged cache file stays as one `.damaged` copy until sign-out, and a second damage replaces it · cost: its size on disk.
+- Damage met while running is said and repaired at the next start · alt: repair at once · cost: every open view reads from the file that is swapped.
+- What a damaged or other version's file cannot give back is left out without a list of it.
+- Every start reads the kept tables through to find damage there; damage in messages shows only when they are read.
+- Text, files and recordings: after a lost answer the next press looks back through 1,000 messages, then posts only when the message is not there. When it cannot tell it says so, and one press later it posts.
+- Messages left by an earlier run are looked for too, whatever stopped them.
+- Whether files may be there already is forgotten at a quit: after a restart they are uploaded and sent as new.
+- A read mark that did not reach Slack is not said, and waits in memory for the next mark or connection · alt: a toast · cost: one per conversation while offline.

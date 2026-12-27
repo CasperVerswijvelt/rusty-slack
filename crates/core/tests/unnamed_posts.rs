@@ -1,4 +1,4 @@
-//! A plain text post whose answer lacks the ts, against the shared fake source.
+//! A post whose answer lacks the ts or was lost, against the shared fake source.
 
 mod pins_support;
 
@@ -92,4 +92,72 @@ async fn a_wrong_clock_does_not_keep_the_row_of_a_message_that_went() {
     });
     reopen(&r).await;
     r.until(|v| local_rows(v).is_empty()).await;
+}
+
+/// The posts of both kinds: a plain text has no id of its own, a document has.
+fn posts(r: &Run) -> usize {
+    r.s.posts.lock().unwrap().len() + r.s.block_posts.lock().unwrap().len()
+}
+
+/// A failed row of "hi", as a plain text or as a document, whose answer was lost; its local id
+/// and the message as Slack would hold it.
+async fn lost(r: &Run, doc: bool) -> (u64, Message) {
+    r.open("C1").await;
+    r.send(match doc {
+        true => Command::SendDoc {
+            conversation: "C1".into(),
+            thread: None,
+            doc: Doc::from_mrkdwn("hi"),
+            broadcast: false,
+        },
+        false => Command::Send {
+            channel: "C1".into(),
+            thread_ts: None,
+            text: "hi".into(),
+            broadcast: false,
+        },
+    });
+    let failed = |v: &ViewState| {
+        let mut rows = v.messages.iter();
+        rows.any(|m| m.send_state == SendState::Failed)
+    };
+    let v = r.until(failed).await;
+    let sent = r.s.block_posts.lock().unwrap().last().cloned();
+    let there = Message {
+        ts: "4000000000.000000".into(),
+        user: Some(ME.into()),
+        text: "hi".into(),
+        client_msg_id: sent.map(|p| p.client_msg_id),
+        ..Default::default()
+    };
+    (local_rows(&v)[0], there)
+}
+
+/// Retry looks first: posted, not posted, and no way to tell.
+#[tokio::test(start_paused = true)]
+async fn a_retry_after_a_lost_answer_never_posts_twice() {
+    for doc in [true, false] {
+        let r = start(Shared::plain()).await;
+        let (local_id, there) = lost(&r, doc).await;
+        r.s.post_ok.store(true, Ordering::SeqCst);
+        r.s.history_down.store(true, Ordering::SeqCst);
+        r.send(Command::RetrySend { local_id });
+        r.settle().await;
+        let v = r.core.view();
+        assert_eq!((posts(&r), local_rows(&v)), (1, vec![local_id]));
+        assert!(v.send_errors[&local_id].contains("may have been sent"));
+        r.s.history_down.store(false, Ordering::SeqCst);
+        r.s.history.lock().unwrap().push(there);
+        r.send(Command::RetrySend { local_id });
+        let v = r.until(|v| local_rows(v).is_empty()).await;
+        assert_eq!(v.messages.last().unwrap().ts, "4000000000.000000");
+        assert_eq!(posts(&r), 1, "document: {doc}");
+
+        let r = start(Shared::plain()).await;
+        let (local_id, _) = lost(&r, doc).await;
+        r.s.post_ok.store(true, Ordering::SeqCst);
+        r.send(Command::RetrySend { local_id });
+        r.until(|v| local_rows(v).is_empty()).await;
+        assert_eq!(posts(&r), 2, "document: {doc}");
+    }
 }

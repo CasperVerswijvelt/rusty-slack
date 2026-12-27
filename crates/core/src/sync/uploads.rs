@@ -4,7 +4,7 @@
 use super::channel_admin::refusal;
 use super::outgoing::send_local;
 use super::posted::show_posted;
-use super::recording;
+use super::recording::{self, LOST_WAITS, Look, holds, look, since_now, unclear};
 use super::serve::{Ctx, SyncError, user_message};
 use super::writes::is_archived;
 use crate::compose::Outgoing;
@@ -13,8 +13,8 @@ use crate::idle::counted;
 use crate::outbox;
 use crate::source::SlackSource;
 use crate::unsent::files as kept;
-use crate::uploads::{PendingFile, SendJob, Source, UploadState};
-use slack_api::{Error as Api, File, FilesShare};
+use crate::uploads::{Doubt, PendingFile, SendJob, Source, UploadState};
+use slack_api::{Error as Api, File, FilesShare, Message};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::time::Instant;
@@ -204,6 +204,7 @@ pub(super) fn send<S: SlackSource + 'static>(
             out: out.clone(),
             draft: Some(draft),
             stored: None,
+            unkept: false,
             completing: false,
             posting: Vec::new(),
             recording: None,
@@ -350,53 +351,167 @@ pub(super) struct Ready {
     pub completed: Option<File>,
 }
 
+/// The message of a [`Post`].
+struct Sent {
+    /// `None` when Slack did not say which it is.
+    msg: Option<Message>,
+    /// It is an earlier attempt's: only the files it holds went, and the text when `text`.
+    earlier: bool,
+    text: bool,
+}
+
+/// Why a [`Post`] did not go.
+enum Unsent {
+    Refused(Api),
+    /// It may have gone: these words say so.
+    Unsure(&'static str),
+}
+
+const UNCONFIRMED: &str =
+    "Slack did not confirm the files: they may have been sent. Press Send to check first.";
+const CHECK: &str =
+    "The files may have been sent. Check the conversation before you press Send again.";
+const ALREADY: &str = "The files were sent before. What you changed since is still here.";
+const THREAD_ONLY: &str = "The files were sent to the thread, but not to the channel.";
+
 /// Posts the files. Posted: they leave the strip, the draft goes, the message shows. Failed:
 /// the files stay, the text goes back to the composer.
 async fn complete<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, post: Post) {
-    // A document goes as its mrkdwn: the upload call takes text only.
-    let custom = ctx.model.lock().unwrap().emoji.clone();
-    let comment = post.out.wire_text(&custom);
-    let r = post_files(&ctx, &post, comment.clone()).await;
-    let sent = r.is_ok();
+    let r = deliver(&ctx, &post).await;
+    let went = |file_id: &str| match &r {
+        Ok(Sent {
+            msg: Some(msg),
+            earlier: true,
+            ..
+        }) => holds(msg, |id| id == file_id),
+        sent => sent.is_ok(),
+    };
+    let text_went = matches!(&r, Ok(sent) if sent.text);
+    let all_went = text_went && post.files.iter().all(|f| went(&f.file_id));
     let stored = {
         let mut m = ctx.model.lock().unwrap();
         let mut stored = None;
         if let Some(c) = m.uploads.composers.get_mut(&post.key) {
             stored = c.send.take().and_then(|job| job.stored);
-            if sent {
-                c.files
-                    .retain(|f| !post.files.iter().any(|r| r.local_id == f.local_id));
+            c.files.retain(|f| {
+                let posted = post.files.iter().find(|r| r.local_id == f.local_id);
+                !posted.is_some_and(|r| went(&r.file_id))
+            });
+            if r.is_ok() {
+                c.doubt = None;
             }
         }
-        if sent {
-            m.uploads.tidy(&post.key);
+        if text_went {
             m.outbox_gone.extend(stored.take());
         }
         stored
     };
-    if !sent {
+    if text_went {
+        kept::keep(&ctx, &[&post.key], None);
+    } else {
         outbox::give_back(&ctx, &post.key, post.out.clone(), stored);
     }
-    let (files, message_ts) = match r {
-        Ok(done) => done,
-        Err(e) if is_archived(&e) => return ctx.answered_archived(&post.channel),
-        Err(e) => {
+    ctx.model.lock().unwrap().uploads.tidy(&post.key);
+    let sent = match r {
+        Ok(sent) => sent,
+        Err(Unsent::Unsure(words)) => return ctx.toast(words, None),
+        Err(Unsent::Refused(e)) if is_archived(&e) => return ctx.answered_archived(&post.channel),
+        Err(Unsent::Refused(e)) => {
             let words = refusal(&e, "send files here", "Couldn't send the files. Try again.");
             return ctx.write_failed(e, Some(&words));
         }
     };
-    if let Some(draft) = post.draft
+    if let Some(draft) = post.draft.filter(|_| sent.text)
         && let Err(e) = drafts::sent(&ctx, &post.key, draft)
     {
         return ctx.fail(e.into());
     }
-    if let Some(ts) = message_ts {
-        let msg = message(&ctx, &post, ts, comment, files);
-        if let Err(e) = show_posted(&ctx, &post.channel, msg) {
-            return ctx.fail(e);
+    if let Some(msg) = sent.msg
+        && let Err(e) = show_posted(&ctx, &post.channel, msg)
+    {
+        return ctx.fail(e);
+    }
+    match all_went {
+        true => ctx.publish(),
+        false => ctx.toast(ALREADY, None),
+    }
+}
+
+/// [`post_files`], once it is known that no earlier attempt is there; after a lost answer it
+/// looks for the message.
+async fn deliver<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, post: &Post) -> Result<Sent, Unsent> {
+    let mut lost = Vec::new();
+    let mut since = since_now(ctx);
+    if let Some(doubt) = doubt_of(ctx, post) {
+        match look(ctx, post, &doubt.files, &doubt.since).await {
+            Look::Found(msg) => {
+                return Ok(Sent {
+                    msg: Some(*msg),
+                    earlier: true,
+                    text: doubt.out == post.out,
+                });
+            }
+            Look::ThreadOnly => return Err(Unsent::Unsure(THREAD_ONLY)),
+            Look::Unknown => return Err(Unsent::Unsure(UNCONFIRMED)),
+            Look::TooFar if !doubt.told => {
+                let told = Doubt {
+                    told: true,
+                    ..doubt
+                };
+                set_doubt(ctx, post, Some(told));
+                return Err(Unsent::Unsure(CHECK));
+            }
+            Look::TooFar => (lost, since) = (doubt.files, doubt.since),
+            Look::Nothing => set_doubt(ctx, post, None),
         }
     }
-    ctx.publish();
+    // A document goes as its mrkdwn: the upload call takes text only.
+    let custom = ctx.model.lock().unwrap().emoji.clone();
+    let comment = post.out.wire_text(&custom);
+    let sent = |msg| Sent {
+        msg,
+        earlier: false,
+        text: true,
+    };
+    match post_files(ctx, post, comment.clone()).await {
+        Ok((files, ts)) => {
+            let msg = ts.map(|ts| message(ctx, post, ts, comment, files));
+            return Ok(sent(msg));
+        }
+        Err(e) if !unclear(&e) => return Err(Unsent::Refused(e)),
+        Err(_) => {}
+    }
+    let files: Vec<String> = post.files.iter().map(|f| f.file_id.clone()).collect();
+    for wait in LOST_WAITS {
+        tokio::time::sleep(wait).await;
+        if let Look::Found(msg) = look(ctx, post, &files, &since).await {
+            return Ok(sent(Some(*msg)));
+        }
+    }
+    lost.extend(files);
+    let doubt = Doubt {
+        files: lost,
+        since,
+        out: post.out.clone(),
+        told: false,
+        marked_before: false,
+    };
+    set_doubt(ctx, post, Some(doubt));
+    Err(Unsent::Unsure(UNCONFIRMED))
+}
+
+/// The doubt of the composer, when `post` has one of its files.
+fn doubt_of<S>(ctx: &Ctx<S>, post: &Post) -> Option<Doubt> {
+    let m = ctx.model.lock().unwrap();
+    let doubt = m.uploads.composers.get(&post.key)?.doubt.clone()?;
+    let again = |id: &String| post.files.iter().any(|f| f.file_id == *id);
+    doubt.files.iter().any(again).then_some(doubt)
+}
+
+fn set_doubt<S>(ctx: &Ctx<S>, post: &Post, doubt: Option<Doubt>) {
+    if let Some(c) = (ctx.model.lock().unwrap().uploads.composers).get_mut(&post.key) {
+        c.doubt = doubt;
+    }
 }
 
 /// One `files.completeUploadExternal` with every file and the text (D1), or for a broadcast
@@ -444,12 +559,12 @@ pub(super) fn message<S>(
     ts: String,
     comment: Option<String>,
     mut files: Vec<File>,
-) -> slack_api::Message {
+) -> Message {
     let user = ctx.model.lock().unwrap().self_id.clone();
     for f in &mut files {
         f.user = f.user.take().or_else(|| user.clone());
     }
-    slack_api::Message {
+    Message {
         ts,
         user,
         text: comment.unwrap_or_default(),

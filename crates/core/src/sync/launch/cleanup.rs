@@ -47,12 +47,11 @@ pub(super) fn keep_cache(data_dir: &Path, team: &str) {
     let _ = std::fs::remove_file(mark_path(&cache_path(data_dir, team)));
 }
 
-/// Deletes the cache at `path` and SQLite's files beside it. A missing file is no error.
+/// Deletes the cache at `path`, its damaged copy and SQLite's files beside them. A missing file is
+/// no error.
 fn delete_cache(path: &Path) -> std::io::Result<()> {
     let mut result = Ok(());
-    for suffix in ["", "-wal", "-shm", "-journal"] {
-        let mut p = path.as_os_str().to_owned();
-        p.push(suffix);
+    for p in slack_store::cache_files(path) {
         match std::fs::remove_file(p) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => result = Err(e),
             _ => {}

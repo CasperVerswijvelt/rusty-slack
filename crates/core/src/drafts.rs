@@ -249,6 +249,11 @@ impl Unsaved {
         if let Some(store) = path.as_deref().and_then(|p| Store::open(p).ok()) {
             self.write_into(&store);
         }
+        let left = self.unwritten().len();
+        if left > 0 {
+            // The window is gone: only the log can say it.
+            eprintln!("slack-core: {left} drafts could not be written at quit");
+        }
     }
 }
 
@@ -256,7 +261,8 @@ impl Unsaved {
 struct Pending {
     generation: u64,
     text: String,
-    /// Its write failed: tried again on the next debounce tick of any key, and at flush.
+    /// Its write failed: tried again on the next debounce tick of any key, every 30 s
+    /// (`sync/disk.rs`) and at flush.
     failed: bool,
 }
 
@@ -373,6 +379,17 @@ pub(crate) fn save<S: Send + Sync + 'static>(ctx: &Arc<Ctx<S>>, key: String, tex
     });
 }
 
+/// Whether a draft could not be written.
+pub(crate) fn failed<S>(ctx: &Ctx<S>) -> bool {
+    let d = ctx.drafts.lock().unwrap();
+    d.pending.values().any(|p| p.failed)
+}
+
+/// Tries the drafts that could not be written again.
+pub(crate) fn write_failed<S>(ctx: &Ctx<S>) {
+    let _ = ctx.drafts.lock().unwrap().write_due(ctx, |_, p| p.failed);
+}
+
 /// Writes every pending draft now (quit), each tried even when another fails.
 pub(crate) fn flush<S>(ctx: &Ctx<S>) {
     let r = ctx.drafts.lock().unwrap().write_due(ctx, |_, _| true);
@@ -403,8 +420,18 @@ pub(crate) fn sent<S>(ctx: &Ctx<S>, key: &str, generation: u64) -> slack_store::
         let _disk = ctx.unsaved().lock_disk();
         // What is still queued for the core may be on disk already, written at quit.
         let queued = ctx.unsaved().queued(key);
-        put(&ctx.store.lock().unwrap(), key, &queued)?;
+        let written = put(&ctx.store.lock().unwrap(), key, &queued);
         ctx.unsaved().posted(key);
+        if let Err(e) = written {
+            // Else the next start offers a sent message again.
+            let left = Pending {
+                generation,
+                text: queued,
+                failed: true,
+            };
+            d.pending.insert(key.to_string(), left);
+            return Err(e);
+        }
     }
     ctx.model.lock().unwrap().set_draft(key, "");
     Ok(())

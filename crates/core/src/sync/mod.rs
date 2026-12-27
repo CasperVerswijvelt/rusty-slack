@@ -19,6 +19,7 @@ mod core_handle;
 mod ctx;
 mod details;
 pub(crate) mod dialogs;
+pub(crate) mod disk;
 mod display;
 mod dnd;
 mod element_records;
@@ -122,7 +123,7 @@ pub(crate) use posted::file_event;
 pub(crate) use pref_writes::store_shown;
 pub(crate) use presence::{read as read_presence, reported as presence_reported};
 pub(crate) use profile_full::changed as full_profile_changed;
-pub(crate) use read_marks::send_wishes;
+pub(crate) use read_marks::{resend as resend_marks, send_wishes};
 pub(crate) use reread::{List, on_connect as reread_on_connect, trigger as reread};
 pub use scheduled::SCHEDULING_AVAILABLE;
 pub use scheduled_command::ScheduledCommand;
@@ -178,7 +179,7 @@ const KEYCHAIN_UNREADABLE: &str =
     "Couldn't read your saved Slack session from the credential store.";
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
 const KEYCHAIN_UNREADABLE: &str = "Couldn't read your saved Slack session from the secret store.";
-/// Shown once, after the first sync, when the cache file could not be opened.
+/// Said at the start, and shown after the first sync, when the cache file could not be opened.
 const MEMORY_CACHE: &str = "Cache unavailable: drafts will not be kept.";
 
 /// A [`Command::FlushDrafts`] ticket. Its field is private: only [`Core::flush_drafts`] makes one.
