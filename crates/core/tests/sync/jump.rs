@@ -487,10 +487,15 @@ fn after_a_jump_only_mark_as_read_goes_past_the_loaded_end() {
 
     jump_to(&core, "C1", &ts_at(50), None);
     wait_for(&core, &rx, |v| window_loaded(v, "C1"));
+    let idle = || core.settle_for_test(Duration::from_secs(20));
+    idle();
+    assert_eq!(core.pending_loads(), 0);
     core.send(Command::ViewedLatest {
         channel: "C1".into(),
     });
-    std::thread::sleep(Duration::from_millis(1300));
+    idle();
+    // A mark waiting out the viewing delay counts as a pending load.
+    assert_eq!(core.pending_loads(), 0, "no mark is waiting");
     assert!(
         writes.lock().unwrap().is_empty(),
         "nothing past the loaded end is seen"

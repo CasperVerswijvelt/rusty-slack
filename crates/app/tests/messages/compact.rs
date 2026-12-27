@@ -264,11 +264,15 @@ fn switching_layout_keeps_the_top_message_of_a_view() {
         shift: true,
         ..Mods::CMD
     };
-    // The launch channel is marked read after a delay. A slow core does that before Unreads
-    // opens, which then has no #firehose: 400 is a place both layouts can hold either way.
-    for (key, by) in [('a', 260.0), ('a', 400.0), ('t', 150.0), ('t', 900.0)] {
+    for (key, by) in [('a', 260.0), ('a', 600.0), ('t', 150.0), ('t', 900.0)] {
         let mut rt = launch(demo_state(), true);
-        settle(&mut rt);
+        // The launch channel is marked read after a delay, and then leaves Unreads: before
+        // the view opens, so the list is the same on any machine.
+        wait(&mut rt, "the launch channel read", |s| {
+            let v = s.view_state();
+            let mut rows = v.sections.iter().flat_map(|x| &x.rows);
+            rows.any(|r| Some(&r.id) == v.selected.as_ref() && !r.unread)
+        });
         press(&mut rt, Key::Command(key), shift);
         wait(&mut rt, "the view", |s| {
             s.view_state().view.as_ref().is_some_and(|d| {

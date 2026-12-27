@@ -28,6 +28,7 @@ struct Script {
     current: Option<Arc<Mutex<Take>>>,
     built: usize,
     released: usize,
+    waits: usize,
     /// Its own count: a wait sees no camera of another handle.
     open: OpenCaptures,
 }
@@ -109,8 +110,17 @@ impl FakeCamera {
         lock(&self.0).released
     }
 
+    /// Waits begun for a file to close or a camera to go.
+    pub fn waits(&self) -> usize {
+        lock(&self.0).waits
+    }
+
     pub(super) fn wait_idle(&self, limit: Duration) {
-        let open = lock(&self.0).open.clone();
+        let open = {
+            let mut script = lock(&self.0);
+            script.waits += 1;
+            script.open.clone()
+        };
         open.wait_idle(limit);
     }
 
@@ -126,6 +136,7 @@ impl FakeCamera {
         Box::new(FakeCapture {
             camera: Camera::with_deadline(Box::new(device), deadline).counted_in(&script.open),
             take,
+            script: self.clone(),
         })
     }
 
@@ -213,6 +224,7 @@ impl Drop for FakeDevice {
 struct FakeCapture {
     camera: Camera,
     take: Arc<Mutex<Take>>,
+    script: FakeCamera,
 }
 
 impl CameraCapture for FakeCapture {
@@ -226,6 +238,7 @@ impl CameraCapture for FakeCapture {
         self.camera.cancel();
     }
     fn wait_finished(&self, limit: Duration) -> bool {
+        lock(&self.script.0).waits += 1;
         self.camera.wait_finished(limit)
     }
     fn state(&self) -> CameraState {

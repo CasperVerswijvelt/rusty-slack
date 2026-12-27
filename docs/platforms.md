@@ -58,17 +58,6 @@ Any other OS fails to build `slack-auth` on purpose: keyring would fall back to 
 
 One job per OS (Linux and Windows; macOS only by manual switch) runs `scripts/gate full` (fmt, clippy, the workspace tests, the demo snaps). The tests run through cargo-nextest, which CI installs from a pinned, checksummed release: it runs the test binaries side by side, one process per test (`.config/nextest.toml`). The gate requires it. Run app tests with `cargo nextest run`, not `cargo test`: they set process-wide state (demo latency), so each test needs its own process. Linux installs GTK 3, WebKitGTK 4.1, libsoup 3, libdbus, xkbcommon, Wayland and the Vulkan loader with Mesa first. The demo snap step and its geometry check run on every job. Hosted runners need no real GPU: Linux uses Mesa lavapipe, and all three OSes, macOS included, rendered in the probe (run 50459572405). On Windows the runner's fonts measure "message row, with header" at 54.50 against 53.12, so that check allows 1.58 px there and every other check 1.0 (`PLATFORM_TOLERANCE` in `scripts/check-snap`).
 
-### Slow run
-
-`scripts/gate slow [ms]` runs the tests with a core that waits `ms` (300 by default) before each command and each publish, so a test that only passes on a fast machine fails. It is not part of the gate. Run it after changes to test support or to how core schedules work, on CI with the `slow_ms` input of a manual run. In a test:
-
-- `settle`: wait until every core is idle and the window drew its view. The default.
-- `settle_frames`: frames only, nothing new from core. For a state in between.
-- `set_command_hold`: core handles no command until it is off. To act while an answer is out.
-- `set_demo_hold`: demo calls wait out their latency until it is off. To look at a loading state.
-
-A fixed sleep is not a wait. `crates/app/tests/rules/steady.rs` fails on a new one in the app tests, and on blocking work in core that `settle` cannot see.
-
 The check finds the composer box by its border colour (the same along the top and bottom edge, either theme) and takes the list bottom from it. The continuation pitch is the span over the count of the last author's lines (the "You" block: no header, no saved label), not a vote over all line pitches: on the Linux and Windows dark snaps code pills and mention chips moved some line tops by 3 to 4 px, and the vote then picked 34.00. The format strip is measured as well: icon pitch from the ink centres inside the groups 5, 3, 4, and strip height as twice the icon centre line below the box edge (the dark strip has the same fill as the input, so it has no edge). All six runner snaps pass both.
 
 No test is skipped on Windows or Linux. The UI tests draw with Rune's CPU painter and need no GPU or display, so there is no GPU skip switch; add one only when a test needs a real device.
@@ -78,6 +67,17 @@ Fixed for CI, both timing assumptions the Windows runner broke:
 - `draft_empty_text_deletes` (`crates/core/tests/sync/drafts.rs`) flushed during the first sync, and the flush gave up after its 1 s bound; it now waits for `Ready` first, like the other flush tests.
 
 The trigger is push to main, pull requests and `workflow_dispatch` (`gh workflow run ci.yml --ref <branch>`).
+
+### Slow run
+
+`scripts/gate slow [ms]` runs the tests with a core that waits `ms` (300 by default) before each command and each publish, so a test that only passes on a fast machine fails. It is not part of the gate. Run it after changes to test support or to how core schedules work, on CI with the `slow_ms` input of a manual run. In a test:
+
+- `settle`: wait until every core is idle and the window drew its view. The default.
+- `settle_frames`: frames only, nothing new from core. For a state in between.
+- `set_command_hold`: core handles no command until it is off. To act while an answer is out.
+- `set_demo_hold`: demo calls wait out their latency until it is off. To look at a loading state.
+
+A fixed sleep is not a wait. `crates/app/tests/rules/steady.rs` counts them in the app and core tests, and the blocking work and threads of core that `settle` cannot see. The counts are exact: lower a list when you remove one.
 
 ## Build from source on Linux
 

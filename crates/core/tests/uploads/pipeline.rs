@@ -118,9 +118,14 @@ async fn remove_pending_cancels_upload_and_drops_file() {
     });
     run.until(|v| !v.pending_files.contains_key("C1")).await;
     // The view drops the file before its upload is cancelled.
-    while !dropped.load(Ordering::SeqCst) {
-        run.settle().await;
-    }
+    let cancelled = async {
+        while !dropped.load(Ordering::SeqCst) {
+            run.settle().await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(20), cancelled)
+        .await
+        .expect("the upload was never cancelled");
     gate.add_permits(1);
     run.settle().await;
     assert!(uploaded.lock().unwrap().is_empty());

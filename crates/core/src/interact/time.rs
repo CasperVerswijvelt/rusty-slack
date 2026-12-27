@@ -113,7 +113,7 @@ pub fn date_text(date: NaiveDate, tz: Tz) -> String {
     date_text_at(date, tz, Utc::now())
 }
 
-pub(super) fn date_text_at(date: NaiveDate, tz: Tz, now: DateTime<Utc>) -> String {
+pub(crate) fn date_text_at(date: NaiveDate, tz: Tz, now: DateTime<Utc>) -> String {
     let year = now.with_timezone(&tz).year();
     day_label(&date.and_time(NaiveTime::MIN).and_utc(), Some(year))
 }

@@ -88,6 +88,9 @@ jobs:
           SLOW_MS: ${{ inputs.slow_ms }}
         # Set only when asked for: core reads an empty value as an error.
         run: |
+          case "$SLOW_MS" in
+            *[!0-9]*) echo "slow_ms takes milliseconds in digits, not '$SLOW_MS'" >&2; exit 2 ;;
+          esac
           if [ -n "$SLOW_MS" ]; then export RUSTY_SLACK_TEST_SLOW_MS="$SLOW_MS"; fi
           scripts/gate full
       - name: Upload demo snaps
