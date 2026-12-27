@@ -19,8 +19,8 @@ const CHANNEL: &str = "channel:";
 const GROUP: &str = "group:";
 const BROADCAST: &str = "broadcast:";
 pub(super) const OTHER: &str = "other:";
-const OTHER_BLOCK: &str = "other-block:";
-/// What a pill of an element this client does not draw says.
+pub(super) const OTHER_BLOCK: &str = "other-block:";
+/// What a pill of an element this client does not edit says when it has no words of its own.
 pub(super) const OTHER_LABEL: &str = "[unsupported]";
 
 /// The block kinds the field keeps (list levels do not matter to Rune's allow list): headings and
@@ -73,7 +73,7 @@ pub(super) fn edit_from_doc(doc: &Doc, names: &PillNames) -> TextEdit {
             }
             DocBlock::Other(v) => {
                 b.line(Block::Paragraph);
-                b.pill(format!("{OTHER_BLOCK}{v}"), OTHER_LABEL);
+                b.pill(format!("{OTHER_BLOCK}{v}"), &other_label(v));
             }
         }
     }
@@ -154,16 +154,18 @@ impl Builder<'_> {
                     self.styled_pill(id, &label, *style);
                 }
                 Inline::Other(v) => {
-                    // Core words what it can, a date; the rest says it is not drawn.
-                    let label = self.names.label(inline);
-                    self.pill(
-                        format!("{OTHER}{v}"),
-                        label.as_deref().unwrap_or(OTHER_LABEL),
-                    );
+                    // A date says what messages say of it; the rest its own words.
+                    let label = self.names.label(inline).unwrap_or_else(|| other_label(v));
+                    self.pill(format!("{OTHER}{v}"), &label);
                 }
             }
         }
     }
+}
+
+/// Its words in brackets: `Opened` finds the label back when the pill is gone.
+fn other_label(v: &Value) -> String {
+    slack_core::unknown_label(v).map_or_else(|| OTHER_LABEL.into(), |l| format!("[{l}]"))
 }
 
 fn word(b: Broadcast) -> &'static str {
@@ -281,30 +283,6 @@ pub(super) fn holds_block_pill(edit: &TextEdit) -> bool {
                     && r.end <= p.range.end
             })
     })
-}
-
-/// How many times the field says `[unsupported]` outside an `other:` or `other-block:` pill: text
-/// Rune left when it dropped such a pill (a join into a code line, a cut and paste back).
-pub(super) fn stray_labels(edit: &TextEdit) -> usize {
-    let pills: Vec<_> = edit
-        .pills()
-        .filter(|(_, id)| id.starts_with(OTHER) || id.starts_with(OTHER_BLOCK))
-        .map(|(r, _)| r)
-        .collect();
-    edit.text
-        .match_indices(OTHER_LABEL)
-        .filter(|(at, l)| {
-            !pills
-                .iter()
-                .any(|r| r.start <= *at && at + l.len() <= r.end)
-        })
-        .count()
-}
-
-/// Whether the field has more of them than the `baseline` it opened with: saving would send the
-/// label as text and lose the element it stood for.
-pub(super) fn lost_pill(edit: &TextEdit, baseline: usize) -> bool {
-    stray_labels(edit) > baseline
 }
 
 /// The document the field holds. A pill of a block this client does not edit gives the block back
@@ -459,6 +437,7 @@ mod style_tests;
 
 #[cfg(test)]
 mod tests {
+    use super::super::richtext_words::Opened;
     use super::*;
     use rune::{Key, KeyEvent, Mods};
     use serde_json::json;
@@ -655,15 +634,18 @@ mod tests {
     /// label there.
     #[test]
     fn dropped_block_pill_is_counted_after_backspace_into_code() {
-        let doc = Doc {
-            blocks: vec![DocBlock::code("x"), DocBlock::Other(unknown())],
-        };
-        let mut edit = edit_from_doc(&doc, &PillNames::default());
-        assert_eq!(stray_labels(&edit), 0);
-        edit.set_caret(2);
-        key(&mut edit, Key::Backspace);
-        assert!(edit.text.contains(OTHER_LABEL), "{:?}", edit.text);
-        assert!(lost_pill(&edit, 0));
+        let worded = json!({"type": "widget", "fallback": "May 5"});
+        for (other, label) in [(unknown(), OTHER_LABEL), (worded, "[May 5]")] {
+            let doc = Doc {
+                blocks: vec![DocBlock::code("x"), DocBlock::Other(other)],
+            };
+            let mut edit = edit_from_doc(&doc, &PillNames::default());
+            let opened = Opened::of(&edit);
+            edit.set_caret(2);
+            key(&mut edit, Key::Backspace);
+            assert!(edit.text.contains(label), "{:?}", edit.text);
+            assert!(opened.lost(&edit), "{label}");
+        }
     }
 
     /// Cutting the pill and pasting back what the clipboard holds as text.
@@ -672,17 +654,19 @@ mod tests {
         let doc = Doc {
             blocks: vec![DocBlock::Paragraph(vec![
                 text("a ", Style::default()),
-                Inline::Other(json!({"type": "date"})),
+                Inline::Other(json!({"type": "widget", "fallback": "May 5"})),
             ])],
         };
         let mut edit = edit_from_doc(&doc, &PillNames::default());
-        assert!(!lost_pill(&edit, 0));
+        assert_eq!(edit.text, "a [May 5]");
+        let opened = Opened::of(&edit);
+        assert!(!opened.lost(&edit));
         edit.set_selection(2, edit.text.len());
         let cut = edit.selected().to_string();
         key(&mut edit, Key::Backspace);
-        assert!(!lost_pill(&edit, 0));
+        assert!(!opened.lost(&edit));
         edit.paste(&cut);
-        assert!(lost_pill(&edit, 0), "{:?}", edit.text);
+        assert!(opened.lost(&edit), "{:?}", edit.text);
     }
 
     /// "Code block" on a line holding an inline unsupported element.
@@ -695,8 +679,9 @@ mod tests {
             ])],
         };
         let mut edit = edit_from_doc(&doc, &PillNames::default());
+        let opened = Opened::of(&edit);
         edit.toggle_block(Block::Code);
-        assert!(lost_pill(&edit, 0), "{:?}", edit.text);
+        assert!(opened.lost(&edit), "{:?}", edit.text);
     }
 
     /// A message that really says the word opens with it counted: saving it is fine, and so is a
@@ -711,13 +696,12 @@ mod tests {
             ],
         };
         let edit = edit_from_doc(&doc, &PillNames::default());
-        let opened = stray_labels(&edit);
-        assert_eq!(opened, 1);
-        assert!(!lost_pill(&edit, opened));
+        let opened = Opened::of(&edit);
+        assert!(!opened.lost(&edit));
         // One more typed is a loss as far as the count can tell.
         let mut more = edit_from_doc(&doc, &PillNames::default());
         more.insert("[unsupported]");
-        assert!(lost_pill(&more, opened));
+        assert!(opened.lost(&more));
     }
 
     #[test]

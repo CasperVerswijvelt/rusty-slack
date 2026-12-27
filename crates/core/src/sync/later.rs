@@ -2,13 +2,15 @@
 //! writes (optimistic, put back with a toast on failure) and the rereads.
 
 use super::Command;
-use super::ctx::try_again;
+use super::in_turn::{Change, change, or_already};
 use super::reminders;
-use super::reread::{List, Outcome, trigger};
+use super::reread::{List, Outcome, Write, trigger};
 use super::serve::{Ctx, SyncError, user_message};
 use super::users::{authors, fetch_users, records};
 use super::views::{after, jump_to};
-use crate::saved::{Entry, Placed, Saved, new_entry, now_secs};
+use crate::in_turn::InTurn;
+use crate::model::Model;
+use crate::saved::{Entry, Placed, Saved, SavedOf, new_entry, now_secs};
 use crate::source::SlackSource;
 use crate::views::{LaterTab, ViewKind, ViewStatus};
 use slack_api::{SavedFilter, SavedUpdate};
@@ -126,7 +128,7 @@ fn begin<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, tab: LaterTab, quiet: bool
 }
 
 /// The items Slack has for a tab, and whether there are more than were read.
-type Items = (Vec<Entry>, bool);
+pub(super) type Items = (Vec<Entry>, bool);
 
 /// The pages of `tab`, at most as many as [`asks`] says.
 async fn fetch<S: SlackSource>(ctx: &Ctx<S>, tab: LaterTab) -> slack_api::Result<Items> {
@@ -146,9 +148,27 @@ async fn fetch<S: SlackSource>(ctx: &Ctx<S>, tab: LaterTab) -> slack_api::Result
     Ok((items, more))
 }
 
-/// Takes Slack's list of `tab`. A read of it still running is dropped.
+/// Every tab's items, and whether these are all.
+async fn fetch_all<S: SlackSource>(ctx: &Ctx<S>) -> slack_api::Result<Items> {
+    let (mut all, mut whole) = (Vec::new(), true);
+    for tab in TABS {
+        let (items, more) = fetch(ctx, tab).await?;
+        all.extend(items);
+        whole &= !more;
+    }
+    Ok((all, whole))
+}
+
+/// Takes Slack's list of `tab`, with your changes on their way. A read of it still running is
+/// dropped.
 fn apply(saved: &mut Saved, tab: LaterTab, (items, more): Items) {
     saved.set_all(tab, items, more);
+    let wishes: Vec<_> = (saved.turns.wishes())
+        .map(|(of, to)| (of.clone(), to.clone()))
+        .collect();
+    for (of, to) in wishes {
+        saved.put(&of.channel, &of.ts, to);
+    }
     if tab == LaterTab::InProgress {
         saved.read_at = Some(tokio::time::Instant::now());
     }
@@ -355,100 +375,151 @@ async fn fetch_bodies<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, ids: Vec<(Stri
     after(&ctx, err);
 }
 
-/// Moves `channel`/`ts` to where `entry` belongs at once (keeping a loaded body for Later);
-/// returns where it was and is.
-fn put<S: SlackSource + 'static>(
-    ctx: &Ctx<S>,
-    channel: &str,
-    ts: &str,
-    entry: Option<Entry>,
-) -> (Placed, Placed) {
-    let mut m = ctx.model.lock().unwrap();
-    if let Some(rec) = m.find(channel, ts).cloned() {
-        m.views
-            .saved
-            .bodies
-            .insert((rec.channel.clone(), rec.ts.clone()), rec);
-    }
-    let before = m.views.saved.place(channel, ts, entry);
-    let after = m.views.saved.placed(channel, ts);
-    // The write starts only after this lock.
-    ctx.rereads.saved.changed();
-    m.views.touch();
-    drop(m);
-    reminders::changed(ctx);
-    (before, after)
+/// The calls to `saved.*`, by what changes.
+enum Call {
+    Add(Option<i64>),
+    Update(SavedUpdate),
+    Delete,
 }
 
-/// Runs `call` for the write that moved the item from `before` to `after`; a failure shows
-/// `text` and puts it back, unless a later write changed the item since.
-fn send<S, F>(
-    ctx: &Arc<Ctx<S>>,
-    channel: String,
-    ts: String,
-    (before, after): (Placed, Placed),
-    text: &'static str,
-    call: F,
-) where
-    S: SlackSource + 'static,
-    F: Future<Output = slack_api::Result<()>> + Send + 'static,
-{
-    let ctx = ctx.clone();
-    let write = ctx.rereads.saved.write();
-    tokio::spawn(async move {
-        let _write = write;
-        let Err(e) = call.await else { return };
-        {
-            let mut m = ctx.model.lock().unwrap();
-            if m.views.saved.placed(&channel, &ts) == after {
-                m.views.saved.restore(&channel, &ts, before);
-                m.views.touch();
-            }
+fn call_for(from: &Placed, to: &Placed) -> Call {
+    match (from.item().filter(|e| !e.archived), to.item()) {
+        (_, None) => Call::Delete,
+        (None, Some(e)) => Call::Add(e.due),
+        (Some(now), Some(e)) if now.due != e.due => Call::Update(SavedUpdate::Due(e.due)),
+        (_, Some(e)) if e.completed.is_some() => Call::Update(SavedUpdate::Complete),
+        _ => Call::Update(SavedUpdate::Uncomplete),
+    }
+}
+
+impl<S: SlackSource + 'static> Change<S> for SavedOf {
+    type Value = Placed;
+
+    fn turns(m: &mut Model) -> &mut InTurn<Self, Placed> {
+        &mut m.views.saved.turns
+    }
+
+    fn now(&self, m: &Model) -> Option<Placed> {
+        let saved = &m.views.saved;
+        let placed = saved.placed(&self.channel, &self.ts);
+        if placed.item().is_some() {
+            return Some(placed);
         }
-        reminders::changed(&ctx);
-        let text = try_again(&e, text);
-        ctx.write_failed(e, Some(&text));
-        fill_bodies(&ctx);
-    });
+        // One a reread dropped, which can still be undone.
+        let undoable = saved.completed_entry(&self.channel, &self.ts).cloned();
+        Some(saved.place_of(undoable))
+    }
+
+    /// Keeps a loaded body for Later.
+    fn show(&self, ctx: &Ctx<S>, m: &mut Model, v: &Placed) {
+        if let Some(rec) = m.find(&self.channel, &self.ts).cloned() {
+            let of = (rec.channel.clone(), rec.ts.clone());
+            m.views.saved.bodies.insert(of, rec);
+        }
+        m.views.saved.put(&self.channel, &self.ts, v.clone());
+        ctx.rereads.saved.changed();
+        m.views.touch();
+    }
+
+    async fn send(&self, ctx: &Arc<Ctx<S>>, from: &Placed, to: &Placed) -> slack_api::Result<()> {
+        let (SavedOf { channel, ts }, source) = (self, &ctx.source);
+        match call_for(from, to) {
+            Call::Add(due) => {
+                let r = source.saved_add(channel, ts, due).await.map(drop);
+                match &r {
+                    // Slack may have it with another time.
+                    Err(e) if due.is_some() && e.code() == Some("already_saved") => {
+                        let update = SavedUpdate::Due(due);
+                        source.saved_update(channel, ts, update).await
+                    }
+                    _ => or_already(r, &["already_saved"]),
+                }
+            }
+            Call::Update(update) => source.saved_update(channel, ts, update).await,
+            Call::Delete => or_already(source.saved_delete(channel, ts).await, &["not_saved"]),
+        }
+    }
+
+    async fn read(&self, ctx: &Arc<Ctx<S>>, _: &Placed, _: &Placed) -> Option<Placed> {
+        let shared = &ctx.rereads.saved_read;
+        let read = shared.read((), async { fetch_all(ctx).await.ok() }).await?;
+        let (items, whole) = &*read;
+        let ours = |e: &&Entry| e.channel == self.channel && e.ts == self.ts;
+        match items.iter().find(ours).cloned() {
+            Some(e) => Some(ctx.model.lock().unwrap().views.saved.place_of(Some(e))),
+            None => whole.then(Placed::default),
+        }
+    }
+
+    fn words(&self, _: &slack_api::Error, from: &Placed, to: &Placed) -> String {
+        match call_for(from, to) {
+            Call::Add(None) => "Couldn't save the message. Try again.",
+            Call::Add(_) | Call::Update(SavedUpdate::Due(_)) => {
+                "Couldn't set the reminder. Try again."
+            }
+            Call::Update(SavedUpdate::Complete) => "Couldn't complete the item. Try again.",
+            Call::Update(SavedUpdate::Uncomplete) => "Couldn't reopen the item. Try again.",
+            Call::Delete => "Couldn't remove the saved item. Try again.",
+        }
+        .into()
+    }
+
+    fn settled(&self, ctx: &Arc<Ctx<S>>, _: bool) {
+        reminders::changed(ctx);
+        fill_bodies(ctx);
+        ctx.publish();
+    }
+
+    fn hold(&self, ctx: &Ctx<S>) -> Option<Write> {
+        Some(ctx.rereads.saved.write())
+    }
+}
+
+/// Moves the item to where `entry` belongs, here at once and at Slack in turn. The caller
+/// publishes.
+fn put<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, of: SavedOf, entry: Option<Entry>) {
+    let to = ctx.model.lock().unwrap().views.saved.place_of(entry);
+    change(ctx, of, |_| Some(to));
+    reminders::changed(ctx);
 }
 
 /// [`Command::SaveMessage`]; a completed item opens again.
 fn save<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: String, ts: String) {
-    let prev = ctx
-        .model
-        .lock()
-        .unwrap()
-        .views
-        .saved
-        .entry(&channel, &ts)
-        .cloned();
+    let prev = {
+        let m = ctx.model.lock().unwrap();
+        m.views.saved.entry(&channel, &ts).cloned()
+    };
     match prev {
         Some(e) if e.completed.is_none() => return,
         Some(_) => return complete(ctx, channel, ts, false),
         None => {}
     }
-    let new = new_entry(&channel, &ts, now_secs(), None);
-    let moved = put(ctx, &channel, &ts, Some(new));
+    save_new(ctx, channel, ts, None);
     ctx.toast("Saved for later", None);
-    let source = ctx.clone();
-    let (c, t) = (channel.clone(), ts.clone());
-    let call = async move { source.source.saved_add(&c, &t, None).await.map(drop) };
-    let text = "Couldn't save the message.";
-    send(ctx, channel, ts, moved, text, call);
+}
+
+fn save_new<S: SlackSource + 'static>(
+    ctx: &Arc<Ctx<S>>,
+    channel: String,
+    ts: String,
+    due: Option<i64>,
+) {
+    let new = new_entry(&channel, &ts, now_secs(), due);
+    (ctx.model.lock().unwrap().views.saved).undoable(&channel, &ts, None);
+    put(ctx, SavedOf { channel, ts }, Some(new));
 }
 
 /// [`Command::UnsaveMessage`], of any tab.
 fn unsave<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: String, ts: String) {
-    if ctx.model.lock().unwrap().views.saved.placed(&channel, &ts) == Placed::default() {
-        return;
+    {
+        let mut m = ctx.model.lock().unwrap();
+        if m.views.saved.placed(&channel, &ts).item().is_none() {
+            return;
+        }
+        m.views.saved.undoable(&channel, &ts, None);
     }
-    let moved = put(ctx, &channel, &ts, None);
+    put(ctx, SavedOf { channel, ts }, None);
     ctx.publish();
-    let source = ctx.clone();
-    let (c, t) = (channel.clone(), ts.clone());
-    let call = async move { source.source.saved_delete(&c, &t).await };
-    let text = "Couldn't remove the saved item.";
-    send(ctx, channel, ts, moved, text, call);
 }
 
 /// [`Command::SetDue`]: an unsaved message is saved with it.
@@ -458,61 +529,42 @@ fn set_due<S: SlackSource + 'static>(
     ts: String,
     due: Option<i64>,
 ) {
-    let prev = ctx
-        .model
-        .lock()
-        .unwrap()
-        .views
-        .saved
-        .entry(&channel, &ts)
-        .cloned();
-    let source = ctx.clone();
-    let (c, t) = (channel.clone(), ts.clone());
-    let text = "Couldn't set the reminder.";
+    let prev = {
+        let m = ctx.model.lock().unwrap();
+        m.views.saved.entry(&channel, &ts).cloned()
+    };
     match prev {
-        Some(e) if e.due == due => {}
-        Some(mut e) => {
-            e.due = due;
-            let moved = put(ctx, &channel, &ts, Some(e));
-            ctx.publish();
-            let call = async move {
-                source
-                    .source
-                    .saved_update(&c, &t, SavedUpdate::Due(due))
-                    .await
-            };
-            send(ctx, channel, ts, moved, text, call);
-        }
-        None => {
-            let new = new_entry(&channel, &ts, now_secs(), due);
-            let moved = put(ctx, &channel, &ts, Some(new));
-            ctx.publish();
-            let call = async move { source.source.saved_add(&c, &t, due).await.map(drop) };
-            send(ctx, channel, ts, moved, text, call);
-        }
+        Some(e) if e.due == due => return,
+        Some(e) => put(ctx, SavedOf { channel, ts }, Some(Entry { due, ..e })),
+        None => save_new(ctx, channel, ts, due),
     }
+    ctx.publish();
 }
 
 /// [`Command::CompleteSaved`] (`done`) and [`Command::UncompleteSaved`].
 fn complete<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: String, ts: String, done: bool) {
-    let prev = {
-        let m = ctx.model.lock().unwrap();
-        let saved = &m.views.saved;
-        match done {
+    let entry = {
+        let mut m = ctx.model.lock().unwrap();
+        let saved = &mut m.views.saved;
+        let prev = match done {
             true => saved.entry(&channel, &ts),
             false => saved.completed_entry(&channel, &ts),
+        };
+        let Some(mut e) = prev.filter(|e| e.completed.is_some() != done).cloned() else {
+            return;
+        };
+        e.completed = done.then(now_secs);
+        if done {
+            saved.undoable(&channel, &ts, Some(&e));
         }
-        .cloned()
+        e
     };
-    let Some(mut e) = prev.filter(|e| e.completed.is_some() != done) else {
-        return;
-    };
-    e.completed = done.then(now_secs);
-    let moved = put(ctx, &channel, &ts, Some(e));
-    let undo = Command::UncompleteSaved {
+    let of = SavedOf {
         channel: channel.clone(),
         ts: ts.clone(),
     };
+    put(ctx, of, Some(entry));
+    let undo = Command::UncompleteSaved { channel, ts };
     if done {
         ctx.toast("Marked as complete", Some(undo));
     } else {
@@ -525,14 +577,6 @@ fn complete<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: String, ts: St
         ctx.publish();
     }
     fill_bodies(ctx);
-    let source = ctx.clone();
-    let (c, t) = (channel.clone(), ts.clone());
-    let (update, text) = match done {
-        true => (SavedUpdate::Complete, "Couldn't complete the item."),
-        false => (SavedUpdate::Uncomplete, "Couldn't reopen the item."),
-    };
-    let call = async move { source.source.saved_update(&c, &t, update).await };
-    send(ctx, channel, ts, moved, text, call);
 }
 
 /// [`Command::OpenSavedItem`]: jumps to the message, in its thread for a reply.

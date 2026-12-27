@@ -169,8 +169,9 @@ pub struct MessageRow {
     /// Sent by an app or bot: the "APP" badge.
     pub app: bool,
     pub files: Vec<FileRow>,
-    /// Drawn muted where the content would be: every file was deleted and nothing else is left.
-    pub deleted_note: Option<&'static str>,
+    /// Drawn muted under the text, a line each: files that are gone or not yours to see, or that
+    /// nothing of the message can be shown.
+    pub notes: Vec<&'static str>,
     /// Written by the signed-in user.
     pub is_own: bool,
     /// Your own message only: what the edit field starts with ([`crate::edit_text`] of the raw text).
@@ -373,7 +374,7 @@ pub fn initial(name: &str) -> String {
 /// How a conversation is named: the channel's name, the person's name, or the group's people.
 /// The one naming the sidebar, the jump list and notifications share.
 pub(crate) fn conversation_name(c: &ConversationRecord, names: &impl NameLookup) -> String {
-    let user = |id: &String| names.user(id).unwrap_or_else(|| id.clone());
+    let user = |id: &String| names.user_or_unknown(id);
     match c.kind {
         ConversationKind::Channel => c.name.clone(),
         ConversationKind::Im => c.dm_peer.as_ref().map_or_else(|| c.name.clone(), user),

@@ -102,7 +102,7 @@ pub fn muted_in_pref(name: &str, value: &serde_json::Value) -> Option<Vec<String
                 channels
                     .into_iter()
                     .flatten()
-                    .filter(|(_, c)| c.get("muted").and_then(Value::as_bool) == Some(true))
+                    .filter(|(_, c)| super::bool_at(c, "muted"))
                     .map(|(id, _)| id.clone())
                     .collect(),
             )

@@ -76,12 +76,12 @@ impl State {
         }
     }
 
-    fn open_status_time_menu(&mut self) {
+    fn open_status_time_menu(&mut self, tx: &mut Tx) {
         let custom = self.status_modal.as_ref().and_then(|m| m.custom.as_ref());
         let Some(current) = custom.map(|c| c.time) else {
             return;
         };
-        self.open_menu(time_menu(
+        let menu = time_menu(
             "status-time-menu",
             TIME_KEY,
             current,
@@ -93,7 +93,8 @@ impl State {
                     c.time = time;
                 }
             },
-        ));
+        );
+        self.open_menu_at_choice(menu, tx);
     }
 }
 
@@ -115,7 +116,7 @@ pub(super) fn fields(s: &State, c: &Custom, t: &Theme) -> El {
         time_label(s.settings.clock, c.time),
         HasPopup::Menu,
         t,
-        |s: &mut State, _: &mut Tx| s.open_status_time_menu(),
+        |s: &mut State, tx: &mut Tx| s.open_status_time_menu(tx),
     );
     row()
         .w_full()

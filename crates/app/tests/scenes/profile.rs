@@ -208,6 +208,7 @@ pub fn status_past(rt: &mut Runtime<State>) {
         rt.frame(1.0 / 60.0);
     }
     click(rt, "status-time");
+    scroll_to(rt, "status-time-menu-0");
     click(rt, "status-time-menu-0");
 }
 

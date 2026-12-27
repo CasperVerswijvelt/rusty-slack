@@ -524,7 +524,7 @@ async fn error_codes_map_to_copy() {
         ("dispatch_failed", "did not respond"),
         (
             "some_other_code",
-            "failed with the error \"some_other_code\"",
+            "failed. Slack returned an error (some_other_code).",
         ),
     ];
     for (code, want) in cases {

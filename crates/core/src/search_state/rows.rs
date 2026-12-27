@@ -11,6 +11,7 @@ use crate::hidden_files::HiddenFiles;
 use crate::media::MediaKey;
 use crate::model::{Names, Users};
 use crate::mrkdwn::{NameLookup, Span, parse_mrkdwn};
+use crate::said::{UNKNOWN_CONVERSATION, UNKNOWN_USER};
 use crate::search_filters::{Known, chips};
 use crate::search_tabs::{SearchStatus, SearchTabs, SearchView, TabView};
 use crate::status::StatusChip;
@@ -255,10 +256,9 @@ pub(crate) fn row(
         .timestamp_opt(secs, 0)
         .single()
         .unwrap_or_else(|| tz.timestamp_opt(0, 0).unwrap());
-    let author = match &m.user {
-        Some(id) => names.user(id).unwrap_or_else(|| id.clone()),
-        None => m.username.clone().unwrap_or_else(|| "unknown".into()),
-    };
+    let author = (m.user.as_deref().and_then(|id| names.user(id)))
+        .or_else(|| m.username.clone())
+        .unwrap_or_else(|| UNKNOWN_USER.into());
     SearchRow {
         channel_id: m.channel_id.clone(),
         channel_label: channel_label(m, names, convs),
@@ -287,13 +287,15 @@ fn channel_label(m: &SearchMatch, names: &impl NameLookup, convs: &[Conversation
             _ => name,
         };
     }
-    let name = m
-        .channel_name
-        .clone()
-        .unwrap_or_else(|| m.channel_id.clone());
     if m.is_im {
-        names.user(&name).unwrap_or(name)
-    } else if m.is_mpim {
+        // Its name is an id.
+        let peer = m.channel_name.as_deref();
+        return peer.map_or_else(|| UNKNOWN_USER.into(), |id| names.user_or_unknown(id));
+    }
+    let Some(name) = m.channel_name.clone() else {
+        return UNKNOWN_CONVERSATION.into();
+    };
+    if m.is_mpim {
         mpdm_handles(&name)
     } else {
         format!("#{name}")

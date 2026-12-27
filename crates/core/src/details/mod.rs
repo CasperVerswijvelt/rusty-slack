@@ -160,6 +160,8 @@ pub(crate) struct Facts {
     pub check_failed: bool,
     /// Moves with every change of membership: a load it crosses is not whole.
     pub changes: u64,
+    /// When Slack last took a topic or description from here ([`crate::model::LocalChanges::now`]).
+    pub noted: u64,
 }
 
 /// The modal's own state.
@@ -182,6 +184,8 @@ pub(crate) struct Open {
 
 #[derive(Default)]
 pub(crate) struct Details {
+    /// Topics and descriptions on their way.
+    pub notes: crate::in_turn::InTurn<crate::sync::NoteOf, crate::sync::Note>,
     /// Channels whose `conversations.info` failed: no member list is on its way for them.
     pub info_failed: std::collections::HashSet<String>,
     pub facts: HashMap<String, Facts>,

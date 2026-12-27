@@ -1,7 +1,7 @@
 //! The pins and bookmarks scenes (phase 7 T10): #general with its bookmarks bar, header pin count
 //! and pinned messages, the pinned list popover, and the add-a-bookmark form.
 
-use super::{open_channel, right_click, wait};
+use super::{hover_key, open_channel, right_click, wait};
 use rune::{Key, KeyEvent, Mods, Runtime};
 use rusty_slack::ui::State;
 
@@ -51,8 +51,13 @@ pub fn folder_menu(rt: &mut Runtime<State>) {
     if folded {
         click(rt, "bookmark-more");
         click(rt, "bookmark-more-BkDemoDir");
-    } else {
+    } else if crate::support::has_key(rt, "bookmark-BkDemoDir") {
         click(rt, "bookmark-BkDemoDir");
+    } else {
+        // A low window has no bar: the header menu holds the bookmarks.
+        click(rt, "header-kebab");
+        hover_key(rt, "header-menu-bookmarks");
+        click(rt, "header-bookmark-BkDemoDir");
     }
 }
 

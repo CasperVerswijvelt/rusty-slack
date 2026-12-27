@@ -142,10 +142,10 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
         hush(body)
     };
     text_col = text_col.child(body.w_full().key("body"));
-    if let Some(note) = m.deleted_note.filter(|_| editing.is_none()) {
+    for (i, note) in m.notes.iter().enumerate().filter(|_| editing.is_none()) {
         text_col = text_col.child(
-            text(note)
-                .key(format!("{}deleted-{}", pane.prefix(), m.ts))
+            text(*note)
+                .key(format!("{}note{i}-{}", pane.prefix(), m.ts))
                 .font(TextStyle::new(SECONDARY_FONT, 400.0))
                 .color(t.text_secondary),
         );
@@ -169,7 +169,8 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
             (Pane::Thread, Some(th)) => format!("Thread in {}", th.title),
             _ => s.view_state().channel_title.clone(),
         };
-        text_col = text_col.child(failed_line(id, &place, t));
+        let why = s.view_state().send_errors.get(&id).map(String::as_str);
+        text_col = text_col.child(failed_line(id, why, &place, t));
     }
     let (top, bottom) = if editing.is_some() {
         (EDIT_BAND_PAD, EDIT_BAND_PAD)
@@ -249,11 +250,14 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
         let h = s.hover_msg.as_ref();
         h.is_some_and(|(p, t)| *p == pane && *t == m.ts)
     };
+    let mut strip = None;
     if follows
         && (hovered() || s.is_message_focused(pane, &m.ts))
         && message_actions::toolbar_top(s, m, pane).is_some_and(|top| top < 0.0)
     {
         c = c.paint_order(HOVERED_ORDER);
+        let reach = list.filter(|_| toolbar.is_some());
+        strip = reach.and_then(|p| message_actions::bridge(s, m, p));
     }
     let mut line = eased(col(), glide)
         .w_full()
@@ -267,6 +271,7 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
         .children(pinned_label)
         .child(saved_slot)
         .child(eased(message_line, glide))
+        .children(strip)
         .children(toolbar);
     if !quiet {
         let label = if list == Some(Pane::Channel) {
@@ -274,6 +279,7 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
         } else {
             m.a11y_label(s.today)
         };
+        let label = s.view_state().send_label(label, m.local_id);
         line = line.role("article").label(label);
     }
     if m.pinned_by.is_some() {

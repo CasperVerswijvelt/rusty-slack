@@ -131,7 +131,7 @@ async fn a_failure_at_any_step_posts_nothing_and_can_be_tried_again() {
         (slot, "The snippet is over 1 MB.", 1, 1),
         (upload, "The upload did not go through.", 2, 1),
         // The upload may be gone.
-        (refused, "Slack returned an error: file_not_found", 2, 2),
+        (refused, "Slack returned an error (file_not_found).", 2, 2),
         (unreached, "The upload did not go through.", 1, 2),
     ] {
         let (slots, completed) = (f.slots.clone(), f.completed.clone());

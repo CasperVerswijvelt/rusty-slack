@@ -223,7 +223,7 @@ async fn edit_scheduled_failure_keeps_old_and_errors() {
         .await;
     assert_eq!(
         v.toast.as_ref().unwrap().text,
-        "Couldn't edit the scheduled message. Try again."
+        "Couldn't edit the scheduled message. Slack had a problem. Please try again."
     );
     assert_eq!(rows(&v), before);
     // A blank edit and an unknown id send nothing.

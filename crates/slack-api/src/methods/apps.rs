@@ -42,8 +42,8 @@ impl Client {
             ("value", s.query.0.as_str()),
         ];
         push_app(&mut params, &s.app);
-        let reply: Value = self.call("blocks.suggestions", &params).await?;
-        Ok(suggested(&reply, "label"))
+        let read = |v: &Value| suggested(v, "label");
+        self.call_with("blocks.suggestions", &params, read).await
     }
 
     /// `chat.attachmentAction`: a legacy attachment button or menu.
@@ -71,8 +71,9 @@ impl Client {
             ("service_id", s.bot_id.as_str()),
             ("payload", s.payload.0.as_str()),
         ];
-        let reply: Value = self.call("chat.attachmentSuggestion", &params).await?;
-        Ok(suggested(&reply, "text"))
+        let read = |v: &Value| suggested(v, "text");
+        self.call_with("chat.attachmentSuggestion", &params, read)
+            .await
     }
 
     /// One action, never repeated; its reply carries nothing past `ok`.

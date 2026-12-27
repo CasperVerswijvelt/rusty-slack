@@ -5,8 +5,9 @@ use std::collections::HashMap;
 use serde_json::{Value, json};
 
 use crate::client::Client;
+use crate::decode::{Read, at};
 use crate::error::{Error, Result};
-use crate::types::{ActivityEntry, ActivityPage, Message, ThreadsView, messages_at};
+use crate::types::{ActivityEntry, ActivityPage, Message, ThreadsView, items_at};
 
 /// `messages.list` refuses more channels per call (`too_many_channels`).
 const MESSAGES_LIST_CHANNELS: usize = 8;
@@ -101,10 +102,8 @@ impl Client {
                     continue;
                 }
             };
-            let data = reply.get("messages_data").and_then(Value::as_object);
-            for (channel, entry) in data.into_iter().flatten() {
-                let messages = messages_at(entry, "messages");
-                found.entry(channel.clone()).or_default().extend(messages);
+            for (channel, messages) in at("messages.list", || by_channel(&reply)) {
+                found.entry(channel).or_default().extend(messages);
             }
         }
         // Chunks that loaded are kept; the error only when none did.
@@ -113,4 +112,13 @@ impl Client {
             _ => Ok(found),
         }
     }
+}
+
+/// The messages of a `messages.list` reply, by channel.
+pub(crate) fn by_channel(reply: &Value) -> Vec<(String, Vec<Message>)> {
+    let data = reply.get("messages_data").and_then(Value::as_object);
+    let read = |(channel, entry): (&String, &Value)| {
+        (channel.clone(), items_at(entry, "messages", Message::read))
+    };
+    data.into_iter().flatten().map(read).collect()
 }

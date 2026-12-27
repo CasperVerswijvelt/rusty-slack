@@ -25,6 +25,9 @@ struct Shared {
     /// `(channel, ts, id)` of each `chat_delete_attachment` call.
     deletes: Mutex<Vec<(String, String, i64)>>,
     fail: AtomicBool,
+    /// Calls wait for `release` while set.
+    hold: AtomicBool,
+    release: Notify,
 }
 
 struct Fake {
@@ -199,6 +202,9 @@ impl SlackSource for Fake {
             .lock()
             .unwrap()
             .push((channel.into(), ts.into(), attachment_id));
+        if self.s.hold.load(Ordering::SeqCst) {
+            self.s.release.notified().await;
+        }
         if self.s.fail.load(Ordering::SeqCst) {
             return Err(slack_api::Error::Slack {
                 code: "internal_error".into(),
@@ -336,9 +342,9 @@ async fn hide_unfurl_removes_optimistically_and_reverts_on_error() {
     r.hide(2);
     let v = r
         .until(|v| {
-            v.toast
-                .as_ref()
-                .is_some_and(|t| t.text == "Couldn't remove the preview. Try again.")
+            v.toast.as_ref().is_some_and(|t| {
+                t.text == "Couldn't remove the preview. Slack had a problem. Please try again."
+            })
         })
         .await;
     assert_eq!(
@@ -428,4 +434,39 @@ async fn message_replied_keeps_unfurls() {
         .unwrap();
     assert_eq!(stored[0].attachments.len(), 1);
     drop(r);
+}
+
+/// Two quick hides go one after the other, each with the id its link has by then. A refusal of
+/// the first puts only that one back.
+#[tokio::test(start_paused = true)]
+async fn two_quick_hides_name_the_right_links() {
+    for refuse_first in [false, true] {
+        let c = api_unfurl(3, "https://example.com/c");
+        let r = start(vec![api_unfurl(1, A_URL), api_unfurl(2, B_URL), c]).await;
+        r.s.hold.store(true, Ordering::SeqCst);
+        // The second is the one that took the place of the first.
+        for left in [2, 1] {
+            r.hide(1);
+            r.until(|v| v.messages[0].attachments.len() == left).await;
+        }
+        r.settle().await;
+        assert_eq!(r.deletes().len(), 1, "one call at a time");
+        r.s.fail.store(refuse_first, Ordering::SeqCst);
+        r.s.release.notify_one();
+        r.settle().await;
+        r.s.fail.store(false, Ordering::SeqCst);
+        r.s.release.notify_one();
+        r.settle().await;
+        let ids: Vec<_> = r.deletes().iter().map(|d| d.2).collect();
+        let v = r.core.view();
+        let titles: Vec<_> = Run::shown(&v).into_iter().map(|a| a.1.unwrap()).collect();
+        if refuse_first {
+            assert_eq!(ids, [1, 2]);
+            assert_eq!(titles, ["Title 1", "Title 3"]);
+        } else {
+            assert_eq!(ids, [1, 1]);
+            assert_eq!(titles, ["Title 3"]);
+        }
+        assert_eq!(v.toast.is_some(), refuse_first);
+    }
 }

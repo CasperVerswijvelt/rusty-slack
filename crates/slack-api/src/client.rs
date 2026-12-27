@@ -6,15 +6,16 @@ use std::time::Duration;
 use reqwest::StatusCode;
 use reqwest::header::{CONTENT_TYPE, COOKIE, HeaderMap, HeaderValue, LOCATION, RETRY_AFTER};
 use secrecy::{ExposeSecret, SecretString};
-use serde::Deserialize;
-use serde::de::DeserializeOwned;
+use serde::de::{DeserializeOwned, Error as _};
+use serde_json::Value;
 use url::{Host, Url};
 
+use crate::decode::{Read, at, lost, missing};
 use crate::error::{Error, MediaError, Result};
 use crate::network::{Http, Network};
 use crate::types::{
-    AuthTest, Counts, EmojiList, FilePage, HistoryPage, Message, PeoplePage, SearchPage,
-    SearchSort, User, UserBoot,
+    AuthTest, Counts, EmojiList, FilePage, HistoryPage, Message, PeoplePage, PostedMessage,
+    SearchPage, SearchSort, User, UserBoot, flag_at, need_obj, str_at,
 };
 
 /// A Slack web session. `Debug` prints `[REDACTED]` for both secrets.
@@ -331,12 +332,9 @@ impl Client {
     }
 
     pub async fn user_info(&self, user: &str) -> Result<User> {
-        #[derive(Deserialize)]
-        struct Wrapper {
-            user: User,
-        }
-        let w: Wrapper = self.call("users.info", &[("user", user)]).await?;
-        Ok(w.user)
+        let read = |v: &Value| need_obj(v, "user").and_then(User::read);
+        self.call_for("users.info", &[("user", user)], "user", read)
+            .await
     }
 
     /// `conversations.history` between `oldest` and `latest` (either may be open),
@@ -392,8 +390,8 @@ impl Client {
             ("count", per_page.as_str()),
             ("page", number.as_str()),
         ];
-        let reply = self.call("search.modules", &params).await?;
-        Ok(FilePage::read(&reply, page, count))
+        let read = |v: &Value| FilePage::read(v, page, count);
+        self.call_with("search.modules", &params, read).await
     }
 
     /// The documented `search.files` in order `sort`. `page` counts from 1.
@@ -413,8 +411,8 @@ impl Client {
             ("sort", by),
             ("sort_dir", dir),
         ];
-        let reply = self.call("search.files", &params).await?;
-        Ok(FilePage::read_files(&reply, page, count))
+        let read = |v: &Value| FilePage::read_files(v, page, count);
+        self.call_with("search.files", &params, read).await
     }
 
     /// People matching `query`, through [`Self::edge_users_search`] without the deleted ones.
@@ -460,7 +458,8 @@ impl Client {
     }
 
     /// `chat.postMessage` with plain `text`, already escaped by the caller.
-    /// `reply_broadcast` is only sent with a `thread_ts`. Returns the posted message.
+    /// `reply_broadcast` is only sent with a `thread_ts`. Returns the posted message,
+    /// with an empty ts when Slack took it but did not name it.
     pub async fn post_message(
         &self,
         channel: &str,
@@ -468,12 +467,6 @@ impl Client {
         thread_ts: Option<&str>,
         reply_broadcast: bool,
     ) -> Result<Message> {
-        #[derive(Deserialize)]
-        struct Posted {
-            #[serde(default)]
-            ts: Option<String>,
-            message: serde_json::Map<String, serde_json::Value>,
-        }
         let mut params = vec![("channel", channel), ("text", text)];
         if let Some(thread_ts) = thread_ts {
             params.push(("thread_ts", thread_ts));
@@ -481,13 +474,13 @@ impl Client {
                 params.push(("reply_broadcast", "true"));
             }
         }
-        let mut posted: Posted = self.call("chat.postMessage", &params).await?;
-        if !posted.message.contains_key("ts")
-            && let Some(ts) = posted.ts
-        {
-            posted.message.insert("ts".into(), ts.into());
-        }
-        Ok(serde_json::from_value(posted.message.into())?)
+        let sent = Message {
+            text: text.to_owned(),
+            thread_ts: thread_ts.map(str::to_owned),
+            ..Message::default()
+        };
+        let read = |v: &Value| PostedMessage::read(v, channel, sent).message;
+        self.call_with("chat.postMessage", &params, read).await
     }
 
     /// `chat.update` with new plain text.
@@ -536,6 +529,29 @@ impl Client {
         self.call::<serde::de::IgnoredAny>(method, params)
             .await
             .map(drop)
+    }
+
+    /// [`Self::call`], its reply read by `read`.
+    pub(crate) async fn call_with<T>(
+        &self,
+        method: &str,
+        params: &[(&str, &str)],
+        read: impl FnOnce(&Value) -> T,
+    ) -> Result<T> {
+        let reply: Value = self.call(method, params).await?;
+        Ok(at(method, || read(&reply)))
+    }
+
+    /// [`Self::call_with`] for a reply that says nothing without `field`.
+    pub(crate) async fn call_for<T>(
+        &self,
+        method: &str,
+        params: &[(&str, &str)],
+        field: &'static str,
+        read: impl FnOnce(&Value) -> Option<T>,
+    ) -> Result<T> {
+        let read = self.call_with(method, params, read).await?;
+        read.ok_or_else(|| missing(method, field))
     }
 
     /// One call, retried once after a rate limit whose `Retry-After` is within the cap; a
@@ -587,45 +603,47 @@ impl Client {
         }
         let body = response.error_for_status()?.bytes().await?;
 
-        #[derive(Deserialize)]
-        struct Envelope {
-            ok: bool,
-            #[serde(default)]
-            error: Option<String>,
-        }
-        let envelope: Envelope = serde_json::from_slice(&body).map_err(|e| {
-            // A shape error quotes the reply, which may echo what was sent.
-            if e.is_data() {
-                serde::de::Error::custom("not a Slack reply")
-            } else {
-                e
-            }
-        })?;
-        Ok(Reply {
-            body: body.into(),
-            error: (!envelope.ok).then(|| Error::from_code(envelope.error, retry_after)),
-        })
+        Reply::new(method, serde_json::from_slice(&body)?, retry_after)
     }
 }
 
 /// What Slack answered.
 pub(crate) struct Reply {
-    body: Vec<u8>,
+    method: String,
+    body: Value,
     /// Of an `ok: false` reply.
     error: Option<Error>,
 }
 
 impl Reply {
+    fn new(method: &str, body: Value, retry_after: Duration) -> Result<Self> {
+        let code = str_at(&body, "error");
+        let ok = match body.get("ok") {
+            // Refused, though it does not say so.
+            None | Some(Value::Null) if code.is_some() => Some(false),
+            _ => flag_at(&body, "ok"),
+        };
+        let Some(ok) = ok else {
+            at(method, || lost("ok", "a bool", body.get("ok")));
+            return Err(serde_json::Error::custom("not a Slack reply").into());
+        };
+        Ok(Self {
+            method: method.to_owned(),
+            error: (!ok).then(|| Error::from_code(code, retry_after)),
+            body,
+        })
+    }
+
     /// The body as `T`, or the reply's error.
     pub(crate) fn read<T: DeserializeOwned>(self) -> Result<T> {
         match self.error {
             Some(e) => Err(e),
-            None => Ok(serde_json::from_slice(&self.body)?),
+            None => Ok(at(&self.method, || T::deserialize(self.body))?),
         }
     }
 
     /// The body, and the error of an `ok: false` reply.
-    pub(crate) fn into_parts(self) -> (Vec<u8>, Option<Error>) {
+    pub(crate) fn into_parts(self) -> (Value, Option<Error>) {
         (self.body, self.error)
     }
 }

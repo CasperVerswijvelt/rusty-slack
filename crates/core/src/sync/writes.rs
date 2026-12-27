@@ -1,6 +1,7 @@
 //! Commands that write: post, edit, delete, reactions and read marks.
 
 use super::VIEWED_DELAY;
+use super::ctx::api_message;
 use super::recording::unclear;
 use super::serve::Ctx;
 use super::users::records;
@@ -20,6 +21,15 @@ use std::sync::Arc;
 pub(crate) fn now_ts() -> String {
     let now = chrono::Utc::now();
     format!("{}.{:06}", now.timestamp(), now.timestamp_subsec_micros())
+}
+
+/// Why a message was not sent, for its row.
+fn send_refused(e: &slack_api::Error) -> String {
+    match e {
+        slack_api::Error::Slack { code } => crate::refusal::of(code, "send this message", &[]),
+        slack_api::Error::InvalidAuth => "Your session has ended.".into(),
+        e => api_message(e),
+    }
 }
 
 /// Whether Slack answered that the conversation is archived.
@@ -95,6 +105,8 @@ pub(super) async fn post<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, id: u64) {
             } else if let Some(l) = m.local_mut(id) {
                 l.failed = true;
                 l.echo = None;
+                let why = send_refused(&e);
+                m.send_errors.insert(id, why);
                 ctx.announce_send_failure();
             }
             drop(m);
@@ -102,6 +114,10 @@ pub(super) async fn post<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, id: u64) {
         }
     };
     let key = composer_key(&channel, thread_ts.as_deref());
+    let gifs = rich.as_ref().is_some_and(|(_, gifs, _)| !gifs.is_empty());
+    if msg.ts.is_empty() {
+        return unnamed(&ctx, id, &key, gifs, draft).await;
+    }
     let Some(mut rec) = records(&channel, vec![msg]).pop() else {
         return;
     };
@@ -111,11 +127,10 @@ pub(super) async fn post<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, id: u64) {
     if rec.user.is_none() {
         rec.user = ctx.model.lock().unwrap().self_id.clone();
     }
-    // Still kept when the outbox could not take them.
-    let gifs = rich.as_ref().is_some_and(|(_, gifs, _)| !gifs.is_empty());
     if let Some((blocks, ..)) = rich.filter(|_| rec.rich_text.is_empty()) {
         rec.rich_text = rich_values(&blocks);
     }
+    // Still kept when the outbox could not take them.
     if gifs {
         crate::unsent::keep_gifs(&ctx, &key);
     }
@@ -141,6 +156,49 @@ pub(super) async fn post<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, id: u64) {
     }
     if let Some(sent) = asked {
         super::take_back::take(&ctx, sent);
+    }
+}
+
+/// Slack took local message `id` without saying as which message. It is sent, so it is not
+/// offered again; its row stays until the echo or a page from Slack shows the message.
+async fn unnamed<S: SlackSource + 'static>(
+    ctx: &Arc<Ctx<S>>,
+    id: u64,
+    key: &str,
+    gifs: bool,
+    draft: Option<u64>,
+) {
+    if gifs {
+        crate::unsent::keep_gifs(ctx, key);
+    }
+    let sent = {
+        let mut m = ctx.model.lock().unwrap();
+        // Without its ts there is nothing to delete.
+        m.take_back.failed(id);
+        let Some(l) = m.local_mut(id) else { return };
+        l.unnamed = true;
+        let (stored, echoed) = (l.stored.take(), l.echo.is_some());
+        let sent = (l.rec.channel.clone(), l.rec.thread_ts.clone(), echoed);
+        m.outbox_gone.extend(stored);
+        if echoed {
+            m.drop_local(id);
+        }
+        sent
+    };
+    if let Some(Err(e)) = draft.map(|draft| drafts::sent(ctx, key, draft)) {
+        ctx.fail(e.into());
+    }
+    ctx.publish();
+    match sent {
+        (_, _, true) => {}
+        (channel, Some(root), _) => {
+            // Failed, the row waits for the echo.
+            let _ = super::history::fetch_thread(ctx, &channel, &root).await;
+            ctx.publish();
+        }
+        (channel, None, _) => {
+            super::history::fetch_history(ctx, channel).await;
+        }
     }
 }
 
@@ -199,9 +257,9 @@ pub(super) fn edit<S: SlackSource + 'static>(
             m.failed_edits.failed(&channel, &ts, id, typed);
         }
         drop(m);
-        // The error goes out with the reverted row, not after it.
+        // The toast goes out with the reverted row, not after it.
         if let Err(e) = r {
-            ctx.fail(e.into());
+            ctx.write_failed(e, Some("Couldn't save the edit. Try again."));
         }
         ctx.store_message(rec);
     });
@@ -229,7 +287,7 @@ pub(super) fn hide(m: &mut Model, channel: &str, ts: &str) -> Hidden {
 
 /// The delete of a message that [`hide`] took, published either way.
 pub(super) async fn send_delete<S: SlackSource + 'static>(
-    ctx: &Ctx<S>,
+    ctx: &Arc<Ctx<S>>,
     channel: &str,
     ts: &str,
     mut hidden: Hidden,
@@ -259,99 +317,11 @@ pub(super) async fn send_delete<S: SlackSource + 'static>(
                 true => Answer::Lost,
                 false => Answer::Refused,
             };
-            ctx.fail(e.into());
+            ctx.write_failed(e, Some("Couldn't delete the message. Try again."));
             ctx.store_message(stored);
             answer
         }
     }
-}
-
-/// Adds or removes the signed-in user's reaction at once; stores it once Slack confirms,
-/// undoes it if not. `only_add`: a reaction you have stays, with no request.
-pub(super) fn toggle_reaction<S: SlackSource + 'static>(
-    ctx: &Arc<Ctx<S>>,
-    channel: String,
-    ts: String,
-    name: String,
-    only_add: bool,
-) {
-    // `name` goes to Slack; `local` is how the message spells the same emoji.
-    let (me, add, name, local) = {
-        let mut m = ctx.model.lock().unwrap();
-        let Some(me) = m.self_id.clone() else { return };
-        let emoji = m.emoji.clone();
-        let name = send_name(&name, &emoji);
-        let Some((add, local)) = m.find(&channel, &ts).map(|r| {
-            let local = spelled(&r.reactions, &name, &me, &emoji);
-            let mine = r
-                .reactions
-                .iter()
-                .any(|r| r.name == local && r.users.contains(&me));
-            (!mine, local)
-        }) else {
-            // `+:emoji:` in a jumped window: the latest message is not loaded.
-            if only_add {
-                add_unloaded(ctx, channel, ts, name);
-            }
-            return;
-        };
-        if only_add && !add {
-            return;
-        }
-        m.update(&channel, &ts, |r| {
-            toggle(&mut r.reactions, &local, &me, add)
-        });
-        (me, add, name, local)
-    };
-    ctx.publish();
-    let ctx = ctx.clone();
-    tokio::spawn(async move {
-        let r = if add {
-            ctx.source.add_reaction(&channel, &ts, &name).await
-        } else {
-            ctx.source.remove_reaction(&channel, &ts, &name).await
-        };
-        let mut m = ctx.model.lock().unwrap();
-        match r {
-            Ok(()) => {
-                let rec = m.find_cached(&channel, &ts);
-                drop(m);
-                ctx.store_message(rec);
-            }
-            Err(e) => {
-                // Undoes this toggle only: other reactions changed meanwhile stay.
-                m.update(&channel, &ts, |r| {
-                    let listed = r
-                        .reactions
-                        .iter()
-                        .any(|x| x.name == local && x.users.contains(&me));
-                    if listed == add {
-                        toggle(&mut r.reactions, &local, &me, !add);
-                    }
-                });
-                drop(m);
-                ctx.fail(e.into());
-            }
-        }
-    });
-}
-
-/// Adds reaction `name` to a message no row holds: nothing to draw, and one already there
-/// is what was asked for.
-fn add_unloaded<S: SlackSource + 'static>(
-    ctx: &Arc<Ctx<S>>,
-    channel: String,
-    ts: String,
-    name: String,
-) {
-    let ctx = ctx.clone();
-    tokio::spawn(async move {
-        match ctx.source.add_reaction(&channel, &ts, &name).await {
-            Ok(()) => {}
-            Err(slack_api::Error::Slack { code }) if code == "already_reacted" => {}
-            Err(e) => ctx.fail(e.into()),
-        }
-    });
 }
 
 /// The name of the reaction that is emoji `name`, one with `user` first: an event or a stored

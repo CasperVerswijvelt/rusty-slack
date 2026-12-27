@@ -28,8 +28,11 @@ use tokio_tungstenite::tungstenite::http::{HeaderValue, Uri};
 use url::Url;
 
 use crate::client::{Session, is_loopback};
+use crate::decode;
 use crate::network::{Network, Socket, SocketError};
 
+#[cfg(test)]
+pub(crate) use events::parse as parse_event;
 pub use events::{EmojiChange, Event, Presence};
 
 const ORIGIN_VALUE: &str = "https://app.slack.com";
@@ -393,7 +396,10 @@ async fn live(
                     Some(Err(_)) => return End::Reconnect { immediate: false },
                     Some(Ok(_)) => continue,
                 };
-                let Ok(value) = serde_json::from_str::<Value>(&text) else { continue };
+                let Ok(value) = serde_json::from_str::<Value>(&text) else {
+                    decode::at("a socket frame", || decode::lost("", "JSON", None));
+                    continue;
+                };
                 let event = match value.get("type").and_then(Value::as_str) {
                     Some("hello") if !hello => {
                         // Frames queued before hello are stale; the caller resends on `Connected`.

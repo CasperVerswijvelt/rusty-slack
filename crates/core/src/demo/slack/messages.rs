@@ -2,6 +2,9 @@
 
 use super::*;
 
+/// A status with this start is refused, so the refusal can be seen.
+const REFUSED_STATUS: &str = "demo-refused";
+
 impl DemoSource {
     /// A post with its `rich_text` blocks (cache JSON), empty for a text post.
     pub(super) fn post(
@@ -129,6 +132,11 @@ impl DemoSource {
         emoji: &str,
         expiration: i64,
     ) -> slack_api::Result<()> {
+        if text.starts_with(REFUSED_STATUS) {
+            return Err(slack_api::Error::Slack {
+                code: "restricted_action".into(),
+            });
+        }
         let store = self.store.lock().unwrap();
         let fail = |_| slack_api::Error::Slack {
             code: "demo_store".into(),

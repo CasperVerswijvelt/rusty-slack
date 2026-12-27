@@ -1,9 +1,11 @@
 //! Saved for later (D7): the saved set behind `MessageRow::saved`, and the Later view's items.
 //! In memory only. Fetching and writes live in `sync/later.rs`.
 
+use crate::in_turn::{InTurn, Wish};
 use crate::model::{Model, Names};
 use crate::mrkdwn::Span;
 use crate::rows::EntryRows;
+use crate::said::UNKNOWN_CONVERSATION;
 use crate::view::{MessageRow, RowContext, title, ts_num};
 use crate::view_sidebar::channel_row;
 use crate::views::{LaterTab, ViewStatus};
@@ -115,6 +117,13 @@ impl Entry {
     }
 }
 
+/// A message, as something to save.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub(crate) struct SavedOf {
+    pub channel: String,
+    pub ts: String,
+}
+
 /// The loads of one Later tab.
 #[derive(Default)]
 pub(crate) struct TabLoad {
@@ -129,12 +138,73 @@ pub(crate) struct TabLoad {
     more: bool,
 }
 
-/// Where the lists have one message, for putting it back after a failed write.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+/// Where the lists have one message. Two are equal when Slack would call them the same.
+#[derive(Debug, Clone, Default)]
 pub(crate) struct Placed {
     entry: Option<Entry>,
     completed: Option<Entry>,
     archived: Option<Entry>,
+}
+
+impl Placed {
+    pub fn item(&self) -> Option<&Entry> {
+        let lists = [&self.entry, &self.completed, &self.archived];
+        lists.into_iter().find_map(|e| e.as_ref())
+    }
+
+    fn with_due(mut self, due: Option<i64>) -> Self {
+        let lists = [&mut self.entry, &mut self.completed, &mut self.archived];
+        for e in lists.into_iter().flatten() {
+            e.due = due;
+        }
+        self
+    }
+}
+
+impl PartialEq for Placed {
+    fn eq(&self, other: &Self) -> bool {
+        let state = |p: &Self| p.item().map(|e| (e.due, e.tab()));
+        state(self) == state(other)
+    }
+}
+
+impl Wish for Placed {
+    fn merge(base: &Self, mine: &Self, theirs: &Self) -> Self {
+        if theirs == base {
+            return mine.clone();
+        }
+        if mine == base {
+            return theirs.clone();
+        }
+        match (base.item(), mine.item(), theirs.item()) {
+            (Some(b), Some(m), Some(t)) => {
+                let due = if m.due == b.due { t.due } else { m.due };
+                let tab = if m.tab() == b.tab() { theirs } else { mine };
+                tab.clone().with_due(due)
+            }
+            // The save was refused: what was changed of it since went with it.
+            (Some(_), Some(_), None) => theirs.clone(),
+            _ => mine.clone(),
+        }
+    }
+
+    /// One of: save, remove, set the time, complete, reopen.
+    fn step(&self, wish: &Self) -> Self {
+        match (self.item().filter(|e| !e.archived), wish.item()) {
+            (None, Some(w)) if w.completed.is_some() => Placed {
+                entry: Some(Entry {
+                    completed: None,
+                    ..w.clone()
+                }),
+                ..Placed::default()
+            },
+            (Some(now), Some(w)) if now.due != w.due && now.tab() != w.tab() => match w.completed {
+                Some(_) => self.clone().with_due(w.due),
+                None => wish.clone().with_due(now.due),
+            },
+            _ => wish.clone(),
+        }
+    }
 }
 
 /// Saved state in the model.
@@ -146,6 +216,8 @@ pub(crate) struct Saved {
     /// The other tabs' items, each as last read; empty until its tab was opened.
     completed: Vec<Entry>,
     archived: Vec<Entry>,
+    /// Changes on their way.
+    pub turns: InTurn<SavedOf, Placed>,
     /// The last item completed here, for Undo: a reread may drop it from `entries`.
     undoable: Option<Entry>,
     /// The open (not completed) items by channel, then ts: what rows show as saved.
@@ -255,31 +327,25 @@ impl Saved {
         }
     }
 
-    /// Moves `channel`/`ts` to where `entry` belongs (`None` removes it from every tab); returns
-    /// where it was. A Completed tab not read yet gets it from Slack.
-    pub fn place(&mut self, channel: &str, ts: &str, entry: Option<Entry>) -> Placed {
-        match &entry {
-            Some(e) if e.completed.is_some() => self.undoable = entry.clone(),
-            None if self.undoable.as_ref().is_some_and(|e| e.is(channel, ts)) => {
-                self.undoable = None
-            }
-            _ => {}
-        }
+    /// Where `entry` belongs, for [`Self::put`] (`None`: in no tab). A Completed tab not read yet
+    /// gets it from Slack.
+    pub fn place_of(&self, entry: Option<Entry>) -> Placed {
         let listed = self.tab(LaterTab::Completed).arrived;
-        let completed = entry
-            .clone()
-            .filter(|e| listed && e.tab() == LaterTab::Completed);
-        let to = Placed {
-            entry,
-            completed,
-            archived: None,
-        };
-        self.restore(channel, ts, to)
+        match entry {
+            Some(e) if e.archived => Placed {
+                archived: Some(e),
+                ..Placed::default()
+            },
+            entry => Placed {
+                completed: entry.clone().filter(|e| listed && e.completed.is_some()),
+                entry,
+                archived: None,
+            },
+        }
     }
 
-    /// Puts `channel`/`ts` exactly where `to` says; returns where it was.
-    pub fn restore(&mut self, channel: &str, ts: &str, to: Placed) -> Placed {
-        let before = self.placed(channel, ts);
+    /// Puts `channel`/`ts` where `to` says.
+    pub fn put(&mut self, channel: &str, ts: &str, to: Placed) {
         for (tab, entry) in [
             (LaterTab::InProgress, to.entry),
             (LaterTab::Completed, to.completed),
@@ -290,7 +356,14 @@ impl Saved {
             list.extend(entry);
         }
         self.reindex();
-        before
+    }
+
+    /// [`Self::completed_entry`] finds `entry` until another replaces it; `None` forgets
+    /// `channel`/`ts`.
+    pub fn undoable(&mut self, channel: &str, ts: &str, entry: Option<&Entry>) {
+        if entry.is_some() || self.undoable.as_ref().is_some_and(|e| e.is(channel, ts)) {
+            self.undoable = entry.cloned();
+        }
     }
 
     /// Rebuilds the open set; bumps the generation when it changed.
@@ -396,7 +469,7 @@ impl Model {
                 let title = match self.convs.iter().find(|c| c.id == e.channel) {
                     Some(c) => title(&channel_row(c, &names)),
                     None => crate::mrkdwn::NameLookup::channel(&names, &e.channel)
-                        .map_or_else(|| e.channel.clone(), |n| format!("#{n}")),
+                        .map_or_else(|| UNKNOWN_CONVERSATION.into(), |n| format!("#{n}")),
                 };
                 let body = self.saved_body(&e.channel, &e.ts);
                 let message =
@@ -450,7 +523,8 @@ mod tests {
         assert!(!s.open()["C1"]["2.0"]);
         let gen_before = s.generation;
         // Clearing a reminder keeps it saved and rebuilds the rows.
-        s.place("C1", "1.0", Some(new_entry("C1", "1.0", 10, None)));
+        let to = s.place_of(Some(new_entry("C1", "1.0", 10, None)));
+        s.put("C1", "1.0", to);
         assert!(!s.open()["C1"]["1.0"]);
         assert!(s.generation > gen_before);
     }

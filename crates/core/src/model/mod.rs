@@ -254,12 +254,18 @@ pub(crate) struct Model {
     pub texts: crate::text_files::TextFiles,
     pub pdf: crate::sync::Pdfs,
     pub hidden_files: crate::hidden_files::HiddenFiles,
+    /// Why each failed send was refused, by local id; a restart forgets it.
+    pub send_errors: std::collections::HashMap<u64, String>,
+    /// Text of a form Slack did not take.
+    pub refused_forms: crate::refused_forms::RefusedForms,
     /// Edits Slack refused.
     pub failed_edits: crate::failed_edits::FailedEdits,
     /// [`crate::ViewState::failed_load`].
     pub failed_load: Option<(String, u64)>,
     /// Edits on their way.
     pub pending_edits: crate::pending_edits::PendingEdits,
+    /// Pins, reactions and hidden previews on their way.
+    pub turns: crate::in_turn::MessageTurns,
     /// The user whose profile popover is open.
     pub profile: Option<String>,
     /// The open full profile and the profiles read this run.
@@ -372,6 +378,8 @@ pub(crate) struct Local {
     /// Whether `echo` matched by `client_msg_id` or text. A fallback match may be another
     /// client's message, so a failed send then stays as a failed row instead of being dropped.
     pub echo_by_text: bool,
+    /// Slack took it without saying as which message: its echo or the next page hides it.
+    pub unnamed: bool,
     /// A document send: what each post, also a retry, sends. `None` for a text send.
     pub rich: Option<RichSend>,
 }
@@ -678,7 +686,7 @@ impl Model {
 
 /// `text` with each `<target>` token shown as its target and `<target|label>` as its label, to
 /// match a sent text with its echo after Slack auto-links it.
-fn unlinked(text: &str) -> String {
+pub(crate) fn unlinked(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
     while let Some(start) = rest.find('<') {

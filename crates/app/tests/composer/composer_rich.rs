@@ -220,7 +220,7 @@ fn edit_field_loads_rich_message() {
 #[test]
 fn edit_keeps_what_the_user_did_not_touch() {
     let unknown_block = serde_json::json!({"type": "rich_text_unknown", "n": [1, {"a": 2}]});
-    let unknown_inline = serde_json::json!({"type": "date", "timestamp": 5, "format": "{date}"});
+    let unknown_inline = serde_json::json!({"type": "widget", "fallback": "May 5"});
     let code = DocBlock::Code {
         text: "let a = 1;\n\n  let b = 2;".into(),
         border: false,
@@ -249,6 +249,7 @@ fn edit_keeps_what_the_user_did_not_touch() {
     press(&mut rt, Key::Up, Mods::CMD);
     settle(&mut rt);
     // The field has no place for a code block's language: Save puts it back.
+    assert!(rt.state.edit_field_text().unwrap().contains("[May 5]"));
     let field = rt.state.edit_field_doc().unwrap();
     assert_eq!(field.with_code_attrs_of(&doc), doc);
     // Saved unchanged: nothing is sent.
@@ -274,7 +275,7 @@ fn edit_keeps_what_the_user_did_not_touch() {
 /// keeps the message.
 #[test]
 fn edit_refuses_to_save_a_dropped_unsupported_pill() {
-    let unknown = serde_json::json!({"type": "rich_text_unknown", "n": 1});
+    let unknown = serde_json::json!({"type": "rich_text_unknown", "text": "Plan"});
     let doc = Doc {
         blocks: vec![DocBlock::code("x"), DocBlock::Other(unknown)],
     };
@@ -286,7 +287,7 @@ fn edit_refuses_to_save_a_dropped_unsupported_pill() {
     press(&mut rt, Key::Left, Mods::NONE);
     press(&mut rt, Key::Backspace, Mods::NONE);
     settle(&mut rt);
-    assert_eq!(rt.state.edit_field_text(), Some("x[unsupported]"));
+    assert_eq!(rt.state.edit_field_text(), Some("x[Plan]"));
     assert!(info(&rt, "edit-save").unwrap().disabled);
     press(&mut rt, Key::Enter, Mods::NONE);
     rt.click("edit-save");

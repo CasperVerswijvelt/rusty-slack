@@ -23,7 +23,7 @@ fn tap(rt: &mut Runtime<State>, key: &str) {
 }
 
 /// Picks `layout` in Preferences and closes them again.
-fn pick(rt: &mut Runtime<State>, layout: MessageLayout) {
+pub(crate) fn pick(rt: &mut Runtime<State>, layout: MessageLayout) {
     let key = match layout {
         MessageLayout::Clean => "prefs-layout-clean",
         MessageLayout::Compact => "prefs-layout-compact",

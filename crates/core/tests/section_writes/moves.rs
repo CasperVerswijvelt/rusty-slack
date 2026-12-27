@@ -87,7 +87,10 @@ async fn failed_move_rolls_back_and_toasts() {
     let v = r.until(|v| v.toast.is_some()).await;
     assert_eq!(section_of(&v, "C2").as_deref(), Some("LPR"));
     let toast = v.toast.clone().unwrap();
-    assert_eq!(toast.text, "Couldn't move #random. Try again.");
+    assert_eq!(
+        toast.text,
+        "Couldn't move #random. Slack had a problem. Please try again."
+    );
     assert_eq!(toast.undo, None);
     assert_eq!(
         v.status,
@@ -257,4 +260,66 @@ async fn create_section_with_channel_moves_it() {
     r.settle().await;
     let after = r.core.view();
     assert_eq!(after.sections, v.sections);
+}
+
+/// Slack made the section without naming it: only one that was not there before is it.
+#[tokio::test(start_paused = true)]
+async fn a_section_without_an_id_is_looked_up_among_the_new_ones() {
+    for listed in [true, false] {
+        let (mut f, gw) = fake();
+        f.unnamed = true;
+        let later = f.later_sections.clone();
+        let mut now = f.sections.clone();
+        let r = start(f, gw).await;
+        // "Projects" (LPR) was there already.
+        if listed {
+            let new = api_sec("LTWO", "Projects", ApiSectionKind::Standard, None, &[]);
+            now.insert(2, new);
+        }
+        *later.lock().unwrap() = Some(now);
+        r.send(Command::CreateSection {
+            name: "Projects".into(),
+            emoji: String::new(),
+            channels: vec!["C3".into()],
+        });
+        r.settle().await;
+        let v = r.core.view();
+        assert!(v.toast.is_none(), "it is made: {:?}", v.toast);
+        let home = if listed { "LTWO" } else { "LCH" };
+        assert_eq!(section_of(&v, "C3").as_deref(), Some(home));
+        assert_eq!(section_of(&v, "C2").as_deref(), Some("LPR"));
+        let made = titles(&v).iter().filter(|t| **t == "Projects").count();
+        assert_eq!(made, 1 + usize::from(listed));
+        let moves = pairs(&[("LTWO", &["C3"])]);
+        let moved = |c: &Call| matches!(c, Call::Move { insert, .. } if *insert == moves);
+        assert_eq!(r.calls().len(), 1 + usize::from(listed));
+        assert_eq!(r.calls().iter().any(moved), listed);
+    }
+}
+
+/// Not in the list yet: the list is read again and brings it.
+#[tokio::test(start_paused = true)]
+async fn a_section_not_found_shows_with_the_next_list() {
+    let (mut f, gw) = fake();
+    f.unnamed = true;
+    let (later, gate) = (f.later_sections.clone(), f.sections_gate.clone());
+    let mut now = f.sections.clone();
+    let r = start(f, gw).await;
+    let permits = Arc::new(Semaphore::new(0));
+    *gate.lock().unwrap() = Some(permits.clone());
+    r.send(Command::CreateSection {
+        name: "Later".into(),
+        emoji: String::new(),
+        channels: vec![],
+    });
+    r.settle().await;
+    // The look-up holds the list from before.
+    now.insert(
+        2,
+        api_sec("LTWO", "Later", ApiSectionKind::Standard, None, &[]),
+    );
+    *later.lock().unwrap() = Some(now);
+    permits.add_permits(2);
+    let v = r.until(|v| v.sections.iter().any(|s| s.id == "LTWO")).await;
+    assert_eq!(titles(&v).iter().filter(|t| **t == "Later").count(), 1);
 }

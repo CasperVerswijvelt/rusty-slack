@@ -20,8 +20,8 @@ use rune::{
 };
 use rune_kit::Placement;
 use slack_core::{
-    Choice, Command, DayFrom, DayMode, DayRowView, DndSchedule, Level, ScheduleView, TimeSelect,
-    menu_value_label, schedule_time_name,
+    Choice, Command, DayFrom, DayMode, DayRowView, DndSchedule, FormKey, FormText, Level,
+    ScheduleView, TimeSelect, menu_value_label, schedule_time_name,
 };
 
 pub(super) const SECTION: Section = Section {
@@ -55,7 +55,7 @@ impl State {
     pub(super) fn save_keywords(&mut self) {
         let Some(p) = &mut self.prefs else { return };
         let text = p.keywords.text.clone();
-        if text == p.keywords_sent {
+        if text == p.keywords_sent || p.keywords_held.as_ref() == Some(&text) {
             return;
         }
         p.keywords_sent = text.clone();
@@ -67,7 +67,14 @@ impl State {
     pub(in crate::ui) fn keywords_view_taken(&mut self, next: &slack_core::ViewState) {
         let Some(p) = &mut self.prefs else { return };
         let shown = &next.notify_pane.keywords_text;
-        if p.keywords.text == p.keywords_sent && *shown != p.keywords_sent {
+        let refused = matches!(
+            next.refused_form(&FormKey::Keywords),
+            Some(FormText::Text(typed)) if *typed == p.keywords.text
+        );
+        if refused && *shown != p.keywords.text {
+            p.keywords_sent = shown.clone();
+            p.keywords_held = Some(p.keywords.text.clone());
+        } else if p.keywords.text == p.keywords_sent && *shown != p.keywords_sent {
             p.keywords = TextEdit::new(shown.clone());
             p.keywords_sent = shown.clone();
         }
@@ -153,7 +160,12 @@ fn keywords_section(p: &Prefs, t: &Theme) -> El {
         .on_edit_opt(edit_access_opt(|s: &mut State| {
             s.prefs.as_mut().map(|p| &mut p.keywords)
         }))
-        .on_submit(|s: &mut State, _: &mut Tx| s.save_keywords())
+        .on_submit(|s: &mut State, _: &mut Tx| {
+            if let Some(p) = &mut s.prefs {
+                p.keywords_held = None;
+            }
+            s.save_keywords()
+        })
         .on_focus_lost(|s: &mut State, _: &mut Tx| s.save_keywords())
         .on_key_preview(escape_closes_prefs);
     section("Channel keywords", t)
@@ -196,17 +208,16 @@ pub(super) fn select(
             .child(spacer())
             .child(icon(&icons::CHEVRON_DOWN_14, 14.0).color(t.toolbar_glyph)),
         t.hover_pane,
-        enabled.then_some(move |s: &mut State| {
+        enabled.then_some(move |s: &mut State, tx: &mut Tx| {
             let anchor = Anchor::Element {
                 key: anchor.clone(),
                 placement: Placement::BottomStart,
                 gap: MENU_GAP,
             };
-            s.open_menu(
-                Menu::new(&menu_key, anchor, items())
-                    .width(w)
-                    .max_height(MENU_MAX_H),
-            );
+            let menu = Menu::new(&menu_key, anchor, items())
+                .width(w)
+                .max_height(MENU_MAX_H);
+            s.open_menu_at_choice(menu, tx);
         }),
     );
     field.press_on_return()

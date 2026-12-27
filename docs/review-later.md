@@ -87,7 +87,7 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - The animation switch is in Messages, under Pictures · alt: Accessibility, as Slack.
 - One-click reactions start as your most used · alt: three of your own, or none.
 - Skin tone is your account's until picked here; it applies to picker, `:` and one-click inserts · alt: per emoji.
-- In a narrow pane the hover toolbar drops below the stuck day chip · alt: over the chip.
+- In a narrow pane the hover toolbar drops below the stuck day chip, and the next day's chip on its way up · alt: over the chip.
 
 ## Threads
 
@@ -102,7 +102,7 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 
 ## Composer
 
-- Drafts escape literal markers behind an invisible mark; old drafts load as plain text; unknown elements become their fallback text · alt: read old drafts as mrkdwn.
+- Drafts escape literal markers behind an invisible mark; old drafts load as plain text; unknown elements are kept whole (below) · alt: read old drafts as mrkdwn.
 - Messages are sent as `rich_text` blocks with `client_msg_id` and no `text`, as the web client · alt: mrkdwn text (loses underline, lists, tones).
 - One paragraph, quote or code block per line; neighbours join on send; ordered list numbers are worked out · alt: keep blocks one to one.
 - Text form: `>` quotes, `•` and `N.` lists; `:name:` is an emoji if standard or lettered · alt: `◦` and `▪` nested bullets.
@@ -111,7 +111,9 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - Edit opens from cached blocks, else from mrkdwn; an edit event without blocks clears the old ones · alt: keep them.
 - A custom emoji is sent without its tone; a mention, emoji or unknown element counts as one character.
 - Received rich text drops Slack's read-only style flags and keeps unknown elements whole.
-- A standard emoji is a glyph pill, a custom one a `:name:` pill; unsupported elements show as `[unsupported]` pills (a date as its words) and survive an edit · alt: insert text; drop them.
+- A standard emoji is a glyph pill, a custom one a `:name:` pill; unsupported elements show as pills of their own words in brackets (a date as its words, without brackets), else `[unsupported]`, and survive an edit · alt: insert text; drop them.
+- A draft keeps an element the box does not edit (a date, an unknown block) as its JSON in an `<!element|…>` or `<!block|…>` token, so a restart and a returned message give it back; an older build would show the token as text · alt: a column beside the text · cost: a schema change.
+- A composer has no lost-element check: a date pill the user cuts and pastes, or joins into a code line, is sent as its words · alt: the edit box's check on Send · cost: a held state per composer.
 - Enter in a list or quote is a new line; Shift+Enter starts a paragraph; list keys are Rune's · alt: send from lists.
 - Cmd+Shift+F reads only plain runs as markdown · alt: the whole field, losing marks and pills.
 - The link dialog adds `https://`, locks its text over a pill; typing after a link leaves the link · alt: save as typed.
@@ -183,7 +185,7 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - "This week" ends Friday night, or Sunday on a weekend · alt: Slack's unknown rule.
 - Custom date accepts ISO, day-first and words; a passed date without a year is next year; a time in a clock gap is refused · alt: month first.
 - Dialogs default to tomorrow 9:00 (reminder: an hour ahead), show the time zone, check live; Cancel keeps the text.
-- Times are a list of quarter hours (no typing, no scroll to current); dates list 14 days plus "Other date…"; rows are one label · alt: a calendar, typed times · cost: a popover or a time parser.
+- Times are a list of quarter hours (no typing; the list opens at the chosen time, as Slack's does); dates list 14 days plus "Other date…"; rows are one label · alt: a calendar, typed times · cost: a popover or a time parser.
 - The list is soonest first with "Today at", "Tomorrow at", weekday or "Dec 24th at" (no year) · alt: newest first.
 - Scheduling clears the text only if unchanged and deletes the saved draft.
 - Send now posts directly and hands the text back on failure · alt: the normal failed row.
@@ -233,7 +235,7 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - From lists no bots (typing works) and In no group DMs · alt: list bots.
 - No file type filter, "Only my channels" or "Exclude automations": no syntax, and local filtering breaks totals.
 - A retry that finds a filtered person renamed restarts both tabs · alt: keep the loaded tab.
-- A filter name that meant nobody when asked stays so for that search while Messages or Files has a page, also on a tab opened after a rename · alt: pins per tab.
+- Closed: a filter name that meant nobody when asked stays so for that search, also on a tab opened after a rename, until a chip change or the query sent again. Both tabs ask for the same people: looking again on a later tab would make Files and Messages disagree, restarting the loaded tab throws away what is read, and telling a rename from a user loaded later needs new state · alt: pins per tab · cost: state per tab.
 - Scheduling `+:emoji:` alone schedules it as text · alt: refuse it.
 - After a listed file is deleted, Files search asks the last two or more pages again so no result is skipped, a few extra requests per delete · alt: skip at most one result.
 
@@ -612,7 +614,7 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - With no download folder a search row beside the deleted one takes no press, so the focus is not moved to it · alt: make every search row focusable · cost: a focus stop that does nothing.
 - With no row beside a deleted file, or none mounted, the focus goes to the Files view's filter field, the search's Files tab or the channel's "Files and links" tab · alt: the search field itself · cost: focusing it opens its suggestions.
 - On a failed picture tile Retry sits half way down, so the pencil and ALT keep their places · alt: move the pencil · cost: it jumps when an upload fails.
-- A message left with nothing to show keeps a row, "This file was deleted.", until Slack removes it · alt: drop the row at once · cost: a row that may come back.
+- A deleted file leaves the line "This file was deleted.", also beside a text; a message left with nothing else keeps its row until Slack removes it · alt: drop the row at once · cost: a row that may come back.
 
 ## Sidebar "Active only"
 
@@ -676,7 +678,7 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - Underline shows on words and links, not on mentions or emoji.
 - Dates say "yesterday", "today" and "tomorrow" in lower case. "ago" counts from when the row was built: it and the day words move on only when the rows are next rebuilt (a change, or the first update of a new day) · alt: a minute timer.
 - A rich text date in the edit box shows what messages say of it, else its fallback; with neither a time nor a fallback it stays "[unsupported]" · alt: the plain time or "unknown date" · cost: none.
-- A date deleted from the edit box with the same words then typed by hand refuses the save · alt: follow each pill through edits · cost: toolkit work.
+- A date, or another pill with words of its own, deleted from an edit box saves, also with those words typed by hand, in any order, before or after. The save is still refused while the pill is gone and the words are there from a paste, a drop, a redo, a replacement (spellcheck, accessibility) or the pill turned to text (joined into a code line, made a code block), from an undo once any of those happened in that box, and for words of a kept edit reopened after a quit · alt: follow each pill through edits · cost: toolkit work.
 
 ## Runs of join and leave lines
 
@@ -746,13 +748,46 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - 4000 characters or more in one paste. The offer goes when its pasted part is edited or deleted, on send, on dismissing and on leaving the conversation or thread. No offer in New message or the edit box.
 - No offer for a link pasted over selected words, or when the box holds other text than the clipboard's plain text (some formatted pastes) · alt: offer the inserted text.
 - The snippet takes the clipboard's text. A dialog holding text written in it keeps that text instead.
-- A message over Slack's limit (`msg_too_long`) stays as a "not sent" row with its text; no own wording for it.
+- A message over Slack's limit (`msg_too_long`) stays as a "not sent" row with its text, and the row says why.
 
 ## Company networks
 
 - Automatic proxy scripts (PAC) are ignored: such a network connects directly or not at all · alt: ask the system per address · cost: separate code for macOS and Windows.
 - With channels already cached, a proxy that asks for a sign-in shows as offline; the reason shows only with nothing cached · alt: say it in the banner.
 - A SOCKS proxy is used too, with the host name resolved by the proxy.
+
+## Refused writes
+
+- A refused form keeps its text until that form opens again: closing the form then forgets it. It never opens by itself.
+- Refused keywords are forgotten when Preferences closes on Notifications after showing them. Preferences does not send them again by itself.
+- When Slack itself fails, the sentence is "Slack had a problem. Please try again."
+- A temporary mute says it worked only after Slack answered.
+- A failed message's reason is kept in memory only: after a restart it says "Not sent".
+
+## Messages in the wild
+
+- A message with nothing to show says "This message can't be shown here.", without a link: no action opens a message in Slack yet · alt: "This message has no text the app can show."
+- An app's message of only rich text shows that text, not the `text` sent for notifications, also in notifications and previews.
+- A `markdown` block shows as written, marks included · alt: read it as markdown · cost: a second parser for message text.
+- A table is a line per row, cells between " | " · alt: a real table · cost: new layout.
+- A video block is its title as a link and its description, without a picture.
+- Beside a block nothing is known of, the lines of the message's `text` show whose words are mostly not in the other blocks.
+- Files inside an attachment or a forward are a line each, a link to the file's page, without a picture · alt: file cards · cost: a second place for viewer, download and gallery.
+- An attachment's `fallback` shows only when it draws nothing else, not for one with only buttons.
+- Several files of one message gone for one reason share a line. A deleted one counts as one: Slack's mark is not counted.
+- A bot is called by its `username`, then `bot_profile`, then "App". `bots.info` is asked only for messages only you see, as before · alt: ask for each · cost: a call per bot.
+- A person of another company is named by the message's own `user_profile` until known; its picture is not used.
+- An unknown person is "Unknown user", also in the box, a channel "unknown channel", a conversation "Unknown conversation".
+- At most 500 underlined pieces of one message are marked.
+
+## Two quick changes
+
+- When Slack's answer to a pin, reaction, save, topic, hidden preview or Activity mark is lost, the app reads the thing again, once. If that fails too, your change stays on screen, is not stored, and a toast says "Slack didn't answer. The last change may not be saved." A topic or description also stays in its form.
+- After a lost answer a topic or description counts as saved only when Slack has the sent text (trimmed, `&`, `<` and `>` escaped). Anything else shows as Slack has it, and yours stays in the form.
+- An error Slack itself names, also `internal_error`, counts as a refusal · alt: read again first · cost: a read per refusal.
+- A refused change you already replaced by another says nothing.
+- `/topic` or `/purpose` sent while an earlier change of it is on its way counts as done. If Slack refuses it, a toast says so.
+- An Activity item on an older page is not found by the read after a lost answer: your mark stays.
 
 ## Snaps at narrow and 200%
 
@@ -777,7 +812,8 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - In a low pane the message box grows to fewer than 12 lines: the list keeps 96 pt and the box three lines where there is room · alt: let the box cover the whole list · cost: nothing shows of what you answer.
 - Pending files scroll inside the box there, one row first · alt: smaller tiles · cost: a second tile size.
 - A window under 650 pt holds the toast lower in views without a composer · alt: the same height everywhere · cost: it covers the empty view's button in a small window.
-- Compact layout: the day chip still covers the top of a toolbar of a row that is nearly scrolled out, so the pointer can reach the toolbar from its row · alt: drop it off the row · cost: it is lost on the way there.
+- A row nearly scrolled out keeps its whole toolbar below the chip, past the row's own end: the strip between, as wide as the toolbar, stays the row's while it is hovered · alt: draw the toolbar over the chip · cost: the row would paint over the chip too.
+- In a wide pane of the clean layout the toolbar of the top row still reaches under the header or the unread bar, as rows report their place in narrow panes only · alt: move it down there too · cost: every hovered row in a wide pane reports while scrolling.
 - A header name that is still cut shows its whole text as the title's tooltip, in place of "Conversation details" and its keys · alt: both in one tooltip.
 - A topic with under 80 px left is dropped, then the disabled huddle button · alt: keep a stub of the topic.
 - A menu that scrolls is sized once, ending 0.6 of a row down unless it already ends 0.4 to 0.65 down one · alt: a fade at the end.
@@ -786,7 +822,8 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - Up and Down now move between the Preferences sections · alt: Tab only.
 - The rail's gap above Home shrinks when there is no room, so as many workspace tiles show as before · alt: one tile less.
 - The sidebar search placeholder is our own text under the field, so it can end in an ellipsis · alt: a shorter placeholder.
-- At 200% the Add channels menu, the VIP row menu and the bookmark folder menu are not snapped: their sidebar or bookmark bar is not shown there.
+- Defect, open: at 200% on a 13 inch screen Home's channel list is hidden and Cmd+Shift+D cannot bring it back, so Add channels and a row's menu (VIP rows too) are out of reach and not snapped there · fix: let the message column give way as it does for DMs · cost: a column about 290 pt wide, and in smaller windows one too narrow to keep half a low pane for messages · alt: a toggle that shows the list over the messages.
+- At 200% the bookmarks, a folder's links too, are reached through the header menu, as the bar is folded.
 
 ## Pictures
 

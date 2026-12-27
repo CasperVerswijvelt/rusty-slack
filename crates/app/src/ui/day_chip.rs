@@ -22,6 +22,8 @@ const PAD_X: f32 = 16.0;
 const BORDER: f32 = 1.0;
 /// The list row of the chip: the chip with 2.75 above and below it.
 const ROW_H: f32 = 36.0;
+/// The room a chip row leaves above and below its pill.
+pub(super) const PILL_INSET: f32 = (ROW_H - CHIP_H) / 2.0;
 /// Where the stuck row sits below the list's top: puts the chip 5.3 under the header.
 const STICK_INSET: f32 = 2.5;
 /// The pill's bottom below the list's top while stuck: a revealed row stops this far down.

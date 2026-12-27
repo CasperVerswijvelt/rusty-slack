@@ -13,6 +13,8 @@ fn broadcast(root: Option<&str>) -> Message {
     Message {
         subtype: Some("thread_broadcast".into()),
         root: root.map(|text| Root {
+            blocks: Vec::new(),
+            rich_text: Vec::new(),
             ts: ROOT.into(),
             text: text.into(),
             files: Vec::new(),

@@ -3,7 +3,8 @@
 use crate::clip::ClipKind;
 use crate::mrkdwn::NameLookup;
 use crate::notify::plain;
-use slack_store::{FileRecord, MessageRecord};
+use crate::said::{NOTHING, blocks_text};
+use slack_store::{AttachmentRecord, BlockRecord, FileRecord, MessageRecord};
 use std::collections::HashSet;
 
 /// What stands in for the text of a message that has none.
@@ -11,7 +12,7 @@ use std::collections::HashSet;
 pub(crate) enum StandIn {
     /// What was done, as after a name: "sent a picture: name.png".
     Did(String),
-    /// An attachment's title.
+    /// What an attachment or a picture says.
     Title(String),
 }
 
@@ -38,7 +39,8 @@ impl StandIn {
     }
 }
 
-/// The stand-in of `msg`: its files, else the message it shares, else an attachment's title.
+/// The stand-in of `msg`: its files, else the message it shares, else what an attachment says,
+/// else its picture.
 /// `None` when it has none of those. A deleted file (`deleted`: by id) is not named.
 pub(crate) fn stand_in(
     msg: &MessageRecord,
@@ -61,11 +63,28 @@ pub(crate) fn stand_in(
     {
         return Some(StandIn::Did("shared a message".into()));
     }
-    (msg.attachments.iter())
-        .filter_map(|a| a.title.as_deref())
-        .map(|t| plain(t, names))
-        .find(|t| !t.is_empty())
+    let title = (msg.attachments.iter())
+        .map(|a| plain(&attachment(a), names))
+        .find(|t| !t.is_empty());
+    let picture = |b: &BlockRecord| match b {
+        BlockRecord::Image { alt, .. } => Some(match alt.as_deref().and_then(file_name) {
+            Some(alt) => StandIn::Title(alt),
+            None => StandIn::Did("sent a picture".into()),
+        }),
+        _ => None,
+    };
+    title
         .map(StandIn::Title)
+        .or_else(|| msg.blocks.iter().find_map(picture))
+}
+
+/// The first thing an attachment says, as mrkdwn.
+fn attachment(a: &AttachmentRecord) -> String {
+    let blocks = blocks_text(&a.blocks);
+    let own = [&a.title, &a.fallback, &a.pretext, &a.text];
+    let mut words = own.into_iter().flatten().chain([&blocks]);
+    let said = words.find(|w| !w.trim().is_empty());
+    said.cloned().unwrap_or_default()
 }
 
 fn is_picture(f: &FileRecord) -> bool {
@@ -108,7 +127,7 @@ fn sent(files: &[&FileRecord]) -> String {
     }
 }
 
-/// `msg` on one line: its text ([`plain`]), else its [`stand_in`], else empty.
+/// `msg` on one line: its text ([`plain`]), else its [`stand_in`], else that there is nothing.
 pub(crate) fn line(
     msg: &MessageRecord,
     names: &impl NameLookup,
@@ -116,7 +135,7 @@ pub(crate) fn line(
 ) -> String {
     let text = plain(&msg.text, names);
     match text.is_empty() {
-        true => stand_in(msg, names, deleted).map_or_else(String::new, StandIn::line),
+        true => stand_in(msg, names, deleted).map_or_else(|| NOTHING.into(), StandIn::line),
         false => text,
     }
 }
@@ -209,7 +228,7 @@ mod tests {
         let mut text = with_files(vec![png()]);
         text.text = "look".into();
         assert_eq!(said(&text, &[]).0, "look");
-        assert_eq!(said(&msg(), &[]), (String::new(), None));
+        assert_eq!(said(&msg(), &[]), (NOTHING.to_string(), None));
     }
 
     #[test]

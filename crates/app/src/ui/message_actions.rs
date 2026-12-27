@@ -15,18 +15,20 @@ use super::{
     menu::{Anchor, Item, Menu},
     messages,
     motion::Motion,
-    reactions, right_click,
+    pane_info, reactions, right_click,
     saving::{remind_items, save_item},
     theme::*,
     thread,
 };
-use rune::{Color, El, Icon, Transition, Tx, icon, row};
+use rune::{Color, El, Icon, Transition, Tx, el, icon, row};
 use rune_kit::Placement;
 use slack_core::{
     Block, Command, ComposerBar, CopyImage, MessageLayout, MessageRow, VSpan, copy_image_items,
     emoji_base,
 };
 use std::time::Duration;
+
+const BAR_HEIGHT: f32 = TOOLBAR_BUTTON + 2.0 * TOOLBAR_PAD;
 
 /// Key of the More button of message `ts`.
 pub(super) fn more_key(pane: Pane, ts: &str) -> String {
@@ -67,26 +69,73 @@ fn block(r: [f32; 4]) -> Block {
 }
 
 /// How far above its row's top the toolbar sits, negative for below it, or `None` for a compact
-/// row that is out of sight. Where it would lie over the stuck day chip it drops below it.
+/// row that is out of sight. Where it would lie over the stuck day chip, or the next day's on
+/// its way up, it drops below it.
 pub(super) fn toolbar_top(s: &State, m: &MessageRow, pane: Pane) -> Option<f32> {
     let top = layout_top(s, m, pane)?;
     if !s.may_meet_chip(pane) {
         return Some(top);
     }
     let room = &s.toolbar_room;
-    let Some((row, chip)) = room.row(pane, &m.ts).zip(room.chips[pane as usize]) else {
+    let list = room.lists[pane as usize];
+    let known = room.row(pane, &m.ts).zip(room.chips[pane as usize]);
+    let Some(((row, chip), list)) = known.zip(list) else {
         return Some(top);
     };
-    let floor = s.list_floor(pane).unwrap_or(f32::MAX);
+    let ceiling = list.y.top
+        + match pane {
+            Pane::Channel => s.unread_bar_cover(),
+            Pane::Thread => 0.0,
+        };
+    // What is out of sight above the list, or under the unread bar, is cleared as a chip is.
+    let above = Block {
+        x: list.x,
+        y: VSpan {
+            top: f32::MIN,
+            bottom: ceiling,
+        },
+    };
+    let mut chips = vec![above, chip];
+    if s.ends_day(pane, &m.ts) {
+        // Its width is not known before it shows: as wide as any.
+        let mid = (row.x[0] + row.x[1]) / 2.0;
+        chips.push(Block {
+            x: [
+                mid - day_chip::MAX_PILL_W / 2.0,
+                mid + day_chip::MAX_PILL_W / 2.0,
+            ],
+            y: slack_core::next_day_chip(
+                row.y,
+                day_chip::PILL_INSET,
+                ceiling + day_chip::STUCK_PILL_TOP,
+                day_chip::CLEAR_OF_CHIP - day_chip::STUCK_PILL_TOP,
+            ),
+        });
+    }
     Some(slack_core::clear_of_chip(
         top,
         row.y,
         bar_x(s, pane, row.x[1]),
-        TOOLBAR_BUTTON + 2.0 * TOOLBAR_PAD,
-        chip,
-        COMPACT_FOLLOW_PAD_Y,
-        floor,
+        BAR_HEIGHT,
+        &chips,
+        ceiling,
+        s.list_floor(pane).unwrap_or(f32::MAX),
     ))
+}
+
+/// The strip under a row whose toolbar dropped away from it: the row's, so that the pointer
+/// gets across to the toolbar.
+pub(super) fn bridge(s: &State, m: &MessageRow, pane: Pane) -> Option<El> {
+    let (rise, row) = (toolbar_top(s, m, pane)?, s.toolbar_room.row(pane, &m.ts)?);
+    let gap = slack_core::bridge(rise, row.y, COMPACT_FOLLOW_PAD_Y)?;
+    let [left, right] = bar_x(s, pane, row.x[1]);
+    let from = row.y.bottom - row.y.top - COMPACT_FOLLOW_PAD_Y;
+    Some(
+        el().key(format!("{}bridge-{}", pane.prefix(), m.ts))
+            .size(right - left, gap)
+            .pin(None, Some(from), Some(TOOLBAR_RIGHT), None)
+            .on_hover_change_any(|_, tx: &mut Tx| tx.live_only()),
+    )
 }
 
 /// The left and right edge of the toolbar of a row that ends at `row_right`.
@@ -122,8 +171,7 @@ fn layout_top(s: &State, m: &MessageRow, pane: Pane) -> Option<f32> {
         top: list.y.top + cover,
         bottom: list.y.bottom - COMPOSER_OVERLAP,
     };
-    let height = TOOLBAR_BUTTON + 2.0 * TOOLBAR_PAD;
-    slack_core::toolbar_rise(row.y, area, height, TOOLBAR_RISE, COMPACT_FOLLOW_PAD_Y)
+    slack_core::toolbar_rise(row.y, area, BAR_HEIGHT, TOOLBAR_RISE, COMPACT_FOLLOW_PAD_Y)
 }
 
 impl State {
@@ -208,9 +256,9 @@ impl State {
         if !self.has_toolbar(pane, ts) {
             return tx.live_only();
         }
-        let before = self.toolbar_rise_of(pane, ts);
+        let before = self.toolbar_place_of(pane, ts);
         self.put_row(pane, ts, block(rect));
-        if self.toolbar_rise_of(pane, ts) == before {
+        if self.toolbar_place_of(pane, ts) == before {
             tx.live_only();
         }
     }
@@ -231,9 +279,9 @@ impl State {
         if list.is_none_or(|l| rect[1] > l.y.top + cover + day_chip::STUCK_PILL_TOP + 0.5) {
             return tx.live_only();
         }
-        let tops = |s: &State| -> Vec<Option<f32>> {
+        let tops = |s: &State| -> Vec<_> {
             let rows = s.toolbar_room.rows.iter().filter(|r| r.0 == pane);
-            rows.map(|r| s.toolbar_rise_of(pane, &r.1)).collect()
+            rows.map(|r| s.toolbar_place_of(pane, &r.1)).collect()
         };
         let before = tops(self);
         self.toolbar_room.chips[pane as usize] = Some(block(rect));
@@ -242,9 +290,19 @@ impl State {
         }
     }
 
-    fn toolbar_rise_of(&self, pane: Pane, ts: &str) -> Option<f32> {
-        self.message_in(pane, ts)
-            .and_then(|m| toolbar_top(self, m, pane))
+    /// What of a row decides how its toolbar is drawn: its rise, and below the row also the
+    /// row's height, for the strip in between.
+    fn toolbar_place_of(&self, pane: Pane, ts: &str) -> Option<(f32, f32)> {
+        let rise = self
+            .message_in(pane, ts)
+            .and_then(|m| toolbar_top(self, m, pane))?;
+        let row = self.toolbar_room.row(pane, ts);
+        let height = row.filter(|_| rise < 0.0).map(|r| r.y.bottom - r.y.top);
+        Some((rise, height.unwrap_or_default()))
+    }
+
+    fn ends_day(&self, pane: Pane, ts: &str) -> bool {
+        pane_info(&self.view, pane).is_some_and(|p| slack_core::ends_day(p.rows, ts))
     }
 }
 
@@ -416,10 +474,9 @@ pub(super) fn toolbar(s: &State, m: &MessageRow, t: &Theme, pane: Pane) -> Optio
             }
         }),
     ));
-    // Below its row it lies over the next one: the whole group, its padding too, is the row's.
-    if top <= 0.0 {
-        group = group.on_hover_change_any(|_, tx: &mut Tx| tx.live_only());
-    }
+    // It lies over the row above or below its own: the whole group, its padding too, is the
+    // row's.
+    group = group.on_hover_change_any(|_, tx: &mut Tx| tx.live_only());
     // Kept while its picker is open.
     if open || picking || s.is_message_focused(pane, &ts) {
         group = group.group_opacity(1.0, 1.0);

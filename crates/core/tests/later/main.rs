@@ -44,6 +44,8 @@ struct Shared {
     saved: Mutex<Vec<Api>>,
     writes: Mutex<Vec<Write>>,
     fail_writes: AtomicBool,
+    /// Writes are applied, but their answers are lost.
+    lose_writes: AtomicBool,
     /// A write waits for `release_write` while set.
     hold_writes: AtomicBool,
     release_write: Notify,
@@ -233,6 +235,9 @@ impl Fake {
                     }
                 }
             }
+        }
+        if self.s.lose_writes.load(Ordering::SeqCst) {
+            return Err(slack_api::Error::Status(503));
         }
         Ok(())
     }

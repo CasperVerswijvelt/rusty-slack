@@ -74,7 +74,7 @@ fn mrkdwn_mentions_resolve_names() {
             t(" "),
             Span::UserMention {
                 id: "U9".into(),
-                name: "U9".into(),
+                name: "Unknown user".into(),
                 is_self: false,
                 style: Default::default()
             },
@@ -93,7 +93,7 @@ fn mrkdwn_mentions_resolve_names() {
             t(" "),
             Span::ChannelMention {
                 id: "C3".into(),
-                name: "C3".into(),
+                name: "unknown channel".into(),
                 style: Default::default()
             },
             t(" "),

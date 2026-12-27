@@ -139,7 +139,7 @@ async fn forward_falls_back_to_permalink_post() {
     let t = r.core.view().toast.clone().unwrap();
     assert_eq!(
         t.text,
-        "Couldn't forward the message. Your note is in Drafts."
+        "Couldn't forward the message. This conversation is no longer available. Your note is in Drafts."
     );
     assert_eq!(t.undo, None);
     assert!(r.s.posts.lock().unwrap().is_empty());
@@ -277,7 +277,7 @@ async fn a_link_that_could_not_be_shared_says_so() {
     let v = r.core.view();
     assert_eq!(
         v.toast.as_ref().unwrap().text,
-        "Couldn't share it. Try again."
+        "Couldn't share it. Slack had a problem. Please try again."
     );
     assert!(r.s.shares.lock().unwrap().is_empty());
 }
@@ -377,8 +377,14 @@ async fn a_forward_to_an_archived_channel_keeps_the_note() {
 async fn a_refused_forward_keeps_the_note_alone() {
     // Without forwarding the link is posted, and that fails on Slack's side.
     for (code, words) in [
-        ("channel_not_found", "Couldn't forward the message."),
-        ("unknown_method", "Couldn't forward the message. Try again."),
+        (
+            "channel_not_found",
+            "Couldn't forward the message. This conversation is no longer available.",
+        ),
+        (
+            "unknown_method",
+            "Couldn't forward the message. Slack had a problem. Please try again.",
+        ),
     ] {
         let s = Shared::plain();
         *s.share_error.lock().unwrap() = Some(code);
@@ -397,7 +403,7 @@ async fn a_refused_share_keeps_the_note() {
     assert_eq!(kept(&r), [("D1".into(), "look".into())]);
     assert_eq!(
         toast(&r),
-        "Couldn't share it. Try again. Your note is in Drafts."
+        "Couldn't share it. Slack had a problem. Please try again. Your note is in Drafts."
     );
 }
 
@@ -426,7 +432,11 @@ async fn an_empty_note_or_a_success_keeps_nothing() {
     let refused = Shared::plain();
     *refused.share_error.lock().unwrap() = Some("channel_not_found");
     for (s, note, words) in [
-        (refused, "  ", "Couldn't forward the message."),
+        (
+            refused,
+            "  ",
+            "Couldn't forward the message. This conversation is no longer available.",
+        ),
         (Shared::plain(), "fyi", "Message forwarded"),
     ] {
         let r = start(s).await;

@@ -1,14 +1,14 @@
 //! A rich text date in the edit box shows its words and is saved as it was.
 
 use crate::support;
-use rune::{Key, Mods, Runtime};
+use rune::{Ime, Key, Mods, Runtime};
 use rusty_slack::ui::State;
 use slack_core::{
     Command, Doc, DocBlock, Inline, ScheduledRow, ScheduledView, Style, ViewBody, ViewData,
     ViewKind, ViewStatus,
 };
 use std::sync::Arc;
-use support::{demo_state, hover, info, launch, press, reader, settle, type_text};
+use support::{demo_state, hover, info, launch, press, primary, reader, settle, type_text};
 
 const LABEL: &str = "2014-02-18";
 
@@ -91,6 +91,178 @@ fn a_date_that_became_text_refuses_the_save() {
     assert!(rt.state.sent_commands().is_empty());
 }
 
+/// The user's own words, typed after the date went, are text like any other.
+#[test]
+fn a_deleted_dates_words_typed_again_save() {
+    let mut rt = editing(vec![DocBlock::Paragraph(vec![text("due "), date()])]);
+    press(&mut rt, Key::Backspace, Mods::NONE);
+    type_text(&mut rt, LABEL);
+    assert!(!info(&rt, "edit-save").unwrap().disabled);
+    let want = vec![text("due 2014-02-18")];
+    assert_eq!(saved(&mut rt).blocks, vec![DocBlock::Paragraph(want)]);
+}
+
+/// The edit box with its date just deleted, "due " left.
+fn date_deleted() -> Runtime<State> {
+    let mut rt = editing(vec![DocBlock::Paragraph(vec![text("due "), date()])]);
+    press(&mut rt, Key::Backspace, Mods::NONE);
+    rt
+}
+
+fn saves_as_text(rt: &mut Runtime<State>, want: &str) {
+    settle(rt);
+    assert_eq!(rt.state.edit_field_text(), Some(want));
+    assert!(!info(rt, "edit-save").unwrap().disabled);
+    let want = vec![text(want)];
+    assert_eq!(saved(rt).blocks, vec![DocBlock::Paragraph(want)]);
+}
+
+/// The words need not be typed front to back.
+#[test]
+fn a_deleted_dates_words_finished_in_the_middle_save() {
+    let mut rt = date_deleted();
+    type_text(&mut rt, "2014-2-18");
+    for _ in 0..4 {
+        press(&mut rt, Key::Left, Mods::NONE);
+    }
+    type_text(&mut rt, "0");
+    saves_as_text(&mut rt, "due 2014-02-18");
+}
+
+#[test]
+fn a_deleted_dates_words_left_by_a_delete_save() {
+    let mut rt = date_deleted();
+    type_text(&mut rt, "2014-022-18");
+    for _ in 0..3 {
+        press(&mut rt, Key::Left, Mods::NONE);
+    }
+    press(&mut rt, Key::Backspace, Mods::NONE);
+    saves_as_text(&mut rt, "due 2014-02-18");
+}
+
+#[test]
+fn a_deleted_dates_words_committed_by_an_input_method_save() {
+    let mut rt = date_deleted();
+    rt.ime(Ime::Commit("2014-02-18 ok".into()));
+    saves_as_text(&mut rt, "due 2014-02-18 ok");
+}
+
+/// The words typed beside the date first, the date deleted after.
+#[test]
+fn words_typed_beside_a_date_save_once_it_is_deleted() {
+    let mut rt = editing(vec![DocBlock::Paragraph(vec![text("due "), date()])]);
+    type_text(&mut rt, " 2014-02-18");
+    for _ in 0..11 {
+        press(&mut rt, Key::Left, Mods::NONE);
+    }
+    press(&mut rt, Key::Backspace, Mods::NONE);
+    saves_as_text(&mut rt, "due  2014-02-18");
+}
+
+/// Redo puts the words back without anyone typing them.
+#[test]
+fn a_deleted_dates_words_redone_refuse_the_save() {
+    let mut rt = date_deleted();
+    // A caret move, so that the typing is its own undo step.
+    press(&mut rt, Key::Left, Mods::NONE);
+    press(&mut rt, Key::Right, Mods::NONE);
+    type_text(&mut rt, LABEL);
+    for _ in 0..20 {
+        if rt.state.edit_field_text() == Some("due ") {
+            break;
+        }
+        press(&mut rt, Key::Command('z'), primary());
+    }
+    assert_eq!(rt.state.edit_field_text(), Some("due "));
+    let redo = Mods {
+        shift: true,
+        ..primary()
+    };
+    for _ in 0..20 {
+        press(&mut rt, Key::Command('z'), redo);
+    }
+    settle(&mut rt);
+    assert_eq!(rt.state.edit_field_text(), Some("due 2014-02-18"));
+    refused(&mut rt);
+}
+
+/// Pasted words stay refused when undo brings them back.
+#[test]
+fn a_pasted_date_back_by_undo_refuses_the_save() {
+    let mut rt = date_deleted();
+    rt.paste(LABEL);
+    settle(&mut rt);
+    for _ in 0..LABEL.len() {
+        press(&mut rt, Key::Backspace, Mods::NONE);
+    }
+    assert_eq!(rt.state.edit_field_text(), Some("due "));
+    press(&mut rt, Key::Command('z'), primary());
+    settle(&mut rt);
+    assert!(rt.state.edit_field_text().unwrap().contains("2014"));
+    for _ in 0..LABEL.len() {
+        if rt.state.edit_field_text() == Some("due 2014-02-18") {
+            break;
+        }
+        press(&mut rt, Key::Command('z'), primary());
+    }
+    settle(&mut rt);
+    assert_eq!(rt.state.edit_field_text(), Some("due 2014-02-18"));
+    refused(&mut rt);
+}
+
+fn refused(rt: &mut Runtime<State>) {
+    assert!(info(rt, "edit-save").unwrap().disabled);
+    press(rt, Key::Enter, Mods::NONE);
+    settle(rt);
+    assert!(rt.state.sent_commands().is_empty());
+}
+
+/// Cut and pasted back, the date is only its words: nobody typed them.
+#[test]
+fn a_date_cut_and_pasted_back_refuses_the_save() {
+    let mut rt = editing(vec![DocBlock::Paragraph(vec![text("due "), date()])]);
+    press(&mut rt, Key::Left, Mods::SHIFT);
+    press(&mut rt, Key::Command('x'), primary());
+    settle(&mut rt);
+    assert_eq!(rt.state.edit_field_text(), Some("due "));
+    let cut = rt.take_copy_request().expect("the cut words");
+    rt.paste(cut.to_string());
+    settle(&mut rt);
+    assert_eq!(rt.state.edit_field_text(), Some("due 2014-02-18"));
+    refused(&mut rt);
+}
+
+/// A letter typed over the line break joins the date into the code line: typed, but not its words.
+#[test]
+fn a_date_typed_into_a_code_line_refuses_the_save() {
+    let mut rt = editing(vec![DocBlock::code("x"), DocBlock::Paragraph(vec![date()])]);
+    press(&mut rt, Key::Left, Mods::NONE);
+    press(&mut rt, Key::Left, Mods::SHIFT);
+    type_text(&mut rt, "y");
+    assert_eq!(rt.state.edit_field_text(), Some("xy2014-02-18"));
+    refused(&mut rt);
+}
+
+/// Undo brings the pill back: what happens to it afterwards is judged afresh.
+#[test]
+fn a_date_back_by_undo_is_watched_again() {
+    let mut rt = editing(vec![DocBlock::code("x"), DocBlock::Paragraph(vec![date()])]);
+    press(&mut rt, Key::Backspace, Mods::NONE);
+    type_text(&mut rt, LABEL);
+    assert!(!info(&rt, "edit-save").unwrap().disabled);
+    for _ in 0..20 {
+        press(&mut rt, Key::Command('z'), primary());
+    }
+    settle(&mut rt);
+    assert_eq!(rt.state.edit_field_text(), Some("x\n2014-02-18"));
+    assert!(!info(&rt, "edit-save").unwrap().disabled);
+    press(&mut rt, Key::Left, Mods::NONE);
+    press(&mut rt, Key::Backspace, Mods::NONE);
+    settle(&mut rt);
+    assert_eq!(rt.state.edit_field_text(), Some("x2014-02-18"));
+    refused(&mut rt);
+}
+
 /// Deleting it on purpose saves.
 #[test]
 fn a_deleted_date_saves_without_it() {
@@ -102,12 +274,9 @@ fn a_deleted_date_saves_without_it() {
     );
 }
 
-/// The scheduled edit asks the same: a date that became text is not saved.
-#[test]
-fn a_scheduled_date_that_became_text_refuses_the_save() {
-    let doc = Doc {
-        blocks: vec![DocBlock::code("x"), DocBlock::Paragraph(vec![date()])],
-    };
+/// The edit box of a scheduled message holding `blocks`.
+fn scheduled_editing(blocks: Vec<DocBlock>) -> Runtime<State> {
+    let doc = Doc { blocks };
     // Scheduling is off (#70), so the view is published by hand.
     let row = ScheduledRow {
         id: "Q1".into(),
@@ -138,6 +307,13 @@ fn a_scheduled_date_that_became_text_refuses_the_save() {
     hover(&mut rt, "scheduled-row-Q1");
     rt.click("scheduled-edit-Q1");
     settle(&mut rt);
+    rt
+}
+
+/// The scheduled edit asks the same: a date that became text is not saved.
+#[test]
+fn a_scheduled_date_that_became_text_refuses_the_save() {
+    let mut rt = scheduled_editing(vec![DocBlock::code("x"), DocBlock::Paragraph(vec![date()])]);
     assert_eq!(rt.state.scheduled_edit_text(), Some("x\n2014-02-18"));
     rt.state.record_commands();
     press(&mut rt, Key::Left, Mods::NONE);
@@ -148,4 +324,13 @@ fn a_scheduled_date_that_became_text_refuses_the_save() {
     press(&mut rt, Key::Enter, Mods::NONE);
     settle(&mut rt);
     assert!(rt.state.sent_commands().is_empty());
+}
+
+/// The scheduled edit takes the typed words the same way.
+#[test]
+fn a_scheduled_dates_words_typed_again_save() {
+    let mut rt = scheduled_editing(vec![DocBlock::Paragraph(vec![text("due "), date()])]);
+    press(&mut rt, Key::Backspace, Mods::NONE);
+    type_text(&mut rt, LABEL);
+    assert!(!info(&rt, "scheduled-edit-save").unwrap().disabled);
 }

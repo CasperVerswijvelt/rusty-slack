@@ -41,7 +41,7 @@ async fn mark_all_read_failure_toasts_and_retries_rate_limit() {
         .await;
     assert_eq!(
         v.toast.as_ref().unwrap().text,
-        "Couldn't mark as read. Try again."
+        "Couldn't mark as read. Slack had a problem. Please try again."
     );
     tokio::time::sleep(Duration::from_secs(10)).await;
     // D1 was rate limited once: tried again after its Retry-After, then read.

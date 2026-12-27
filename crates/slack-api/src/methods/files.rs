@@ -14,7 +14,7 @@ use url::Url;
 
 use crate::client::Client;
 use crate::error::{Error, Result};
-use crate::types::{CompletedUpload, FilesShare, UploadSlot};
+use crate::types::{CompletedUpload, FilesShare, UploadSlot, ts_at};
 
 /// Bytes read from the source per body chunk.
 const CHUNK: usize = 64 * 1024;
@@ -122,8 +122,9 @@ impl Client {
         if let Some(text) = initial_comment {
             params.push(("initial_comment", text));
         }
-        let body: serde_json::Value = self.call("files.completeUploadExternal", &params).await?;
-        Ok(CompletedUpload::from_json(&body, channel))
+        let read = |v: &serde_json::Value| CompletedUpload::from_json(v, channel);
+        self.call_with("files.completeUploadExternal", &params, read)
+            .await
     }
 
     /// `files.share` (web-only, unprobed): posts completed files as one message, a reply
@@ -146,16 +147,16 @@ impl Client {
         if let Some(thread_ts) = args.thread_ts.as_deref() {
             params.push(("thread_ts", thread_ts));
         }
-        let body: serde_json::Value = self.call("files.share", &params).await?;
-        Ok(crate::types::str_at(&body, "file_msg_ts")
-            .or_else(|| crate::types::str_at(&body, "ts"))
-            .unwrap_or_default())
+        let read = |v: &serde_json::Value| {
+            let ts = ts_at(v, "file_msg_ts").or_else(|| ts_at(v, "ts"));
+            ts.unwrap_or_default()
+        };
+        self.call_with("files.share", &params, read).await
     }
 
     /// `files.delete`: removes a file, such as one completed without a channel and never shared.
     pub async fn files_delete(&self, file: &str) -> Result<()> {
-        let _: serde_json::Value = self.call("files.delete", &[("file", file)]).await?;
-        Ok(())
+        self.call_ok("files.delete", &[("file", file)]).await
     }
 }
 

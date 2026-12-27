@@ -6,6 +6,7 @@ mod elements;
 mod files;
 mod outbox;
 mod records;
+mod rows;
 mod schema;
 mod sections;
 mod status;
@@ -25,6 +26,7 @@ pub use records::{
     UserRecord, WorkspaceRecord,
 };
 
+use rows::{message_row, readable};
 use rusqlite::{Connection, OptionalExtension, ToSql, Transaction, params, params_from_iter};
 use std::borrow::Cow;
 use std::cell::RefCell;
@@ -101,46 +103,6 @@ fn thread_sql() -> String {
 /// Broadcast replies stay: the channel history owns them.
 const DROP_REPLIES: &str = "DELETE FROM messages WHERE channel = ?1 AND thread_ts = ?2
      AND ts != ?2 AND (subtype IS NULL OR subtype != 'thread_broadcast')";
-
-/// Column `i` read as JSON.
-fn json_col<T: serde::de::DeserializeOwned>(r: &rusqlite::Row, i: usize) -> rusqlite::Result<T> {
-    let text: String = r.get(i)?;
-    serde_json::from_str(&text).map_err(|e| {
-        rusqlite::Error::FromSqlConversionFailure(i, rusqlite::types::Type::Text, Box::new(e))
-    })
-}
-
-fn message_from_row(r: &rusqlite::Row) -> rusqlite::Result<MessageRecord> {
-    let mut files: Vec<FileRecord> = json_col(r, 11)?;
-    let files_deleted = files::take_mark(&mut files);
-    Ok(MessageRecord {
-        channel: r.get(0)?,
-        ts: r.get(1)?,
-        user: r.get(2)?,
-        text: r.get(3)?,
-        edited: r.get(4)?,
-        reply_count: r.get(5)?,
-        subtype: r.get(6)?,
-        author_name: r.get(7)?,
-        thread_ts: r.get(8)?,
-        latest_reply: r.get(9)?,
-        reply_users: json_col(r, 19)?,
-        reactions: json_col(r, 10)?,
-        files,
-        files_deleted,
-        attachments: json_col(r, 12)?,
-        blocks: json_col(r, 13)?,
-        pinned_to: json_col(r, 14)?,
-        rich_text: json_col(r, 15)?,
-        bot: json_col(r, 16)?,
-        bot_id: r.get(17)?,
-        app_id: r.get(18)?,
-        root: match r.get::<_, Option<String>>(20)? {
-            Some(_) => Some(json_col(r, 20)?),
-            None => None,
-        },
-    })
-}
 
 const USER_COLUMNS: &str = "id, name, real_name, display_name, avatar_url, is_bot, deleted, \
      title, tz, tz_offset, status_text, status_emoji, status_expiration, image_192";
@@ -643,8 +605,8 @@ impl Store {
             "SELECT {MESSAGE_COLS} FROM messages
              WHERE channel = ?1 AND ts_key < ?2 AND {TOP_LEVEL} ORDER BY ts_key DESC LIMIT ?3"
         ))?;
-        let rows = st.query_map(params![channel, before, limit as i64], message_from_row)?;
-        let mut out: Vec<MessageRecord> = rows.collect::<std::result::Result<_, _>>()?;
+        let rows = st.query_map(params![channel, before, limit as i64], message_row)?;
+        let mut out = readable(rows)?;
         out.reverse();
         Ok(out)
     }
@@ -652,8 +614,8 @@ impl Store {
     /// A thread: the parent, then its replies, oldest first.
     pub fn thread_messages(&self, channel: &str, thread_ts: &str) -> Result<Vec<MessageRecord>> {
         let mut st = self.conn.prepare(&thread_sql())?;
-        let rows = st.query_map(params![channel, thread_ts], message_from_row)?;
-        Ok(rows.collect::<std::result::Result<_, _>>()?)
+        let rows = st.query_map(params![channel, thread_ts], message_row)?;
+        readable(rows)
     }
 
     /// Message `ts` of `channel`, reply or not.
@@ -663,9 +625,10 @@ impl Store {
             .query_row(
                 &format!("SELECT {MESSAGE_COLS} FROM messages WHERE channel = ?1 AND ts = ?2"),
                 params![channel, ts],
-                message_from_row,
+                message_row,
             )
-            .optional()?)
+            .optional()?
+            .flatten())
     }
 
     /// Its unsaved edit goes with it.
@@ -710,8 +673,8 @@ impl Store {
              WHERE channel = ?1 AND ts IN (SELECT value FROM json_each(?2))"
         ))?;
         let ts = serde_json::to_string(ts)?;
-        let rows = st.query_map(params![channel, ts], message_from_row)?;
-        Ok(rows.collect::<std::result::Result<_, _>>()?)
+        let rows = st.query_map(params![channel, ts], message_row)?;
+        readable(rows)
     }
 
     pub fn set_last_read(&self, channel: &str, ts: &str) -> Result<()> {

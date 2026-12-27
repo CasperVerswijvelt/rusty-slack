@@ -1,8 +1,9 @@
 //! Whether Rune dropped the pill of an unsupported element, so that saving an edit would send its
 //! words as text and lose the element. The message edit and the scheduled edit both ask here.
 
-use super::richtext_edit::{OTHER, OTHER_LABEL, lost_pill, stray_labels};
-use rune::TextEdit;
+use super::richtext_edit::{OTHER, OTHER_BLOCK, OTHER_LABEL};
+use rune::{InputCause, TextEdit};
+use std::cell::Cell;
 
 /// What a field held when its box opened.
 #[derive(Debug, Clone)]
@@ -10,26 +11,51 @@ pub(super) struct Opened {
     /// `[unsupported]` labels outside a pill (a message may say the word).
     strays: usize,
     /// The pills with words of their own.
-    dates: Vec<Worded>,
+    words: Vec<Worded>,
 }
 
 impl Opened {
     pub(super) fn of(edit: &TextEdit) -> Self {
         Self {
-            strays: stray_labels(edit),
-            dates: worded(edit),
+            strays: outside_pills(edit, OTHER_LABEL),
+            words: worded(edit),
+        }
+    }
+
+    /// The field changed by `cause`. Words that turn up outside a pill are the user's own when
+    /// they were typed, not when they were pasted, dropped, redone or are a pill turned to text.
+    pub(super) fn observe(&mut self, edit: &TextEdit, cause: Option<InputCause>) {
+        use InputCause::{Drop, Other, Paste, Redo, Replace, Undo};
+        for w in &mut self.words {
+            let now = w.count(edit);
+            let risen = now.outside.saturating_sub(w.last.get().outside);
+            let by_hand = match cause {
+                Some(Paste | Drop | Redo | Replace | Other) => false,
+                // Undo may bring back words that were never typed.
+                Some(Undo) => !w.pasted.get(),
+                _ => true,
+            };
+            let foreign = if risen > 0 && (!by_hand || now.pills < w.last.get().pills) {
+                w.pasted.set(true);
+                w.foreign.get() + risen
+            } else {
+                w.foreign.get()
+            };
+            w.foreign
+                .set(foreign.min(now.outside.saturating_sub(w.strays)));
+            w.last.set(now);
         }
     }
 
     /// Whether saving `edit` would lose an element.
     pub(super) fn lost(&self, edit: &TextEdit) -> bool {
-        lost_pill(edit, self.strays) || lost_words(edit, &self.dates)
+        outside_pills(edit, OTHER_LABEL) > self.strays || lost_words(edit, &self.words)
     }
 
     /// The pills of `edit` were built again and may say other words (a date's "ago"): the ones
     /// still all there are looked for by their new words.
     pub(super) fn relabel(&mut self, edit: &TextEdit) {
-        for w in &mut self.dates {
+        for w in &mut self.words {
             if pills_of(edit, &w.id) < w.pills {
                 continue;
             }
@@ -40,12 +66,14 @@ impl Opened {
             if label != w.label {
                 w.label = label.to_string();
                 w.strays = outside_pills(edit, label);
+                w.forget(edit);
             }
         }
     }
 }
 
-/// The pills of unsupported elements with words of their own (a date), one entry per element.
+/// The pills of unsupported elements with words of their own (a date, a fallback), one entry per
+/// element.
 #[derive(Debug, Clone)]
 struct Worded {
     id: String,
@@ -53,21 +81,53 @@ struct Worded {
     pills: usize,
     /// How often the words stood outside any pill.
     strays: usize,
+    /// As at the last change.
+    last: Cell<Count>,
+    /// How many of the words outside a pill the user did not type.
+    foreign: Cell<usize>,
+    /// Some of them never were typed, so an undo may bring those back.
+    pasted: Cell<bool>,
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+struct Count {
+    pills: usize,
+    outside: usize,
+}
+
+impl Worded {
+    fn count(&self, edit: &TextEdit) -> Count {
+        Count {
+            pills: pills_of(edit, &self.id),
+            outside: outside_pills(edit, &self.label),
+        }
+    }
+
+    fn forget(&self, edit: &TextEdit) {
+        self.foreign.set(0);
+        self.last.set(self.count(edit));
+    }
 }
 
 fn worded(edit: &TextEdit) -> Vec<Worded> {
     let mut all: Vec<Worded> = Vec::new();
     for (r, id) in edit.pills() {
         let label = &edit.text[r];
-        if !id.starts_with(OTHER) || label == OTHER_LABEL || all.iter().any(|w| w.id == id) {
+        let other = id.starts_with(OTHER) || id.starts_with(OTHER_BLOCK);
+        if !other || label == OTHER_LABEL || all.iter().any(|w| w.id == id) {
             continue;
         }
-        all.push(Worded {
+        let w = Worded {
             id: id.to_string(),
             label: label.to_string(),
             pills: pills_of(edit, id),
             strays: outside_pills(edit, label),
-        });
+            last: Cell::default(),
+            foreign: Cell::new(0),
+            pasted: Cell::new(false),
+        };
+        w.forget(edit);
+        all.push(w);
     }
     all
 }
@@ -86,12 +146,24 @@ fn outside_pills(edit: &TextEdit, words: &str) -> usize {
     all.filter(|(at, _)| !inside(*at)).count()
 }
 
-/// Whether one of them became its words: fewer pills and the words more often as text. Words
-/// typed beside the pill, or a pill deleted whole, are no loss.
+/// Whether one of them became its words: fewer pills, and words as text that nobody typed.
+/// Words typed by hand, or a pill deleted whole, are no loss.
 fn lost_words(edit: &TextEdit, opened: &[Worded]) -> bool {
-    opened
-        .iter()
-        .any(|w| pills_of(edit, &w.id) < w.pills && outside_pills(edit, &w.label) > w.strays)
+    let mut lost = false;
+    for w in opened {
+        let now = w.count(edit);
+        if now.pills >= w.pills {
+            // Forgotten here, on the frame: an undo that brings the pill back with the same
+            // text reports no change.
+            w.forget(edit);
+        } else {
+            // Not every change is reported (a format button): a pill that turned to text since
+            // the last one counts here.
+            let last = w.last.get();
+            lost |= w.foreign.get() > 0 || (now.pills < last.pills && now.outside > last.outside);
+        }
+    }
+    lost
 }
 
 #[cfg(test)]

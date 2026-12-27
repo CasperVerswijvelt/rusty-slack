@@ -104,7 +104,7 @@ async fn a_refused_post_uploads_again_on_retry() {
     let run = Run::start(f).await;
     run.record(ID, "C1", &path, "hi", false);
     let o = run.outcome(0).await;
-    assert_eq!(failed(&o), "Slack returned an error: file_not_found");
+    assert_eq!(failed(&o), "Slack returned an error (file_not_found).");
     run.record(ID, "C1", &path, "hi", false);
     assert!(run.outcome(o.seq).await.result.is_ok());
     assert_eq!(slots.lock().unwrap().len(), 2);
@@ -125,7 +125,7 @@ async fn a_reply_also_sent_to_channel_reports_sent_only_when_shared() {
     let run = Run::start(f).await;
     run.record(ID, &key, &path, "both", true);
     let o = run.outcome(0).await;
-    assert_eq!(failed(&o), "Slack returned an error: not_in_channel");
+    assert_eq!(failed(&o), "You are not in this channel.");
     assert_eq!(
         completed.lock().unwrap()[0].1,
         None,
@@ -438,7 +438,7 @@ async fn a_retry_that_finds_nothing_clears_only_this_runs_mark() {
         offline.store(false, Ordering::SeqCst);
         run.record(ID, "C1", &path, "hi", false);
         let o = run.outcome(o.seq).await;
-        assert_eq!(failed(&o), "Slack returned an error: not_in_channel");
+        assert_eq!(failed(&o), "You are not in this channel.");
         assert_eq!(completed.lock().unwrap().len(), 2);
         assert_eq!(marked(&store), before, "{before}");
     }

@@ -127,19 +127,14 @@ impl PendingEdits {
         Arc::new(self.0.keys().cloned().collect())
     }
 
-    /// `row` as the cache may keep it: without the text of an edit still on its way. Every
-    /// cache write of a loaded row goes through this.
+    /// `row` as the cache may keep it: without the text of an edit still on its way
+    /// (part of [`crate::model::Model::cached`]).
     pub fn cached(&self, mut row: MessageRecord) -> MessageRecord {
         let key = (row.channel.clone(), row.ts.clone());
         if let Some(m) = self.0.get(&key).filter(|m| m.shown.is(&row)) {
             m.confirmed.put(&mut row);
         }
         row
-    }
-
-    /// [`PendingEdits::cached`] for each of `rows`.
-    pub fn cached_all(&self, rows: Vec<MessageRecord>) -> Vec<MessageRecord> {
-        rows.into_iter().map(|r| self.cached(r)).collect()
     }
 
     /// The message's row is gone until its delete is answered.

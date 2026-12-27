@@ -15,9 +15,12 @@ pub struct Shared {
     pub list_release: Notify,
     /// (pinned, ts) of each `pins.add` and `pins.remove`.
     pub pin_writes: Mutex<Vec<(bool, String)>>,
+    /// Pins and added reactions wait for `pin_release` while set.
     pub pin_hold: AtomicBool,
     pub pin_release: Notify,
     pub pin_fail: AtomicBool,
+    /// Slack takes the pin (`pins` says so) but its answer is lost.
+    pub pin_lost: AtomicBool,
     pub bookmarks: Mutex<Vec<Bookmark>>,
     pub bookmark_calls: AtomicUsize,
     /// (channel, title, link) of each `bookmarks.add`.
@@ -43,6 +46,8 @@ pub struct Shared {
     pub shares: Mutex<Vec<(String, String, String, String)>>,
     /// `chat.postMessage` works while set; (channel, text) of each post.
     pub post_ok: AtomicBool,
+    /// Posts of blocks go through, the answer without a ts.
+    pub post_unnamed: AtomicBool,
     /// The error code of a post that fails; "internal_error" without one.
     pub post_error: Mutex<Option<&'static str>>,
     pub posts: Mutex<Vec<(String, String)>>,
@@ -102,6 +107,8 @@ pub struct Shared {
     /// Each `chat.command`, and what it answers: an error code, else the response text.
     pub command_calls: Mutex<Vec<CommandCall>>,
     pub command_error: Mutex<Option<&'static str>>,
+    /// The code an edit, delete, reaction, topic, invite or global pref write is refused with.
+    pub write_code: Mutex<Option<&'static str>>,
     /// `users.profile.set` of a status fails.
     pub status_fail: AtomicBool,
     /// Each `blocks.actions`.

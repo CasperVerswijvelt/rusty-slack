@@ -390,6 +390,14 @@ impl State {
         self.menu = Some(menu);
     }
 
+    /// Opens a menu that may scroll, scrolled to its choice.
+    pub(super) fn open_menu_at_choice(&mut self, menu: Menu, tx: &mut Tx) {
+        if let Some((_, key)) = menu.chosen() {
+            tx.scroll_into_view(key.to_string());
+        }
+        self.open_menu(menu);
+    }
+
     /// Whether the open menu's surface key is `key`.
     pub(super) fn menu_is_keyed(&self, key: &str) -> bool {
         self.menu.as_ref().is_some_and(|m| m.key == key)

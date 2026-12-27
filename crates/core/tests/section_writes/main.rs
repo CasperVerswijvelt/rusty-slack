@@ -43,6 +43,8 @@ struct Fake {
     fail_star_code: &'static str,
     /// Writes fail with a dead session instead.
     auth_dead: bool,
+    /// A create is taken, but its answer lacks the id.
+    unnamed: bool,
     /// `channel_sort` in every boot.
     channel_sort: Option<String>,
     boots: AtomicUsize,
@@ -288,7 +290,7 @@ impl SlackSource for Fake {
     }
     async fn create_section(&self, name: &str, emoji: &str) -> slack_api::Result<String> {
         self.write(Call::Create(name.into(), emoji.into())).await?;
-        Ok("LNEW".into())
+        Ok(if self.unnamed { "" } else { "LNEW" }.into())
     }
     async fn rename_section(&self, id: &str, name: &str, emoji: &str) -> slack_api::Result<()> {
         self.write(Call::Rename(id.into(), name.into(), emoji.into()))
@@ -362,6 +364,7 @@ fn fake() -> (Fake, UnboundedSender<GatewayEvent>) {
         fail_star: None,
         fail_star_code: "internal_error",
         auth_dead: false,
+        unnamed: false,
         channel_sort: None,
         boots: AtomicUsize::new(0),
         boot_gate: Arc::default(),

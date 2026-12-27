@@ -1,11 +1,10 @@
 //! Sidebar sections (`users.channelSections.*`) and `users.prefs.set`.
 
-use serde::Deserialize;
-use serde_json::json;
+use serde_json::{Value, json};
 
 use crate::client::Client;
 use crate::error::Result;
-use crate::types::{SectionsPage, StarsPage};
+use crate::types::{SectionsPage, StarsPage, need_str};
 
 impl Client {
     /// One page of `users.channelSections.list`. Pass the previous page's `next_cursor`.
@@ -35,19 +34,12 @@ impl Client {
     }
 
     /// `users.channelSections.create`; `emoji` is a bare name, empty for none. Returns the new
-    /// section's id.
+    /// section's id, empty when Slack made it but did not name it.
     pub async fn create_section(&self, name: &str, emoji: &str) -> Result<String> {
-        #[derive(Deserialize)]
-        struct Created {
-            channel_section_id: String,
-        }
-        let created: Created = self
-            .call(
-                "users.channelSections.create",
-                &[("name", name), ("emoji", emoji)],
-            )
-            .await?;
-        Ok(created.channel_section_id)
+        let read = |v: &Value| need_str(v, "channel_section_id").unwrap_or_default();
+        let params = [("name", name), ("emoji", emoji)];
+        self.call_with("users.channelSections.create", &params, read)
+            .await
     }
 
     /// `users.channelSections.set`. It clears omitted keys, so the section's `emoji` (bare

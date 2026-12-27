@@ -11,7 +11,7 @@
 use super::interact::{ANSWER_WAIT, Call, report, send};
 use super::outgoing::{give_back, send_outgoing, unknown};
 use super::serve::Ctx;
-use super::{Command, channels, dnd, mute, presence, slash_write, status};
+use super::{Command, channels, details, dnd, mute, notes, presence, slash_write, status};
 use crate::compose::{Outgoing, new_client_msg_id};
 use crate::drafts::{self, composer_key};
 use crate::gifs::GifOpen;
@@ -382,15 +382,19 @@ fn execute<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, at: Place, action: Slash
         }
         SlashAction::Invite { channel, users } => {
             tokio::spawn(async move {
-                let r = c.source.conversation_invite(&channel, &users).await;
-                done(&c, &at, r);
+                match details::invite_people(&c, &channel, &users).await {
+                    Ok(()) => {
+                        at.succeeded(&c);
+                        details::name_people(&c, users).await;
+                    }
+                    Err(e @ slack_api::Error::InvalidAuth) => done(&c, &at, Err(e)),
+                    Err(e) => refuse(&c, &at, details::invite_words(&e)),
+                }
             });
         }
         SlashAction::Topic { channel, text } => {
-            tokio::spawn(async move {
-                let r = c.source.set_topic(&channel, &text).await;
-                done(&c, &at, r);
-            });
+            let call = notes::set_note(ctx, channel, text, false);
+            when_taken(c, at, call);
         }
         SlashAction::Remote {
             command,

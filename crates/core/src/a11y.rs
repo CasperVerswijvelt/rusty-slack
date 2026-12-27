@@ -262,7 +262,7 @@ impl MessageRow {
             let names: Vec<&str> = self.files.iter().map(|f| f.name.as_str()).collect();
             part(&names.join(", "));
         }
-        if let Some(note) = self.deleted_note {
+        for note in &self.notes {
             part(note.trim_end_matches('.'));
         }
         match self.send_state {
@@ -352,6 +352,12 @@ impl Reading {
             let add = 1 + usize::from(self.space);
             if self.len + add > TEXT_LIMIT {
                 self.cut = true;
+                // The start of a drawn character that does not fit goes with its rest.
+                if !self.space {
+                    let len = self.text.len();
+                    self.text.push(c);
+                    self.text.truncate(crate::cut::whole(&self.text, len));
+                }
                 return false;
             }
             if self.space {

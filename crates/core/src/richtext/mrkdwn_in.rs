@@ -3,7 +3,7 @@
 //! [`super::mrkdwn_out`]), so a style may change inside a word.
 
 use super::blocks::{split_tone, two_tone_name};
-use super::mrkdwn_out::{DRAFT_ESCAPED, DRAFT_MARK};
+use super::mrkdwn_out::{DRAFT_BLOCK, DRAFT_ELEMENT, DRAFT_ESCAPED, DRAFT_MARK};
 use super::{Broadcast, Doc, DocBlock, Inline, Mode, Style, normalize};
 use crate::emoji_names::{standard, takes_two_tones};
 
@@ -171,7 +171,24 @@ fn triple_quote(line: &[Ch]) -> Option<&[Ch]> {
     })
 }
 
+/// The block a draft line kept as a token.
+fn kept_block(line: &[Ch]) -> Option<DocBlock> {
+    let close = line.iter().position(|ch| *ch == ('>', false))?;
+    if !is(line.first(), '<') || close + 1 != line.len() {
+        return None;
+    }
+    let inner = text_of(&line[1..close], Mode::Draft);
+    let json = inner.strip_prefix(DRAFT_BLOCK)?.strip_prefix('|')?;
+    serde_json::from_str(json).ok().map(DocBlock::Other)
+}
+
 fn line_block(line: &[Ch], mode: Mode, all: bool, blocks: &mut Vec<DocBlock>) {
+    if mode == Mode::Draft
+        && let Some(block) = kept_block(line)
+    {
+        blocks.push(block);
+        return;
+    }
     let quoted = if all {
         Some(line)
     } else {
@@ -502,6 +519,9 @@ fn token(head: &str, label: Option<String>, mode: Mode, style: Style) -> Option<
         })
         .map(str::to_string)
     };
+    if mode == Mode::Draft && head == DRAFT_ELEMENT {
+        return serde_json::from_str(&label?).ok().map(Inline::Other);
+    }
     if let Some(id) = id(head.strip_prefix('@')) {
         return Some(Inline::User(id, style));
     }

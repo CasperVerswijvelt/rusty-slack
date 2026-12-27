@@ -364,8 +364,7 @@ impl State {
             .width(CONTROL_MENU_W)
             .max_height(CONTROL_MENU_MAX_H)
             .choice();
-        tx.scroll_into_view(format!("snippet-type-{}", d.kind.id));
-        self.open_menu(menu);
+        self.open_menu_at_choice(menu, tx);
     }
 
     /// The dialog's own keys, before a field sees them.

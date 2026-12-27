@@ -1,7 +1,6 @@
 //! Forward (D16, D17): `chat.shareMessage`, else a post of the note and the message's link;
 //! a shared link; the forward modal's destination list; and the quick reactions read once per sync (D19).
 
-use super::ctx::try_again;
 use super::serve::Ctx;
 use super::{Command, ShareCommand, jump_items_of};
 use crate::autocomplete::parse_skin_tone;
@@ -81,7 +80,7 @@ pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: ShareComm
                 match post_link(&ctx, &to, &wire_note(&ctx, &note), &link).await {
                     Ok(()) => ctx.toast_action("Shared", "View", Some(Command::OpenChannel(to))),
                     Err(e) => {
-                        let why = try_again(&e, "Couldn't share it.");
+                        let why = crate::refusal::failed(&e, "Couldn't share it. Try again.");
                         let words = keep_note(&ctx, &to, note, &why);
                         ctx.write_failed(e, Some(&words));
                     }
@@ -161,7 +160,7 @@ async fn forward<S: SlackSource + 'static>(
     match r {
         Ok(()) => ctx.toast_action("Message forwarded", "View", Some(Command::OpenChannel(to))),
         Err(e) => {
-            let why = try_again(&e, "Couldn't forward the message.");
+            let why = crate::refusal::failed(&e, "Couldn't forward the message. Try again.");
             let words = keep_note(&ctx, &to, typed, &why);
             ctx.write_failed(e, Some(&words));
         }

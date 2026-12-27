@@ -16,14 +16,10 @@ pub(crate) fn command_error(e: &slack_api::Error, disp: &str) -> Option<String> 
         "restricted_in_threads" => in_threads(disp),
         "dispatch_failed" => format!("{disp} failed: the app did not respond."),
         "dlp_user_warning" => format!("{disp} was blocked by your organization's policy."),
-        other => {
-            let code: String = other
-                .chars()
-                .filter(|c| c.is_ascii_alphanumeric() || *c == '_')
-                .take(60)
-                .collect();
-            format!("{disp} failed with the error \"{code}\".")
-        }
+        other => format!(
+            "{disp} failed. {}",
+            crate::refusal::of(other, &format!("use {disp}"), &[])
+        ),
     })
 }
 

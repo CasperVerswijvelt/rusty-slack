@@ -6,16 +6,16 @@
 use serde_json::Value;
 
 use crate::client::Client;
-use crate::error::{Error, Result};
-use crate::gateway::Presence;
+use crate::error::Result;
 use crate::types::{ConversationInfo, OwnPresence, next_cursor, str_at, strs_at};
 
 impl Client {
     /// `conversations.info` with the member count.
     pub async fn conversation_info(&self, channel: &str) -> Result<ConversationInfo> {
         let params = [("channel", channel), ("include_num_members", "true")];
-        let body: Value = self.call("conversations.info", &params).await?;
-        ConversationInfo::from_reply(&body).ok_or_else(|| missing("channel"))
+        let read = ConversationInfo::from_reply;
+        self.call_for("conversations.info", &params, "channel", read)
+            .await
     }
 
     /// One page of `conversations.members` (user ids) and the cursor of the next, if any.
@@ -28,8 +28,8 @@ impl Client {
         if let Some(cursor) = cursor {
             params.push(("cursor", cursor));
         }
-        let body: Value = self.call("conversations.members", &params).await?;
-        Ok((strs_at(&body, "members"), next_cursor(&body)))
+        let read = |v: &Value| (strs_at(v, "members"), next_cursor(v));
+        self.call_with("conversations.members", &params, read).await
     }
 
     /// `conversations.invite` of `users` (ids, sent comma separated).
@@ -45,13 +45,13 @@ impl Client {
         self.call_ok("conversations.kick", &params).await
     }
 
-    /// `conversations.rename`; the name Slack stored (it normalises what was sent).
+    /// `conversations.rename`; the name Slack stored (it normalises what was sent), or
+    /// what was sent when it does not say.
     pub async fn conversation_rename(&self, channel: &str, name: &str) -> Result<String> {
         let params = [("channel", channel), ("name", name)];
-        let body: Value = self.call("conversations.rename", &params).await?;
-        body.get("channel")
-            .and_then(|c| str_at(c, "name"))
-            .ok_or_else(|| missing("channel.name"))
+        let read = |v: &Value| v.get("channel").and_then(|c| str_at(c, "name"));
+        let stored = self.call_with("conversations.rename", &params, read);
+        Ok(stored.await?.unwrap_or_else(|| name.to_owned()))
     }
 
     /// `conversations.setTopic`.
@@ -91,8 +91,8 @@ impl Client {
         if let Some(channel) = channel {
             params.push(("channel_id", channel));
         }
-        let body: Value = self.call("permissions.info", &params).await?;
-        Ok(strs_at(&body, "allowed"))
+        let read = |v: &Value| strs_at(v, "allowed");
+        self.call_with("permissions.info", &params, read).await
     }
 
     /// `users.setPresence`: `away`, or `auto` to follow activity again.
@@ -105,16 +105,7 @@ impl Client {
     /// `users.getPresence` of the caller. A reply that does not say whether away was set by
     /// hand is an error, not a no.
     pub async fn users_get_presence(&self) -> Result<OwnPresence> {
-        let body: Value = self.call("users.getPresence", &[]).await?;
-        let manual_away = body.get("manual_away").and_then(Value::as_bool);
-        Ok(OwnPresence {
-            presence: Presence::parse(&body).ok_or_else(|| missing("presence"))?,
-            manual_away: manual_away.ok_or_else(|| missing("manual_away"))?,
-        })
+        let (read, needs) = (OwnPresence::from_reply, "presence or manual_away");
+        self.call_for("users.getPresence", &[], needs, read).await
     }
-}
-
-/// A reply that lacks a field the call cannot go on without.
-fn missing(field: &str) -> Error {
-    Error::Decode(serde::de::Error::custom(format!("no {field} in the reply")))
 }

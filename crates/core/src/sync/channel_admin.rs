@@ -37,20 +37,7 @@ fn code(e: &Error) -> &str {
 
 /// Why Slack refused to `what` ("archive this channel"); `else_` when it gave no reason we know.
 pub(super) fn refusal(e: &Error, what: &str, else_: &str) -> String {
-    match code(e) {
-        "restricted_action" | "not_authorized" | "no_permission" => {
-            format!("You don't have permission to {what}.")
-        }
-        "user_is_restricted" => format!("Guest accounts can't {what}."),
-        "not_in_channel" => "You are not in this channel.".into(),
-        "channel_frozen" => "This channel is frozen and can't be changed.".into(),
-        "is_archived" => "This channel is archived.".into(),
-        "cant_archive_general" => "You can't archive #general.".into(),
-        "cant_archive_required" => {
-            "This channel is required by your organization and can't be archived.".into()
-        }
-        _ => else_.into(),
-    }
+    crate::refusal::why(e, what, &[], else_)
 }
 
 /// [`super::Command::Archive`]: archived once Slack accepts. Answers whether it did; `None`

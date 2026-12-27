@@ -275,6 +275,11 @@ fn edit_box(s: &State, e: &ScheduledEdit, t: &Theme) -> El {
 }
 
 impl ScheduledEdit {
+    /// The field changed: see [`Opened::observe`].
+    pub(in crate::ui) fn observe(&mut self, cause: Option<rune::InputCause>) {
+        self.opened.observe(&self.edit, cause);
+    }
+
     /// The field's pills were built again: see [`Opened::relabel`].
     pub(in crate::ui) fn relabel(&mut self) {
         self.opened.relabel(&self.edit);
