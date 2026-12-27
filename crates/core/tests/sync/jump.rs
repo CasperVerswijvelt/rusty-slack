@@ -578,7 +578,7 @@ fn stale_history_response_dropped() {
         assert!(Instant::now() < deadline);
         std::thread::sleep(Duration::from_millis(5));
     }
-    std::thread::sleep(Duration::from_millis(100));
+    core.settle_for_test(IDLE_LIMIT);
     assert_eq!(shown(&core.view()), [0, 1, 2]);
 }
 

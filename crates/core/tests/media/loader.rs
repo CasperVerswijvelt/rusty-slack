@@ -151,6 +151,10 @@ async fn concurrent_requests_dedup() {
             run.core.send(Command::LoadMedia(key(u)));
         }
     }
+    while calls.lock().unwrap().len() < 6 {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    // Room for a seventh, which must not come.
     tokio::time::sleep(Duration::from_millis(50)).await;
     assert_eq!(calls.lock().unwrap().len(), 6, "at most 6 in flight");
     assert_eq!(run.core.media(&key(&urls[9])), Some(MediaState::Loading));
