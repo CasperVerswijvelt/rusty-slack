@@ -81,7 +81,8 @@ pub(crate) fn moving<T>(
 pub(crate) fn write_waiting<S>(ctx: &Ctx<S>) {
     let _disk = ctx.unsaved().lock_disk();
     if !ctx.signed_out() {
-        ctx.unsaved().write_new_message(&ctx.store.lock().unwrap());
+        // The store tries a refused one again.
+        let _ = ctx.unsaved().write_new_message(&ctx.store.lock().unwrap());
     }
 }
 
@@ -101,7 +102,8 @@ pub(crate) fn edited<S: Send + Sync + 'static>(ctx: &Arc<Ctx<S>>, emptied: bool)
 pub(crate) fn keep_new_message<S>(ctx: &Ctx<S>) {
     {
         let _disk = ctx.unsaved().lock_disk();
-        ctx.unsaved().write_new_message(&ctx.store.lock().unwrap());
+        // The store tries a refused one again.
+        let _ = ctx.unsaved().write_new_message(&ctx.store.lock().unwrap());
     }
     ctx.model.lock().unwrap().kept_new_message = None;
 }
@@ -144,9 +146,20 @@ pub(crate) fn write_gifs(m: &Model, store: &Store, key: &str) {
     let _ = store.set_unsent(&gifs_name(key), saved.as_deref());
 }
 
+/// The cache was rebuilt: writes the files and GIFs every composer holds.
+pub(crate) fn rewrite<S>(ctx: &Ctx<S>) {
+    let m = ctx.model.lock().unwrap();
+    let store = ctx.store.lock().unwrap();
+    let keys: Vec<&str> = m.uploads.composers.keys().map(String::as_str).collect();
+    for key in &keys {
+        write_gifs(&m, &store, key);
+    }
+    files::write(&m, &store, &keys, None);
+}
+
 /// What an earlier run left, into `m`, whose people are loaded.
 pub(crate) fn load(store: &Store, m: &mut Model) {
-    for (name, value) in store.unsent().unwrap_or_default() {
+    for (name, value) in store.loaded(store.unsent()) {
         if let Some(key) = name.strip_prefix(GIFS) {
             let Ok(saved) = serde_json::from_str::<SavedGifs>(&value) else {
                 continue;

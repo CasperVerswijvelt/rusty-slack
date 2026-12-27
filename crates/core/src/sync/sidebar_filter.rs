@@ -43,7 +43,7 @@ fn resolve(m: &mut Model) {
 
 /// The cached choices.
 pub(super) fn load(store: &Store, m: &mut Model) {
-    let pref = |name| store.pref(name).ok().flatten();
+    let pref = |name| store.loaded(store.pref(name));
     m.filters = FilterChoices {
         show: pref(SHOW_PREF).and_then(|v| Show::from_pref(&v)),
         starred_chosen: pref(STARRED_PREF).is_some(),

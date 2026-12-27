@@ -32,7 +32,7 @@ use kept::Waiting;
 use rows::{message_row, readable, unreadable};
 use rusqlite::{Connection, OptionalExtension, ToSql, Transaction, params, params_from_iter};
 use std::borrow::Cow;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -65,6 +65,10 @@ pub struct Store {
     dropped_files: RefCell<HashSet<String>>,
     /// Kept writes the file did not take ([`Store::keep`]).
     waiting: RefCell<Waiting>,
+    /// Why a load of [`Store::loaded`] failed.
+    unread: Cell<Option<Trouble>>,
+    /// The file, while its rebuild has not succeeded ([`Store::repair`]).
+    broken: Option<PathBuf>,
 }
 
 /// Slack ts ("1700000000.000100") as microseconds, so ordering is numeric.
@@ -196,6 +200,8 @@ impl Store {
             conn,
             dropped_files: RefCell::default(),
             waiting: RefCell::default(),
+            unread: Cell::default(),
+            broken: None,
         })
     }
 

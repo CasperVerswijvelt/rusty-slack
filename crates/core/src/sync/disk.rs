@@ -1,11 +1,12 @@
 //! The cache file when it is damaged, full or cannot be written: the user is told once, and what
-//! it did not take stays in memory and is tried again every [`RETRY`].
+//! it did not take stays in memory and is tried again every [`RETRY`]. A damaged one is rebuilt at
+//! once, and what it lost is written again from memory.
 
 use super::full::sync;
 use super::{Ctx, MEMORY_CACHE, Status};
 use crate::source::SlackSource;
 use crate::{drafts, outbox, unsent};
-use slack_store::Trouble;
+use slack_store::{Store, Trouble};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -18,12 +19,17 @@ const RETRY: Duration = Duration::from_secs(30);
 const REBUILT: &str =
     "The local cache was damaged. Drafts and choices that could be read are back.";
 
+/// Said at the start that could not read all that only the cache has.
+const UNREAD: &str = "Some drafts or choices could not be read from the local cache.";
+
 /// How the cache file opened.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Opened {
     File,
     /// It was damaged: a new one holds what could be read.
     Rebuilt,
+    /// Something only it has could not be read.
+    Unread,
     /// It could not be opened: the cache is in memory.
     Memory,
 }
@@ -32,7 +38,13 @@ pub(super) enum Opened {
 pub(crate) struct Disk {
     /// The cache is in memory and the status did not say so yet.
     pub(super) in_memory: AtomicBool,
+    unread: AtomicBool,
+    /// It was rebuilt and the user was not told yet.
     rebuilt: AtomicBool,
+    /// Damage was met and not repaired yet.
+    damaged: AtomicBool,
+    /// Held for a whole [`repair`]. Taken before any other lock.
+    repairing: Mutex<()>,
     /// The last trouble met, for [`watch`].
     met: Mutex<Option<Trouble>>,
     wake: Notify,
@@ -42,11 +54,15 @@ impl Disk {
     pub(super) fn opened(&self, how: Opened) {
         self.in_memory
             .store(how == Opened::Memory, Ordering::SeqCst);
+        self.unread.store(how == Opened::Unread, Ordering::SeqCst);
         self.rebuilt.store(how == Opened::Rebuilt, Ordering::SeqCst);
     }
 
     /// The file did not take a write, or could not be read. A leaf lock.
     pub(crate) fn met(&self, trouble: Trouble) {
+        if trouble == Trouble::Damaged {
+            self.damaged.store(true, Ordering::SeqCst);
+        }
         *self.met.lock().unwrap() = Some(trouble);
         self.wake.notify_one();
     }
@@ -65,7 +81,10 @@ pub(super) fn words(trouble: Trouble) -> &'static str {
         Trouble::Full => {
             "Your disk is full. What you type stays in memory until there is room: don't quit yet."
         }
-        Trouble::Damaged => "The local cache is damaged. It is repaired at the next start.",
+        Trouble::Damaged => {
+            "The local cache is damaged and is being repaired. What you type stays in memory \
+             until then: don't quit yet."
+        }
         Trouble::Unwritable => {
             "Can't write to the local cache. What you type stays in memory for now."
         }
@@ -76,38 +95,47 @@ pub(super) fn words(trouble: Trouble) -> &'static str {
 pub(super) async fn watch<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>) {
     if ctx.disk.in_memory.load(Ordering::SeqCst) {
         ctx.toast(MEMORY_CACHE, None);
-    } else if ctx.disk.rebuilt.load(Ordering::SeqCst) {
+    } else if ctx.disk.rebuilt.swap(false, Ordering::SeqCst) {
         ctx.toast(REBUILT, None);
+    } else if ctx.disk.unread.load(Ordering::SeqCst) {
+        ctx.toast(UNREAD, None);
     }
     loop {
         ctx.disk.wake.notified().await;
         let Some(trouble) = ctx.disk.met.lock().unwrap().take() else {
             continue;
         };
-        if trouble == Trouble::Damaged {
-            ctx.store.lock().unwrap().ask_repair();
+        repair(&ctx);
+        let waited = waits(&ctx);
+        if waited {
+            set_status(&ctx, |s| {
+                (!s.session_ended()).then(|| Status::Error(words(trouble).into()))
+            });
         }
-        if !waits(&ctx) {
-            continue;
-        }
-        let said = words(trouble);
-        set_status(&ctx, |s| {
-            (!s.session_ended()).then(|| Status::Error(said.into()))
-        });
         while waits(&ctx) {
             tokio::time::sleep(RETRY).await;
             if ctx.signed_out() {
                 return;
             }
             write_again(&ctx);
+            // What the tries met themselves.
+            ctx.disk.met.lock().unwrap().take();
+            repair(&ctx);
         }
-        // What the tries met themselves.
-        ctx.disk.met.lock().unwrap().take();
-        if !ctx.sync_ok.load(Ordering::SeqCst) {
+        let rebuilt = ctx.disk.rebuilt.swap(false, Ordering::SeqCst);
+        if !waited && !rebuilt {
+            continue;
+        }
+        if rebuilt {
+            ctx.toast(REBUILT, None);
+        }
+        // The new file has nothing of Slack's yet.
+        if rebuilt || !ctx.sync_ok.load(Ordering::SeqCst) {
             tokio::spawn(sync(ctx.clone(), false));
         }
         let ok = ctx.sync_ok.load(Ordering::SeqCst);
-        let ours = |s: &Status| matches!(s, Status::Error(t) if t == said);
+        let all = [Trouble::Full, Trouble::Damaged, Trouble::Unwritable].map(words);
+        let ours = |s: &Status| matches!(s, Status::Error(t) if all.contains(&t.as_str()));
         set_status(&ctx, |s| (ok && ours(s)).then_some(Status::Ready));
     }
 }
@@ -123,9 +151,67 @@ fn set_status<S>(ctx: &Ctx<S>, next: impl FnOnce(&Status) -> Option<Status>) {
     ctx.publish();
 }
 
-/// Whether anything is in memory only that belongs in the file.
+/// Whether the file is damaged, or anything is in memory only that belongs in it.
 fn waits<S>(ctx: &Ctx<S>) -> bool {
-    drafts::failed(ctx) || outbox::unkept(ctx) || ctx.store.lock().unwrap().waiting().is_some()
+    ctx.disk.damaged.load(Ordering::SeqCst)
+        || drafts::failed(ctx)
+        || outbox::unkept(ctx)
+        || ctx.store.lock().unwrap().waiting().is_some()
+}
+
+/// Rebuilds the file when damage was met, and writes to the new one what waits and what of the
+/// drafts and unsent messages in memory it lost. When that fails, [`watch`] and [`flush`] try
+/// again. Returns once no repair runs.
+fn repair<S: SlackSource>(ctx: &Ctx<S>) {
+    let _one = ctx.disk.repairing.lock().unwrap();
+    if !ctx.disk.damaged.load(Ordering::SeqCst) {
+        return;
+    }
+    {
+        // A quit writes no draft to a file being rebuilt.
+        let _disk = ctx.unsaved().lock_disk();
+        if ctx.signed_out() {
+            return;
+        }
+        let Ok(rebuilt) = ctx.store.lock().unwrap().repair() else {
+            return;
+        };
+        ctx.disk.damaged.store(false, Ordering::SeqCst);
+        if !rebuilt {
+            return;
+        }
+        ctx.disk.rebuilt.store(true, Ordering::SeqCst);
+    }
+    drafts::rewrite(ctx);
+    outbox::rewrite(ctx);
+    unsent::rewrite(ctx);
+    write_again(ctx);
+}
+
+/// Writes everything now (quit).
+pub(super) fn flush<S: SlackSource>(ctx: &Ctx<S>) {
+    write_again(ctx);
+    drafts::flush(ctx);
+    repair(ctx);
+    if waits(ctx) {
+        write_again(ctx);
+    }
+}
+
+/// `read` of a kept table after the start: what damage hid is read again from the rebuilt file.
+pub(crate) fn load<S: SlackSource, T: Default>(
+    ctx: &Ctx<S>,
+    read: impl Fn(&Store) -> slack_store::Result<T>,
+) -> T {
+    let once = || read(&ctx.store.lock().unwrap()).inspect_err(|e| ctx.disk.failed(e));
+    let again = |_| {
+        repair(ctx);
+        once()
+    };
+    once().or_else(again).unwrap_or_else(|_| {
+        eprintln!("slack-core: a list only the local cache has could not be read");
+        T::default()
+    })
 }
 
 /// Writes all that waits; what fails waits on.
@@ -141,3 +227,5 @@ pub(super) fn write_again<S: SlackSource>(ctx: &Ctx<S>) {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+pub(super) use tests::damage;

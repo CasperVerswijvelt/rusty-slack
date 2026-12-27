@@ -137,7 +137,7 @@ fn a_rebuild_that_did_not_end_is_done_again() {
 fn a_rebuild_asked_for_is_done_once() {
     let (_tmp, path) = scratch();
     fill(&path, 1);
-    Store::open(&path).unwrap().ask_repair();
+    std::fs::write(beside(&path, REPAIR), []).unwrap();
     assert!(Store::open_repaired(&path).unwrap().1);
     let (s, rebuilt) = Store::open_repaired(&path).unwrap();
     assert!(!rebuilt);
@@ -291,4 +291,45 @@ fn a_write_that_waited_never_lands_over_a_newer_one() {
     s.in_one_write(|| s.set_unsent("gifs:C1", None)).unwrap();
     s.write_waiting().unwrap();
     assert!(s.unsent().unwrap().is_empty());
+}
+
+/// The drafts are read through their index: a damaged one would hide them all.
+#[test]
+fn a_damaged_index_costs_no_row() {
+    for table in ["drafts", "edits", "prefs", "unsent"] {
+        let (_tmp, path) = scratch();
+        fill(&path, 40);
+        let (page, size) = root_page(&path, &format!("sqlite_autoindex_{table}_1"));
+        overwrite(&path, (page - 1) * size, &vec![0xff; size as usize]);
+        let (s, rebuilt) = Store::open_repaired(&path).unwrap();
+        assert!(rebuilt, "{table}");
+        assert_eq!(s.drafts_timed().unwrap().len(), 40);
+        assert_eq!(s.pref("sort").unwrap().as_deref(), Some("recent"));
+        assert_eq!(s.unsent().unwrap().len(), 1);
+        drop(s);
+        assert!(!Store::open_repaired(&path).unwrap().1, "sound now");
+    }
+}
+
+/// A folder in the way of the new file: the rebuild fails until it is gone.
+#[test]
+fn a_repair_that_fails_loses_nothing_and_is_tried_again() {
+    let (_tmp, path) = scratch();
+    fill(&path, 1);
+    let mut s = Store::open(&path).unwrap();
+    std::fs::create_dir(beside(&path, FRESH)).unwrap();
+    s.repair().unwrap_err();
+    let refused = s.set_pref("sort", "name").unwrap_err();
+    assert!(refused.trouble().is_some());
+    s.save_draft("C1", "typed", 1).unwrap_err();
+    s.repair().unwrap_err();
+    std::fs::remove_dir(beside(&path, FRESH)).unwrap();
+    assert!(s.repair().unwrap());
+    s.write_waiting().unwrap();
+    assert_eq!(s.pref("sort").unwrap().as_deref(), Some("name"));
+    assert_eq!(s.drafts_timed().unwrap().len(), 1);
+    assert_eq!(s.outbox().unwrap().len(), 1);
+    drop(s);
+    assert!(!Store::open_repaired(&path).unwrap().1, "repaired once");
+    assert!(!Store::open_in_memory().unwrap().repair().unwrap());
 }

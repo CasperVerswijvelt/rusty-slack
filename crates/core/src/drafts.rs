@@ -5,7 +5,7 @@ use crate::kept_edits;
 use crate::richtext::Doc;
 use crate::sync::Ctx;
 use crate::uploads::merge_restore_doc;
-use slack_store::Store;
+use slack_store::{Store, Trouble};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -120,13 +120,13 @@ impl Unsaved {
     }
 
     /// Writes the New message Send on its way, if any; the caller holds [`Unsaved::lock_disk`].
-    pub fn write_new_message(&self, store: &Store) {
+    pub fn write_new_message(&self, store: &Store) -> slack_store::Result<()> {
         let mut waiting = self.new_message.lock().unwrap();
-        if let Some(value) = &*waiting
-            && crate::unsent::write_message(store, value).is_ok()
-        {
+        if let Some(value) = &*waiting {
+            crate::unsent::write_message(store, value)?;
             *waiting = None;
         }
+        Ok(())
     }
 
     /// The core took that message off its queue.
@@ -227,14 +227,37 @@ impl Unsaved {
             .collect()
     }
 
+    /// The edits of this run that are on disk.
+    fn saved(&self) -> Vec<(String, String)> {
+        let edits = self.edits.lock().unwrap();
+        let saved = (edits.iter()).filter(|(_, e)| !e.waits() && !e.text.trim().is_empty());
+        saved.map(|(k, e)| (k.clone(), e.text.clone())).collect()
+    }
+
     /// Writes every edit not on disk into `store`; the caller holds [`Unsaved::lock_disk`].
-    /// Each is tried; a failed one stays.
-    pub fn write_into(&self, store: &Store) {
-        self.write_new_message(store);
+    /// Each is tried; a failed one stays. The last error is returned.
+    pub fn write_into(&self, store: &Store) -> slack_store::Result<()> {
+        let mut done = self.write_new_message(store);
         for (key, text, left) in self.unwritten() {
-            if put(store, &key, &left).is_ok() {
-                self.written(&key, &text);
+            match put(store, &key, &left) {
+                Ok(()) => self.written(&key, &text),
+                Err(e) => done = Err(e),
             }
+        }
+        done
+    }
+
+    /// [`Unsaved::write_into`] for a core that has no context. A damaged file is rebuilt first,
+    /// and the edits of this run are all written again.
+    pub fn write_or_repair(&self, store: &mut Store) {
+        let Err(e) = self.write_into(store) else {
+            return;
+        };
+        if (store.broken() || e.trouble() == Some(Trouble::Damaged)) && store.repair().is_ok() {
+            for e in self.edits.lock().unwrap().values_mut() {
+                e.on_disk &= e.text.trim().is_empty();
+            }
+            let _ = self.write_into(store);
         }
     }
 
@@ -246,8 +269,10 @@ impl Unsaved {
             return;
         }
         // Waits out a write of the core thread (the store's busy timeout).
-        if let Some(store) = path.as_deref().and_then(|p| Store::open(p).ok()) {
-            self.write_into(&store);
+        // A damaged file, or a rebuild that did not end, is carried over first.
+        let store = path.as_deref().and_then(|p| Store::open_repaired(p).ok());
+        if let Some((store, _)) = store {
+            let _ = self.write_into(&store);
         }
         let left = self.unwritten().len();
         if left > 0 {
@@ -390,6 +415,30 @@ pub(crate) fn write_failed<S>(ctx: &Ctx<S>) {
     let _ = ctx.drafts.lock().unwrap().write_due(ctx, |_, p| p.failed);
 }
 
+/// The cache was rebuilt: the drafts in memory that it lost wait to be written ([`write_failed`]).
+pub(crate) fn rewrite<S>(ctx: &Ctx<S>) {
+    let mut d = ctx.drafts.lock().unwrap();
+    let mut texts = HashMap::clone(&ctx.model.lock().unwrap().drafts);
+    texts.extend(ctx.unsaved().saved());
+    {
+        let store = ctx.store.lock().unwrap();
+        let drafts = store.drafts_timed().unwrap_or_default().into_iter();
+        let edits = store.edits().unwrap_or_default().into_iter();
+        let edits = edits.map(|(channel, ts, _)| kept_edits::key(&channel, &ts));
+        for key in drafts.map(|(key, ..)| key).chain(edits) {
+            texts.remove(&key);
+        }
+    }
+    for (key, text) in texts {
+        let generation = d.generation(&key);
+        d.pending.entry(key).or_insert(Pending {
+            generation,
+            text,
+            failed: true,
+        });
+    }
+}
+
 /// Writes every pending draft now (quit), each tried even when another fails.
 pub(crate) fn flush<S>(ctx: &Ctx<S>) {
     let r = ctx.drafts.lock().unwrap().write_due(ctx, |_, _| true);
@@ -500,7 +549,7 @@ mod tests {
         let store = Store::open_in_memory().unwrap();
         unsaved.edited("C1", "ab");
         unsaved.edited("C1", "abc");
-        unsaved.write_into(&store);
+        unsaved.write_into(&store).unwrap();
         let mut wrote = false;
         unsaved
             .write("C1", "ab", || {
@@ -510,6 +559,28 @@ mod tests {
             .unwrap();
         assert!(!wrote, "the stale write is skipped");
         assert_eq!(texts(&store), [("C1".into(), "abc".into())]);
+    }
+
+    /// Quit after a rebuild that failed halfway: the file is only there as its damaged copy.
+    #[test]
+    fn a_quit_write_ends_an_unfinished_rebuild() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("cache.sqlite");
+        let store = Store::open(&path).unwrap();
+        store.save_draft("C1", "from before", 1).unwrap();
+        drop(store);
+        std::fs::rename(&path, tmp.path().join("cache.sqlite.damaged")).unwrap();
+        let unsaved = Unsaved::default();
+        unsaved.edited("C2", "typed since");
+        unsaved.write_direct(&Some(path.clone()));
+        let (store, _) = Store::open_repaired(&path).unwrap();
+        assert_eq!(
+            texts(&store),
+            [
+                ("C1".into(), "from before".into()),
+                ("C2".into(), "typed since".into())
+            ]
+        );
     }
 
     /// The same text typed again after a post, before the core saw it, is kept.
@@ -522,7 +593,7 @@ mod tests {
         unsaved.handled("C1");
         unsaved.edited("C1", "ok");
         unsaved.posted("C1");
-        unsaved.write_into(&store);
+        unsaved.write_into(&store).unwrap();
         assert_eq!(texts(&store), [("C1".into(), "ok".into())]);
     }
 }

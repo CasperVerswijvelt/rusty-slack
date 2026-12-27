@@ -372,7 +372,8 @@ const UNCONFIRMED: &str =
 const CHECK: &str =
     "The files may have been sent. Check the conversation before you press Send again.";
 const ALREADY: &str = "The files were sent before. What you changed since is still here.";
-const THREAD_ONLY: &str = "The files were sent to the thread, but not to the channel.";
+const THREAD_ONLY: &str = "The files are in the thread, but not in the channel. \
+                           Untick \"Also send to\" or remove the files, then press Send again.";
 
 /// Posts the files. Posted: they leave the strip, the draft goes, the message shows. Failed:
 /// the files stay, the text goes back to the composer.

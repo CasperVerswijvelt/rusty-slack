@@ -8,7 +8,8 @@
 //! device read further), nothing lowers it. Server values never cancel a wish
 //! on its way. One whose call Slack may not have seen (no network, a 5xx, a lost answer) is kept
 //! ([`Model::keep_wishes`]): it goes out again with the next mark or connection, unless Slack
-//! reports a newer position first. A single mark goes first; the marks of a batch (mark all read, its undo) go `MARK_ALL_SPACING` apart.
+//! reports a newer position first. A message newer than it shows as Slack counts it
+//! ([`ReadMarks::beside_kept`]). A single mark goes first; the marks of a batch (mark all read, its undo) go `MARK_ALL_SPACING` apart.
 //! A fetch that started before a conversation's read state last changed here leaves that
 //! state alone (#35): its value may predate the change; the next server value corrects it.
 
@@ -90,6 +91,32 @@ impl ReadMarks {
         let was = self.was.entry(channel.to_string()).or_default();
         if ts_num(from) > ts_num(was) {
             *was = from.to_string();
+        }
+    }
+
+    /// What to show of `channel`, whose kept wish made it `shown`, when Slack counts `slack` from
+    /// its own position and its newest message is `latest`: one newer than the wish is not read.
+    pub(crate) fn beside_kept(
+        &self,
+        channel: &str,
+        shown: ReadState,
+        slack: (bool, u32, Option<&str>),
+        latest: Option<&str>,
+    ) -> ReadState {
+        let Some(wish) = self.wishes.get(channel).map(|w| ts_num(w)) else {
+            return shown;
+        };
+        let (unread, mentions, at) = slack;
+        if !self.kept.contains(channel) {
+            shown
+        } else if at.is_some_and(|at| ts_num(at) == wish) {
+            // Slack has it: only its answer was lost.
+            (unread, mentions, shown.2)
+        } else if latest.is_some_and(|l| ts_num(l) > wish) {
+            // Marked unread here, it stays so.
+            (shown.0 || unread, shown.1.max(mentions), shown.2)
+        } else {
+            shown
         }
     }
 

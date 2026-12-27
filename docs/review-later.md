@@ -852,11 +852,13 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 ## Nothing sent twice, nothing lost
 
 - A disk that is full or cannot be written shows the workspace banner once until it is over, tried again every 30 s · alt: a toast · cost: gone after 5 s, and the text is still in memory only.
+- A read mark waiting to be sent does not hide a newer message: until it is sent the mention count is Slack's, which may include read ones.
 - Quit with a full disk does not hold the app back: what could not be written is lost, a count goes to stderr · alt: ask before quitting · cost: a dialog on quit.
 - The damaged cache file stays as one `.damaged` copy until sign-out, and a second damage replaces it · cost: its size on disk.
-- Damage met while running is said and repaired at the next start · alt: repair at once · cost: every open view reads from the file that is swapped.
+- Damage met while running is repaired at once: the file is rebuilt, drafts and unsent messages it lost are written again from memory, and a sync refills the rest. Choices and folds it lost come back only from memory they still wait in · alt: write every choice again · cost: a second write path for each.
+- A repair that fails is tried again every 30 s and at quit; until then nothing is written, and the banner says so.
 - What a damaged or other version's file cannot give back is left out without a list of it.
-- Every start reads the kept tables through to find damage there; damage in messages shows only when they are read.
+- Every start checks the kept tables and their indexes (`PRAGMA integrity_check` per table); damage in messages shows only when they are read.
 - Text, files and recordings: after a lost answer the next press looks back through 1,000 messages, then posts only when the message is not there. When it cannot tell it says so, and one press later it posts.
 - Messages left by an earlier run are looked for too, whatever stopped them.
 - Whether files may be there already is forgotten at a quit: after a restart they are uploaded and sent as new.

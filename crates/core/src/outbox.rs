@@ -91,6 +91,26 @@ pub(crate) fn unkept<S>(ctx: &Ctx<S>) -> bool {
     sends.any(|j| j.unkept) || m.local.iter().any(|l| l.unkept.is_some() && !l.unnamed)
 }
 
+/// The cache was rebuilt: the messages in memory that it lost wait for [`keep_again`].
+pub(crate) fn rewrite<S>(ctx: &Ctx<S>) {
+    let mut m = ctx.model.lock().unwrap();
+    let Ok(rows) = ctx.store.lock().unwrap().outbox() else {
+        return;
+    };
+    let lost = |stored: &mut Option<i64>| {
+        let gone = stored.is_some_and(|row| !rows.iter().any(|(id, _)| *id == row));
+        gone && stored.take().is_some()
+    };
+    for l in &mut m.local {
+        if lost(&mut l.stored) {
+            l.unkept = Some(Held::Draft(None));
+        }
+    }
+    for job in (m.uploads.composers.values_mut()).filter_map(|c| c.send.as_mut()) {
+        job.unkept |= lost(&mut job.stored);
+    }
+}
+
 /// Tries to store them again.
 pub(crate) fn keep_again<S: SlackSource>(ctx: &Ctx<S>) {
     let (local, sends) = {
@@ -264,7 +284,7 @@ pub(crate) fn in_draft<S>(
 /// drafts instead; not when a GIF would be lost. The files go back to `unsent`, unless they were
 /// being posted.
 pub(crate) fn load(store: &Store, m: &mut Model) {
-    for (row, o) in store.outbox().unwrap_or_default() {
+    for (row, o) in store.loaded(store.outbox()) {
         // One that cannot be read is sent as its text.
         let files = o.rich.as_deref().filter(|_| o.files);
         let rich = o.rich.as_deref().filter(|_| !o.files);
@@ -289,7 +309,7 @@ pub(crate) fn load(store: &Store, m: &mut Model) {
                 store.delete_outbox(row)
             });
             if moved.is_ok() {
-                m.load_drafts(store.drafts_timed().unwrap_or_default());
+                m.load_drafts(store.loaded(store.drafts_timed()));
                 continue;
             }
             // Never sent without its files: tried again at the next start.

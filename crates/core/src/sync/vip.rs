@@ -32,7 +32,7 @@ const REFUSED: &str = "Slack didn't save your VIPs, so the change was undone. Tr
 
 /// The cached switch; the list comes with the other guarded values.
 pub(super) fn load(store: &Store, m: &mut Model) {
-    let kept = store.pref(ALWAYS_NOTIFY_PREF).ok().flatten();
+    let kept = store.loaded(store.pref(ALWAYS_NOTIFY_PREF));
     m.vip.always_notify_off = kept.is_some_and(|v| v == "false");
 }
 

@@ -325,7 +325,7 @@ fn is_file(path: &Path) -> bool {
 pub(crate) fn restore<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
     let ctx = ctx.clone();
     spawn_blocking_counted(move || {
-        let rows = ctx.store.lock().unwrap().downloads().unwrap_or_default();
+        let rows = crate::sync::disk::load(&ctx, |store| store.downloads());
         let found: Vec<(String, PathBuf)> = rows
             .into_iter()
             .map(|(id, path)| (id, PathBuf::from(path)))

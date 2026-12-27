@@ -3,7 +3,7 @@
 
 use crate::{Error, Result, Store, schema};
 use rusqlite::types::{Value, ValueRef};
-use rusqlite::{Connection, ErrorCode, params_from_iter};
+use rusqlite::{Connection, ErrorCode, ffi, params_from_iter};
 use std::path::{Path, PathBuf};
 
 /// Why the cache file cannot be read or written, apart from what was asked of it.
@@ -127,11 +127,44 @@ impl Store {
         waiting.trouble.filter(|_| !waiting.writes.is_empty())
     }
 
-    /// The next [`Store::open_repaired`] rebuilds the file.
-    pub fn ask_repair(&self) {
-        if let Some(path) = self.path() {
-            let _ = std::fs::write(beside(&path, REPAIR), []);
-        }
+    /// What a load of a kept table gave; empty when it failed, which [`Store::unread`] says.
+    pub fn loaded<T: Default>(&self, load: Result<T>) -> T {
+        load.unwrap_or_else(|e| {
+            if self.unread.get() != Some(Trouble::Damaged) {
+                self.unread
+                    .set(Some(e.trouble().unwrap_or(Trouble::Unwritable)));
+            }
+            T::default()
+        })
+    }
+
+    /// Why a [`Store::loaded`] is empty, when one failed.
+    pub fn unread(&self) -> Option<Trouble> {
+        self.unread.get()
+    }
+
+    /// The last [`Store::repair`] failed.
+    pub fn broken(&self) -> bool {
+        self.broken.is_some()
+    }
+
+    /// Rebuilds the damaged file now, as [`Store::open_repaired`] does at a start. What waits
+    /// waits on. False: the store has no file. After an error the store is empty and takes no
+    /// write until a later call succeeds; a start or [`Store::open_repaired`] tries it too.
+    pub fn repair(&mut self) -> Result<bool> {
+        let Some(path) = self.broken.clone().or_else(|| self.path()) else {
+            return Ok(false);
+        };
+        let _ = std::fs::write(beside(&path, REPAIR), []);
+        let empty = Store::open_in_memory()?;
+        empty.conn.pragma_update(None, "query_only", true)?;
+        // Closes the file: Windows renames no open one.
+        self.conn = empty.conn;
+        self.broken = Some(path.clone());
+        self.conn = open_or_rebuild(&path, true)?.0.conn;
+        self.broken = None;
+        self.unread.set(None);
+        Ok(true)
     }
 
     /// For tests: the file takes at most `pages` pages.
@@ -152,24 +185,30 @@ impl Store {
     /// database, is put aside as `<path>.damaged` (one copy at most) and what can be read of the
     /// kept tables goes to a new file. Any other error leaves the file as it is.
     pub fn open_repaired(path: &Path) -> Result<(Store, bool)> {
-        let (asked, aside) = (beside(path, REPAIR), beside(path, DAMAGED));
-        // Missing beside its damaged copy: a rebuild that did not end.
-        let unfinished = !path.exists() && aside.exists();
-        if !unfinished && !(path.exists() && asked.exists()) {
-            match Store::open(path) {
-                Err(e) if e.trouble() == Some(Trouble::Damaged) => {}
-                opened => return Ok((opened?, false)),
-            }
-        }
-        rebuild(path, &aside, unfinished)?;
-        let store = Store::open(path)?;
-        let _ = std::fs::remove_file(asked);
-        Ok((store, true))
+        open_or_rebuild(path, false)
     }
+}
+
+/// [`Store::open_repaired`]; `damaged`: the file is known to be.
+fn open_or_rebuild(path: &Path, damaged: bool) -> Result<(Store, bool)> {
+    let (asked, aside) = (beside(path, REPAIR), beside(path, DAMAGED));
+    // Missing beside its damaged copy: a rebuild that did not end.
+    let unfinished = !path.exists() && aside.exists();
+    if !unfinished && !(path.exists() && (damaged || asked.exists())) {
+        match Store::open(path) {
+            Err(e) if e.trouble() == Some(Trouble::Damaged) => {}
+            opened => return Ok((opened?, false)),
+        }
+    }
+    rebuild(path, &aside, unfinished)?;
+    let store = Store::open(path)?;
+    let _ = std::fs::remove_file(asked);
+    Ok((store, true))
 }
 
 const DAMAGED: &str = ".damaged";
 const FRESH: &str = ".new";
+/// Marks a file to rebuild at the next [`Store::open_repaired`], should this run not get to it.
 const REPAIR: &str = ".repair";
 /// SQLite's files beside a database.
 const SIDES: [&str; 3] = ["-wal", "-shm", "-journal"];
@@ -319,12 +358,18 @@ fn copy(old: &Connection, from: &str, new: &Connection, to: &str) -> rusqlite::R
     Ok(())
 }
 
-/// Reads every kept table through, so a damaged one is found at the start.
+/// Checks every kept table and its index, so a damaged one is found at the start.
 pub(crate) fn check(db: &Connection) -> Result<()> {
     for (table, _) in schema::KEPT {
-        let mut st = db.prepare(&format!("SELECT * FROM {table} NOT INDEXED"))?;
-        let mut rows = st.query([])?;
-        while rows.next()?.is_some() {}
+        let sql = format!("PRAGMA integrity_check({table})");
+        let said: String = db.query_row(&sql, [], |r| r.get(0))?;
+        if said != "ok" {
+            // A page the disk did not give is said with its error: that is no damage.
+            let code = said.rsplit_once("error code=");
+            let code = code.and_then(|(_, code)| code.trim().parse().ok());
+            let e = ffi::Error::new(code.unwrap_or(ffi::SQLITE_CORRUPT));
+            return Err(rusqlite::Error::SqliteFailure(e, None).into());
+        }
     }
     Ok(())
 }

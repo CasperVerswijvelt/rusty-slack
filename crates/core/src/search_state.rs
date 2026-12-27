@@ -334,9 +334,12 @@ fn start(m: &mut Model, tab: SearchTab, page: u32) -> Option<Load> {
 fn remember<S>(ctx: &Ctx<S>, query: &str) {
     let store = ctx.store.lock().unwrap();
     let _ = store.touch_search(query, crate::saved::now_secs() * 1000);
-    let list = store.searches().unwrap_or_default();
+    let list = store.searches();
     drop(store);
-    ctx.model.lock().unwrap().searches = list;
+    match list {
+        Ok(list) => ctx.model.lock().unwrap().searches = list,
+        Err(e) => ctx.disk.failed(&e),
+    }
 }
 
 /// The query for Slack: `from:@name` and `in:@name` become user ids as [`Known::id`] reads them.

@@ -319,8 +319,7 @@ pub(super) async fn serve<S: SlackSource + 'static>(
             #[cfg(feature = "test-support")]
             Command::Idle(_) => {}
             Command::FlushDrafts(FlushTicket(ticket)) => {
-                disk::write_again(&ctx);
-                drafts::flush(&ctx);
+                disk::flush(&ctx);
                 attach::delete_orphans(&ctx, super::FLUSH_WAIT / 2).await;
                 ctx.shared.flushed(ticket);
             }

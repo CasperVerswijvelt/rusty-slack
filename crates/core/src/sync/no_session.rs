@@ -29,23 +29,10 @@ pub(super) fn wait_without_session(
     rx: &mut UnboundedReceiver<Command>,
     shared: &Shared,
     retry: bool,
-    store: Option<&Store>,
+    mut store: Option<&mut Store>,
     m: &mut Model,
     prefs: &mut Prefs,
 ) -> Waited {
-    let write = || {
-        if let Some(store) = store {
-            let _disk = shared.unsaved.lock_disk();
-            shared.unsaved.write_into(store);
-        }
-    };
-    let give_back = |m: &mut Model, channel: &str, thread: Option<&str>, out: Outgoing| {
-        write();
-        let key = composer_key(channel, thread);
-        shared.unsaved.taken(&key, &out.typed());
-        m.uploads.restore(&key, out);
-        shared.republish(|v| v.composer_restores = m.uploads.restores.list());
-    };
     loop {
         match rx.blocking_recv() {
             Some(Command::Refresh) if retry => return Waited::Retry,
@@ -53,29 +40,31 @@ pub(super) fn wait_without_session(
             // The cached rows show: a clip pressed there must not wait for ever.
             Some(Command::LoadClip(key)) => refuse_clip(shared, key),
             Some(cmd @ Command::SendRecording { .. }) => {
-                write();
+                write(shared, store.as_deref_mut());
                 if let Command::SendRecording { key, doc, .. } = &cmd {
                     shared.unsaved.taken(key, &doc.to_draft());
                 }
                 refuse_signed_out(shared, cmd)
             }
             // Kept for the next start: nothing opens a conversation here.
-            Some(Command::OpenDmAndSendDoc { .. } | Command::KeepNewMessage { .. }) => write(),
+            Some(Command::OpenDmAndSendDoc { .. } | Command::KeepNewMessage { .. }) => {
+                write(shared, store.as_deref_mut())
+            }
             Some(Command::DiscardPending { key }) => {
                 if key == NEW_MESSAGE_KEY {
                     let _disk = shared.unsaved.lock_disk();
                     shared.unsaved.forget_new_message();
-                    if let Some(store) = store {
+                    if let Some(store) = store.as_deref() {
                         unsent::delete_new_message(store);
                     }
                     m.kept_new_message = None;
                 }
                 m.uploads.composers.remove(&key);
-                files_changed(shared, store, m, &key);
+                files_changed(shared, store.as_deref(), m, &key);
             }
             Some(Command::RemovePending { key, local_id }) => {
                 if m.uploads.take_out(&key, local_id).is_some() {
-                    files_changed(shared, store, m, &key);
+                    files_changed(shared, store.as_deref(), m, &key);
                 }
             }
             Some(Command::Files(FilesCommand::EditPending {
@@ -86,7 +75,7 @@ pub(super) fn wait_without_session(
                 // Nothing uploads here. The dialog refuses what does not fit.
                 let edited = m.uploads.edit(local_id, &title, &description, None);
                 if let Ok(Some(edited)) = edited {
-                    files_changed(shared, store, m, &edited.key);
+                    files_changed(shared, store.as_deref(), m, &edited.key);
                 }
             }
             Some(Command::Files(FilesCommand::MovePending {
@@ -95,7 +84,7 @@ pub(super) fn wait_without_session(
                 side,
             })) => {
                 if let Some(key) = m.uploads.shift(local_id, anchor, side) {
-                    files_changed(shared, store, m, &key);
+                    files_changed(shared, store.as_deref(), m, &key);
                 }
             }
             Some(Command::Files(FilesCommand::NewMessageShown)) => m.uploads.pane_shown = true,
@@ -105,19 +94,33 @@ pub(super) fn wait_without_session(
                 thread_ts,
                 text,
                 ..
-            }) => give_back(m, &channel, thread_ts.as_deref(), Outgoing::Text(text)),
+            }) => give_back(
+                shared,
+                store.as_deref_mut(),
+                m,
+                &channel,
+                thread_ts.as_deref(),
+                Outgoing::Text(text),
+            ),
             Some(Command::SendDoc {
                 conversation,
                 thread,
                 doc,
                 ..
-            }) => give_back(m, &conversation, thread.as_deref(), Outgoing::Doc(doc)),
+            }) => give_back(
+                shared,
+                store.as_deref_mut(),
+                m,
+                &conversation,
+                thread.as_deref(),
+                Outgoing::Doc(doc),
+            ),
             Some(Command::SaveDraft { key, .. }) => {
                 shared.unsaved.handled(&key);
-                write();
+                write(shared, store.as_deref_mut());
             }
             Some(Command::FlushDrafts(FlushTicket(t))) => {
-                write();
+                write(shared, store.as_deref_mut());
                 shared.flushed(t);
             }
             Some(Command::SetChoices(c)) => prefs.choices = c,
@@ -126,6 +129,29 @@ pub(super) fn wait_without_session(
             None => return Waited::Gone,
         }
     }
+}
+
+/// Writes the drafts and messages not on disk.
+fn write(shared: &Shared, store: Option<&mut Store>) {
+    if let Some(store) = store {
+        let _disk = shared.unsaved.lock_disk();
+        shared.unsaved.write_or_repair(store);
+    }
+}
+
+fn give_back(
+    shared: &Shared,
+    store: Option<&mut Store>,
+    m: &mut Model,
+    channel: &str,
+    thread: Option<&str>,
+    out: Outgoing,
+) {
+    write(shared, store);
+    let key = composer_key(channel, thread);
+    shared.unsaved.taken(&key, &out.typed());
+    m.uploads.restore(&key, out);
+    shared.republish(|v| v.composer_restores = m.uploads.restores.list());
 }
 
 /// What waits in composer `key` changed: kept for the next start, and shown.

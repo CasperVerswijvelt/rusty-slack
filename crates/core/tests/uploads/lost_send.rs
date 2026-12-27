@@ -123,3 +123,33 @@ async fn a_look_that_cannot_reach_the_send_asks_once() {
     run.until(|v| !v.pending_files.contains_key("C1")).await;
     assert_eq!(f.calls(), 2);
 }
+
+/// The files are in the thread but not in the channel: what is said is the way out, and it works.
+#[tokio::test(start_paused = true)]
+async fn files_in_the_thread_alone_say_how_to_go_on() {
+    let (_tmp, dir) = scratch();
+    let key = composer_key("C1", Some(ROOT));
+    let f = Fake {
+        answers: Mutex::new([Answer::LostPosted].into()),
+        ..Fake::default()
+    };
+    let (completed, offline) = (f.completed.clone(), f.offline.clone());
+    let run = Run::start(f).await;
+    run.attach(&key, vec![write(&dir, "a.txt", b"aaa")]);
+    run.until(|v| uploaded_all(&v.pending_files.get(&key).cloned(), 1))
+        .await;
+    offline.store(true, Ordering::SeqCst);
+    run.send_with(Some(ROOT), "hi", false);
+    run.until(|v| v.toast.is_some()).await;
+    run.until(|v| v.toast.is_none()).await;
+    offline.store(false, Ordering::SeqCst);
+    run.send_with(Some(ROOT), "hi", true);
+    run.until(|v| v.toast.is_some()).await;
+    assert_eq!(
+        run.core.view().toast.as_ref().unwrap().text,
+        "The files are in the thread, but not in the channel. Untick \"Also send to\" or remove the files, then press Send again."
+    );
+    run.send_with(Some(ROOT), "hi", false);
+    run.until(|v| !v.pending_files.contains_key(&key)).await;
+    assert_eq!(completed.lock().unwrap().len(), 1, "sent once");
+}
