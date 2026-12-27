@@ -798,9 +798,9 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - The "session has ended" banner shows over a conversation, as "Offline" does, not over New message, search results or views · alt: over all of them · cost: a banner slot around every pane, each layout checked again.
 - A 401 or 403 on the live connection's upgrade ends the session, as before.
 - "Sign in again" opens the same sign-in window as the "+", for any workspace, not only the ended one.
-- Asleep: the wall clock ran 30 s ahead of the app's own timer, looked at every 2 s. Workspaces reconnect 0 to 2 s after a wake, each at its own time.
-- On Windows the timer runs on in sleep: a wake is noticed by an unanswered ping, up to 30 s later.
-- More than 10 minutes away: one full sync instead of the counts.
+- Asleep: a check due every 2 s came 30 s late, on the app's own timer or the wall clock. Workspaces reconnect 0 to 2 s after a wake, each at its own time. A clock set 30 s ahead or a stalled app costs one reconnect too.
+- More than 10 minutes since Slack was last heard: one full sync instead of the counts.
+- Someone else who signs in to the same team loses the first person's New message and snippet text once Slack says who signed in, but still gets the team's cache and drafts, which are kept per team · alt: a cache per person · cost: a new cache path and a migration.
 - A catch-up that cannot reach Slack runs once more after 5 s, then "Try again" or the next connection does it.
 - Slack's clock is used from 5 s of difference on, for messages being sent and the look for one sent · not for reminders due and status expiry, which follow this computer's clock · cost: the clock passed to every place that asks for now.
 - A message not sent for lack of a network is never sent again by itself: the row says so, and Retry sends it.

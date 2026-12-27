@@ -22,7 +22,7 @@ const BANNER_DELAY: Duration = Duration::from_secs(3);
 
 /// After a gap longer than this the conversation list may have changed: a full sync follows
 /// instead of the counts.
-const LONG_GAP: i64 = 600;
+const LONG_GAP: Duration = Duration::from_secs(600);
 
 /// The wait before the one repeat of a catch-up that could not reach Slack.
 const UNREACHED: Duration = Duration::from_secs(5);
@@ -119,8 +119,7 @@ fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, e: GatewayEvent) -> bool 
     match e {
         GatewayEvent::Connected => {
             let first = !ctx.rereads.connected();
-            let away = crate::saved::now_secs() - *ctx.offline_since.lock().unwrap();
-            let full = away > LONG_GAP;
+            let full = std::mem::take(&mut *ctx.away.lock().unwrap()) > LONG_GAP;
             let (link, dnd) = {
                 let mut m = ctx.model.lock().unwrap();
                 m.connected = true;
@@ -156,15 +155,15 @@ fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, e: GatewayEvent) -> bool 
             }
             false
         }
-        GatewayEvent::Woke { slept } => {
+        GatewayEvent::Away { quiet } => {
+            *ctx.away.lock().unwrap() = quiet;
+            false
+        }
+        GatewayEvent::Woke => {
             ctx.source.woke();
             if ctx.model.lock().unwrap().connected {
                 went_offline(ctx);
             }
-            // Away since it fell asleep, not since it woke.
-            let asleep = crate::saved::now_secs() - slept.as_secs() as i64;
-            let mut since = ctx.offline_since.lock().unwrap();
-            *since = asleep.min(*since);
             false
         }
         GatewayEvent::AuthFailed => {
@@ -177,7 +176,6 @@ fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, e: GatewayEvent) -> bool 
 
 /// The connection is down: the banner shows in 3 s unless it is back by then.
 fn went_offline<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
-    *ctx.offline_since.lock().unwrap() = crate::saved::now_secs();
     let generation = {
         let mut m = ctx.model.lock().unwrap();
         m.connected = false;

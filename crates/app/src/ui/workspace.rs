@@ -200,6 +200,8 @@ pub struct WsUi {
     pub(super) new_msg: Option<new_message::NewMessage>,
     /// A pane closed while its Send waited: it comes back if the Send fails.
     pub(super) new_msg_stash: Option<new_message::NewMessage>,
+    /// Who wrote what [`WsUi::take_typed`] moved here.
+    pub(super) typed_by: Option<String>,
     /// The `seq` of the last Send of that pane core ended (`ViewState::new_message`).
     pub(super) new_msg_seq: u64,
     /// The pane an earlier run's Send left was opened (`ViewState::new_message_kept`).
@@ -294,7 +296,8 @@ pub struct WsUi {
 
 impl WsUi {
     /// What was typed and core does not keep moves to the workspace that takes over: the New
-    /// message pane and the snippets. A pane whose Send waits comes back from core.
+    /// message pane and the snippets. A pane whose Send waits comes back from core. Who signed
+    /// in is known later: [`State::drop_typed_by_another`].
     pub(super) fn take_typed(&mut self, old: &mut WsUi) {
         let panes = [
             (&mut self.new_msg, &mut old.new_msg),
@@ -307,6 +310,7 @@ impl WsUi {
             }
         }
         self.snippet.take_drafts(&mut old.snippet);
+        self.typed_by = old.typed_by.take().or_else(|| old.view.self_id.clone());
     }
 
     pub(super) fn new(cache: media::SharedCache) -> WsUi {
@@ -403,6 +407,7 @@ impl WsUi {
             media: media::Media::new(cache),
             new_msg: None,
             new_msg_stash: None,
+            typed_by: None,
             new_msg_seq: 0,
             new_msg_restored: false,
             search: search::SearchUi::new(),

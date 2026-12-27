@@ -280,6 +280,47 @@ fn signing_in_again_keeps_a_new_message() {
     assert_eq!(typed(&rt).as_deref(), Some("not lost"));
 }
 
+/// Someone else signed in to the same team: the text goes once Slack says who it is.
+#[test]
+fn a_new_message_stays_with_its_writer() {
+    let sessions = FakeSessions {
+        teams: vec!["TA"],
+        with_secret: vec!["TA", "TDEMO"],
+    };
+    for same in [true, false] {
+        let (_tmp, dir) = support::scratch();
+        let mut rt = support::launch(demo(), true);
+        support::press(&mut rt, Key::Command('n'), Mods::CMD);
+        support::settle(&mut rt);
+        rt.click("composer-input");
+        support::type_text(&mut rt, "mine");
+        let mut view = rt.state.view_state().clone();
+        assert!(view.self_id.is_some());
+        rt.state
+            .add_session("TDEMO", dir, sessions.clone(), chrono_tz::Tz::UTC);
+        assert_eq!(rt.state.new_message_text(), Some("mine"), "not known yet");
+        if !same {
+            view.self_id = Some("UOTHER".into());
+        }
+        let view = Arc::new(view);
+        rt.state.publish_view(view.clone());
+        rt.invalidate();
+        support::settle(&mut rt);
+        assert_eq!(rt.state.new_message_text(), same.then_some("mine"));
+        if same {
+            continue;
+        }
+        // What the second person types is theirs.
+        support::press(&mut rt, Key::Command('n'), Mods::CMD);
+        support::settle(&mut rt);
+        rt.click("composer-input");
+        support::type_text(&mut rt, "theirs");
+        rt.state.publish_view(view);
+        support::settle(&mut rt);
+        assert_eq!(rt.state.new_message_text(), Some("theirs"));
+    }
+}
+
 /// The secret store is locked, as a keyring can be at login.
 #[derive(Clone)]
 struct Locked;

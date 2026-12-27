@@ -428,7 +428,8 @@ async fn calls_per_case() {
             retry_in: Duration::from_secs(1),
         });
         c.run.settle().await;
-        slack_core::status::advance_test_clock(700);
+        let quiet = Duration::from_secs(700);
+        c.run.gateway(GatewayEvent::Away { quiet });
         c.run.gateway(GatewayEvent::Connected);
         check(LONG_GAP, 120).await;
         let mut asked = c.asked.lock().unwrap().clone();

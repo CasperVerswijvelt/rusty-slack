@@ -60,6 +60,23 @@ async fn a_limited_id_keeps_its_place() {
     assert_eq!(out(&l), ["U1", "U2", "U3"]);
 }
 
+/// Asked for by the user while in flight, and then not answered.
+#[tokio::test(start_paused = true)]
+async fn an_ask_raises_an_id_in_flight() {
+    let l = UserLookup::default();
+    l.refresh(&ids(&["U1"]));
+    assert_eq!(out(&l), ["U1"]);
+    l.ask(ids(&["U2", "U3"]), Want::Soon);
+    l.ask(ids(&["U1"]), Want::Now);
+    // A later, lesser ask does not lower it.
+    l.refresh(&ids(&["U1"]));
+    l.ask(ids(&["U1"]), Want::Soon);
+    let wait = Duration::from_secs(20);
+    l.state.lock().unwrap().put_back("U1".into(), wait);
+    tokio::time::advance(wait).await;
+    assert_eq!(out(&l), ["U1", "U2", "U3"]);
+}
+
 #[tokio::test(start_paused = true)]
 async fn an_unknown_id_is_remembered_ten_minutes() {
     let l = UserLookup::default();

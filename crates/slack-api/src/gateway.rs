@@ -33,7 +33,7 @@ use crate::decode;
 use crate::error::ends_session;
 use crate::limits::MAX_PAUSE;
 use crate::network::{Network, Socket, SocketError};
-use wake::Wake;
+use wake::{Quiet, SLEPT, Wake};
 
 #[cfg(test)]
 pub(crate) use events::parse as parse_event;
@@ -89,10 +89,13 @@ pub enum GatewayEvent {
     Disconnected {
         retry_in: Duration,
     },
-    /// The computer slept this long: what was connected is not trusted any more. Always
-    /// followed by `Disconnected`.
-    Woke {
-        slept: Duration,
+    /// The computer slept: what was connected is not trusted any more. Always followed by
+    /// `Disconnected`.
+    Woke,
+    /// Just before `Connected`, when nothing was heard for 30 s or more: how long, sleep
+    /// included.
+    Away {
+        quiet: Duration,
     },
     /// The session was refused. The gateway has stopped; sign in again.
     AuthFailed,
@@ -346,8 +349,8 @@ enum Next {
     Retry(Duration),
     /// The same, and not sooner, whatever happens: Slack asked for the wait.
     Limited(Duration),
-    /// The computer slept this long.
-    Woke(Duration),
+    /// The computer slept.
+    Woke,
 }
 
 async fn run(
@@ -361,17 +364,17 @@ async fn run(
         let _ = tx.send(GatewayEvent::AuthFailed);
         return;
     };
-    let mut wake = Wake::new(wall, config.wake_check);
+    let quiet = Arc::new(Quiet::default());
+    let mut wake = Wake::new(wall, config.wake_check, quiet.clone());
     let mut waits = Waits {
         backoff: Backoff::new(config.backoff_initial, config.backoff_max),
         immediate_used: false,
+        limited: None,
     };
-    // Until when Slack takes no connection, on the wall clock: it runs on in sleep.
-    let mut limited: Option<SystemTime> = None;
     loop {
         let mut next = tokio::select! {
-            next = attempt(&target, &config, &tx, &mut out, &mut waits) => next,
-            slept = wake.woke() => Next::Woke(slept),
+            next = attempt(&target, &config, &tx, &mut out, &mut waits, &quiet) => next,
+            _ = wake.woke() => Next::Woke,
         };
         loop {
             let retry_in = match next {
@@ -382,15 +385,16 @@ async fn run(
                 }
                 Next::Retry(wait) => wait,
                 Next::Limited(asked) => {
-                    limited = Some(wake.wall() + asked);
+                    waits.limited = Some(wake.wall() + asked);
                     waits.backoff.next().max(asked)
                 }
-                Next::Woke(slept) => {
+                Next::Woke => {
                     waits.reset();
-                    if tx.send(GatewayEvent::Woke { slept }).is_err() {
+                    if tx.send(GatewayEvent::Woke).is_err() {
                         return;
                     }
-                    let left = limited.and_then(|until| until.duration_since(wake.wall()).ok());
+                    let until = waits.limited;
+                    let left = until.and_then(|until| until.duration_since(wake.wall()).ok());
                     // A clock set back does not make the wait longer than Slack may ask.
                     let left = left.unwrap_or_default().min(MAX_PAUSE);
                     config.wake_spread.mul_f64(unit()).max(left)
@@ -401,7 +405,7 @@ async fn run(
             }
             tokio::select! {
                 _ = tokio::time::sleep(retry_in) => break,
-                slept = wake.woke() => next = Next::Woke(slept),
+                _ = wake.woke() => next = Next::Woke,
             }
         }
     }
@@ -412,6 +416,8 @@ struct Waits {
     /// Only the first reconnect after a goodbye or close skips the wait, until a connection is
     /// stable again.
     immediate_used: bool,
+    /// Until when Slack takes no connection, on the wall clock: it runs on in sleep.
+    limited: Option<SystemTime>,
 }
 
 impl Waits {
@@ -428,6 +434,7 @@ async fn attempt(
     tx: &mpsc::UnboundedSender<GatewayEvent>,
     out: &mut mpsc::UnboundedReceiver<OutFrame>,
     waits: &mut Waits,
+    quiet: &Quiet,
 ) -> Next {
     let socket = match target.connect().await {
         Ok(socket) => socket,
@@ -435,8 +442,9 @@ async fn attempt(
         Err(Failure::Limited(asked)) => return Next::Limited(asked),
         Err(Failure::Retry) => return Next::Retry(waits.backoff.next()),
     };
+    waits.limited = None;
     let started = Instant::now();
-    let end = live(socket, config, tx, out).await;
+    let end = live(socket, config, tx, out, quiet).await;
     if started.elapsed() >= config.backoff_reset_after {
         waits.reset();
     }
@@ -457,6 +465,7 @@ async fn live(
     config: &GatewayConfig,
     tx: &mpsc::UnboundedSender<GatewayEvent>,
     out: &mut mpsc::UnboundedReceiver<OutFrame>,
+    quiet: &Quiet,
 ) -> End {
     let (mut sink, mut stream) = socket.split();
     let mut ticker =
@@ -489,6 +498,10 @@ async fn live(
                 }
             }
             frame = stream.next() => {
+                // Before hello nothing is caught up yet: the silence goes on.
+                if hello && matches!(frame, Some(Ok(_))) {
+                    quiet.heard();
+                }
                 let text = match frame {
                     Some(Ok(Frame::Text(text))) => text,
                     Some(Ok(Frame::Close(_))) | None => return End::Reconnect { immediate: true },
@@ -504,6 +517,10 @@ async fn live(
                         // Frames queued before hello are stale; the caller resends on `Connected`.
                         while out.try_recv().is_ok() {}
                         hello = true;
+                        let quiet = quiet.heard();
+                        if quiet >= SLEPT && tx.send(GatewayEvent::Away { quiet }).is_err() {
+                            return End::Stop;
+                        }
                         GatewayEvent::Connected
                     }
                     Some("hello") => continue,

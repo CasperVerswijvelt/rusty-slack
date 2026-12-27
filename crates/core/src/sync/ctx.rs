@@ -117,8 +117,9 @@ pub(crate) struct Ctx<S> {
     pub(super) forget: Mutex<Option<Forget>>,
     /// Writes frames to the live connection, while the realtime stream runs.
     pub gateway: Mutex<Option<GatewaySender>>,
-    /// When the connection went away (unix seconds, the wall clock: it runs on in sleep).
-    pub offline_since: Mutex<i64>,
+    /// How long Slack was not heard before the connection about to be reported
+    /// ([`slack_api::GatewayEvent::Away`]).
+    pub away: Mutex<std::time::Duration>,
     /// Users fresh this run and the background refetch queue (#2).
     pub user_lookup: UserLookup,
     /// A user changed: the status timer ([`super::status::watch_expiry`]) looks again.
@@ -224,7 +225,7 @@ impl<S> Ctx<S> {
             in_memory: AtomicBool::new(false),
             forget: Mutex::default(),
             gateway: Mutex::default(),
-            offline_since: Mutex::new(crate::saved::now_secs()),
+            away: Mutex::default(),
             user_lookup: UserLookup::default(),
             status_wake: tokio::sync::Notify::new(),
             reminders_wake: tokio::sync::Notify::new(),

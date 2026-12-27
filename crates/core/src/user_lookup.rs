@@ -139,7 +139,8 @@ impl State {
 }
 
 impl UserLookup {
-    /// Asks for each of `ids`, in this order, known or not.
+    /// Asks for each of `ids`, in this order, known or not. One in flight is not asked twice:
+    /// it only takes the better place, for when it is put back.
     pub fn ask(&self, ids: impl IntoIterator<Item = String>, want: Want) {
         let now = Instant::now();
         let mut s = self.state.lock().unwrap();
@@ -150,8 +151,11 @@ impl UserLookup {
         let ask = Reverse(s.asks);
         s.nobody.retain(|_, since| now - *since < NOBODY_FOR);
         for (n, id) in ids.into_iter().enumerate() {
-            if !s.sent.contains_key(&id) && !s.nobody.contains_key(&id) {
-                s.push(id, (want, ask, n));
+            let place = (want, ask, n);
+            if let Some(old) = s.sent.get_mut(&id) {
+                *old = place.min(*old);
+            } else if !s.nobody.contains_key(&id) {
+                s.push(id, place);
             }
         }
         drop(s);

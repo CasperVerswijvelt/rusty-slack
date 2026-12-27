@@ -1,10 +1,29 @@
 //! What the New message pane hands to the conversation it opened, or gets back.
 
-use super::super::{State, richtext_edit};
+use super::super::{Pane, State, richtext_edit};
 use super::NewMessage;
 use slack_core::{Command, Doc, SlashOpen, ViewState, merge_restore_doc};
 
 impl State {
+    /// `view` names someone else than who wrote the text that was moved here: it goes.
+    pub(in crate::ui) fn drop_typed_by_another(&mut self, view: &ViewState) {
+        let (Some(writer), Some(me)) = (&self.typed_by, &view.self_id) else {
+            return;
+        };
+        if writer == me {
+            return;
+        }
+        self.typed_by = None;
+        self.new_msg_stash = None;
+        self.snippet = Default::default();
+        if self.new_msg.take().is_some() {
+            self.report_seen();
+            if self.browser.is_none() {
+                self.focus_composer(Pane::Channel);
+            }
+        }
+    }
+
     /// Core ended the pane's Send. Sent: the pane goes; returns the conversation and what was
     /// typed since, for its composer ([`State::append_typed`]). Not sent: the pane stays, what
     /// was sent back before what was typed since.

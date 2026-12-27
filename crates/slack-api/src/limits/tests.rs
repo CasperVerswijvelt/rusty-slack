@@ -107,6 +107,30 @@ async fn a_long_wait_fails_at_once_and_is_kept_an_hour() {
     assert_eq!(server.order(), [0, 3, 4]);
 }
 
+/// The round trip does not count, nor does a call beside it that is refused a moment later.
+#[tokio::test(start_paused = true)]
+async fn a_wait_as_long_as_the_cap_is_waited() {
+    let (limits, server) = (Limits::default(), Server::new(CAP, CAP));
+    let second = async {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        server.run(&limits, "a", 1).await
+    };
+    let (first, second) = tokio::join!(server.run(&limits, "a", 0), second);
+    assert_eq!((first.unwrap(), second.unwrap()), (0, 1));
+    let past = CAP + secs(1);
+    let server = Server::new(past, past);
+    assert_eq!(wait_of(server.run(&limits, "b", 0).await), past);
+    assert_eq!(server.order(), [0]);
+}
+
+/// Two waits that fit the cap only one by one.
+#[tokio::test(start_paused = true)]
+async fn waits_add_up_to_the_cap() {
+    let (limits, server) = (Limits::default(), Server::new(secs(600), secs(40)));
+    assert_eq!(wait_of(server.run(&limits, "a", 0).await), secs(40));
+    assert_eq!(server.order(), [0, 0]);
+}
+
 #[tokio::test(start_paused = true)]
 async fn the_last_read_asked_goes_first() {
     let (limits, server) = (Limits::default(), Server::new(secs(5), secs(5)));

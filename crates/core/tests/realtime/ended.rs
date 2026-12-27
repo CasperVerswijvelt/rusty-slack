@@ -46,25 +46,30 @@ async fn an_ended_session_stays_ended() {
     );
 }
 
-/// Ten minutes asleep may have changed the conversation list, a minute did not.
+/// More than ten minutes away may have changed the conversation list, ten did not.
 #[tokio::test(start_paused = true)]
 async fn a_wake_reads_the_list_again_only_after_a_long_sleep() {
-    for (slept, boots) in [(60, 0), (3600, 1)] {
+    for (quiet, boots) in [(600, 0), (3600, 1)] {
         let (f, gw) = fake();
         let calls = f.calls.clone();
         let r = start(f, gw).await;
         r.open("C1", 2).await;
         tokio::time::sleep(Duration::from_secs(5)).await;
         calls.lock().unwrap().clear();
-        let slept = Duration::from_secs(slept);
-        r.gateway(GatewayEvent::Woke { slept });
+        let quiet = Duration::from_secs(quiet);
+        r.gateway(GatewayEvent::Woke);
         r.gateway(GatewayEvent::Disconnected {
             retry_in: Duration::ZERO,
         });
+        r.gateway(GatewayEvent::Away { quiet });
         r.gateway(GatewayEvent::Connected);
         tokio::time::sleep(Duration::from_secs(5)).await;
-        assert_eq!(asked(&calls, "boot"), boots, "{slept:?}");
-        assert_eq!(asked(&calls, "counts"), 1, "{slept:?}");
-        assert_eq!(asked(&calls, "history C1"), 1, "{slept:?}");
+        assert_eq!(asked(&calls, "boot"), boots, "{quiet:?}");
+        assert_eq!(asked(&calls, "counts"), 1, "{quiet:?}");
+        assert_eq!(asked(&calls, "history C1"), 1, "{quiet:?}");
+        // The next short drop is not a long one.
+        reconnect(&r).await;
+        tokio::time::sleep(Duration::from_secs(5)).await;
+        assert_eq!(asked(&calls, "boot"), boots, "{quiet:?}, then a drop");
     }
 }

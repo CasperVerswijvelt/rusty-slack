@@ -18,6 +18,9 @@ const FIRST_WAIT: Duration = Duration::from_secs(1);
 const MAX_BACKOFF: Duration = Duration::from_secs(30);
 /// A pause is never remembered longer, whatever Slack asks.
 pub(crate) const MAX_PAUSE: Duration = Duration::from_secs(60 * 60);
+/// Calls sent together are refused a moment apart, and each refusal moves the pause's end: this
+/// much more is waited past the cap.
+const APART: Duration = Duration::from_secs(1);
 /// A limit this long after the last pause starts at [`FIRST_WAIT`] again.
 const FORGET: Duration = Duration::from_secs(60);
 
@@ -108,9 +111,9 @@ impl Limits {
         lane
     }
 
-    /// Sends, and again after each rate limit as long as the wait ends within `cap` of now;
-    /// a longer one fails at once with the time left. A `cap` of zero sends once and
-    /// remembers nothing.
+    /// Sends, and again after each rate limit as long as the waits add up to at most `cap`;
+    /// a longer one fails at once with the time left. The calls' own time does not count. A
+    /// `cap` of zero sends once and remembers nothing.
     pub(crate) async fn run<T, E, F>(
         &self,
         key: &str,
@@ -125,19 +128,22 @@ impl Limits {
             return plain(send().await);
         }
         let lane = self.lane(key);
-        let deadline = Instant::now() + cap;
+        let mut may_wait = cap;
         let mut turn = None;
         loop {
-            let pause = lane.pause();
-            if let Some(until) = pause.filter(|until| *until > deadline) {
-                return Err(E::limited(until - Instant::now()));
+            let now = Instant::now();
+            let pause = lane.pause().map(|until| (until, until - now));
+            if let Some((_, left)) = pause.filter(|(_, left)| *left > may_wait.max(APART)) {
+                return Err(E::limited(left));
             }
             if turn.is_none() && lane.held() {
                 turn = Some(Lane::turn(&lane).await);
+                may_wait = may_wait.saturating_sub(now.elapsed());
                 continue;
             }
-            if let Some(until) = pause {
+            if let Some((until, left)) = pause {
                 sleep_until(until).await;
+                may_wait = may_wait.saturating_sub(left);
                 continue;
             }
             let answer = send().await;
@@ -148,7 +154,7 @@ impl Limits {
                 return answer;
             };
             let left = lane.hit(asked);
-            if Instant::now() + left > deadline {
+            if left > may_wait {
                 return Err(E::limited(left));
             }
         }
