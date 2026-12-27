@@ -166,7 +166,7 @@ Idle: with nothing animating, or the window hidden, the app draws no frames; an 
 Known costs left:
 
 - Peak RSS of a demo start is 7 MB over 12-22. About 4 MB is more binary code resident (24.8 to 29.0 MB, with the Lato Black font, 0.66 MB, which is static and not copied to the heap). The rest is not split. The code and the font are in use, so both stay.
-- Footprint differs by up to about 20 MB between rounds and runs of one build (82 to 100 MB at rest after #firehose) while the live heap stays at 23 MB: freed pages the allocator keeps, nothing the app holds.
+- Footprint at rest after #firehose was 82 to 100 MB over three rounds of one build while the live heap stayed at 23 MB. The older table shows 39 to 49 MB between runs.
 - With "Drafts & sent" open beside a thread, a key that changes the draft's shown line builds every draft row again.
 - The whole view is built for every event and grows with channels and loaded rows: 0.4 ms at 500 channels, 4 to 7 ms at 5,000. Goes with the planned move of the open conversation out of the model.
 - A changed user still builds an open side list or pane whole: 0.85 ms with DMs open and 2.1 ms with People open at 3,000 users, 8.5 and 43 ms at 30,000. Search results and a channel's Files tab are built whole too (not measured). So is everything after more than 64 changed users at once.
@@ -175,5 +175,5 @@ Known costs left:
 - 100 events at once with another channel open cost 58 to 61 ms of UI time against 15: the "VIP unreads" section folds in, which is intended motion.
 - Each view taken walks every sidebar row for folds: 0.2 ms at 500 channels, 3.5 ms at 5,000.
 - A demo start reads the whole temp folder once (about 180 ms with 166,000 entries; tests no longer leave folders there). A signed-in start does not.
-- Most of an open is Rune painting and committing the frames of its animation: the emoji picker's first frame is 100 M instructions of 469 M for the whole open, a thread's first one 142 M of 330 M. It stays: fewer frames is a visible change, and the painting is Rune's.
+- Samples of repeat opens, painting / commit: a thread 44 / 36%, the emoji picker 62 / 26%. Our view code is 11 and 5%. The emoji picker's first frame is 100 M instructions of 469 M for the whole open, a thread's first one 142 M of 330 M. It stays: fewer frames is a visible change, and the painting is Rune's.
 - A thread and the quick switcher open with 8 to 9% more instructions than before accessibility part 2, more than that step alone (2 to 4%). No UI time change repeats.
