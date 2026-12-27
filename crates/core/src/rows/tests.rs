@@ -654,3 +654,19 @@ fn a_reaction_in_another_tone_is_yours() {
     assert_eq!(row.own_reaction("+1"), Some("+1::skin-tone-2"));
     assert_eq!(row.own_reaction("tada"), None);
 }
+
+/// Around New Year the year of a label goes by the day in your zone, not in UTC.
+#[test]
+fn a_date_label_leaves_out_the_year_it_is_in_your_zone() {
+    let label = |tz, sent: &str, now: &str| {
+        let at = |s: &str| chrono::DateTime::parse_from_rfc3339(s).unwrap().to_utc();
+        let ts = format!("{}.000100", at(sent).timestamp());
+        crate::rows::content::date_label_at(&ts, tz, at(now))
+    };
+    let west = chrono_tz::America::New_York;
+    let got = label(west, "2026-12-30T12:00:00Z", "2027-01-01T02:00:00Z");
+    assert_eq!(got.as_deref(), Some("Dec 30th"));
+    let east = chrono_tz::Asia::Tokyo;
+    let got = label(east, "2026-12-30T03:00:00Z", "2026-12-31T23:30:00Z");
+    assert_eq!(got.as_deref(), Some("Dec 30th, 2026"));
+}

@@ -103,9 +103,14 @@ async fn media_write_after_sign_out_dropped() {
     )
     .await;
     run.core.send(Command::LoadMedia(key(url)));
-    while calls.lock().unwrap().is_empty() {
-        tokio::time::sleep(Duration::from_millis(5)).await;
-    }
+    let asked = async {
+        while calls.lock().unwrap().is_empty() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(20), asked)
+        .await
+        .expect("the source was never asked");
     run.core.send(Command::SignOut);
     run.until(|_, v| v.status == Status::SignedOut { by_user: true })
         .await;
@@ -151,6 +156,15 @@ async fn concurrent_requests_dedup() {
             run.core.send(Command::LoadMedia(key(u)));
         }
     }
+    let asked = async {
+        while calls.lock().unwrap().len() < 6 {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(20), asked)
+        .await
+        .expect("six were never in flight");
+    // Room for a seventh, which must not come.
     tokio::time::sleep(Duration::from_millis(50)).await;
     assert_eq!(calls.lock().unwrap().len(), 6, "at most 6 in flight");
     assert_eq!(run.core.media(&key(&urls[9])), Some(MediaState::Loading));

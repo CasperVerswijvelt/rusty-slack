@@ -139,8 +139,8 @@ fn a_failed_restore_says_so_and_recording_works() {
     mode(&dir, 0o300);
     let mut rt = start_to_toast(demo_state(), &dir);
     let said = "Couldn't read your unsent recordings. They are kept.";
+    // [`see_toast`] saw it drawn.
     assert_eq!(toasts(&rt), [said]);
-    assert!(has_text(&rt, said));
     click(&mut rt, MIC);
     assert!(has_key(&rt, STOP));
     drop(rt);

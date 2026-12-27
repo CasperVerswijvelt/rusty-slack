@@ -4,10 +4,11 @@ use crate::support;
 use rune::{Env, Key, Mods, Runtime};
 use rusty_slack::ui::{self, State};
 use slack_core::{Command, SectionKind, Show};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use support::folds::{FRAME, answered, click_section, rect};
 use support::{
-    demo_state, focused_key, has_key, info, press, settle, settle_frames, step, wait, wait_synced,
+    demo_state, focused_key, has_key, info, press, scaled, settle, settle_frames, step, wait,
+    wait_synced,
 };
 
 const JOINED: usize = 400;
@@ -131,7 +132,7 @@ fn only_rows_near_the_viewport_are_built_at_the_place_they_would_have() {
 fn a_taller_window_builds_more_and_the_first_frame_is_whole() {
     large();
     let state = demo_state();
-    state.settle_cores(Duration::from_secs(60));
+    state.settle_cores(scaled(Duration::from_secs(60)));
     let mut rt = Runtime::new(state, ui::view, (1200.0, 800.0), Env::new(true, 1.0));
     rt.frame(0.0);
     assert_filled(&rt);
@@ -150,7 +151,7 @@ fn coming_back_from_a_side_list_shows_rows_where_the_list_stands() {
     // Not `settle`: the long DM list asks for pictures for longer than it allows.
     for (tile, side) in [("rail-tile-DMs", true), ("rail-tile-Home", false)] {
         rt.click(tile);
-        rt.state.settle_cores(Duration::from_secs(20));
+        rt.state.settle_cores(scaled(Duration::from_secs(20)));
         rt.update(|s, tx| s.take_news(tx));
         settle_frames(&mut rt);
         assert_eq!(rt.state.view_state().side.is_some(), side);
@@ -307,7 +308,7 @@ fn a_long_section_folds_and_unfolds_its_rows_in_sight() {
     let height = |rt: &Runtime<State>| info(rt, &fold).map_or(0.0, |e| e.rect[3]);
     for shut in [true, false] {
         rt.click(&header);
-        rt.state.settle_cores(Duration::from_secs(20));
+        rt.state.settle_cores(scaled(Duration::from_secs(20)));
         rt.update(|s, tx| s.take_news(tx));
         let mut between = false;
         for _ in 0..30 {
@@ -526,17 +527,14 @@ fn coming_back_from_a_side_list_draws_its_rows_in_the_first_frame() {
     rt.frame(FRAME);
     answered(&mut rt, "DMs", |s| s.view_state().side.is_some());
     rt.click("rail-tile-Home");
-    let deadline = Instant::now() + Duration::from_secs(20);
+    rt.state.settle_cores(scaled(Duration::from_secs(20)));
     // The first frame with the sidebar back.
-    while !has_key(&rt, "sidebar-rows") {
-        assert!(Instant::now() < deadline, "core never answered");
-        std::thread::sleep(Duration::from_millis(5));
-        rt.update(|s, tx| {
-            tx.instant();
-            s.wake_refresh(tx, false)
-        });
-        rt.frame(0.0);
-    }
+    rt.update(|s, tx| {
+        tx.instant();
+        s.wake_refresh(tx, false)
+    });
+    rt.frame(0.0);
+    assert!(has_key(&rt, "sidebar-rows"));
     assert_filled(&rt);
 }
 

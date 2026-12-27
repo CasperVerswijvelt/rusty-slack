@@ -212,9 +212,11 @@ fn utc_today() -> chrono::NaiveDate {
 
 #[test]
 fn the_stuck_chip_is_the_day_of_the_top_message() {
+    // Taken as the app takes its own, so midnight cannot come between.
+    let today = utc_today();
     let mut rt = opened();
     let top = rect_of(&rt, LIST).expect("the list")[1];
-    let day_of = days_of(&rt.state.view_state().messages, utc_today());
+    let day_of = days_of(&rt.state.view_state().messages, today);
     let (mut y, mut checked) = (0.0, 0);
     // All of the loaded history, so a day handed over wrongly anywhere shows.
     while y < 40000.0 {
@@ -228,6 +230,7 @@ fn the_stuck_chip_is_the_day_of_the_top_message() {
 
 #[test]
 fn the_thread_chip_names_the_day_of_its_rows() {
+    let today = utc_today();
     let mut rt = demo_runtime_keys();
     rt.click("CDEMOGEN");
     wait(&mut rt, "the channel", |s| {
@@ -252,7 +255,7 @@ fn the_thread_chip_names_the_day_of_its_rows() {
     });
     settle(&mut rt);
     let rows = rt.state.view_state().thread.as_ref().unwrap().rows.clone();
-    let day_of = days_of(&rows, utc_today());
+    let day_of = days_of(&rows, today);
     let els: Vec<_> = rt.elements().into_iter().filter(|e| !e.exiting).collect();
     let top = els
         .iter()

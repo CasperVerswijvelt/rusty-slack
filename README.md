@@ -140,7 +140,7 @@ scripts/run          # build and start with your account
 scripts/run --demo   # generated data, no account
 ```
 
-Tests run with [cargo-nextest](https://nexte.st): use `cargo nextest run`, not `cargo test`, because app tests set process-wide state and need one process each.
+Tests run with [cargo-nextest](https://nexte.st): use `cargo nextest run`, not `cargo test`, because app tests set process-wide state and need one process each. No test may depend on how fast the machine is: see [slow run](docs/platforms.md#slow-run).
 
 | Folder | Contents |
 |---|---|

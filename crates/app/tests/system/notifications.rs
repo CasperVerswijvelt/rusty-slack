@@ -276,7 +276,7 @@ fn a_waiting_message_is_not_said_in_another_workspace() {
 fn reading_takes_the_right_notifications_back() {
     let notes = RecordingNotifier::default();
     let mut s = state(&notes);
-    let deadline = Instant::now() + Duration::from_secs(10);
+    let deadline = Instant::now() + support::scaled(Duration::from_secs(10));
     let channels = |notes: &RecordingNotifier| {
         let mut all: Vec<String> = (notes.posted().into_iter()).map(|n| n.channel).collect();
         all.sort();
@@ -289,6 +289,8 @@ fn reading_takes_the_right_notifications_back() {
             "two conversations never notified"
         );
         s.demo_tick();
+        // Ticks must not queue up in front of what follows.
+        s.settle_cores(support::scaled(Duration::from_secs(20)));
         std::thread::sleep(Duration::from_millis(10));
         s.refresh();
     }

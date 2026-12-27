@@ -164,8 +164,9 @@ fn chip_change_keeps_an_unsent_draft() {
     // The open menu's panel lies over the chips.
     press_beside_menu(&mut rt);
     click(&mut rt, "search-chip-date-open");
-    click(&mut rt, "search-date-today");
+    // Taken as the app takes its own, so midnight cannot come between.
     let today = today_in(chrono_tz::Tz::UTC);
+    click(&mut rt, "search-date-today");
     assert_eq!(refined_to(&mut rt), format!("the deploy on:{today}"));
     assert_eq!(rt.state.search_text(), format!("the deploy on:{today}"));
 }
@@ -273,8 +274,8 @@ fn escape_closes_the_picker_then_the_results() {
 fn a_day_from_the_calendar_filters() {
     let mut rt = search_for("the");
     click(&mut rt, "search-chip-date-open");
-    click(&mut rt, "search-date-before");
     let today = today_in(chrono_tz::Tz::UTC);
+    click(&mut rt, "search-date-before");
     let cell = format!("search-calendar-day-{today}");
     assert_eq!(focused_key(&rt).as_deref(), Some(cell.as_str()));
     press(&mut rt, Key::Escape, Mods::NONE);
@@ -382,8 +383,8 @@ fn a_refined_query_is_not_remembered_by_another_tab() {
 fn after_offers_no_today() {
     let mut rt = search_for("the");
     click(&mut rt, "search-chip-date-open");
-    click(&mut rt, "search-date-after");
     let today = today_in(chrono_tz::Tz::UTC);
+    click(&mut rt, "search-date-after");
     let yesterday = today.pred_opt().unwrap();
     let cell = format!("search-calendar-day-{yesterday}");
     assert_eq!(focused_key(&rt).as_deref(), Some(cell.as_str()));

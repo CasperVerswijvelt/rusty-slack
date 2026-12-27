@@ -325,7 +325,7 @@ fn launch_switches_to_the_team_whose_session_loads() {
         v.status == Status::Loading && !v.sections.is_empty() && row_names(v, 0) == ["beta-room"]
     });
     assert!(switched, "B's cache published before its sync ended");
-    std::thread::sleep(Duration::from_millis(200));
+    core.settle_for_test(IDLE_LIMIT);
     assert_eq!(core.view().selected, None, "A's channel never opened in B");
     drop(core);
 }
@@ -504,7 +504,7 @@ fn sign_out_deletes_session_and_cache_file() {
     assert!(dir.join("cache-TB.sqlite").exists(), "other workspace kept");
     // Later commands do nothing: the status stays.
     cores[0].send(Command::Refresh);
-    std::thread::sleep(Duration::from_millis(100));
+    cores[0].settle_for_test(IDLE_LIMIT);
     assert_eq!(cores[0].view().status, Status::SignedOut { by_user: true });
     drop(cores);
 }

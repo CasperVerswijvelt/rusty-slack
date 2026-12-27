@@ -237,9 +237,11 @@ fn a_jump_to_an_unnamed_channel_waits_for_slack() {
         assert_eq!(bar(&v).is_some(), !member && known);
         // A second try after a failure waits again.
         if !known {
-            let seen = views.lock().unwrap().len();
             core.send(Command::OpenChannel("C2".into()));
             wait_for(&core, &rx, |v| v.selected.as_deref() == Some("C2"));
+            // A view can be read before it is recorded: idle, the first visit's are all in.
+            settle_quiet(&core, &rx);
+            let seen = views.lock().unwrap().len();
             jump_far(&core);
             settle_quiet(&core, &rx);
             let again = views.lock().unwrap()[seen..]

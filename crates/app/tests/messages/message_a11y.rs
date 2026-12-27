@@ -35,6 +35,8 @@ fn sending(rt: &mut Runtime<State>) {
 
 #[test]
 fn the_list_is_a_named_feed_with_headings_and_a_named_toolbar() {
+    // Taken as the app takes its own, so midnight cannot come between.
+    let today = chrono::Utc::now().date_naive();
     let mut rt = demo_runtime();
     rt.state.edit_view(|v| {
         Arc::make_mut(v.messages.last_mut().unwrap()).new_divider = true;
@@ -48,7 +50,7 @@ fn the_list_is_a_named_feed_with_headings_and_a_named_toolbar() {
     let days: Vec<String> = v
         .messages
         .iter()
-        .filter_map(|m| m.day_label(chrono::Utc::now().date_naive()))
+        .filter_map(|m| m.day_label(today))
         .collect();
     let headings = nodes(&rt, Role::Heading);
     let said = |d: &String| headings.iter().any(|n| n.label() == Some(d));

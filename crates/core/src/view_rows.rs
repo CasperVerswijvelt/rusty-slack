@@ -11,7 +11,7 @@ use crate::rows::content::{attachment_rows, block_rows, body_spans};
 use crate::rows::notes::{Gone, file_notes, note_nothing};
 use crate::said::sender;
 use crate::view::{FileRow, Membership, MessageRow, ReactionRow, RowContext, SendState, file_row};
-use chrono::{DateTime, Datelike, TimeZone, Timelike};
+use chrono::{DateTime, TimeZone, Timelike};
 use slack_store::{BotRecord, FileRecord, MessageRecord};
 use std::borrow::Borrow;
 
@@ -302,7 +302,7 @@ pub(crate) fn build_row(
         author: sender(m, names),
         time_label,
         full_time: crate::search_state::full_stamp(&local, names.clock()),
-        date_label: crate::search_state::day_label(&local, Some(chrono::Utc::now().year())),
+        date_label: crate::interact::time::date_text(local.date_naive(), tz),
         day: new_day.then_some(date),
         show_header: new_day || !same_author,
         spans,

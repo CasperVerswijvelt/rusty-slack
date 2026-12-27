@@ -182,16 +182,15 @@ async fn names_are_looked_up_fifty_at_a_time() {
         calls.iter().filter(|id| ids.contains(id)).count()
     };
     dialog(&r).await;
-    // The lookups are paced.
-    let looked_up = || tokio::time::sleep(std::time::Duration::from_secs(60));
-    looked_up().await;
-    let g = r.core.view().group.clone().unwrap();
-    assert_eq!((names(&g).len(), g.more, asked(&r)), (50, 70, 50));
-    for (shown, left) in [(100, 20), (120, 0)] {
-        r.send(Command::MoreGroupMembers);
-        looked_up().await;
-        let g = r.core.view().group.clone().unwrap();
-        assert_eq!((names(&g).len(), g.more, asked(&r)), (shown, left, shown));
+    for (shown, left) in [(50, 70), (100, 20), (120, 0)] {
+        if shown > 50 {
+            r.send(Command::MoreGroupMembers);
+        }
+        // The lookups are paced.
+        let ready = |g: &GroupView| matches!(&g.members, Loadable::Ready(m) if m.len() == shown);
+        let done = |v: &ViewState| v.group.as_ref().is_some_and(ready) && asked(&r) >= shown;
+        let g = r.until(done).await.group.clone().unwrap();
+        assert_eq!((g.more, asked(&r)), (left, shown));
     }
 }
 

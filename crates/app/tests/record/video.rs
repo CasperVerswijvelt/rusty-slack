@@ -544,18 +544,18 @@ fn a_video_start_that_is_hidden_is_cancelled() {
     assert_eq!(fs::read_dir(&dir).unwrap().count(), 0);
 }
 
-/// Closes the file `camera` holds a little after there is one, on the camera's own thread. Whether
+/// Closes the file `camera` holds once something waits for it, on the camera's own thread. Whether
 /// `there` was still there then.
 fn answers(camera: &FakeCamera, there: &Path) -> std::thread::JoinHandle<bool> {
     let (camera, there) = (camera.clone(), there.to_path_buf());
+    let waits = camera.waits();
     std::thread::spawn(move || {
         let deadline = Instant::now() + Duration::from_secs(20);
-        while !camera.holds_a_file() {
-            assert!(Instant::now() < deadline, "never told to stop");
+        // A quit that does not wait never gets here.
+        while !camera.holds_a_file() || camera.waits() == waits {
+            assert!(Instant::now() < deadline, "never waited for");
             std::thread::sleep(Duration::from_millis(1));
         }
-        // A quit that does not wait is over by then.
-        std::thread::sleep(Duration::from_millis(200));
         let there = there.exists();
         camera.release_finish();
         there

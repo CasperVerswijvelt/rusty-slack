@@ -3,6 +3,7 @@
 mod file_size;
 mod motion_rules;
 mod shortcuts;
+mod steady;
 #[path = "../support/mod.rs"]
 mod support;
 mod temp_dirs;
