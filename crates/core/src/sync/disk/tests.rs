@@ -107,6 +107,47 @@ async fn each_full_disk_is_said() {
     }
 }
 
+/// "Offline" from before the trouble is back after it, and a sync looks whether it still is.
+#[tokio::test(start_paused = true)]
+async fn the_end_of_a_full_disk_does_not_hide_offline() {
+    let (core, ctx) = started().await;
+    // The sync asked for waits, so the status stays to be read.
+    ctx.syncing.store(true, Ordering::SeqCst);
+    ctx.model.lock().unwrap().status = Status::Offline;
+    fill_disk(&ctx);
+    let big = "words ".repeat(20_000);
+    let _ = ctx.store.lock().unwrap().set_pref("choice", &big);
+    ctx.disk.met(Trouble::Full);
+    let full = Status::Error(words(Trouble::Full).into());
+    until("said", || core.view().status == full).await;
+    free_disk(&ctx);
+    until("offline", || core.view().status == Status::Offline).await;
+    until("asked", || ctx.sync_again.load(Ordering::SeqCst)).await;
+}
+
+/// A New message the disk refused is stored later, and a second one kept since stays.
+#[tokio::test(start_paused = true)]
+async fn a_refused_new_message_leaves_the_next_one() {
+    let (_tmp, _path, _core, ctx) = started_in_file().await;
+    let id = {
+        let mut m = ctx.model.lock().unwrap();
+        let open = m.selected.clone().unwrap();
+        m.add_local(open, None, "first".into(), false, "1.0".into(), None, None)
+    };
+    ctx.store.lock().unwrap().read_only(true);
+    outbox::keep(&ctx, id, outbox::Held::NewMessage);
+    assert!(outbox::unkept(&ctx));
+    ctx.store.lock().unwrap().read_only(false);
+    ctx.unsaved().sending_new_message("second".into());
+    unsent::write_waiting(&ctx);
+    outbox::keep_again(&ctx);
+    let store = ctx.store.lock().unwrap();
+    let rows = store.unsent().unwrap();
+    assert!(rows.contains(&(unsent::NEW_MESSAGE.into(), "second".into())));
+    let sent = store.outbox().unwrap();
+    assert!(sent.iter().any(|(_, o)| o.text == "first"));
+}
+
 /// The message is posted but its row could not go: the draft it came from does not stay either.
 #[tokio::test(start_paused = true)]
 async fn a_draft_that_could_not_be_deleted_goes_later() {
@@ -218,7 +259,7 @@ async fn damage_during_a_run_costs_no_draft_and_no_message() {
         }
         let core = Arc::new(core);
         let quit = core.clone();
-        tokio::task::spawn_blocking(move || quit.flush_drafts())
+        crate::idle::counted_blocking(move || quit.flush_drafts())
             .await
             .unwrap();
         let (drafts, mut sent) = next_start(&path);
@@ -226,6 +267,38 @@ async fn damage_during_a_run_costs_no_draft_and_no_message() {
         assert_eq!(drafts, want, "at once: {at_once}");
         sent.sort();
         assert_eq!(sent, ["sent after", "sent before"], "at once: {at_once}");
+    }
+}
+
+/// A draft on disk whose page the rebuild could not read is written again at quit, by the
+/// rebuild of the quit itself and after one that just ended.
+#[test]
+fn a_quit_write_after_a_rebuild_writes_what_it_lost() {
+    for just_ended in [false, true] {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("cache.sqlite");
+        let mut store = Store::open(&path).unwrap();
+        let unsaved = drafts::Unsaved::default();
+        unsaved.edited("C1", "on disk");
+        unsaved.sending_new_message("pane".into());
+        unsaved.write_into(&store).unwrap();
+        damage(&path, &["drafts", "unsent"]);
+        if just_ended {
+            assert!(store.repair().unwrap());
+            unsaved.lost(&store);
+        } else {
+            unsaved.edited("C2", "typed since");
+        }
+        drop(store);
+        unsaved.write_direct(&Some(path.clone()));
+        let drafts = next_start(&path).0;
+        let kept = drafts.contains(&("C1".into(), "on disk".into()));
+        assert!(kept, "just ended: {just_ended}, {drafts:?}");
+        let (store, _) = Store::open_repaired(&path).unwrap();
+        assert_eq!(
+            store.unsent().unwrap(),
+            [(unsent::NEW_MESSAGE.into(), "pane".into())]
+        );
     }
 }
 

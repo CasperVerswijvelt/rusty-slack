@@ -107,9 +107,16 @@ pub(super) async fn watch<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>) {
         };
         repair(&ctx);
         let waited = waits(&ctx);
+        // The connection's trouble that the words on the disk replace.
+        let mut before = None;
         if waited {
             set_status(&ctx, |s| {
-                (!s.session_ended()).then(|| Status::Error(words(trouble).into()))
+                if s.session_ended() {
+                    return None;
+                }
+                let other = matches!(s, Status::Offline | Status::Error(_)) && !ours(s);
+                before = other.then(|| s.clone());
+                Some(Status::Error(words(trouble).into()))
             });
         }
         while waits(&ctx) {
@@ -129,15 +136,21 @@ pub(super) async fn watch<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>) {
         if rebuilt {
             ctx.toast(REBUILT, None);
         }
-        // The new file has nothing of Slack's yet, or only the end of a running sync.
-        if rebuilt || !ctx.sync_ok.load(Ordering::SeqCst) {
+        let ok = ctx.sync_ok.load(Ordering::SeqCst);
+        // The new file has nothing of Slack's yet, or only the end of a running sync. What it
+        // was `before` may be over: the sync tells.
+        if rebuilt || !ok || before.is_some() {
             tokio::spawn(sync_fresh(ctx.clone()));
         }
-        let ok = ctx.sync_ok.load(Ordering::SeqCst);
-        let all = [Trouble::Full, Trouble::Damaged, Trouble::Unwritable].map(words);
-        let ours = |s: &Status| matches!(s, Status::Error(t) if all.contains(&t.as_str()));
-        set_status(&ctx, |s| (ok && ours(s)).then_some(Status::Ready));
+        let now = before.or(ok.then_some(Status::Ready));
+        set_status(&ctx, |s| now.filter(|_| ours(s)));
     }
+}
+
+/// Whether `s` is of [`words`].
+fn ours(s: &Status) -> bool {
+    let all = [Trouble::Full, Trouble::Damaged, Trouble::Unwritable].map(words);
+    matches!(s, Status::Error(t) if all.contains(&t.as_str()))
 }
 
 fn set_status<S>(ctx: &Ctx<S>, next: impl FnOnce(&Status) -> Option<Status>) {
@@ -167,7 +180,7 @@ fn repair<S: SlackSource>(ctx: &Ctx<S>) {
     if !ctx.disk.damaged.load(Ordering::SeqCst) {
         return;
     }
-    {
+    let lost = {
         // A quit writes no draft to a file being rebuilt.
         let _disk = ctx.unsaved().lock_disk();
         if ctx.signed_out() {
@@ -181,8 +194,9 @@ fn repair<S: SlackSource>(ctx: &Ctx<S>) {
             return;
         }
         ctx.disk.rebuilt.store(true, Ordering::SeqCst);
-    }
-    drafts::rewrite(ctx);
+        ctx.unsaved().lost(&ctx.store.lock().unwrap())
+    };
+    drafts::rewrite(ctx, lost);
     {
         let mut m = ctx.model.lock().unwrap();
         let store = ctx.store.lock().unwrap();

@@ -61,8 +61,13 @@ pub(crate) fn keep<S>(ctx: &Ctx<S>, id: u64, held: Held) {
     let key = composer_key(&rec.channel, rec.thread_ts.as_deref());
     let kept: Vec<String> = held.kept(&key).into_iter().collect();
     let row = put(ctx, &rec, &kept);
+    // The kept New message is dropped by whoever sent it: the next try would take a newer one.
+    let again = match held {
+        Held::NewMessage => Held::Draft(None),
+        held => held,
+    };
     if let Some(l) = ctx.model.lock().unwrap().local_mut(id) {
-        l.unkept = row.is_none().then_some(held);
+        l.unkept = row.is_none().then_some(again);
     }
     let Some(row) = row else { return };
     let draft = held.draft();

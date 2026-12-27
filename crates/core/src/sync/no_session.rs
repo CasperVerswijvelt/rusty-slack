@@ -131,11 +131,12 @@ pub(super) fn wait_without_session(
     }
 }
 
-/// Writes the drafts and messages not on disk.
+/// Writes the drafts and messages not on disk, and what the file refused before.
 fn write(shared: &Shared, store: Option<&mut Store>, m: &mut Model) {
     if let Some(store) = store {
         let _disk = shared.unsaved.lock_disk();
         shared.unsaved.write_or_repair(store, m);
+        let _ = store.write_waiting();
     }
 }
 
@@ -176,4 +177,24 @@ fn refuse_clip(shared: &Shared, key: ClipKey) {
             seq: next_seq(),
         });
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::media::MediaOptions;
+    use crate::sync::{Core, ViewState};
+
+    /// A list of files the disk refused is written with the next draft, or at quit.
+    #[test]
+    fn a_refused_list_of_files_is_written_later() {
+        let (core, _rx) = Core::new(ViewState::default(), MediaOptions::default(), || {});
+        let mut store = Store::open_in_memory().unwrap();
+        store.read_only(true);
+        store.set_unsent("files:C1", Some("list")).unwrap_err();
+        store.read_only(false);
+        write(&core.shared, Some(&mut store), &mut Model::default());
+        let rows = store.unsent().unwrap();
+        assert_eq!(rows, [("files:C1".into(), "list".into())]);
+    }
 }

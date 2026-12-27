@@ -8,7 +8,7 @@ use crate::sync::Ctx;
 use crate::uploads::merge_restore_doc;
 use crate::{outbox, unsent};
 use slack_store::{Store, Trouble};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
@@ -252,11 +252,23 @@ impl Unsaved {
             .collect()
     }
 
-    /// The edits of this run that are on disk.
-    fn saved(&self) -> Vec<(String, String)> {
-        let edits = self.edits.lock().unwrap();
-        let saved = (edits.iter()).filter(|(_, e)| !e.waits() && !e.text.trim().is_empty());
-        saved.map(|(k, e)| (k.clone(), e.text.clone())).collect()
+    /// The cache was rebuilt as `store`: what of this run was on disk and is not in it waits to
+    /// be written again. The caller holds [`Unsaved::lock_disk`] since before the rebuild, so a
+    /// quit skips none of it. Returns those edits, for [`rewrite`].
+    pub fn lost(&self, store: &Store) -> Vec<(String, String)> {
+        let rows = store.unsent().unwrap_or_default();
+        if rows.iter().all(|(name, _)| name != unsent::NEW_MESSAGE) {
+            self.lost_new_message(None);
+        }
+        let stored = stored(store);
+        let mut lost = Vec::new();
+        for (key, e) in self.edits.lock().unwrap().iter_mut() {
+            if e.on_disk && !e.text.trim().is_empty() && !stored.contains(key) {
+                e.on_disk = false;
+                lost.push((key.clone(), e.text.clone()));
+            }
+        }
+        lost
     }
 
     /// Writes every edit not on disk into `store`; the caller holds [`Unsaved::lock_disk`].
@@ -279,12 +291,9 @@ impl Unsaved {
             return;
         };
         if (store.broken() || e.trouble() == Some(Trouble::Damaged)) && store.repair().is_ok() {
-            let lost = lost(m, self, store);
+            let lost = lost(m, self.lost(store), store);
             {
                 let mut edits = self.edits.lock().unwrap();
-                for e in edits.values_mut() {
-                    e.on_disk &= e.text.trim().is_empty();
-                }
                 for (key, text) in lost {
                     let edit = || Edit {
                         text,
@@ -309,7 +318,10 @@ impl Unsaved {
         // Waits out a write of the core thread (the store's busy timeout).
         // A damaged file, or a rebuild that did not end, is carried over first.
         let store = path.as_deref().and_then(|p| Store::open_repaired(p).ok());
-        if let Some((store, _)) = store {
+        if let Some((store, rebuilt)) = store {
+            if rebuilt {
+                self.lost(&store);
+            }
             let _ = self.write_into(&store);
         }
         let left = self.unwritten().len();
@@ -455,27 +467,32 @@ pub(crate) fn write_failed<S>(ctx: &Ctx<S>) {
     let _ = ctx.drafts.lock().unwrap().write_due(ctx, |_, p| p.failed);
 }
 
-/// The drafts and edits in memory, of this run and earlier ones, that the rebuilt `store` lost.
-fn lost(m: &Model, unsaved: &Unsaved, store: &Store) -> HashMap<String, String> {
-    let mut texts = HashMap::clone(&m.drafts);
-    texts.extend(m.kept_edits.iter().filter_map(kept_edits::as_row));
-    texts.extend(unsaved.saved());
+/// The keys of the drafts and edits in `store`.
+fn stored(store: &Store) -> HashSet<String> {
     let drafts = store.drafts_timed().unwrap_or_default().into_iter();
     let edits = store.edits().unwrap_or_default().into_iter();
     let edits = edits.map(|(channel, ts, _)| kept_edits::key(&channel, &ts));
-    for key in drafts.map(|(key, ..)| key).chain(edits) {
-        texts.remove(&key);
-    }
+    drafts.map(|(key, ..)| key).chain(edits).collect()
+}
+
+/// The drafts and edits in memory that the rebuilt `store` lost: `of_run` ([`Unsaved::lost`]) and
+/// those of earlier runs.
+fn lost(m: &Model, of_run: Vec<(String, String)>, store: &Store) -> HashMap<String, String> {
+    let mut texts = HashMap::clone(&m.drafts);
+    texts.extend(m.kept_edits.iter().filter_map(kept_edits::as_row));
+    texts.extend(of_run);
+    let stored = stored(store);
+    texts.retain(|key, _| !stored.contains(key));
     texts
 }
 
 /// The cache was rebuilt: the drafts in memory that it lost wait to be written ([`write_failed`]).
-/// One with a newer edit is skipped then.
-pub(crate) fn rewrite<S>(ctx: &Ctx<S>) {
+/// One with a newer edit is skipped then. `of_run`: see [`lost`].
+pub(crate) fn rewrite<S>(ctx: &Ctx<S>, of_run: Vec<(String, String)>) {
     let mut d = ctx.drafts.lock().unwrap();
     let texts = {
         let m = ctx.model.lock().unwrap();
-        lost(&m, ctx.unsaved(), &ctx.store.lock().unwrap())
+        lost(&m, of_run, &ctx.store.lock().unwrap())
     };
     for (key, text) in texts {
         let generation = d.generation(&key);
