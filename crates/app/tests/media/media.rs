@@ -28,7 +28,7 @@ fn runtime() -> Runtime<State> {
 /// Refreshes and draws until `done` holds after the final frames too: a draw can ask for more
 /// (core also forgets an ask dropped before launch, and only a draw asks again).
 fn wait(rt: &mut Runtime<State>, what: &str, done: impl Fn(&State) -> bool) {
-    let deadline = Instant::now() + Duration::from_secs(10);
+    let deadline = Instant::now() + crate::support::scaled(Duration::from_secs(10));
     loop {
         if done(&rt.state) {
             rt.invalidate();
@@ -496,7 +496,7 @@ fn evicted_image_reloads_without_extra_wake() {
     };
     let before = asked(&rt);
     // Core holds the bytes: the next draw loads them itself. No refresh, as no core wake comes.
-    let deadline = Instant::now() + Duration::from_secs(10);
+    let deadline = Instant::now() + crate::support::scaled(Duration::from_secs(10));
     while rt.state.image_size(&good).is_none() {
         assert!(
             Instant::now() < deadline,

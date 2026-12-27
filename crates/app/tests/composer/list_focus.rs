@@ -137,7 +137,8 @@ fn arrows_move_a_read_cell_and_enter_picks_it() {
     assert!(!rt.state.overlay_open());
     let name = picked.trim_matches(':');
     let doc = rt.state.composer_doc();
-    assert_eq!(doc, support::emoji_doc("hi ", name));
+    let tone = rt.state.view_state().skin_tone;
+    assert_eq!(doc, support::toned_emoji_doc("hi ", name, tone));
     assert!(on_field(&rt));
 }
 

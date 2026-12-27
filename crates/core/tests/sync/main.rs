@@ -11,6 +11,7 @@ mod dm_notice;
 mod drafts;
 mod drafts_view;
 mod history;
+mod idle;
 mod join_bar;
 mod jump;
 mod jump_date;

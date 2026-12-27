@@ -611,7 +611,7 @@ fn a_workspace_that_goes_under_the_menu_takes_the_focus_with_it() {
         rt.click("workspace-menu-signout");
         settle(&mut rt);
         rt.click("sign-out-confirm-signout");
-        settle(&mut rt);
+        support::settle_frames(&mut rt);
         cmd_k(&mut rt);
         type_text(&mut rt, "engi");
         assert!(has_key(&rt, "search-menu"), "{view}");

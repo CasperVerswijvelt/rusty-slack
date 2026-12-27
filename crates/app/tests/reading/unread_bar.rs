@@ -108,7 +108,8 @@ fn the_bar_fits_the_smallest_window_and_beside_a_thread() {
     assert_bar_fits(&mut rt, (1200.0, 800.0));
 }
 
-/// Jumps to the day `days` after the last chip's with its calendar.
+/// Jumps to the day `days` after the last chip's with its calendar. The app does not see core's
+/// answers on the way: with a first unread on screen, the bar would go before the jump.
 fn jump_days(rt: &mut Runtime<State>, days: i64) {
     let (chip, _) = rt
         .elements()
@@ -118,9 +119,9 @@ fn jump_days(rt: &mut Runtime<State>, days: i64) {
         .rfind(|(k, _)| k.starts_with("jump-day-"))
         .expect("a day chip");
     click(rt, &chip);
-    settle(rt);
+    support::settle_frames(rt);
     click(rt, "day-jump-date");
-    settle(rt);
+    support::settle_frames(rt);
     // The calendar opens on the chip's day.
     let secs = chip.rsplit('-').next().unwrap().split('.').next().unwrap();
     let secs: i64 = secs.parse().unwrap();
@@ -134,7 +135,7 @@ fn jump_days(rt: &mut Runtime<State>, days: i64) {
         rt.update(|s, tx| s.wake_refresh(tx, false));
     }
     rt.invalidate();
-    settle(rt);
+    support::settle_frames(rt);
 }
 
 #[test]

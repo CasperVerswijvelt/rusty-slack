@@ -482,6 +482,10 @@ fn a_full_vip_list_takes_no_more() {
             user: format!("UFULL{i}"),
             vip: true,
         }));
+        // In batches, so no one wait has them all to sit through.
+        if i % 25 == 24 {
+            settle(&mut rt);
+        }
     }
     wait(&mut rt, "a full list", |s| s.view_state().vip.full);
     assert!(has_key(&rt, "vip-full"));

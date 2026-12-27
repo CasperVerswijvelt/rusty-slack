@@ -317,7 +317,7 @@ async fn the_demo_posts_a_recording_as_audio() {
         Core::start_demo_in_runtime(false, DemoWorkspace::Second, chrono_tz::UTC, move || {
             notify.notify_one()
         });
-    let run = Run { core, n };
+    let run = Run::of(core, n);
     run.until(|v| v.status == Status::Ready && v.selected.is_some())
         .await;
     let channel = run.core.view().selected.clone().unwrap();

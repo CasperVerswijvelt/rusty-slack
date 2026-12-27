@@ -281,7 +281,7 @@ async fn a_send_with_a_file_that_is_gone_gives_its_text_back() {
     let core = Core::start_in_runtime(cache.open(), f, chrono_tz::UTC, media, move || {
         wake.notify_one()
     });
-    let run = Run { core, n };
+    let run = Run::of(core, n);
     run.send(None, "report");
     run.until(|v| v.composer_restores.len() == 1 && v.toast.is_some())
         .await;
@@ -432,7 +432,7 @@ async fn workspaces_keep_their_files_apart_and_a_sign_out_forgets_them() {
             Default::default(),
             move || wake.notify_one(),
         );
-        Run { core, n }
+        Run::of(core, n)
     };
     let (one, two) = (start("T1"), start("T2"));
     for (run, name) in [(&one, "one.txt"), (&two, "two.txt")] {
@@ -465,7 +465,7 @@ async fn the_demo_writes_no_file_for_them() {
         Default::default(),
         move || wake.notify_one(),
     );
-    let run = Run { core, n };
+    let run = Run::of(core, n);
     let open = run.core.view().selected.clone().unwrap();
     run.attach(&open, vec![write(&at, "a.txt", b"abc")]);
     run.until(|v| v.pending_files.contains_key(&open)).await;

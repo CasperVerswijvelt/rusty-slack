@@ -228,7 +228,10 @@ fn a_confirmed_mark_all_is_sent_once_and_asks_only_with_unread() {
     settle(&mut rt);
     press(&mut rt, Key::Enter, Mods::NONE);
     settle(&mut rt);
-    assert_eq!(rt.state.sent_commands(), [Command::MarkAllRead]);
+    // The dialog is over the messages, which says so.
+    let sent = rt.state.sent_commands().iter();
+    let sent = sent.filter(|c| !matches!(c, Command::ReaderActive(_)));
+    assert_eq!(sent.collect::<Vec<_>>(), [&Command::MarkAllRead]);
     wait(&mut rt, "all read", |s| !s.view_state().any_unread);
     settle(&mut rt);
     press(&mut rt, Key::Escape, Mods::SHIFT);

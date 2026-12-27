@@ -166,7 +166,7 @@ async fn fetch<S: SlackSource>(ctx: &Ctx<S>, file: &FileRecord) -> Result<TextDo
     if is_html(media.content_type.as_deref()) && !is_html_file(file) {
         return Err(FAILED);
     }
-    tokio::task::spawn_blocking(move || TextDoc::read(media.bytes))
+    crate::idle::counted_blocking(move || TextDoc::read(media.bytes))
         .await
         .map_err(|_| FAILED)
 }

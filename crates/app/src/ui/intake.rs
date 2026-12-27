@@ -444,12 +444,18 @@ impl State {
     #[cfg(feature = "test-support")]
     pub fn wake_with(&mut self, view: ViewState, tx: &mut Tx) {
         self.wake_taking(tx, false, |s| {
+            s.faked = true;
             s.take_view(Arc::new(view));
             s.sync_pdf();
         });
     }
 
-    fn wake_taking(&mut self, tx: &mut Tx, always_swap: bool, take: impl FnOnce(&mut State)) {
+    pub(super) fn wake_taking(
+        &mut self,
+        tx: &mut Tx,
+        always_swap: bool,
+        take: impl FnOnce(&mut State),
+    ) {
         let before = std::mem::discriminant(&self.view.status);
         let modals = self.modal_kinds();
         let lists = (self.browser_list_id(), self.pins_list_id());
@@ -611,7 +617,19 @@ impl State {
 
     /// Takes the latest published view from `Core`.
     pub fn refresh(&mut self) {
+        self.refresh_where(|_| true);
+    }
+
+    pub(super) fn refresh_where(&mut self, take: impl Fn(&workspace::Workspace) -> bool) {
         for i in 0..self.workspaces.len() {
+            if !take(&self.workspaces[i]) {
+                continue;
+            }
+            #[cfg(feature = "test-support")]
+            {
+                let w = &mut self.workspaces[i];
+                (w.faked, w.taken_wakes) = (false, w.core.wakes());
+            }
             let view = self.workspaces[i].core.view();
             self.take_view_at(i, view);
             let w = &self.workspaces[i];

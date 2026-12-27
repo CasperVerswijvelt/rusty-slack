@@ -21,6 +21,7 @@ pub(crate) use download::{open as open_download, restore as restore_downloads};
 pub use folder::{DownloadFolder, FolderRow, Resolved, folder_name_ok};
 pub use open::{OpenAction, Opener};
 
+use crate::idle::counted_blocking;
 use crate::pdf::PdfDraw;
 use crate::source::SlackSource;
 use crate::sync::Ctx;
@@ -322,7 +323,7 @@ impl MediaCache {
 /// Deletes the part files a crash or a hard kill left in the team's folder.
 pub(crate) async fn remove_old_parts<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>) {
     if let Some(disk) = ctx.media().clips.clone() {
-        let _ = tokio::task::spawn_blocking(move || disk.remove_old_parts()).await;
+        let _ = counted_blocking(move || disk.remove_old_parts()).await;
     }
 }
 
@@ -361,7 +362,7 @@ async fn load<S: SlackSource + 'static>(ctx: &Ctx<S>, key: &MediaKey) -> Option<
     let media = ctx.media();
     if let Some(disk) = media.disk.clone() {
         let k = key.0.clone();
-        if let Ok(Some(bytes)) = tokio::task::spawn_blocking(move || disk.read(&k)).await {
+        if let Ok(Some(bytes)) = counted_blocking(move || disk.read(&k)).await {
             return Some(bytes.into());
         }
     }
@@ -376,7 +377,7 @@ async fn load<S: SlackSource + 'static>(ctx: &Ctx<S>, key: &MediaKey) -> Option<
     if let Some(disk) = media.disk.clone() {
         let (k, b) = (key.0.clone(), bytes.clone());
         // A cache that cannot be written only costs a refetch later.
-        let _ = tokio::task::spawn_blocking(move || disk.write(&k, &b)).await;
+        let _ = counted_blocking(move || disk.write(&k, &b)).await;
     }
     Some(bytes)
 }

@@ -146,12 +146,23 @@ fn draft(rt: &mut Runtime<State>, more: &str) {
     settle(rt);
 }
 
+/// A press on the header's end, which the open menu's panel leaves free: it closes the menu.
+fn press_beside_menu(rt: &mut Runtime<State>) {
+    let [x, y, w, h] = support::info(rt, "search-header").unwrap().rect;
+    let menu = support::info(rt, "search-menu").expect("the menu").rect;
+    let (x, y) = (x + w - 4.0, y + h / 2.0);
+    assert!(x > menu[0] + menu[2]);
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    settle(rt);
+}
+
 #[test]
 fn chip_change_keeps_an_unsent_draft() {
     let mut rt = search_for("the");
     draft(&mut rt, " deploy");
-    // The open menu's panel lies over the chips: a press beside it closes it.
-    click(&mut rt, "search-header");
+    // The open menu's panel lies over the chips.
+    press_beside_menu(&mut rt);
     click(&mut rt, "search-chip-date-open");
     click(&mut rt, "search-date-today");
     let today = today_in(chrono_tz::Tz::UTC);
@@ -163,7 +174,7 @@ fn chip_change_keeps_an_unsent_draft() {
 fn draft_survives_a_press_outside_but_escape_restores() {
     let mut rt = search_for("the");
     draft(&mut rt, " deploy");
-    click(&mut rt, "search-header");
+    press_beside_menu(&mut rt);
     assert!(!rt.state.search_focused());
     assert_eq!(rt.state.search_text(), "the deploy");
     draft(&mut rt, " now");

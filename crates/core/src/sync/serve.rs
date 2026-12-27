@@ -18,6 +18,7 @@ use super::{
 use crate::compose::Outgoing;
 use crate::demo;
 use crate::drafts;
+use crate::idle::Inbox;
 use crate::media;
 use crate::nav::NavTarget;
 use crate::on_view;
@@ -32,10 +33,11 @@ use std::sync::atomic::Ordering;
 use tokio::sync::mpsc::UnboundedReceiver;
 
 pub(super) fn run<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, rx: UnboundedReceiver<Command>) {
-    let rt = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .expect("tokio runtime");
+    let mut rt = tokio::runtime::Builder::new_current_thread();
+    rt.enable_all();
+    #[cfg(feature = "test-support")]
+    rt.on_thread_park(crate::idle::parked);
+    let rt = rt.build().expect("tokio runtime");
     rt.block_on(serve(ctx, rx));
 }
 
@@ -43,8 +45,9 @@ pub(super) fn run<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, rx: UnboundedRecei
 /// command makes at once happen here; Slack calls run in their own tasks.
 pub(super) async fn serve<S: SlackSource + 'static>(
     ctx: Arc<Ctx<S>>,
-    mut rx: UnboundedReceiver<Command>,
+    rx: UnboundedReceiver<Command>,
 ) {
+    let mut inbox = Inbox::new(rx);
     // The cache knows the team: connect now, so an offline start keeps retrying.
     start_realtime(&ctx);
     if ctx.source.demo_live() {
@@ -59,7 +62,7 @@ pub(super) async fn serve<S: SlackSource + 'static>(
     kept_files::bring_back(&ctx);
     tokio::spawn(status::watch_expiry(ctx.clone()));
     tokio::spawn(sync(ctx.clone(), false));
-    while let Some(cmd) = rx.recv().await {
+    while let Some(cmd) = inbox.next().await {
         if link_open::navigates(&cmd) {
             let mut m = ctx.model.lock().unwrap();
             m.nav_seq += 1;
@@ -311,6 +314,9 @@ pub(super) async fn serve<S: SlackSource + 'static>(
             Command::SaveDraft { key, text } => drafts::save(&ctx, key, text),
             // `Core::send` made it a `SaveDraft`.
             Command::KeepEdit { .. } => {}
+            // The inbox kept it.
+            #[cfg(feature = "test-support")]
+            Command::Idle(_) => {}
             Command::FlushDrafts(FlushTicket(ticket)) => {
                 drafts::flush(&ctx);
                 crate::unsent::write_waiting(&ctx);
@@ -340,7 +346,7 @@ pub(super) async fn serve<S: SlackSource + 'static>(
                 recording::end_all(&ctx);
                 snippet::end_all(&ctx);
                 ctx.sign_out().await;
-                return recording::refuse_queued(&mut rx, &ctx.shared);
+                return recording::refuse_queued(&mut inbox.rx, &ctx.shared);
             }
             Command::Search { query, tab, page } => search_state::search(&ctx, query, tab, page),
             Command::SearchTab { tab } => search_state::show_tab(&ctx, tab),
@@ -453,16 +459,33 @@ pub(super) async fn serve<S: SlackSource + 'static>(
 
 /// [`Command::OpenChannel`]: records and opens `id`; false when this sidebar lacks it.
 pub(super) fn open_recorded<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: String) -> bool {
-    // Only a row of this sidebar: a click on another team's preview never lands here.
-    if !ctx.has_conversation(&id) {
+    if !record_open(ctx, &id) {
         return false;
     }
-    ctx.model
-        .lock()
-        .unwrap()
-        .record(NavTarget::Conversation(id.clone()));
     open(ctx, id);
     true
+}
+
+/// [`open_recorded`] with `id` selected in the next view published, not in one a task makes
+/// later. For the end of a New message page: the app closes the page on the view that says
+/// so, and drops one opened before the selection follows.
+pub(super) fn open_recorded_now<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: String) -> bool {
+    if !record_open(ctx, &id) {
+        return false;
+    }
+    ctx.model.lock().unwrap().show_messages();
+    back::open(ctx, id);
+    true
+}
+
+fn record_open<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: &str) -> bool {
+    // Only a row of this sidebar: a click on another team's preview never lands here.
+    let known = ctx.has_conversation(id);
+    if known {
+        let to = NavTarget::Conversation(id.to_owned());
+        ctx.model.lock().unwrap().record(to);
+    }
+    known
 }
 
 /// [`Command::OpenThread`] of a conversation this sidebar has.
@@ -492,6 +515,13 @@ fn open<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: String) {
 
 /// Closes what covers conversation `id` as it opens: a pane view and the search.
 pub(super) fn uncover<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: &str) {
+    if uncover_unpublished(ctx, id) {
+        ctx.publish();
+    }
+}
+
+/// [`uncover`] without the publish; true when a search closed.
+pub(super) fn uncover_unpublished<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: &str) -> bool {
     let search = {
         let mut m = ctx.model.lock().unwrap();
         views::close(&mut m);
@@ -499,10 +529,10 @@ pub(super) fn uncover<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: &str) {
     };
     if search {
         search_state::close(&mut ctx.model.lock().unwrap());
-        ctx.publish();
     }
     drafts::opened(ctx, id);
     closed_dms::opening(ctx, id);
+    search
 }
 
 /// Asks the source for live events once the team is known, unless signed out.

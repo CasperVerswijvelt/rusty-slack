@@ -131,7 +131,7 @@ fn a_message_in_the_open_channel_notifies_while_closed() {
     s.window_closed();
     let open = s.view_state().selected.clone().expect("a channel is open");
     // The demo's rhythm: every fifth step is a message, the open channel included once closed.
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let deadline = std::time::Instant::now() + support::scaled(std::time::Duration::from_secs(10));
     for _ in 0..40 {
         s.demo_tick();
     }

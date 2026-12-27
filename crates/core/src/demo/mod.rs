@@ -61,12 +61,13 @@ pub fn set_latency(d: Duration) {
 
 /// While set, those loads stay unanswered.
 #[cfg(feature = "test-support")]
-static HELD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static HELD: std::sync::LazyLock<tokio::sync::watch::Sender<bool>> =
+    std::sync::LazyLock::new(Default::default);
 
 /// Keeps those loads back until released, so a test's setup races no clock.
 #[cfg(feature = "test-support")]
 pub fn set_hold(held: bool) {
-    HELD.store(held, std::sync::atomic::Ordering::SeqCst);
+    HELD.send_replace(held);
 }
 
 /// Older Activity pages the demo has after its first. Zero outside tests.
@@ -94,9 +95,7 @@ async fn lag() {
         if ms > 0 {
             tokio::time::sleep(Duration::from_millis(ms)).await;
         }
-        while HELD.load(std::sync::atomic::Ordering::SeqCst) {
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
+        let _ = HELD.subscribe().wait_for(|held| !held).await;
     }
 }
 

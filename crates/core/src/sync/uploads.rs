@@ -9,6 +9,7 @@ use super::serve::{Ctx, SyncError, user_message};
 use super::writes::is_archived;
 use crate::compose::Outgoing;
 use crate::drafts::{self, composer_key};
+use crate::idle::counted;
 use crate::outbox;
 use crate::source::SlackSource;
 use crate::unsent::files as kept;
@@ -82,7 +83,10 @@ async fn upload<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, job: Job, source: So
         // The file may have changed since it was attached: its length now is the one sent.
         let size = match &source {
             // An unreadable file has no API error to show.
-            Source::Path(p) => tokio::fs::metadata(p).await.map_err(|_| None)?.len(),
+            Source::Path(p) => counted(tokio::fs::metadata(p))
+                .await
+                .map_err(|_| None)?
+                .len(),
             Source::Bytes(_) => job.size,
         };
         if size != job.size {
@@ -93,7 +97,7 @@ async fn upload<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, job: Job, source: So
         let progress = progress(ctx.clone(), job.clone());
         match source {
             Source::Path(p) => {
-                let file = tokio::fs::File::open(&p).await.map_err(|_| None)?;
+                let file = counted(tokio::fs::File::open(&p)).await.map_err(|_| None)?;
                 ctx.source.upload_bytes(&slot, file, size, progress).await?
             }
             Source::Bytes(b) => {

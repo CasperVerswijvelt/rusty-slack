@@ -5,7 +5,7 @@
 use super::channel_admin::{self, keep_rights, read_rights};
 use super::details::{self, fetch_info};
 use super::outgoing::send_local;
-use super::serve::{Ctx, SyncError, open_recorded};
+use super::serve::{Ctx, SyncError, open_recorded_now};
 use super::slash::{Place, refuse, when_taken};
 use super::users::user_record;
 use super::{channels, recording};
@@ -511,7 +511,8 @@ pub(super) fn arrived<S: SlackSource + 'static>(
         // In the first view that shows `id`, so the app takes what is typed since along.
         opening(&mut m, &at, SlashOpen::LeavePane(id.clone()));
     }
-    open_recorded(ctx, id.clone());
+    // A New message page left for `id`: see [`open_recorded_now`].
+    open_recorded_now(ctx, id.clone());
     if !text.is_empty() {
         send_local(ctx, id, None, Outgoing::Doc(text), false, None, Vec::new());
     }
