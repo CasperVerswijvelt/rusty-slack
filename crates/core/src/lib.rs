@@ -249,7 +249,7 @@ pub use nav_prefs::{
     NavRow, hidden_tabs, move_tab, move_workspace, nav_rows, ordered_workspaces, rail_split,
     set_tab_shown, shown_tabs, step_tab,
 };
-pub use notify::{NoticeTarget, Notification, NotifyKind, batch_sounds};
+pub use notify::{NoticeTarget, Notification, NotifyKind, batch_sounds, flash, flash_switch};
 pub use notify_prefs::{
     BellChoice, ChannelBell, ChannelPrefs, Choice, DayFrom, DayMode, DayRowView, DaySchedule, Days,
     DndMenu, DndSchedule, DndState, HoursView, Level, NotifyPane, NotifyPrefs, PauseFor,

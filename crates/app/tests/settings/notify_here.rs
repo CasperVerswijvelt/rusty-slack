@@ -63,8 +63,11 @@ fn the_switches_are_saved() {
     settle(&mut rt);
     rt.click("here-show-text");
     settle(&mut rt);
+    rt.click("here-focused-sound");
+    settle(&mut rt);
     let got = saved(&dir);
     assert_eq!((got.thread_replies, got.show_text), (false, false));
+    assert!(got.focused_sound);
 }
 
 #[test]
@@ -83,6 +86,7 @@ fn what_slack_turned_off_is_drawn_disabled() {
     rt.click("notif-mute-sounds");
     wait(&mut rt, "muted", |s| s.view_state().notify_pane.mute_sounds);
     assert!(menus.iter().all(|k| off(&rt, k)));
+    assert!(off(&rt, "here-focused-sound"));
     assert!(!off(&rt, "here-thread-replies"));
 
     // The demo cannot change Slack's thread preference: a view that says so.

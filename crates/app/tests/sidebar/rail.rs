@@ -791,7 +791,6 @@ fn sized(w: f32, h: f32) -> Runtime<State> {
 
 #[test]
 fn a_low_window_folds_whole_tabs_under_more() {
-    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
     let usual = rail_tabs(&sized(1200.0, 800.0));
     assert_eq!(usual, ["Home", "DMs", "Activity", "Later", "Files", "More"]);
     let smallest = sized(732.0, 540.0);
@@ -820,7 +819,6 @@ fn a_low_window_folds_whole_tabs_under_more() {
 
 #[test]
 fn a_folded_tab_is_in_the_more_menu_and_selects_more() {
-    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
     let mut rt = runtime();
     rt.click("rail-tile-Later");
     wait(&mut rt, "the Later list", |s| {

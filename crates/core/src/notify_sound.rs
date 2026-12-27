@@ -60,6 +60,10 @@ pub struct NotifyChoices {
     /// A notification says the message's text.
     pub show_text: bool,
     pub sounds: SoundChoices,
+    /// A message in the conversation or thread on screen plays its sound, with no notification.
+    pub focused_sound: bool,
+    /// On Windows, a notification flashes the taskbar button while the window is away.
+    pub flash_taskbar: bool,
 }
 
 impl Default for NotifyChoices {
@@ -68,6 +72,8 @@ impl Default for NotifyChoices {
             thread_replies: true,
             show_text: true,
             sounds: SoundChoices::default(),
+            focused_sound: false,
+            flash_taskbar: true,
         }
     }
 }
@@ -94,6 +100,12 @@ impl NotifyChoices {
                 mention: sound("mention"),
                 other: sound("other"),
             },
+            focused_sound: get("focused_sound")
+                .and_then(Value::as_bool)
+                .unwrap_or(d.focused_sound),
+            flash_taskbar: get("flash_taskbar")
+                .and_then(Value::as_bool)
+                .unwrap_or(d.flash_taskbar),
         }
     }
 }

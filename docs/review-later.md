@@ -756,3 +756,16 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 
 - The variants lay text out with the app's fonts · alt: the headless default, as the usual snaps do.
 - A scene that cannot be set up in a small window is set up at its own size and then resized, listed in `resized-<variant>.txt` · alt: leave it out · cost: what a user would see on the way there is not shown.
+
+## Sound for the open conversation
+
+- With "System default" picked, a message on screen plays our Ping, as no notification carries the system's sound · alt: stay silent.
+- The tone plays during the system's Do not disturb, as our other sounds do · alt: ask the system first · cost: separate code per system.
+- A thread reply in the open conversation counts as on screen with its thread closed, as it never notified there · alt: notify for it.
+- In the demo, live messages still sound only while the window is unfocused.
+
+## Taskbar flash
+
+- Every posted notification flashes on Windows, reminders included, and sounds with no notification do not · alt: only direct messages and mentions.
+- Windows skips the flash while Focus Assist holds notifications back.
+- A closed window has no taskbar button, so nothing flashes · alt: mark the tray icon.
