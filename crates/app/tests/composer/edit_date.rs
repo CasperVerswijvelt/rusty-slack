@@ -334,3 +334,56 @@ fn a_scheduled_dates_words_typed_again_save() {
     type_text(&mut rt, LABEL);
     assert!(!info(&rt, "scheduled-edit-save").unwrap().disabled);
 }
+
+/// The date moved by copy and paste: the pasted words stood beside the pill, which then went.
+#[test]
+fn words_pasted_beside_a_date_refuse_the_save_once_it_is_deleted() {
+    let mut rt = editing(vec![DocBlock::Paragraph(vec![text("due "), date()])]);
+    type_text(&mut rt, " ");
+    rt.paste(LABEL);
+    settle(&mut rt);
+    for _ in 0..=LABEL.len() {
+        press(&mut rt, Key::Left, Mods::NONE);
+    }
+    press(&mut rt, Key::Backspace, Mods::NONE);
+    settle(&mut rt);
+    assert_eq!(rt.state.edit_field_text(), Some("due  2014-02-18"));
+    refused(&mut rt);
+}
+
+/// Words pasted over the date, shortened and brought back by undo, are still the pasted ones.
+#[test]
+fn words_pasted_over_a_date_stay_refused_after_backspace_and_undo() {
+    let mut rt = editing(vec![DocBlock::Paragraph(vec![text("due "), date()])]);
+    press(&mut rt, Key::Left, Mods::SHIFT);
+    rt.paste(LABEL);
+    settle(&mut rt);
+    refused(&mut rt);
+    press(&mut rt, Key::Backspace, Mods::NONE);
+    settle(&mut rt);
+    press(&mut rt, Key::Command('z'), primary());
+    settle(&mut rt);
+    assert_eq!(rt.state.edit_field_text(), Some("due 2014-02-18"));
+    refused(&mut rt);
+}
+
+/// Undo gives the pill its words back: the ones typed beside it stay the user's own.
+#[test]
+fn words_typed_beside_a_date_stay_typed_after_it_was_text_and_undone() {
+    let mut rt = editing(vec![DocBlock::code("x"), DocBlock::Paragraph(vec![date()])]);
+    type_text(&mut rt, " 2014-02-18");
+    for _ in 0..=11 {
+        press(&mut rt, Key::Left, Mods::NONE);
+    }
+    press(&mut rt, Key::Backspace, Mods::NONE);
+    settle(&mut rt);
+    assert_eq!(rt.state.edit_field_text(), Some("x2014-02-18 2014-02-18"));
+    press(&mut rt, Key::Command('z'), primary());
+    settle(&mut rt);
+    assert_eq!(rt.state.edit_field_text(), Some("x\n2014-02-18 2014-02-18"));
+    press(&mut rt, Key::Right, Mods::NONE);
+    press(&mut rt, Key::Backspace, Mods::NONE);
+    settle(&mut rt);
+    assert_eq!(rt.state.edit_field_text(), Some("x\n 2014-02-18"));
+    assert!(!info(&rt, "edit-save").unwrap().disabled);
+}

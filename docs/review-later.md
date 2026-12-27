@@ -678,7 +678,7 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - Underline shows on words and links, not on mentions or emoji.
 - Dates say "yesterday", "today" and "tomorrow" in lower case. "ago" counts from when the row was built: it and the day words move on only when the rows are next rebuilt (a change, or the first update of a new day) · alt: a minute timer.
 - A rich text date in the edit box shows what messages say of it, else its fallback; with neither a time nor a fallback it stays "[unsupported]" · alt: the plain time or "unknown date" · cost: none.
-- A date, or another pill with words of its own, deleted from an edit box saves, also with those words typed by hand, in any order, before or after. The save is still refused while the pill is gone and the words are there from a paste, a drop, a redo, a replacement (spellcheck, accessibility) or the pill turned to text (joined into a code line, made a code block), from an undo once any of those happened in that box, and for words of a kept edit reopened after a quit · alt: follow each pill through edits · cost: toolkit work.
+- A date, or another pill with words of its own, deleted from an edit box saves, also with those words typed by hand, in any order, before or after. The save is still refused while the pill is gone and the words are there from a paste (also one made while the pill was still there), a drop, a redo, a replacement (spellcheck, accessibility) or the pill turned to text (joined into a code line, made a code block), from an undo once any of those happened in that box, and for words of a kept edit reopened after a quit · alt: follow each pill through edits · cost: toolkit work.
 
 ## Runs of join and leave lines
 

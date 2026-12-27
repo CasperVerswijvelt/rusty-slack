@@ -1,7 +1,8 @@
 //! The picture bench's network: every call fails but a media fetch, which waits and then gives
 //! the scene's own file. It notes each fetch as it ends.
 
-use crate::picture_bench::{scene, start_on};
+use crate::picture_bench::scene;
+use crate::picture_rig::start_on;
 use crate::picture_scene::PICTURES;
 use sha2::{Digest, Sha256};
 use slack_api::{AuthTest, Counts, HistoryPage, Media, MediaError, Message, SearchPage, User};

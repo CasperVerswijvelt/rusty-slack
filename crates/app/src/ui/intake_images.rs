@@ -82,4 +82,77 @@ impl State {
     pub(super) fn image_has_failed(&self, key: &MediaKey) -> bool {
         self.media.has_failed(key)
     }
+
+    /// The `LoadMedia` keys the UI sent, in order, since [`State::record_commands`].
+    #[cfg(feature = "test-support")]
+    pub fn media_requests(&self) -> Vec<MediaKey> {
+        self.media_sent.borrow().clone().unwrap_or_default()
+    }
+
+    /// Every key the UI asked core for has a decoded handle. For tests.
+    #[cfg(feature = "test-support")]
+    pub fn all_requested_images_decoded(&self) -> bool {
+        self.media_requests()
+            .iter()
+            .all(|k| self.media.size_of(k).is_some())
+    }
+
+    /// The decoded size of `key`'s image; `None` while loading, failed or evicted. Asks for it.
+    #[cfg(feature = "test-support")]
+    pub fn image_size(&self, key: &MediaKey) -> Option<[u32; 2]> {
+        self.image(key)?.size()
+    }
+
+    /// The decoded size `key`'s handle holds now; asks for nothing. For tests.
+    #[cfg(feature = "test-support")]
+    pub fn image_held_size(&self, key: &MediaKey) -> Option<[u32; 2]> {
+        self.media.size_of(key)
+    }
+
+    /// Core drops the encoded bytes of `key`. For tests.
+    #[cfg(feature = "test-support")]
+    pub fn forget_encoded(&self, key: &MediaKey) {
+        if let Some(w) = self.ws() {
+            w.core.forget_media(key);
+        }
+    }
+
+    /// The active workspace's decoded bytes and handles. For benches.
+    #[cfg(feature = "test-support")]
+    pub fn held_images(&self) -> (usize, Vec<super::HeldImage>) {
+        self.media.held_handles()
+    }
+
+    /// The encoded bytes core holds for `keys` in the active workspace. For benches.
+    #[cfg(feature = "test-support")]
+    pub fn encoded_held(&self, keys: &[MediaKey]) -> usize {
+        let Some(w) = self.ws() else { return 0 };
+        let len = |k| match w.core.media(k) {
+            Some(MediaState::Ready(bytes)) => bytes.len(),
+            _ => 0,
+        };
+        keys.iter().map(len).sum()
+    }
+
+    /// How many image handles are kept, and how many keys failed. For tests.
+    #[cfg(feature = "test-support")]
+    pub fn image_counts(&self) -> (usize, usize) {
+        (self.media.handles(), self.media.failed())
+    }
+
+    /// Changes the decoded-size budget handles are evicted over. For tests.
+    #[cfg(feature = "test-support")]
+    pub fn set_image_budget(&mut self, bytes: usize) {
+        self.media.set_budget(bytes);
+    }
+
+    /// As [`State::image_size`] for workspace `team`'s images, drawn or not. For tests.
+    #[cfg(feature = "test-support")]
+    pub fn image_size_in(&self, team: &str, key: &MediaKey) -> Option<[u32; 2]> {
+        let i = self
+            .workspaces
+            .iter()
+            .position(|w| w.view.team_id == team)?;
+        self.image_in(i, key, 0.0)?.size()
+    }
 }

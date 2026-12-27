@@ -8,6 +8,8 @@ mod memory_bench;
 #[cfg(target_os = "macos")]
 mod picture_bench;
 #[cfg(target_os = "macos")]
+mod picture_rig;
+#[cfg(target_os = "macos")]
 mod picture_scene;
 mod scroll_bench;
 #[cfg(target_os = "macos")]

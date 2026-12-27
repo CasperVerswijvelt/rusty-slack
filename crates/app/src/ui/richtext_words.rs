@@ -27,23 +27,13 @@ impl Opened {
     pub(super) fn observe(&mut self, edit: &TextEdit, cause: Option<InputCause>) {
         use InputCause::{Drop, Other, Paste, Redo, Replace, Undo};
         for w in &mut self.words {
-            let now = w.count(edit);
-            let risen = now.outside.saturating_sub(w.last.get().outside);
             let by_hand = match cause {
                 Some(Paste | Drop | Redo | Replace | Other) => false,
                 // Undo may bring back words that were never typed.
                 Some(Undo) => !w.pasted.get(),
                 _ => true,
             };
-            let foreign = if risen > 0 && (!by_hand || now.pills < w.last.get().pills) {
-                w.pasted.set(true);
-                w.foreign.get() + risen
-            } else {
-                w.foreign.get()
-            };
-            w.foreign
-                .set(foreign.min(now.outside.saturating_sub(w.strays)));
-            w.last.set(now);
+            w.note(edit, by_hand);
         }
     }
 
@@ -103,6 +93,25 @@ impl Worded {
         }
     }
 
+    /// The words that turned up outside a pill since the last look are not the user's own when
+    /// `by_hand` is false or a pill went with them.
+    fn note(&self, edit: &TextEdit, by_hand: bool) {
+        let (now, last) = (self.count(edit), self.last.get());
+        let mut foreign = self.foreign.get();
+        if now.pills > last.pills {
+            // A pill is back: the words it took with it are no longer outside.
+            foreign = foreign.saturating_sub(last.outside.saturating_sub(now.outside));
+        }
+        let risen = now.outside.saturating_sub(last.outside);
+        if risen > 0 && (!by_hand || now.pills < last.pills) {
+            self.pasted.set(true);
+            foreign += risen;
+        }
+        self.foreign
+            .set(foreign.min(now.outside.saturating_sub(self.strays)));
+        self.last.set(now);
+    }
+
     fn forget(&self, edit: &TextEdit) {
         self.foreign.set(0);
         self.last.set(self.count(edit));
@@ -151,17 +160,16 @@ fn outside_pills(edit: &TextEdit, words: &str) -> usize {
 fn lost_words(edit: &TextEdit, opened: &[Worded]) -> bool {
     let mut lost = false;
     for w in opened {
-        let now = w.count(edit);
-        if now.pills >= w.pills {
-            // Forgotten here, on the frame: an undo that brings the pill back with the same
-            // text reports no change.
-            w.forget(edit);
-        } else {
-            // Not every change is reported (a format button): a pill that turned to text since
-            // the last one counts here.
-            let last = w.last.get();
-            lost |= w.foreign.get() > 0 || (now.pills < last.pills && now.outside > last.outside);
+        // Not every change is reported (a format button, words pasted over a pill that says the
+        // same), so the frame looks too.
+        let (now, last) = (w.count(edit), w.last.get());
+        let turned = now.pills < last.pills && now.outside > last.outside;
+        // Noted on the frame: an undo that brings the pill back with the same text reports no
+        // change. A deletion is left for the next look, so a later paste still counts.
+        if now.pills >= w.pills || turned {
+            w.note(edit, true);
         }
+        lost |= now.pills < w.pills && w.foreign.get() > 0;
     }
     lost
 }
