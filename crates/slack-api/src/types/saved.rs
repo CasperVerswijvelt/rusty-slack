@@ -55,7 +55,7 @@ impl SavedItem {
     }
 }
 
-/// One page of `saved.list`. Items without a channel or ts are dropped.
+/// One page of `saved.list`. Files, reminders and items without a channel or ts are left out.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SavedPage {
     pub items: Vec<SavedItem>,
@@ -66,8 +66,14 @@ impl Read for SavedPage {
     const NEEDS: &'static str = "readable saved items";
 
     fn read(v: &Value) -> Option<Self> {
+        let items = whole_list(v, "saved_items", |i| {
+            if str_at(i, "item_type").is_some_and(|t| t != "message") {
+                return Some(None);
+            }
+            SavedItem::from_value(i).map(Some)
+        })?;
         Some(Self {
-            items: whole_list(v, "saved_items", SavedItem::from_value)?,
+            items: items.into_iter().flatten().collect(),
             next_cursor: next_cursor(v),
         })
     }
