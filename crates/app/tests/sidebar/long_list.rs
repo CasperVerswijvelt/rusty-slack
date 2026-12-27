@@ -415,6 +415,46 @@ fn opening_a_long_section_shows_its_first_rows_and_the_next_section_glides() {
     assert_opens(&mut rt, &section, y0, &already);
 }
 
+/// Clicks the long section, `first` time and again 150 ms into the fold. The next header goes on
+/// from where it is.
+fn assert_turns_back(rt: &mut Runtime<State>, section: &str, first: &str) {
+    let next = next_header(rt, section);
+    let y = |rt: &Runtime<State>| rect(rt, &next)[1];
+    click_section(rt, section);
+    for _ in 0..8 {
+        step(rt, FRAME);
+    }
+    let last = y(rt);
+    step(rt, FRAME);
+    let before = y(rt);
+    click_section(rt, section);
+    let after = y(rt);
+    assert!((after - before).abs() < 1.0, "{first}: {before} {after}");
+    // The frame it turns in continues from there too: no further than the one before the click.
+    step(rt, FRAME);
+    let turned = y(rt);
+    let most = (before - last).abs() + ROW_H;
+    assert!(
+        (turned - before).abs() < most,
+        "{first}: {last} {before} {turned}"
+    );
+}
+
+#[test]
+fn a_second_click_turns_a_long_section_back_from_where_it_is() {
+    let mut rt = ready();
+    let (section, _) = long(&rt);
+    let next = next_header(&rt, &section);
+    assert_turns_back(&mut rt, &section, "shutting");
+    settle(&mut rt);
+    click_section(&mut rt, &section);
+    settle(&mut rt);
+    let shut = rect(&rt, &next)[1];
+    assert_turns_back(&mut rt, &section, "opening");
+    settle(&mut rt);
+    assert!((rect(&rt, &next)[1] - shut).abs() < 1.0, "shut again");
+}
+
 fn filter(rt: &mut Runtime<State>, key: &str, want: Show) {
     rt.click("sidebar-manage");
     settle(rt);

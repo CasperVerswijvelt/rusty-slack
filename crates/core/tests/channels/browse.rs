@@ -340,3 +340,35 @@ async fn a_failed_load_more_keeps_the_rows_and_tries_from_the_same_place() {
     let from: Vec<_> = calls[15..].iter().map(|c| c.as_deref().unwrap()).collect();
     assert_eq!(from, ["p24", "p24", "p30", "p30"]);
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_channel_joined_or_archived_while_loading_more_shows_as_it_is_now() {
+    let mut pages = capped();
+    pages.push(page(vec![
+        info("C41", "team-aa", None, None),
+        info("C42", "team-bb", None, None),
+    ]));
+    let s = listed(pages);
+    let release = Arc::new(Notify::new());
+    *s.held_page.lock().unwrap() = Some((15, release.clone()));
+    let r = start_with(s).await;
+    r.browse("").await;
+    r.send(Command::BrowseMore);
+    browser(&r, |b| b.loading_more).await;
+    r.send(Command::JoinShown {
+        channel: "C10".into(),
+    });
+    r.gw.send(GatewayEvent::Event(Event::ChannelArchived {
+        channel: "C41".into(),
+        archived: true,
+    }))
+    .unwrap();
+    r.settle().await;
+    release.notify_one();
+    let v = browser(&r, |b| !b.loading_more && !b.partial).await;
+    let rows = &v.browser.as_ref().unwrap().rows;
+    let joined: Vec<&str> = (rows.iter().filter(|r| r.joined).map(|r| &*r.id)).collect();
+    assert_eq!(joined, ["C10"]);
+    assert_eq!(rows.len(), 16, "the archived one is left out");
+    assert!(rows.iter().all(|r| r.id != "C41"));
+}

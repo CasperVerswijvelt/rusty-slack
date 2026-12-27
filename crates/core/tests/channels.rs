@@ -96,6 +96,8 @@ struct Shared {
     convs: Mutex<Vec<Conversation>>,
     /// `conversations.list` pages; `None` is a failing page.
     pages: Mutex<Vec<Option<ChannelsPage>>>,
+    /// Holds the page after this many until notified.
+    held_page: Mutex<Option<(usize, Arc<Notify>)>>,
     list_calls: Mutex<Vec<Option<String>>>,
     /// Whether each of those asked for the archived channels too.
     listed_archived: Mutex<Vec<bool>>,
@@ -254,9 +256,16 @@ impl SlackSource for Fake {
             .unwrap()
             .push(listing.archived);
         assert_eq!(limit, 200);
-        let mut calls = self.s.list_calls.lock().unwrap();
-        calls.push(cursor.map(Into::into));
-        let page = self.s.pages.lock().unwrap().get(calls.len() - 1).cloned();
+        let at = {
+            let mut calls = self.s.list_calls.lock().unwrap();
+            calls.push(cursor.map(Into::into));
+            calls.len() - 1
+        };
+        let held = self.s.held_page.lock().unwrap().clone();
+        if let Some((_, release)) = held.filter(|h| h.0 == at) {
+            release.notified().await;
+        }
+        let page = self.s.pages.lock().unwrap().get(at).cloned();
         page.flatten().ok_or_else(|| slack("ratelimited"))
     }
     async fn conversation_info(

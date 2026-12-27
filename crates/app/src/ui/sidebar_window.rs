@@ -36,7 +36,7 @@ pub(super) struct SidebarWindow {
     pub(super) focus: Option<String>,
     typed: TypeSelect,
     /// The rows that move with their section's far rows, by their own fold: that fold's id.
-    pub(super) riding: HashMap<String, String>,
+    riding: HashMap<String, String>,
 }
 
 impl SidebarWindow {
@@ -104,7 +104,7 @@ fn top_height(v: &ViewState) -> f32 {
 
 impl State {
     /// The conversations of `v` near what shows, with the rows `drawn` there.
-    pub(super) fn rows_near<'a>(
+    fn rows_near<'a>(
         &self,
         v: &'a ViewState,
         drawn: impl Fn(&ChannelRow) -> bool,
@@ -347,7 +347,7 @@ impl Place<'_> {
 }
 
 /// The fold of the rows of `section` far from what shows.
-pub(super) fn far_fold(section: &str) -> String {
+fn far_fold(section: &str) -> String {
     format!("far:{section}")
 }
 
@@ -397,6 +397,11 @@ fn kept(s: &State, places: &[Place], selected: Option<&str>) -> HashSet<usize> {
     let stays = || (0..places.len()).filter(|&i| places[i].stays());
     let mut out: HashSet<usize> = stays().next().into_iter().collect();
     out.extend(stays().next_back());
+    // Also the ends of what folds: a row built only once its fold has turned back would start
+    // shut, and what follows would jump by its height.
+    let there = || (0..places.len()).filter(|&i| !places[i].gone);
+    out.extend(there().next());
+    out.extend(there().next_back());
     let marks = [
         selected,
         s.sidebar_window.focus.as_deref(),
@@ -474,11 +479,14 @@ impl Skipped {
         if self.still > 0 {
             out.push(gap(format!("gap-{id}-{next}"), self.still));
         }
-        for (way, rows, open) in [("in", self.arriving, !waits), ("out", self.leaving, waits)] {
+        // One key for both ways, so a fold turned back eases on from where it is. A run with
+        // rows going both ways has a second.
+        let mut key = format!("far-{id}-{next}");
+        for (rows, open) in [(self.arriving, !waits), (self.leaving, waits)] {
             if rows > 0 {
-                let gap = gap(format!("far-gap-{way}-{id}-{next}"), rows);
-                let key = format!("far-{way}-{id}-{next}");
-                out.push(super::switcher::fold(key, open, gap));
+                let gap = gap(format!("{key}-gap"), rows);
+                out.push(super::switcher::fold(key.clone(), open, gap));
+                key.push_str("-too");
             }
         }
     }

@@ -129,8 +129,8 @@ impl State {
         }
     }
 
-    /// Says how reading on went. When the notice goes with the whole list read, its button
-    /// hands the focus to the search field. `before` is the view before this one.
+    /// Says how reading on went. When the notice goes with the whole list read, a focused
+    /// button hands the focus to the search field. `before` is the view before this one.
     pub(super) fn browser_more_taken(&mut self, before: &ViewState, tx: &mut Tx) {
         let (Some(was), Some(now)) = (before.browser.as_deref(), self.view.browser.as_deref())
         else {
@@ -146,7 +146,7 @@ impl State {
         }
         let said = now.more_error.as_ref().unwrap_or(&now.count);
         tx.announce(said.clone(), LiveRegion::Polite);
-        if !now.partial {
+        if !now.partial && tx.focused() == Some("browser-more") {
             tx.focus(INPUT_KEY, false);
         }
     }

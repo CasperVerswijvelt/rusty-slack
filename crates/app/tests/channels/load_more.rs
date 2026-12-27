@@ -60,6 +60,27 @@ fn load_more_reads_the_rest_and_the_notice_goes() {
     // The focus has somewhere to be, and typing goes on.
     assert_eq!(focused_key(&rt).as_deref(), Some("browser-input"));
     type_text(&mut rt, "p");
+    wait(&mut rt, "typed into the field", |s| {
+        let b = s.view_state().browser.as_ref();
+        b.is_some_and(|b| b.query == "p")
+    });
+}
+
+#[test]
+fn the_last_page_leaves_the_focus_on_another_control() {
+    let mut rt = ready();
+    rt.update(|_, tx| tx.focus(MORE, true));
+    settle(&mut rt);
+    press(&mut rt, Key::Enter, Mods::NONE);
+    // Gone elsewhere before the answer is taken.
+    rt.update(|_, tx| tx.focus("browser-create", true));
+    rt.frame(0.0);
+    answered(&mut rt, "the whole list", |s| {
+        s.view_state().browser.as_ref().is_some_and(|b| !b.partial)
+    });
+    settle(&mut rt);
+    assert!(!has_key(&rt, MORE));
+    assert_eq!(focused_key(&rt).as_deref(), Some("browser-create"));
 }
 
 #[test]
