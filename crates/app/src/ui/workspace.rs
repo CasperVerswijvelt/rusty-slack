@@ -1,6 +1,8 @@
 //! What the UI keeps for each signed-in workspace.
 
 use super::edit_flow::Return;
+use super::richtext_edit::lost_pill;
+use super::richtext_words::{Worded, lost_words};
 use super::*;
 use slack_core::KeptEdit;
 
@@ -434,9 +436,18 @@ pub(super) struct Editing {
     /// `[unsupported]` labels the field held on open (a message may say the word): more than that
     /// means Rune dropped a pill, and saving would send the label and lose the element.
     pub(super) strays: usize,
+    /// The dates the field held on open.
+    pub(super) dates: Vec<Worded>,
     /// While parked: whether the box comes back with its row, or only when its edit is
     /// started again.
     pub(super) reopen: bool,
     /// The text core was last told to keep over a quit.
     pub(super) kept: Option<Doc>,
+}
+
+impl Editing {
+    /// Whether Rune dropped a pill: saving would send its words and lose the element.
+    pub(super) fn lost_pill(&self) -> bool {
+        lost_pill(&self.edit, self.strays) || lost_words(&self.edit, &self.dates)
+    }
 }

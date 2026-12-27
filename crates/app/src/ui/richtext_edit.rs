@@ -18,10 +18,10 @@ const USER: &str = "user:";
 const CHANNEL: &str = "channel:";
 const GROUP: &str = "group:";
 const BROADCAST: &str = "broadcast:";
-const OTHER: &str = "other:";
+pub(super) const OTHER: &str = "other:";
 const OTHER_BLOCK: &str = "other-block:";
 /// What a pill of an element this client does not draw says.
-const OTHER_LABEL: &str = "[unsupported]";
+pub(super) const OTHER_LABEL: &str = "[unsupported]";
 
 /// The block kinds the field keeps (list levels do not matter to Rune's allow list): headings and
 /// rules a paste brings become paragraphs.
@@ -153,7 +153,14 @@ impl Builder<'_> {
                     let (id, label) = emoji_pill(&emoji_ref(&full));
                     self.styled_pill(id, &label, *style);
                 }
-                Inline::Other(v) => self.pill(format!("{OTHER}{v}"), OTHER_LABEL),
+                Inline::Other(v) => {
+                    // Core words what it can, a date; the rest says it is not drawn.
+                    let label = self.names.label(inline);
+                    self.pill(
+                        format!("{OTHER}{v}"),
+                        label.as_deref().unwrap_or(OTHER_LABEL),
+                    );
+                }
             }
         }
     }

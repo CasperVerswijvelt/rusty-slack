@@ -10,7 +10,6 @@ use super::{
     format_strip::Field,
     icons,
     modal::{self, Kind},
-    richtext_edit::lost_pill,
     theme::*,
 };
 use rune::{
@@ -32,8 +31,8 @@ pub(super) fn edit_box(s: &State, e: &Editing, t: &Theme) -> El {
         access: |s| s.editing.as_mut().map(|e| &mut e.edit),
         cancel: State::cancel_edit,
         save: State::save_edit,
-        can_save: !lost_pill(&e.edit, e.strays),
-        lost_pill: lost_pill(&e.edit, e.strays),
+        can_save: !e.lost_pill(),
+        lost_pill: e.lost_pill(),
     };
     edit_frame(s, &e.edit, spec, t)
 }

@@ -100,6 +100,7 @@ mod recorder;
 mod reply_bar;
 mod rich_input;
 mod richtext_edit;
+mod richtext_words;
 mod right_click;
 mod row_hold;
 mod saved_toggle;

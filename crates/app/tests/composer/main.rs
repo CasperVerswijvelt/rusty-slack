@@ -11,6 +11,7 @@ mod composer_rich;
 mod dm_notice;
 mod drafts;
 mod drafts_view;
+mod edit_date;
 mod emoticons;
 mod enter;
 mod format_bar_motion;

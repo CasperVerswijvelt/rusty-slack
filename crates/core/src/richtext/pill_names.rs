@@ -1,13 +1,14 @@
-//! The words a mention pill shows in the composer: `@Display Name`, `#channel-name`.
+//! The words a pill shows in the composer: `@Display Name`, `#channel-name`, a date.
 
 use super::Inline;
-use crate::display::NameForm;
+use crate::display::{HourClock, NameForm};
 use crate::model::Users;
+use chrono_tz::Tz;
 use slack_store::{ConversationRecord, UserRecord};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-/// Names of users and channels by id, as the view last knew them.
+/// Names of users and channels by id, and how a date is written, as the view last knew them.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PillNames {
     /// Shared strings: a changed name copies the map, as views hold the last one.
@@ -17,6 +18,8 @@ pub struct PillNames {
     groups: HashMap<String, String>,
     /// Bots and deactivated accounts.
     not_people: HashSet<String>,
+    /// Your zone and clock; `None` before the first view.
+    time: Option<(Tz, HourClock)>,
 }
 
 impl PillNames {
@@ -30,6 +33,7 @@ impl PillNames {
                 .collect(),
             groups: HashMap::new(),
             not_people: HashSet::new(),
+            time: None,
         });
         Self::update(&mut names, users.values(), form);
         Arc::unwrap_or_clone(names)
@@ -61,6 +65,13 @@ impl PillNames {
         }
     }
 
+    /// Sets your zone and clock; `names` stays as it is when it has them.
+    pub(crate) fn set_time(names: &mut Arc<Self>, tz: Tz, clock: HourClock) {
+        if names.time != Some((tz, clock)) {
+            Arc::make_mut(names).time = Some((tz, clock));
+        }
+    }
+
     /// Adds the user groups' handles.
     pub(crate) fn with_groups(mut self, groups: &[slack_api::UserGroup]) -> Self {
         self.groups = groups
@@ -89,12 +100,18 @@ impl PillNames {
     }
 
     /// The pill text of a user, channel or user group mention: the name when known, else the
-    /// id. A group shows its `@handle`. Any other inline gives `None`.
+    /// id. A group shows its `@handle`. A date element says what messages say of it. Any other
+    /// inline gives `None`.
     pub fn label(&self, inline: &Inline) -> Option<String> {
         Some(match inline {
             Inline::User(id, _) => format!("@{}", self.user(id).unwrap_or(id)),
             Inline::Channel(id, _) => format!("#{}", self.channels.get(id).unwrap_or(id)),
             Inline::Group(id, _) => format!("@{}", self.groups.get(id).unwrap_or(id)),
+            Inline::Other(v) => {
+                let (tz, clock) = self.time.unwrap_or((Tz::UTC, HourClock::default()));
+                let now = crate::saved::now_secs();
+                return crate::date_token::element_words(v, tz, now, clock);
+            }
             _ => return None,
         })
     }
@@ -103,6 +120,7 @@ impl PillNames {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
     use slack_store::ConversationKind;
 
     #[test]
@@ -149,5 +167,23 @@ mod tests {
             "#C9"
         );
         assert_eq!(label(Inline::Group("S1".into(), Default::default())), "@S1");
+    }
+
+    #[test]
+    fn a_date_is_labelled_as_messages_show_it() {
+        let mut names = Arc::new(PillNames::default());
+        PillNames::set_time(&mut names, chrono_tz::Europe::Brussels, HourClock::Twelve);
+        let label = |v: serde_json::Value| names.label(&Inline::Other(v));
+        let date = |format: &str| {
+            json!({"type": "date", "timestamp": 1_392_701_985, "format": format,
+                   "fallback": "back\nup"})
+        };
+        let at = label(date("{date_num} at {time}"));
+        assert_eq!(at.as_deref(), Some("2014-02-18 at 6:39 AM"));
+        for format in ["", "{moon}"] {
+            assert_eq!(label(date(format)).as_deref(), Some("back up"), "{format}");
+        }
+        assert_eq!(label(json!({"type": "date"})), None);
+        assert_eq!(label(json!({"type": "widget", "fallback": "x"})), None);
     }
 }

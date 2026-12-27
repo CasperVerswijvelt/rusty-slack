@@ -1,7 +1,8 @@
 //! The edit, delete and modal flow.
 
 use super::format_strip::Field;
-use super::richtext_edit::{doc_from_edit, edit_from_doc, lost_pill, stray_labels};
+use super::richtext_edit::{doc_from_edit, edit_from_doc, stray_labels};
+use super::richtext_words::worded;
 use super::{Editing, Pane, State, emoji_picker::Target, modal, pane_info};
 use rune::{TextEdit, Tx};
 use slack_core::{Command, Doc, KeptEdit, MessageRow, ViewState};
@@ -68,6 +69,7 @@ impl State {
         let mut edit = edit_from_doc(&source, &self.view.pill_names);
         let untouched = confirmed.then(|| doc_from_edit(&edit));
         let strays = stray_labels(&edit);
+        let dates = worded(&edit);
         if let Some(doc) = &restored {
             edit = edit_from_doc(doc, &self.view.pill_names);
         }
@@ -79,6 +81,7 @@ impl State {
             untouched,
             source,
             strays,
+            dates,
             edit,
             reopen: false,
             // Forgotten when the message says the same by now.
@@ -331,7 +334,7 @@ impl State {
             return;
         };
         // Enter bypasses the disabled button.
-        if lost_pill(&e.edit, e.strays) {
+        if e.lost_pill() {
             return;
         }
         let pane = e.pane;

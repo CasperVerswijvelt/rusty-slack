@@ -671,7 +671,8 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - Copying a quote gives its words without "> ", as copying a code block gives no backticks.
 - Underline shows on words and links, not on mentions or emoji.
 - Dates say "yesterday", "today" and "tomorrow" in lower case. "ago" counts from when the row was built: it and the day words move on only when the rows are next rebuilt (a change, or the first update of a new day) · alt: a minute timer.
-- A rich text date in the edit box stays "[unsupported]" and is kept as sent.
+- A rich text date in the edit box shows what messages say of it, else its fallback; with neither a time nor a fallback it stays "[unsupported]" · alt: the plain time or "unknown date" · cost: none.
+- A date deleted from the edit box with the same words then typed by hand refuses the save · alt: follow each pill through edits · cost: toolkit work.
 
 ## Runs of join and leave lines
 
