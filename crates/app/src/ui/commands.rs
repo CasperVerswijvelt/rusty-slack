@@ -368,6 +368,9 @@ impl State {
     pub(super) fn thread_mounted(&mut self, tx: &mut Tx) {
         if self.thread_input_focus {
             tx.focus(format!("{}composer-input", Pane::Thread.prefix()), true);
+        } else {
+            // Spares the second view build Rune makes for a mount that changed something.
+            tx.live_only();
         }
     }
 

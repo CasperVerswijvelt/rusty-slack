@@ -409,6 +409,9 @@ fn emoji_body(s: &State, p: &Picker, t: &Theme) -> Vec<El> {
             move |_: &mut State, tx: &mut Tx| {
                 if take {
                     tx.focus(SEARCH_KEY, true);
+                } else {
+                    // Spares the view build Rune makes for a mount that changed something.
+                    tx.live_only();
                 }
             }
         })
