@@ -1,10 +1,12 @@
 //! Sidebar sections from the web-only `users.channelSections.list`. Shapes in
 //! `docs/reference/slack-web-api.md`; every field is optional on the wire.
 
-use serde::Deserialize;
 use serde_json::Value;
 
-use super::value::{bool_at, int_at, str_at, strs_at};
+use super::value::{bool_at, int_at, items_at, list_at, need_str, num_at, str_at, strs_at};
+use crate::decode::{Read, deserialize_by_reading};
+
+deserialize_by_reading!(StarsPage, SectionsPage);
 
 /// A section's `type`. Unknown types are kept as [`SectionKind::Other`].
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -67,7 +69,7 @@ impl ChannelSection {
     /// `None` without an id.
     pub(crate) fn from_value(v: &Value) -> Option<Self> {
         Some(Self {
-            id: str_at(v, "channel_section_id")?,
+            id: need_str(v, "channel_section_id")?,
             name: str_at(v, "name").unwrap_or_default(),
             kind: str_at(v, "type").map_or(SectionKind::Standard, |t| SectionKind::parse(&t)),
             emoji: str_at(v, "emoji").unwrap_or_default(),
@@ -84,61 +86,49 @@ impl ChannelSection {
 
 /// One page of `stars.list`: the ids of its starred conversations. The list also holds
 /// starred messages and files, which are left out.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
-#[serde(from = "Value")]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct StarsPage {
     pub channels: Vec<String>,
     /// The next `page` to ask for; `None` on the last page.
     pub next_page: Option<u32>,
 }
 
-impl From<Value> for StarsPage {
-    fn from(v: Value) -> Self {
-        let channels = v
-            .get("items")
-            .and_then(Value::as_array)
-            .map(|a| {
-                a.iter()
-                    .filter(|i| {
-                        matches!(
-                            str_at(i, "type").as_deref(),
-                            Some("channel" | "im" | "group")
-                        )
-                    })
-                    .filter_map(|i| str_at(i, "channel"))
-                    .collect()
-            })
-            .unwrap_or_default();
-        let paging = |k: &str| v.pointer(&format!("/paging/{k}")).and_then(Value::as_u64);
-        let next_page = match (paging("page"), paging("pages")) {
-            (Some(page), Some(pages)) if page < pages => Some(page as u32 + 1),
-            _ => None,
+impl Read for StarsPage {
+    const NEEDS: &'static str = "object";
+
+    fn read(v: &Value) -> Option<Self> {
+        let starred = |i: &Value| {
+            let kind = str_at(i, "type")?;
+            matches!(kind.as_str(), "channel" | "im" | "group").then(|| str_at(i, "channel"))?
         };
-        Self {
-            channels,
-            next_page,
-        }
+        let paging = v.get("paging").unwrap_or(&Value::Null);
+        let page: Option<u32> = num_at(paging, "page");
+        let pages = num_at(paging, "pages");
+        Some(Self {
+            channels: list_at(v, "items")
+                .into_iter()
+                .filter_map(starred)
+                .collect(),
+            next_page: page.filter(|p| pages > Some(*p)).map(|p| p + 1),
+        })
     }
 }
 
 /// One page of `users.channelSections.list`. Sections without an id are dropped.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
-#[serde(from = "Value")]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SectionsPage {
     pub sections: Vec<ChannelSection>,
     /// The top-level `cursor`; `None` when empty (the last page).
     pub next_cursor: Option<String>,
 }
 
-impl From<Value> for SectionsPage {
-    fn from(v: Value) -> Self {
-        Self {
-            sections: v
-                .get("channel_sections")
-                .and_then(Value::as_array)
-                .map(|a| a.iter().filter_map(ChannelSection::from_value).collect())
-                .unwrap_or_default(),
-            next_cursor: str_at(&v, "cursor"),
-        }
+impl Read for SectionsPage {
+    const NEEDS: &'static str = "object";
+
+    fn read(v: &Value) -> Option<Self> {
+        Some(Self {
+            sections: items_at(v, "channel_sections", ChannelSection::from_value),
+            next_cursor: str_at(v, "cursor"),
+        })
     }
 }

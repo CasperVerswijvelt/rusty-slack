@@ -294,7 +294,10 @@ impl SlackSource for Fake {
         if !self.s.post_ok.load(Ordering::SeqCst) {
             return Err(self.post_refused());
         }
-        let ts = format!("17000009{n:02}.000000");
+        let ts = match self.s.post_unnamed.load(Ordering::SeqCst) {
+            true => String::new(),
+            false => format!("17000009{n:02}.000000"),
+        };
         let message = Message {
             ts: ts.clone(),
             user: Some(ME.into()),

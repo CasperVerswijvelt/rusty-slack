@@ -14,3 +14,5 @@ mod sections;
 mod views;
 
 pub use edge::{EDGE_SEARCH_COUNT, EdgeFilter};
+#[cfg(test)]
+pub(crate) use {compose::gif_pref, edge::users_of, views::by_channel};

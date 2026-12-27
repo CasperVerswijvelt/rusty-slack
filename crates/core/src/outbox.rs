@@ -293,12 +293,13 @@ impl Model {
         l
     }
 
-    /// Slack listed `msgs` of `channel`: a failed row among them was sent after all.
+    /// Slack listed `msgs` of `channel`: a failed row among them was sent after all,
+    /// and one Slack did not name is found.
     pub(crate) fn fetched(&mut self, channel: &str, msgs: &[slack_api::Message]) {
         self.follows.seen(channel, msgs);
         while let Some(at) = self.local.iter().position(|l| {
             let id = l.rich.as_ref().map(|r| r.client_msg_id.as_str());
-            l.failed
+            (l.failed || l.unnamed)
                 && l.rec.channel == channel
                 && id.is_some()
                 && msgs.iter().any(|m| m.client_msg_id.as_deref() == id)

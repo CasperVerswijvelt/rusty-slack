@@ -1,16 +1,19 @@
 //! Messages with their files and reactions, and the pages they come in.
 
-use serde::Deserialize;
+use serde_json::Value;
 
-use super::{
-    Attachment, Block, MessageIcons, RichTextBlock, attachments, blocks, lenient_bool, lenient_num,
-    lenient_nums, lenient_str, nullable, opt_ts, rich_text, str_at,
+use super::value::{
+    bool_at, count_at, flag_at, int_of, items, items_at, latest_at, list_of, need_str, need_ts,
+    next_cursor, num_at, str_at, strs_at, ts_at,
 };
+use super::{Attachment, Block, MessageIcons, RichTextBlock, attachments, blocks, rich_text};
+use crate::decode::{Read, deserialize_by_reading, lost};
+
+deserialize_by_reading!(HistoryPage, Message, File);
 
 /// One page of `conversations.history` (newest message first) or of
 /// `conversations.replies` (parent first, then replies oldest first).
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(from = "RawHistory")]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HistoryPage {
     pub messages: Vec<Message>,
     pub has_more: bool,
@@ -18,8 +21,7 @@ pub struct HistoryPage {
     pub next_cursor: Option<String>,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
-#[serde(from = "RawMessage")]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Message {
     pub ts: String,
     /// Author. Bot messages in history carry their bot user here plus `bot_id`; a gateway
@@ -86,16 +88,16 @@ pub struct Root {
     pub files: Vec<String>,
 }
 
-fn root_of(v: &serde_json::Value) -> Option<Root> {
+fn root_of(v: &Value) -> Option<Root> {
     // A deleted parent says nothing.
     if str_at(v, "subtype").as_deref() == Some("tombstone") {
         return None;
     }
-    let files = v.get("files").and_then(|f| f.as_array());
+    let files = v.get("files").and_then(list_of).unwrap_or_default();
     Some(Root {
-        ts: str_at(v, "ts")?,
+        ts: ts_at(v, "ts")?,
         text: str_at(v, "text").unwrap_or_default(),
-        files: (files.into_iter().flatten())
+        files: (files.into_iter())
             .filter(|f| f.is_object() && mode(f) != Some("tombstone"))
             .map(|f| {
                 str_at(f, "name")
@@ -106,259 +108,203 @@ fn root_of(v: &serde_json::Value) -> Option<Root> {
     })
 }
 
-/// A file attached to a message. All but `id` may be missing; a number or
-/// clip field of the wrong type reads as missing.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+/// A file attached to a message. All but `id` may be missing.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct File {
     pub id: String,
     /// The uploader.
-    #[serde(default, deserialize_with = "lenient_str")]
     pub user: Option<String>,
     /// A picture's description, as its uploader wrote it.
-    #[serde(default, deserialize_with = "lenient_str")]
     pub alt_txt: Option<String>,
-    #[serde(default)]
     pub name: Option<String>,
-    #[serde(default)]
     pub title: Option<String>,
-    #[serde(default)]
     pub mimetype: Option<String>,
-    #[serde(default)]
     pub filetype: Option<String>,
     /// Bytes.
-    #[serde(default, deserialize_with = "lenient_num")]
     pub size: Option<u64>,
-    #[serde(default)]
     pub url_private: Option<String>,
-    #[serde(default)]
     pub url_private_download: Option<String>,
-    #[serde(default)]
     pub thumb_360: Option<String>,
-    #[serde(default)]
     pub thumb_480: Option<String>,
-    #[serde(default)]
     pub thumb_720: Option<String>,
     /// Thumbnail and original sizes in px.
-    #[serde(default, deserialize_with = "lenient_num")]
     pub thumb_360_w: Option<u32>,
-    #[serde(default, deserialize_with = "lenient_num")]
     pub thumb_360_h: Option<u32>,
-    #[serde(default, deserialize_with = "lenient_num")]
     pub thumb_480_w: Option<u32>,
-    #[serde(default, deserialize_with = "lenient_num")]
     pub thumb_480_h: Option<u32>,
-    #[serde(default, deserialize_with = "lenient_num")]
     pub thumb_720_w: Option<u32>,
-    #[serde(default, deserialize_with = "lenient_num")]
     pub thumb_720_h: Option<u32>,
-    #[serde(default, deserialize_with = "lenient_num")]
     pub original_w: Option<u32>,
-    #[serde(default, deserialize_with = "lenient_num")]
     pub original_h: Option<u32>,
     /// The file's page in the workspace.
-    #[serde(default)]
     pub permalink: Option<String>,
     /// `hosted`, `external`, `snippet` or `post`.
-    #[serde(default, deserialize_with = "lenient_str")]
     pub mode: Option<String>,
     /// The first few lines of a text file, plain, each maybe cut.
-    #[serde(default, deserialize_with = "lenient_str")]
     pub preview: Option<String>,
     /// Lines of a text file.
-    #[serde(default, deserialize_with = "lenient_num")]
     pub lines: Option<u32>,
-    #[serde(default, deserialize_with = "lenient_bool")]
     pub preview_is_truncated: bool,
     /// Kept outside Slack, such as a Google Doc.
-    #[serde(default, deserialize_with = "lenient_bool")]
     pub is_external: bool,
     /// `slack_audio` or `slack_video` for a clip recorded in Slack.
-    #[serde(default, deserialize_with = "lenient_str")]
     pub subtype: Option<String>,
     /// Transcoded video and audio.
-    #[serde(default, deserialize_with = "lenient_str")]
     pub mp4: Option<String>,
-    #[serde(default, deserialize_with = "lenient_str")]
     pub mp4_low: Option<String>,
-    #[serde(default, deserialize_with = "lenient_str")]
     pub aac: Option<String>,
-    #[serde(default, deserialize_with = "lenient_num")]
     pub duration_ms: Option<u64>,
     /// A voice clip's loudness over time.
-    #[serde(default, deserialize_with = "lenient_nums")]
     pub audio_wave_samples: Option<Vec<u64>>,
     /// A video's still frame and its size in px.
-    #[serde(default, deserialize_with = "lenient_str")]
     pub thumb_video: Option<String>,
-    #[serde(default, deserialize_with = "lenient_num")]
     pub thumb_video_w: Option<u32>,
-    #[serde(default, deserialize_with = "lenient_num")]
     pub thumb_video_h: Option<u32>,
 }
 
 /// One emoji reaction on a message. `users` may hold fewer ids than `count`.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Reaction {
     /// Emoji name without colons, such as `+1` or `wave::skin-tone-2`.
     pub name: String,
-    #[serde(default, deserialize_with = "nullable")]
     pub count: u32,
-    #[serde(default, deserialize_with = "nullable")]
     pub users: Vec<String>,
 }
 
-#[derive(Deserialize)]
-struct RawHistory {
-    #[serde(default)]
-    messages: Vec<Message>,
-    #[serde(default)]
-    has_more: bool,
-    #[serde(default)]
-    response_metadata: Option<RawMetadata>,
-}
+impl Read for HistoryPage {
+    const NEEDS: &'static str = "list of messages";
 
-#[derive(Deserialize)]
-struct RawMetadata {
-    #[serde(default)]
-    next_cursor: Option<String>,
-}
-
-impl From<RawHistory> for HistoryPage {
-    fn from(raw: RawHistory) -> Self {
-        Self {
-            messages: raw.messages,
-            has_more: raw.has_more,
-            next_cursor: raw
-                .response_metadata
-                .and_then(|m| m.next_cursor)
-                .filter(|c| !c.is_empty()),
-        }
+    fn read(v: &Value) -> Option<Self> {
+        let sent = v.get("messages");
+        // An empty page would clear what is cached: only one that says so is empty.
+        let messages = match sent.and_then(list_of) {
+            Some(list) => items(list, "messages", Message::read),
+            None if sent.is_none_or(Value::is_null) => Vec::new(),
+            None => {
+                lost("messages", "a list", sent);
+                return None;
+            }
+        };
+        let next_cursor = next_cursor(v);
+        Some(Self {
+            messages,
+            has_more: flag_at(v, "has_more").unwrap_or(next_cursor.is_some()),
+            next_cursor,
+        })
     }
 }
 
-#[derive(Deserialize)]
-struct RawMessage {
-    ts: String,
-    #[serde(default)]
-    user: Option<String>,
-    #[serde(default)]
-    text: String,
-    #[serde(default)]
-    edited: Option<serde::de::IgnoredAny>,
-    #[serde(default)]
-    reply_count: u32,
-    #[serde(default)]
-    thread_ts: Option<String>,
-    #[serde(default, deserialize_with = "opt_ts")]
-    latest_reply: Option<String>,
-    #[serde(default)]
-    reply_users: Option<serde_json::Value>,
-    #[serde(default)]
-    subtype: Option<String>,
-    #[serde(default)]
-    bot_id: Option<String>,
-    #[serde(default)]
-    app_id: Option<serde_json::Value>,
-    #[serde(default)]
-    bot_profile: Option<serde_json::Value>,
-    #[serde(default)]
-    function_execution_id: Option<serde_json::Value>,
-    #[serde(default)]
-    username: Option<String>,
-    #[serde(default)]
-    icons: Option<serde_json::Value>,
-    #[serde(default, deserialize_with = "nullable")]
-    reactions: Vec<Reaction>,
-    #[serde(default)]
-    files: Option<Vec<serde_json::Value>>,
-    #[serde(default)]
-    attachments: Option<serde_json::Value>,
-    #[serde(default)]
-    blocks: Option<serde_json::Value>,
-    #[serde(default)]
-    pinned_to: Option<serde_json::Value>,
-    #[serde(default)]
-    client_msg_id: Option<String>,
-    #[serde(default, deserialize_with = "nullable")]
-    is_ephemeral: bool,
-    #[serde(default)]
-    subscribed: Option<serde_json::Value>,
-    #[serde(default, deserialize_with = "lenient_str")]
-    parent_user_id: Option<String>,
-    #[serde(default)]
-    root: Option<serde_json::Value>,
+impl Read for Message {
+    const NEEDS: &'static str = "message with a ts";
+
+    fn read(v: &Value) -> Option<Self> {
+        let bot = v.get("bot_profile");
+        let of_bot = |key: &str| str_at(bot?, key);
+        let files = v.get("files").and_then(list_of);
+        let blocks = v.get("blocks").and_then(list_of);
+        Some(Self {
+            ts: need_ts(v, "ts")?,
+            user: str_at(v, "user"),
+            text: str_at(v, "text").unwrap_or_default(),
+            // An empty one is none.
+            edited: v
+                .get("edited")
+                .is_some_and(|e| !e.is_null() && *e != false && *e != ""),
+            reply_count: count_at(v, "reply_count"),
+            thread_ts: ts_at(v, "thread_ts"),
+            latest_reply: latest_at(v, "latest_reply"),
+            reply_users: strs_at(v, "reply_users"),
+            subtype: str_at(v, "subtype"),
+            bot_id: str_at(v, "bot_id"),
+            app_id: str_at(v, "app_id").or_else(|| of_bot("app_id")),
+            bot_team_id: of_bot("team_id"),
+            function_execution_id: str_at(v, "function_execution_id"),
+            username: str_at(v, "username"),
+            icons: MessageIcons::read(v.get("icons"), bot),
+            reactions: items_at(v, "reactions", Reaction::read),
+            files_deleted: (files.iter().flatten()).any(|f| mode(f) == Some("tombstone")),
+            files: files.map(|mut files| {
+                files.retain(|f| !matches!(mode(f), Some("tombstone" | "hidden_by_limit")));
+                items(files, "files", File::read)
+            }),
+            attachments: v
+                .get("attachments")
+                .and_then(attachments::parse_attachments),
+            blocks: blocks.as_deref().map(blocks::parse_blocks),
+            rich_text: rich_text::parse_rich_text(&blocks.unwrap_or_default()),
+            pinned_to: strs_at(v, "pinned_to"),
+            client_msg_id: str_at(v, "client_msg_id"),
+            is_ephemeral: bool_at(v, "is_ephemeral"),
+            subscribed: flag_at(v, "subscribed"),
+            parent_user_id: str_at(v, "parent_user_id"),
+            root: v.get("root").and_then(root_of),
+        })
+    }
 }
 
-impl From<RawMessage> for Message {
-    fn from(raw: RawMessage) -> Self {
-        Self {
-            ts: raw.ts,
-            user: raw.user,
-            text: raw.text,
-            edited: raw.edited.is_some(),
-            reply_count: raw.reply_count,
-            thread_ts: raw.thread_ts,
-            latest_reply: raw.latest_reply,
-            reply_users: raw.reply_users.as_ref().map(strs_of).unwrap_or_default(),
-            subtype: raw.subtype,
-            bot_id: raw.bot_id,
-            app_id: raw
-                .app_id
-                .as_ref()
-                .and_then(|v| v.as_str())
-                .map(str::to_owned)
-                .or_else(|| str_at(raw.bot_profile.as_ref()?, "app_id")),
-            bot_team_id: raw.bot_profile.as_ref().and_then(|p| str_at(p, "team_id")),
-            function_execution_id: raw
-                .function_execution_id
-                .as_ref()
-                .and_then(|v| v.as_str())
-                .map(str::to_owned),
-            username: raw.username,
-            icons: MessageIcons::read(raw.icons.as_ref(), raw.bot_profile.as_ref()),
-            reactions: raw.reactions,
-            files_deleted: (raw.files.iter().flatten()).any(|f| mode(f) == Some("tombstone")),
-            files: raw.files.map(|files| {
-                files
-                    .into_iter()
-                    .filter(|f| !matches!(mode(f), Some("tombstone" | "hidden_by_limit")))
-                    .filter_map(|f| File::deserialize(f).ok())
+impl Reaction {
+    fn read(v: &Value) -> Option<Self> {
+        let users = strs_at(v, "users");
+        Some(Self {
+            name: need_str(v, "name")?,
+            count: num_at(v, "count").unwrap_or(users.len() as u32),
+            users,
+        })
+    }
+}
+
+impl Read for File {
+    const NEEDS: &'static str = "file id";
+
+    fn read(v: &Value) -> Option<Self> {
+        let text = |key: &str| str_at(v, key);
+        let px = |key: &str| num_at(v, key);
+        Some(Self {
+            id: need_str(v, "id")?,
+            user: text("user"),
+            alt_txt: text("alt_txt"),
+            name: text("name"),
+            title: text("title"),
+            mimetype: text("mimetype"),
+            filetype: text("filetype"),
+            size: num_at(v, "size"),
+            url_private: text("url_private"),
+            url_private_download: text("url_private_download"),
+            thumb_360: text("thumb_360"),
+            thumb_480: text("thumb_480"),
+            thumb_720: text("thumb_720"),
+            thumb_360_w: px("thumb_360_w"),
+            thumb_360_h: px("thumb_360_h"),
+            thumb_480_w: px("thumb_480_w"),
+            thumb_480_h: px("thumb_480_h"),
+            thumb_720_w: px("thumb_720_w"),
+            thumb_720_h: px("thumb_720_h"),
+            original_w: px("original_w"),
+            original_h: px("original_h"),
+            permalink: text("permalink"),
+            mode: text("mode"),
+            preview: text("preview"),
+            lines: num_at(v, "lines"),
+            preview_is_truncated: bool_at(v, "preview_is_truncated"),
+            is_external: bool_at(v, "is_external"),
+            subtype: text("subtype"),
+            mp4: text("mp4"),
+            mp4_low: text("mp4_low"),
+            aac: text("aac"),
+            duration_ms: num_at(v, "duration_ms"),
+            // One picture: with a sample missing it is another one.
+            audio_wave_samples: v.get("audio_wave_samples").and_then(list_of).and_then(|a| {
+                a.into_iter()
+                    .map(|n| u64::try_from(int_of(n)?).ok())
                     .collect()
             }),
-            attachments: raw
-                .attachments
-                .as_ref()
-                .and_then(attachments::parse_attachments),
-            blocks: raw
-                .blocks
-                .as_ref()
-                .filter(|b| b.is_array())
-                .map(blocks::parse_blocks),
-            rich_text: raw
-                .blocks
-                .as_ref()
-                .map(rich_text::parse_rich_text)
-                .unwrap_or_default(),
-            pinned_to: raw.pinned_to.as_ref().map(strs_of).unwrap_or_default(),
-            client_msg_id: raw.client_msg_id.filter(|id| !id.is_empty()),
-            is_ephemeral: raw.is_ephemeral,
-            subscribed: raw.subscribed.and_then(|v| v.as_bool()),
-            parent_user_id: raw.parent_user_id,
-            root: raw.root.as_ref().and_then(root_of),
-        }
+            thumb_video: text("thumb_video"),
+            thumb_video_w: px("thumb_video_w"),
+            thumb_video_h: px("thumb_video_h"),
+        })
     }
 }
 
-fn mode(file: &serde_json::Value) -> Option<&str> {
+fn mode(file: &Value) -> Option<&str> {
     file.get("mode")?.as_str()
-}
-
-fn strs_of(v: &serde_json::Value) -> Vec<String> {
-    v.as_array()
-        .map(|a| {
-            a.iter()
-                .filter_map(|s| s.as_str().map(str::to_owned))
-                .collect()
-        })
-        .unwrap_or_default()
 }

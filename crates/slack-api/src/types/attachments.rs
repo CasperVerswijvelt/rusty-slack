@@ -1,14 +1,15 @@
-//! Message attachments: link unfurls, bot attachments and forwarded-message cards. Read
-//! leniently from JSON: a field of the wrong type reads as missing, an entry that is not an
-//! object is skipped, so one bad attachment never drops the message.
+//! Message attachments: link unfurls, bot attachments and forwarded-message cards. An
+//! entry that is not an object is left out.
 
-use serde::Deserialize;
+use std::cell::Cell;
+
 use serde_json::Value;
 
 use super::File;
 use super::blocks::{Block, parse_blocks};
 use super::elements::Element;
-use super::value::{bool_at, int_at, str_at, ts_at};
+use super::value::{bool_at, int_at, items, items_at, list_at, list_of, num_at, str_at, time_at};
+use crate::decode::Read;
 
 /// One `fields[]` entry.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -68,28 +69,29 @@ pub struct Attachment {
     pub blocks: Vec<Block>,
 }
 
-/// The attachments of `value`: objects only. `None` when it is not an array.
+/// The attachments of `value`: objects only. `None` when it is not a list.
 pub(crate) fn parse_attachments(value: &Value) -> Option<Vec<Attachment>> {
-    Some(
-        value
-            .as_array()?
-            .iter()
-            .filter(|a| a.is_object())
-            .zip(1..)
-            .map(|(a, position)| Attachment::from_value(a, position))
-            .collect(),
-    )
+    let position = Cell::new(0);
+    Some(items(list_of(value)?, "attachments", |a| {
+        position.set(position.get() + 1);
+        Some(Attachment::from_value(a, position.get()))
+    }))
+}
+
+/// The blocks in `v`, none when it has no list of them.
+fn blocks_at(v: Option<&Value>) -> Vec<Block> {
+    let list = v.map(|v| list_at(v, "blocks"));
+    parse_blocks(&list.unwrap_or_default())
 }
 
 impl Attachment {
     /// `position` stands in for a missing `id`.
     fn from_value(v: &Value, position: i64) -> Self {
         let text = |key: &str| str_at(v, key);
-        let size = |key: &str| int_at(v, key).and_then(|n| u32::try_from(n).ok());
-        let mut blocks = v.get("blocks").map(parse_blocks).unwrap_or_default();
-        if let Some(actions) = v.get("actions").and_then(Value::as_array)
-            && !actions.is_empty()
-        {
+        let size = |key: &str| num_at(v, key);
+        let mut blocks = blocks_at(Some(v));
+        let actions = list_at(v, "actions");
+        if !actions.is_empty() {
             blocks.push(Block::Actions {
                 elements: actions
                     .iter()
@@ -109,7 +111,7 @@ impl Attachment {
             text: text("text"),
             footer: text("footer"),
             footer_icon: text("footer_icon"),
-            ts: ts_at(v, "ts"),
+            ts: time_at(v, "ts"),
             color: text("color"),
             from_url: text("from_url"),
             original_url: text("original_url"),
@@ -125,34 +127,24 @@ impl Attachment {
             image_width: size("image_width"),
             image_height: size("image_height"),
             thumb_url: text("thumb_url"),
-            fields: v
-                .get("fields")
-                .and_then(Value::as_array)
-                .map(|a| {
-                    a.iter()
-                        .filter(|f| f.is_object())
-                        .map(|f| AttachmentField {
-                            title: str_at(f, "title"),
-                            value: str_at(f, "value"),
-                            short: bool_at(f, "short"),
-                        })
-                        .collect()
+            fields: items_at(v, "fields", |f| {
+                Some(AttachmentField {
+                    title: str_at(f, "title"),
+                    value: str_at(f, "value"),
+                    short: bool_at(f, "short"),
                 })
-                .unwrap_or_default(),
+            }),
             is_share: bool_at(v, "is_share"),
             is_msg_unfurl: bool_at(v, "is_msg_unfurl"),
             is_reply_unfurl: bool_at(v, "is_reply_unfurl"),
             channel_id: text("channel_id"),
             channel_name: text("channel_name"),
-            message_blocks: v
-                .pointer("/message_blocks/0/message/blocks")
-                .map(parse_blocks)
-                .unwrap_or_default(),
-            files: v
-                .get("files")
-                .and_then(Value::as_array)
-                .map(|a| a.iter().filter_map(|f| File::deserialize(f).ok()).collect())
-                .unwrap_or_default(),
+            message_blocks: blocks_at(
+                list_at(v, "message_blocks")
+                    .first()
+                    .and_then(|m| m.get("message")),
+            ),
+            files: items_at(v, "files", File::read),
             bot_id: text("bot_id"),
             app_id: text("app_id"),
             callback_id: text("callback_id"),

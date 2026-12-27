@@ -1,7 +1,12 @@
 //! `search.messages`.
 
-use serde::Deserialize;
+use serde_json::Value;
 use url::Url;
+
+use super::value::{bool_at, items_at, list_at, need_obj, need_str, need_ts, num_at, str_at};
+use crate::decode::{Read, deserialize_by_reading};
+
+deserialize_by_reading!(SearchPage);
 
 /// The order of message and file results.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
@@ -34,8 +39,7 @@ impl SearchSort {
 }
 
 /// One page of `search.messages` results. Pages count from 1.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
-#[serde(from = "RawSearch")]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SearchPage {
     pub total: u32,
     pub page: u32,
@@ -62,72 +66,47 @@ pub struct SearchMatch {
     pub files: Vec<String>,
 }
 
-#[derive(Deserialize)]
-struct RawSearch {
-    #[serde(default)]
-    messages: serde_json::Value,
-}
+impl Read for SearchPage {
+    const NEEDS: &'static str = "object";
 
-impl From<RawSearch> for SearchPage {
-    fn from(raw: RawSearch) -> Self {
-        use serde_json::Value;
-        let m = &raw.messages;
-        let num = |v: &Value| v.as_u64().and_then(|n| u32::try_from(n).ok());
-        let (paging, pagination) = (&m["paging"], &m["pagination"]);
-        let total = num(&paging["total"])
-            .or_else(|| num(&pagination["total_count"]))
-            .or_else(|| num(&m["total"]))
-            .unwrap_or(0);
-        let page = num(&paging["page"])
-            .or_else(|| num(&pagination["page"]))
-            .unwrap_or(1);
-        let pages = num(&paging["pages"])
-            .or_else(|| num(&pagination["page_count"]))
-            .unwrap_or(0);
-        let matches = m["matches"]
-            .as_array()
-            .map(|a| a.iter().filter_map(search_match).collect())
-            .unwrap_or_default();
-        Self {
-            total,
-            page,
-            pages,
-            matches,
-        }
+    fn read(v: &Value) -> Option<Self> {
+        let found = v.get("messages").unwrap_or(&Value::Null);
+        let part = |key: &str| found.get(key).unwrap_or(&Value::Null);
+        let (paging, pagination) = (part("paging"), part("pagination"));
+        let num = |in_paging: &str, in_pagination: &str| {
+            num_at(paging, in_paging).or_else(|| num_at(pagination, in_pagination))
+        };
+        Some(Self {
+            total: num("total", "total_count")
+                .or_else(|| num_at(found, "total"))
+                .unwrap_or(0),
+            page: num("page", "page").unwrap_or(1),
+            pages: num("pages", "page_count").unwrap_or(0),
+            matches: items_at(found, "matches", SearchMatch::read),
+        })
     }
 }
 
-fn search_match(v: &serde_json::Value) -> Option<SearchMatch> {
-    let text_at = |v: &serde_json::Value, key: &str| {
-        v.get(key)
-            .and_then(serde_json::Value::as_str)
-            .filter(|s| !s.is_empty())
-            .map(str::to_owned)
-    };
-    let flag = |key: &str| v["channel"][key].as_bool() == Some(true);
-    Some(SearchMatch {
-        ts: text_at(v, "ts")?,
-        channel_id: text_at(&v["channel"], "id")?,
-        channel_name: text_at(&v["channel"], "name"),
-        is_im: flag("is_im"),
-        is_mpim: flag("is_mpim"),
-        files: v["files"]
-            .as_array()
-            .map(|a| {
-                let name = |f| text_at(f, "name").or_else(|| text_at(f, "title"));
-                a.iter().filter_map(name).collect()
-            })
-            .unwrap_or_default(),
-        user: text_at(v, "user"),
-        username: text_at(v, "username"),
-        text: text_at(v, "text").unwrap_or_default(),
-        thread_ts: text_at(v, "permalink")
-            .and_then(|link| Url::parse(&link).ok())
-            .and_then(|url| {
-                url.query_pairs()
-                    .find(|(k, _)| k == "thread_ts")
-                    .map(|(_, v)| v.into_owned())
-            })
-            .filter(|ts| !ts.is_empty()),
-    })
+impl SearchMatch {
+    fn read(v: &Value) -> Option<Self> {
+        let channel = need_obj(v, "channel")?;
+        let thread_of = |link: String| {
+            let url = Url::parse(&link).ok()?;
+            let (_, ts) = url.query_pairs().find(|(k, _)| k == "thread_ts")?;
+            Some(ts.into_owned()).filter(|ts| !ts.is_empty())
+        };
+        let name = |f: &Value| str_at(f, "name").or_else(|| str_at(f, "title"));
+        Some(Self {
+            ts: need_ts(v, "ts")?,
+            channel_id: need_str(channel, "id")?,
+            channel_name: str_at(channel, "name"),
+            is_im: bool_at(channel, "is_im"),
+            is_mpim: bool_at(channel, "is_mpim"),
+            files: list_at(v, "files").into_iter().filter_map(name).collect(),
+            user: str_at(v, "user"),
+            username: str_at(v, "username"),
+            text: str_at(v, "text").unwrap_or_default(),
+            thread_ts: str_at(v, "permalink").and_then(thread_of),
+        })
+    }
 }

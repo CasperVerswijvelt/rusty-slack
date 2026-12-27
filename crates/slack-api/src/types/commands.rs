@@ -1,10 +1,12 @@
 //! Composer data: slash commands (`client.appCommands`, `commands.list`, `chat.command`) and
-//! user groups (`usergroups.list`). Read leniently: an entry without a name or id is skipped.
+//! user groups (`usergroups.list`). An entry without a name or id is
+//! left out.
 
 use serde_json::Value;
 
 use super::Message;
-use super::value::{count_at, str_at, strs_at};
+use super::value::{count_at, flag_at, items_at, need_str, needed, str_at, strs_at, ts_at};
+use crate::decode::{Read, inside};
 
 /// One slash command.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -46,34 +48,33 @@ impl CommandKind {
 impl SlashCommand {
     /// A command object; `fallback_name` (a `commands.list` key) when it has no name.
     pub(crate) fn from_value(v: &Value, fallback_name: Option<&str>) -> Option<Self> {
-        let name = str_at(v, "name").or_else(|| fallback_name.map(str::to_owned))?;
-        if name.is_empty() {
-            return None;
-        }
+        let name = str_at(v, "name").or_else(|| fallback_name.map(str::to_owned));
+        let name = needed(v, "name", "text", name.filter(|n| !n.is_empty()))?;
         Some(Self {
             name,
             desc: str_at(v, "desc").unwrap_or_default(),
             usage: str_at(v, "usage").unwrap_or_default(),
             kind: CommandKind::from_wire(str_at(v, "type")),
-            app_name: str_at(v, "app_name").filter(|s| !s.is_empty()),
+            app_name: str_at(v, "app_name"),
             aliases: strs_at(v, "aliases"),
-            canonical_name: str_at(v, "canonical_name").filter(|s| !s.is_empty()),
-            runnable_in_thread: v
-                .get("is_runnable_from_thread")
-                .and_then(Value::as_bool)
-                .unwrap_or(true),
+            canonical_name: str_at(v, "canonical_name"),
+            runnable_in_thread: flag_at(v, "is_runnable_from_thread").unwrap_or(true),
         })
     }
 
     /// `client.appCommands` (`commands` array) or `commands.list` (`commands` map), by name.
     pub(crate) fn list_from(body: &Value) -> Vec<Self> {
         let mut list: Vec<Self> = match body.get("commands") {
-            Some(Value::Array(a)) => a.iter().filter_map(|v| Self::from_value(v, None)).collect(),
-            Some(Value::Object(m)) => m
-                .iter()
-                .filter_map(|(name, v)| Self::from_value(v, Some(name)))
-                .collect(),
-            _ => Vec::new(),
+            Some(Value::Object(m)) => inside("commands", || {
+                m.iter()
+                    .filter_map(|(name, v)| {
+                        // A list with holes has numbers for names.
+                        let name = name.parse::<u32>().is_err().then_some(name.as_str());
+                        Self::from_value(v, name)
+                    })
+                    .collect()
+            }),
+            _ => items_at(body, "commands", |v| Self::from_value(v, None)),
         };
         list.sort_by(|a, b| a.name.cmp(&b.name));
         list
@@ -101,29 +102,51 @@ pub struct UserGroup {
 
 impl UserGroup {
     pub(crate) fn list_from(body: &Value) -> Vec<Self> {
-        body.get("usergroups")
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-            .filter_map(|v| {
-                Some(Self {
-                    id: str_at(v, "id").filter(|s| !s.is_empty())?,
-                    handle: str_at(v, "handle").unwrap_or_default(),
-                    name: str_at(v, "name").unwrap_or_default(),
-                    description: str_at(v, "description").unwrap_or_default(),
-                    user_count: count_at(v, "user_count"),
-                    users: strs_at(v, "users"),
-                })
+        items_at(body, "usergroups", |v| {
+            Some(Self {
+                id: need_str(v, "id")?,
+                handle: str_at(v, "handle").unwrap_or_default(),
+                name: str_at(v, "name").unwrap_or_default(),
+                description: str_at(v, "description").unwrap_or_default(),
+                user_count: count_at(v, "user_count"),
+                users: strs_at(v, "users"),
             })
-            .collect()
+        })
     }
 }
 
 /// A message `chat.postMessage` posted: the conversation (a DM's id when posted to a user)
-/// and its ts.
+/// and its ts,
+/// empty when Slack took the message but did not name it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PostedMessage {
     pub channel: String,
     pub ts: String,
     pub message: Message,
+}
+
+impl PostedMessage {
+    /// The answer to a post Slack accepted. What it lacks comes from `sent`, posted to
+    /// `channel`: failing here would invite sending it again.
+    pub(crate) fn read(body: &Value, channel: &str, sent: Message) -> Self {
+        let message = body.get("message").filter(|m| m.is_object());
+        let ts = ts_at(body, "ts").or_else(|| ts_at(message?, "ts"));
+        let ts = needed(body, "ts", "a ts", ts).unwrap_or_default();
+        let message = message.and_then(|m| {
+            let mut m = m.clone();
+            m["ts"] = Value::from(ts.as_str());
+            if str_at(&m, "text").is_none() {
+                m["text"] = Value::from(sent.text.as_str());
+            }
+            Message::read(&m)
+        });
+        Self {
+            channel: str_at(body, "channel").unwrap_or_else(|| channel.to_owned()),
+            message: message.unwrap_or(Message {
+                ts: ts.clone(),
+                ..sent
+            }),
+            ts,
+        }
+    }
 }

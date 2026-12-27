@@ -1,18 +1,32 @@
 //! File upload: the slot from `files.getUploadURLExternal`, the answer of
 //! `files.completeUploadExternal` and the arguments of `files.share`.
 
-use serde::Deserialize;
 use serde_json::Value;
 
 use super::File;
+use super::value::{items_at, list_at, list_of, need_str, ts_at};
+use crate::decode::{Read, deserialize_by_reading};
+
+deserialize_by_reading!(UploadSlot);
 
 /// Where to POST one file's bytes, and the id to complete it with.
-#[derive(Clone, PartialEq, Eq, Deserialize)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct UploadSlot {
     /// Signed `https://files.slack.com/upload/v1/...` URL. Its query is a credential:
     /// never logged, never in an error.
     pub upload_url: String,
     pub file_id: String,
+}
+
+impl Read for UploadSlot {
+    const NEEDS: &'static str = "upload URL or file id";
+
+    fn read(v: &Value) -> Option<Self> {
+        Some(Self {
+            upload_url: need_str(v, "upload_url")?,
+            file_id: need_str(v, "file_id")?,
+        })
+    }
 }
 
 impl std::fmt::Debug for UploadSlot {
@@ -36,31 +50,19 @@ pub struct CompletedUpload {
 impl CompletedUpload {
     /// `message_ts` stays `None` without a `channel` (the files are not shared yet).
     pub(crate) fn from_json(body: &Value, channel: Option<&str>) -> Self {
-        let raw = body
-            .get("files")
-            .and_then(Value::as_array)
-            .map(Vec::as_slice)
-            .unwrap_or_default();
-        let message_ts = channel.and_then(|c| raw.iter().find_map(|f| share_ts(f, c)));
-        let files = raw
-            .iter()
-            .filter_map(|f| File::deserialize(f).ok())
-            .collect();
-        Self { files, message_ts }
+        let shared = |c| list_at(body, "files").iter().find_map(|f| share_ts(f, c));
+        Self {
+            message_ts: channel.and_then(shared),
+            files: items_at(body, "files", File::read),
+        }
     }
 }
 
 fn share_ts(file: &Value, channel: &str) -> Option<String> {
     let shares = file.get("shares")?;
-    ["public", "private"].iter().find_map(|kind| {
-        shares
-            .get(kind)?
-            .get(channel)?
-            .get(0)?
-            .get("ts")?
-            .as_str()
-            .map(str::to_owned)
-    })
+    ["public", "private"]
+        .iter()
+        .find_map(|kind| ts_at(list_of(shares.get(kind)?.get(channel)?)?.first()?, "ts"))
 }
 
 /// `files.share` (web-only): posts completed, unshared files as one message.

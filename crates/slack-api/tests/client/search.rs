@@ -62,12 +62,12 @@ async fn history_parses_files() {
         (Some(480), Some(360))
     );
 
-    // Null and oddly typed fields read as none; the file survives.
+    // Null and oddly typed fields read as none, a number sent as text as that number.
     let pdf = &files[1];
     assert_eq!(pdf.thumb_360, None);
     assert_eq!(
         (pdf.size, pdf.thumb_360_w, pdf.original_w),
-        (None, None, None)
+        (Some(1_500_000), None, None)
     );
 
     // `files: null` and a missing key read as none (unknown); a list whose only

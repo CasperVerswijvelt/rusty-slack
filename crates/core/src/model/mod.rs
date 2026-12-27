@@ -372,6 +372,8 @@ pub(crate) struct Local {
     /// Whether `echo` matched by `client_msg_id` or text. A fallback match may be another
     /// client's message, so a failed send then stays as a failed row instead of being dropped.
     pub echo_by_text: bool,
+    /// Slack took it without saying as which message: its echo or the next page hides it.
+    pub unnamed: bool,
     /// A document send: what each post, also a retry, sends. `None` for a text send.
     pub rich: Option<RichSend>,
 }

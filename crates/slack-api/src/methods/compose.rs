@@ -8,11 +8,13 @@ use crate::client::Client;
 use crate::error::{Error, Result};
 use crate::types::{
     Bot, CommandReply, Gif, Message, PostedMessage, RichTextBlock, ScheduledMessage, SlashCommand,
-    UserGroup, bool_at, str_at,
+    UserGroup, bool_at, flag_at, need_obj, needed, str_at, ts_at,
 };
 
 /// GIFs asked for at once, as the web client does.
 const GIF_LIMIT: &str = "50";
+/// The pref that lets members use the GIF picker.
+const GIF_PREF: &str = "allow_native_gif_picker";
 
 impl Client {
     /// `chat.postMessage` as the web client sends it: `blocks` and `client_msg_id`, no `text`
@@ -40,6 +42,12 @@ impl Client {
         thread_ts: Option<&str>,
         broadcast: bool,
     ) -> Result<PostedMessage> {
+        let sent = Message {
+            rich_text: blocks.to_vec(),
+            client_msg_id: Some(client_msg_id.to_owned()),
+            thread_ts: thread_ts.map(str::to_owned),
+            ..Message::default()
+        };
         let blocks = blocks_json(blocks)?;
         let attachments = (!gifs.is_empty())
             .then(|| Value::from_iter(gifs.iter().map(Gif::attachment)).to_string());
@@ -57,35 +65,19 @@ impl Client {
                 params.push(("reply_broadcast", "true"));
             }
         }
-        let mut body: Value = self.call("chat.postMessage", &params).await?;
-        let ts = str_at(&body, "ts")
-            .or_else(|| body.get("message").and_then(|m| str_at(m, "ts")))
-            .ok_or_else(|| missing("ts"))?;
-        let mut message = body
-            .get_mut("message")
-            .map(Value::take)
-            .filter(Value::is_object)
-            .ok_or_else(|| missing("message"))?;
-        if str_at(&message, "ts").is_none() {
-            message["ts"] = Value::from(ts.as_str());
-        }
-        Ok(PostedMessage {
-            channel: str_at(&body, "channel").unwrap_or_else(|| channel.to_owned()),
-            ts,
-            message: serde_json::from_value::<Message>(message)?,
-        })
+        let read = |v: &Value| PostedMessage::read(v, channel, sent);
+        self.call_with("chat.postMessage", &params, read).await
     }
 
     /// The GIF picker's results for `query` (`gif.search`), or the featured ones without a
     /// query (`gif.featured`). Web-only. One page: neither method has a cursor.
     pub async fn gifs(&self, query: &str) -> Result<Vec<Gif>> {
-        let body: Value = if query.is_empty() {
-            self.call("gif.featured", &[("limit", GIF_LIMIT)]).await?
-        } else {
-            self.call("gif.search", &[("query", query), ("limit", GIF_LIMIT)])
-                .await?
+        let limit = ("limit", GIF_LIMIT);
+        let (method, params) = match query {
+            "" => ("gif.featured", vec![limit]),
+            _ => ("gif.search", vec![("query", query), limit]),
         };
-        Gif::list_from(&body).ok_or_else(|| missing("gifs"))
+        self.call_for(method, &params, "gifs", Gif::list_from).await
     }
 
     /// Whether the workspace `team` lets its members use the GIF picker: its
@@ -93,23 +85,14 @@ impl Client {
     /// org locked (`enterprise.prefs.get`). Web-only. Off when Slack does not name it, as in
     /// the web client.
     pub async fn gif_picker_allowed(&self, team: &str, grid: bool) -> Result<bool> {
-        const PREF: &str = "allow_native_gif_picker";
         if grid {
-            let body: Value = self.call("enterprise.prefs.get", &[]).await?;
-            let prefs = body.get("locked_prefs");
-            return Ok(prefs.is_some_and(|p| bool_at(p, PREF)));
+            let locked = |v: &Value| v.get("locked_prefs").is_some_and(|p| bool_at(p, GIF_PREF));
+            return self.call_with("enterprise.prefs.get", &[], locked).await;
         }
-        let body: Value = self
-            .call("client.extras", &[("extras", r#"["team_prefs"]"#)])
-            .await?;
-        let prefs = body
-            .get("team_prefs")
-            .ok_or_else(|| missing("team_prefs"))?;
-        // A pref of the workspace wins over the shared ones.
-        let own = prefs.get("workspace_prefs").and_then(|w| w.get(team));
-        let named = [own, prefs.get("toplevel_prefs")];
-        let holder = named.into_iter().flatten().find(|p| p.get(PREF).is_some());
-        Ok(holder.is_some_and(|p| bool_at(p, PREF)))
+        let read = |v: &Value| gif_pref(v, team);
+        let params = [("extras", r#"["team_prefs"]"#)];
+        self.call_for("client.extras", &params, "team_prefs", read)
+            .await
     }
 
     /// `chat.update` with new `blocks` and no `text`.
@@ -147,16 +130,16 @@ impl Client {
         if let Some(thread_ts) = thread_ts {
             params.push(("thread_ts", thread_ts));
         }
-        let body: Value = self.call("chat.scheduleMessage", &params).await?;
-        ScheduledMessage::from_schedule(&body, channel, post_at, "")
-            .ok_or_else(|| missing("scheduled_message_id"))
+        let read = |v: &Value| ScheduledMessage::from_schedule(v, channel, post_at, "");
+        self.call_with("chat.scheduleMessage", &params, read).await
     }
 
-    /// `chat.meMessage` (`/me text`); the new message's ts.
+    /// `chat.meMessage` (`/me text`); the new message's ts, empty when Slack did not
+    /// name it.
     pub async fn me_message(&self, channel: &str, text: &str) -> Result<String> {
         let params = [("channel", channel), ("text", text)];
-        let body: Value = self.call("chat.meMessage", &params).await?;
-        str_at(&body, "ts").ok_or_else(|| missing("ts"))
+        let read = |v: &Value| needed(v, "ts", "a ts", ts_at(v, "ts")).unwrap_or_default();
+        self.call_with("chat.meMessage", &params, read).await
     }
 
     /// `chat.command` (web-only): runs `command` (the matched name) as typed (`disp`). The
@@ -197,21 +180,20 @@ impl Client {
     /// The slash command list from `client.appCommands` (web-only, every app's commands),
     /// or `commands.list` when Slack does not know that method. Sorted by name.
     pub async fn app_commands(&self) -> Result<Vec<SlashCommand>> {
-        let body: Value = match self.call("client.appCommands", &[]).await {
+        let read = SlashCommand::list_from;
+        match self.call_with("client.appCommands", &[], read).await {
             Err(Error::Slack { code }) if code == "unknown_method" => {
-                self.call("commands.list", &[]).await?
+                self.call_with("commands.list", &[], read).await
             }
-            other => other?,
-        };
-        Ok(SlashCommand::list_from(&body))
+            other => other,
+        }
     }
 
     /// `bots.info`: the name, app and icon behind a message's `bot_id`.
     pub async fn bot_info(&self, bot: &str) -> Result<Bot> {
-        let body: Value = self.call("bots.info", &[("bot", bot)]).await?;
-        body.get("bot")
-            .map(Bot::from_value)
-            .ok_or_else(|| missing("bot"))
+        let read = |v: &Value| need_obj(v, "bot").map(Bot::from_value);
+        self.call_for("bots.info", &[("bot", bot)], "bot", read)
+            .await
     }
 
     /// `usergroups.list` of enabled groups with their counts, and their members when
@@ -225,16 +207,21 @@ impl Client {
                 if include_users { "true" } else { "false" },
             ),
         ];
-        let body: Value = self.call("usergroups.list", &params).await?;
-        Ok(UserGroup::list_from(&body))
+        self.call_with("usergroups.list", &params, UserGroup::list_from)
+            .await
     }
+}
+
+/// The GIF picker pref of `team` in a `client.extras` reply. One of the workspace wins over the
+/// shared ones.
+pub(crate) fn gif_pref(v: &Value, team: &str) -> Option<bool> {
+    let prefs = need_obj(v, "team_prefs")?;
+    let own = prefs.get("workspace_prefs").and_then(|w| w.get(team));
+    let named = [own, prefs.get("toplevel_prefs")];
+    let holder = (named.into_iter().flatten()).find(|p| flag_at(p, GIF_PREF).is_some());
+    Some(holder.is_some_and(|p| bool_at(p, GIF_PREF)))
 }
 
 fn blocks_json(blocks: &[RichTextBlock]) -> Result<String> {
     Ok(serde_json::to_string(blocks)?)
-}
-
-/// A reply that lacks a field the call cannot go on without.
-fn missing(field: &str) -> Error {
-    Error::Decode(serde::de::Error::custom(format!("no {field} in the reply")))
 }

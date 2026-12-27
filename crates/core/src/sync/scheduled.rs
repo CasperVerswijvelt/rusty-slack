@@ -234,11 +234,17 @@ async fn schedule<S: SlackSource + 'static>(
         }
     };
     let when = when_label(now_secs(), item.post_at, ctx.tz(), ctx.clock());
-    remember(&ctx, &channel, &item.id, thread_ts.as_deref());
+    // One without an id is only in the list loaded below.
+    let named = !item.id.is_empty();
+    if named {
+        remember(&ctx, &channel, &item.id, thread_ts.as_deref());
+    }
     {
         let mut m = ctx.model.lock().unwrap();
-        m.scheduled.scheduled_here(&item.id, now_secs());
-        m.scheduled.add(item);
+        if named {
+            m.scheduled.scheduled_here(&item.id, now_secs());
+            m.scheduled.add(item);
+        }
         m.scheduled.clear_composer(key.clone(), &out);
         m.views.touch();
     }
@@ -469,11 +475,17 @@ async fn replace<S: SlackSource + 'static>(
         let kept = "Rescheduled, but the earlier scheduled message is still there.";
         (format!("Message rescheduled for {when}"), kept)
     };
-    remember(&ctx, channel, &new.id, thread);
+    // One without an id is only in the list loaded below.
+    let named = !new.id.is_empty();
+    if named {
+        remember(&ctx, channel, &new.id, thread);
+    }
     {
         let mut m = ctx.model.lock().unwrap();
-        m.scheduled.scheduled_here(&new.id, now_secs());
-        m.scheduled.add(new);
+        if named {
+            m.scheduled.scheduled_here(&new.id, now_secs());
+            m.scheduled.add(new);
+        }
         if edit {
             m.scheduled.edit_reached(id, EditOutcome::Replaced);
         }

@@ -306,3 +306,29 @@ fn a_broadcasts_root_is_kept_until_its_parent_is_deleted() {
     s.delete_message("C1", "200.000001").unwrap();
     assert_eq!(kept(&s), Some(RootRecord::default()));
 }
+
+#[test]
+fn a_message_that_cannot_be_read_is_left_out_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("cache.sqlite");
+    let s = Store::open(&path).unwrap();
+    let root = parent("100.000001", "root");
+    let page = [
+        root,
+        reply("150.000001", "100.000001", "reply"),
+        msg("200.000001", "b"),
+        msg("300.000001", "c"),
+    ];
+    s.put_messages("C1", &page).unwrap();
+    let spoil = |column: &str, ts: &str| {
+        let sql = format!("UPDATE messages SET {column} = '{{' WHERE ts = '{ts}'");
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        assert_eq!(conn.execute(&sql, []).unwrap(), 1);
+    };
+    spoil("reactions", "200.000001");
+    assert_eq!(texts(&s, "C1"), ["root", "c"]);
+    assert_eq!(s.message("C1", "200.000001").unwrap(), None);
+    spoil("reply_count", "150.000001");
+    let thread = s.thread_messages("C1", "100.000001").unwrap();
+    assert_eq!(thread.len(), 1);
+}

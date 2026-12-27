@@ -10,23 +10,21 @@ use crate::types::{DndInfo, NotifyTarget};
 impl Client {
     /// `dnd.info` of the caller.
     pub async fn dnd_info(&self) -> Result<DndInfo> {
-        let body: Value = self.call("dnd.info", &[]).await?;
-        Ok(DndInfo::from_status(&body))
+        self.call_with("dnd.info", &[], DndInfo::from_status).await
     }
 
     /// `dnd.info` of someone else. Slack documents the snooze fields for the caller only.
     pub async fn dnd_info_of(&self, user: &str) -> Result<DndInfo> {
-        let body: Value = self.call("dnd.info", &[("user", user)]).await?;
-        Ok(DndInfo::from_status(&body))
+        self.call_with("dnd.info", &[("user", user)], DndInfo::from_status)
+            .await
     }
 
     /// `dnd.setSnooze` for `minutes`; the snooze fields of the answer.
     pub async fn dnd_set_snooze(&self, minutes: u32) -> Result<DndInfo> {
         let minutes = minutes.to_string();
-        let body: Value = self
-            .call("dnd.setSnooze", &[("num_minutes", minutes.as_str())])
-            .await?;
-        Ok(DndInfo::from_status(&body))
+        let params = [("num_minutes", minutes.as_str())];
+        self.call_with("dnd.setSnooze", &params, DndInfo::from_status)
+            .await
     }
 
     /// `dnd.endSnooze`.

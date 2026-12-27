@@ -5,13 +5,13 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::time::Duration;
 
-use serde::Deserialize;
 use serde_json::Value;
 
 use super::blocks::parse_block;
 use super::elements::{count, fallback_label, label_at};
-use super::value::{bool_at, int_at, str_at, ts_at};
+use super::value::{bool_at, int_at, list_at, list_of, need_str, needed, str_at, text_at};
 use super::{Block, BlockText, ClientToken, Element, ElementValue, RichTextBlock};
+use crate::decode::Read;
 
 /// One dialog, or one of a stack.
 #[derive(Clone, PartialEq, Eq)]
@@ -170,7 +170,7 @@ impl View {
     /// `None` without an id.
     pub fn from_value(v: &Value) -> Option<Self> {
         Some(Self {
-            id: str_at(v, "id")?,
+            id: need_str(v, "id")?,
             root_id: str_at(v, "root_view_id"),
             previous_id: str_at(v, "previous_view_id"),
             app_id: str_at(v, "app_id"),
@@ -182,19 +182,16 @@ impl View {
             clear_on_close: bool_at(v, "clear_on_close"),
             notify_on_close: bool_at(v, "notify_on_close"),
             submit_disabled: bool_at(v, "submit_disabled"),
-            blocks: v
-                .get("blocks")
-                .and_then(Value::as_array)
-                .map(|a| a.iter().map(view_block).collect())
-                .unwrap_or_default(),
+            blocks: list_at(v, "blocks").into_iter().map(view_block).collect(),
         })
     }
 }
 
 fn view_block(v: &Value) -> ViewBlock {
     match v.get("type").and_then(Value::as_str) {
-        Some("rich_text") => RichTextBlock::deserialize(v)
-            .map_or(ViewBlock::Block(Block::Other), ViewBlock::RichText),
+        Some("rich_text") => {
+            RichTextBlock::read(v).map_or(ViewBlock::Block(Block::Other), ViewBlock::RichText)
+        }
         Some("input") => ViewBlock::Input(input_block(v)),
         _ => ViewBlock::Block(parse_block(v).unwrap_or(Block::Other)),
     }
@@ -227,8 +224,8 @@ fn input_element(v: &Value, block_id: &str) -> Option<InputElement> {
         },
         "number_input" => TextInputKind::Number {
             decimal: bool_at(v, "is_decimal_allowed"),
-            min: ts_at(v, "min_value"),
-            max: ts_at(v, "max_value"),
+            min: text_at(v, "min_value"),
+            max: text_at(v, "max_value"),
         },
         "email_text_input" => TextInputKind::Email,
         "url_text_input" => TextInputKind::Url,
@@ -246,7 +243,7 @@ fn input_element(v: &Value, block_id: &str) -> Option<InputElement> {
         action_id,
         kind,
         placeholder: label_at(v, "placeholder"),
-        initial: ts_at(v, "initial_value").map(ElementValue),
+        initial: text_at(v, "initial_value").map(ElementValue),
         dispatch_on: dispatch_on(v),
     }))
 }
@@ -256,8 +253,12 @@ fn dispatch_on(v: &Value) -> DispatchOn {
     let triggers = v
         .get("dispatch_action_config")
         .and_then(|c| c.get("trigger_actions_on"))
-        .and_then(Value::as_array);
-    let on = |name: &str| triggers.is_some_and(|t| t.iter().any(|v| v == name));
+        .and_then(list_of);
+    let on = |name: &str| {
+        triggers
+            .as_ref()
+            .is_some_and(|t| t.iter().any(|v| *v == name))
+    };
     DispatchOn {
         enter: triggers.is_none() || on("on_enter_pressed"),
         character: on("on_character_entered"),
@@ -306,9 +307,10 @@ fn event_view(v: &Value) -> (Option<View>, impl Fn(&str) -> Option<String>) {
 
 /// The id of an event's view. One sent flat may have it as `id`.
 fn event_view_id(v: &Value, view: Option<&View>) -> Option<String> {
-    str_at(v, "view_id")
+    let id = str_at(v, "view_id")
         .or_else(|| view.map(|view| view.id.clone()))
-        .or_else(|| str_at(v, "id"))
+        .or_else(|| str_at(v, "id"));
+    needed(v, "view_id", "text", id)
 }
 
 impl ViewOpened {

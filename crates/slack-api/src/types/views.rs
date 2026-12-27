@@ -1,15 +1,20 @@
 //! Threads view (`subscriptions.thread.getView`) and activity feed (`activity.feed`), both
 //! web only. Shapes in `docs/reference/slack-web-api.md`; every field is optional on the wire.
 
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use serde_json::Value;
 
 use super::Message;
-use super::value::{bool_at, count_at, messages_at, next_cursor, str_at, ts_at};
+use super::value::{
+    bool_at, count_at, items, items_at, list_of, need_obj, need_str, needed, next_cursor, str_at,
+    time_at, ts_at,
+};
+use crate::decode::{Read, deserialize_by_reading};
+
+deserialize_by_reading!(ThreadsView, ActivityPage);
 
 /// One page of followed threads.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
-#[serde(from = "Value")]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ThreadsView {
     /// Threads whose root has no channel or ts are dropped.
     pub threads: Vec<ThreadSummary>,
@@ -35,35 +40,33 @@ pub struct ThreadSummary {
     pub unread_replies: Option<Vec<Message>>,
 }
 
-impl From<Value> for ThreadsView {
-    fn from(v: Value) -> Self {
-        Self {
-            threads: v
-                .get("threads")
-                .and_then(Value::as_array)
-                .map(|a| a.iter().filter_map(thread_summary).collect())
-                .unwrap_or_default(),
-            has_more: bool_at(&v, "has_more"),
-            max_ts: ts_at(&v, "max_ts"),
-            total_unread_replies: count_at(&v, "total_unread_replies"),
-            new_threads_count: count_at(&v, "new_threads_count"),
-        }
+impl Read for ThreadsView {
+    const NEEDS: &'static str = "object";
+
+    fn read(v: &Value) -> Option<Self> {
+        Some(Self {
+            threads: items_at(v, "threads", ThreadSummary::read),
+            has_more: bool_at(v, "has_more"),
+            max_ts: ts_at(v, "max_ts"),
+            total_unread_replies: count_at(v, "total_unread_replies"),
+            new_threads_count: count_at(v, "new_threads_count"),
+        })
     }
 }
 
-fn thread_summary(v: &Value) -> Option<ThreadSummary> {
-    let root = v.get("root_msg")?;
-    Some(ThreadSummary {
-        channel: str_at(root, "channel")?,
-        root: Message::deserialize(root).ok()?,
-        last_read: ts_at(root, "last_read"),
-        subscribed: bool_at(root, "subscribed"),
-        latest_replies: messages_at(v, "latest_replies"),
-        unread_replies: v
-            .get("unread_replies")
-            .is_some_and(Value::is_array)
-            .then(|| messages_at(v, "unread_replies")),
-    })
+impl ThreadSummary {
+    fn read(v: &Value) -> Option<Self> {
+        let root = need_obj(v, "root_msg")?;
+        let unread = v.get("unread_replies").and_then(list_of);
+        Some(Self {
+            channel: need_str(root, "channel")?,
+            root: Message::read(root)?,
+            last_read: ts_at(root, "last_read"),
+            subscribed: bool_at(root, "subscribed"),
+            latest_replies: items_at(v, "latest_replies", Message::read),
+            unread_replies: unread.map(|list| items(list, "unread_replies", Message::read)),
+        })
+    }
 }
 
 /// What an activity item is about, from `item.type`.
@@ -126,16 +129,16 @@ impl ActivityItem {
 
     /// `None` without a key, a feed ts or an item type (the mark calls need all three).
     fn from_value(v: &Value) -> Option<Self> {
-        let item = v.get("item")?;
-        let item_type = str_at(item, "type")?;
+        let item = need_obj(v, "item")?;
+        let item_type = need_str(item, "type")?;
         let message = item.get("message").unwrap_or(&Value::Null);
         let thread = item
             .pointer("/bundle_info/payload/thread_entry")
             .unwrap_or(&Value::Null);
         let reaction = item.get("reaction").unwrap_or(&Value::Null);
         Some(Self {
-            key: str_at(v, "key")?,
-            feed_ts: ts_at(v, "feed_ts")?,
+            key: need_str(v, "key")?,
+            feed_ts: needed(v, "feed_ts", "a ts", time_at(v, "feed_ts"))?,
             is_unread: bool_at(v, "is_unread"),
             kind: ActivityKind::parse(&item_type),
             item_type,
@@ -160,22 +163,19 @@ pub struct ActivityEntry {
 }
 
 /// One page of `activity.feed`.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
-#[serde(from = "Value")]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ActivityPage {
     pub items: Vec<ActivityItem>,
     pub next_cursor: Option<String>,
 }
 
-impl From<Value> for ActivityPage {
-    fn from(v: Value) -> Self {
-        Self {
-            items: v
-                .get("items")
-                .and_then(Value::as_array)
-                .map(|a| a.iter().filter_map(ActivityItem::from_value).collect())
-                .unwrap_or_default(),
-            next_cursor: next_cursor(&v),
-        }
+impl Read for ActivityPage {
+    const NEEDS: &'static str = "object";
+
+    fn read(v: &Value) -> Option<Self> {
+        Some(Self {
+            items: items_at(v, "items", ActivityItem::from_value),
+            next_cursor: next_cursor(v),
+        })
     }
 }

@@ -1,10 +1,13 @@
-//! Pins, bookmarks and scheduled messages: small records read leniently.
+//! Pins, bookmarks and scheduled messages: small records.
 
-use serde::Deserialize;
 use serde_json::Value;
 
-use super::value::{int_at, next_cursor, str_at};
+use super::rich_text::parse_rich_text;
+use super::value::{
+    int_at, items, items_at, list_at, need_str, needed, next_cursor, str_at, text_at,
+};
 use super::{Message, RichTextBlock};
+use crate::decode::Read;
 
 /// One pinned message from `pins.list`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -16,22 +19,18 @@ pub struct PinnedItem {
 }
 
 impl PinnedItem {
-    /// The `type: "message"` items that carry a readable message, in the order Slack sent
-    /// them (newest first).
+    /// The items with a message, in the order Slack sent them (newest first). Files are left
+    /// out.
     pub(crate) fn list_from(body: &Value) -> Vec<Self> {
-        let items = body.get("items").and_then(Value::as_array);
-        items
-            .into_iter()
-            .flatten()
-            .filter(|i| i.get("type").and_then(Value::as_str) == Some("message"))
-            .filter_map(|i| {
-                Some(Self {
-                    created: int_at(i, "created"),
-                    created_by: str_at(i, "created_by"),
-                    message: Message::deserialize(i.get("message")?).ok()?,
-                })
+        let mut pins = list_at(body, "items");
+        pins.retain(|i| i.get("message").is_some_and(Value::is_object));
+        items(pins, "items", |i| {
+            Some(Self {
+                created: int_at(i, "created"),
+                created_by: str_at(i, "created_by"),
+                message: Message::read(i.get("message")?)?,
             })
-            .collect()
+        })
     }
 }
 
@@ -63,7 +62,7 @@ pub struct BookmarkChange {
 impl Bookmark {
     pub(crate) fn from_value(v: &Value) -> Option<Self> {
         Some(Self {
-            id: str_at(v, "id")?,
+            id: need_str(v, "id")?,
             title: str_at(v, "title").unwrap_or_default(),
             link: str_at(v, "link"),
             emoji: str_at(v, "emoji"),
@@ -76,13 +75,7 @@ impl Bookmark {
 
     /// Entries without an id are left out; the rest in rank order.
     pub(crate) fn list_from(body: &Value) -> Vec<Self> {
-        let mut list: Vec<Self> = body
-            .get("bookmarks")
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-            .filter_map(Self::from_value)
-            .collect();
+        let mut list = items_at(body, "bookmarks", Self::from_value);
         list.sort_by(|a, b| a.rank.cmp(&b.rank));
         list
     }
@@ -102,46 +95,37 @@ pub struct ScheduledMessage {
 }
 
 fn blocks_at(v: &Value) -> Vec<RichTextBlock> {
-    v.get("blocks")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(|b| serde_json::from_value(b.clone()).ok())
-        .collect()
+    parse_rich_text(&list_at(v, "blocks"))
+}
+
+/// The id of a scheduled message; Slack's documentation shows a number.
+fn id_at(v: &Value, key: &'static str) -> Option<String> {
+    needed(v, key, "an id", text_at(v, key))
 }
 
 impl ScheduledMessage {
     /// A `chat.scheduledMessages.list` entry.
     fn from_list_entry(v: &Value) -> Option<Self> {
         Some(Self {
-            id: str_at(v, "id")?,
-            channel: str_at(v, "channel_id")?,
-            post_at: int_at(v, "post_at")?,
+            id: id_at(v, "id")?,
+            channel: need_str(v, "channel_id")?,
+            // Shown at a made-up time it could be sent by surprise.
+            post_at: needed(v, "post_at", "a time", int_at(v, "post_at"))?,
             text: str_at(v, "text").unwrap_or_default(),
             blocks: blocks_at(v),
         })
     }
 
     pub(crate) fn page_from(body: &Value) -> (Vec<Self>, Option<String>) {
-        let list = body
-            .get("scheduled_messages")
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-            .filter_map(Self::from_list_entry)
-            .collect();
+        let list = items_at(body, "scheduled_messages", Self::from_list_entry);
         (list, next_cursor(body))
     }
 
-    /// The `chat.scheduleMessage` answer; `text` is what was sent when the answer has none.
-    pub(crate) fn from_schedule(
-        body: &Value,
-        channel: &str,
-        post_at: i64,
-        text: &str,
-    ) -> Option<Self> {
-        Some(Self {
-            id: str_at(body, "scheduled_message_id")?,
+    /// The `chat.scheduleMessage` answer; `text` is what was sent when the answer has none. The
+    /// id is empty when Slack took the message but did not name it: the list has it.
+    pub(crate) fn from_schedule(body: &Value, channel: &str, post_at: i64, text: &str) -> Self {
+        Self {
+            id: id_at(body, "scheduled_message_id").unwrap_or_default(),
             channel: str_at(body, "channel").unwrap_or_else(|| channel.to_owned()),
             post_at: int_at(body, "post_at").unwrap_or(post_at),
             text: body
@@ -149,6 +133,6 @@ impl ScheduledMessage {
                 .and_then(|m| str_at(m, "text"))
                 .unwrap_or_else(|| text.to_owned()),
             blocks: body.get("message").map(blocks_at).unwrap_or_default(),
-        })
+        }
     }
 }

@@ -212,15 +212,20 @@ async fn user_change_parsed() {
             ..Default::default()
         })
     );
-    // Without a user, its id or its handle the frame is dropped: a partial user would blank
-    // the cached names.
+    // Without a user or its id the frame is dropped. Without its handle it is a partial user,
+    // which would blank the cached names: read as a changed profile.
     conn.send(json!({"type": "user_change"})).await;
     conn.send(json!({"type": "user_change", "user": {"name": "x"}}))
         .await;
     conn.send(json!({"type": "user_change", "user": {"id": "U2"}}))
         .await;
-    conn.send(json!({"type": "user_change", "user": {"id": "U2", "name": ""}}))
-        .await;
+    assert_eq!(
+        next_event(&mut gateway).await,
+        Event::UserProfileChanged(User {
+            id: "U2".into(),
+            ..Default::default()
+        })
+    );
     conn.send(json!({"type": "user_change", "user": {"id": "U3", "name": "carol"}}))
         .await;
     assert_eq!(

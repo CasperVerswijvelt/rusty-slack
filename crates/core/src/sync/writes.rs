@@ -102,6 +102,10 @@ pub(super) async fn post<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, id: u64) {
         }
     };
     let key = composer_key(&channel, thread_ts.as_deref());
+    let gifs = rich.as_ref().is_some_and(|(_, gifs, _)| !gifs.is_empty());
+    if msg.ts.is_empty() {
+        return unnamed(&ctx, id, &key, gifs, draft).await;
+    }
     let Some(mut rec) = records(&channel, vec![msg]).pop() else {
         return;
     };
@@ -111,11 +115,10 @@ pub(super) async fn post<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, id: u64) {
     if rec.user.is_none() {
         rec.user = ctx.model.lock().unwrap().self_id.clone();
     }
-    // Still kept when the outbox could not take them.
-    let gifs = rich.as_ref().is_some_and(|(_, gifs, _)| !gifs.is_empty());
     if let Some((blocks, ..)) = rich.filter(|_| rec.rich_text.is_empty()) {
         rec.rich_text = rich_values(&blocks);
     }
+    // Still kept when the outbox could not take them.
     if gifs {
         crate::unsent::keep_gifs(&ctx, &key);
     }
@@ -141,6 +144,49 @@ pub(super) async fn post<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, id: u64) {
     }
     if let Some(sent) = asked {
         super::take_back::take(&ctx, sent);
+    }
+}
+
+/// Slack took local message `id` without saying as which message. It is sent, so it is not
+/// offered again; its row stays until the echo or a page from Slack shows the message.
+async fn unnamed<S: SlackSource + 'static>(
+    ctx: &Arc<Ctx<S>>,
+    id: u64,
+    key: &str,
+    gifs: bool,
+    draft: Option<u64>,
+) {
+    if gifs {
+        crate::unsent::keep_gifs(ctx, key);
+    }
+    let sent = {
+        let mut m = ctx.model.lock().unwrap();
+        // Without its ts there is nothing to delete.
+        m.take_back.failed(id);
+        let Some(l) = m.local_mut(id) else { return };
+        l.unnamed = true;
+        let (stored, echoed) = (l.stored.take(), l.echo.is_some());
+        let sent = (l.rec.channel.clone(), l.rec.thread_ts.clone(), echoed);
+        m.outbox_gone.extend(stored);
+        if echoed {
+            m.drop_local(id);
+        }
+        sent
+    };
+    if let Some(Err(e)) = draft.map(|draft| drafts::sent(ctx, key, draft)) {
+        ctx.fail(e.into());
+    }
+    ctx.publish();
+    match sent {
+        (_, _, true) => {}
+        (channel, Some(root), _) => {
+            // Failed, the row waits for the echo.
+            let _ = super::history::fetch_thread(ctx, &channel, &root).await;
+            ctx.publish();
+        }
+        (channel, None, _) => {
+            super::history::fetch_history(ctx, channel).await;
+        }
     }
 }
 

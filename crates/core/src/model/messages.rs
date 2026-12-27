@@ -58,6 +58,7 @@ impl Model {
             out: None,
             echo: None,
             echo_by_text: false,
+            unnamed: false,
             rich,
         });
         id

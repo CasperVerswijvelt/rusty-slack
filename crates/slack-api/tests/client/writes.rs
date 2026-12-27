@@ -1,3 +1,4 @@
+use serde_json::json;
 use slack_api::{Error, Reaction};
 use wiremock::matchers::{body_string_contains, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -99,6 +100,73 @@ async fn post_message_takes_ts_from_reply_when_message_lacks_it() {
         .unwrap();
     assert_eq!(posted.ts, "1700000600.000600");
     assert_eq!(posted.text, "hi");
+}
+
+/// Slack took it: an error here would invite a second send.
+#[tokio::test]
+async fn a_post_with_an_odd_reply_is_still_sent() {
+    for (reply, ts) in [
+        (json!({"ok": true}), ""),
+        (json!({"ok": 1, "ts": null, "message": []}), ""),
+        (
+            json!({"ok": "true", "ts": 1700000500.0005}),
+            "1700000500.000500",
+        ),
+        (
+            json!({"ok": true, "message": {"text": 7, "ts": "1700000500.000500"}}),
+            "1700000500.000500",
+        ),
+    ] {
+        let server = MockServer::start().await;
+        Mock::given(path("/api/chat.postMessage"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(&reply))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let posted = (client(&server).post_message("C0GENERAL", "hi", None, false))
+            .await
+            .unwrap_or_else(|e| panic!("{reply}: {e}"));
+        assert_eq!(posted.ts, ts, "{reply}");
+        assert_eq!(posted.text, "hi", "{reply}");
+    }
+}
+
+#[tokio::test]
+async fn a_refused_post_is_an_error_however_it_says_so() {
+    for ok in [json!(false), json!(0), json!("false"), json!(null)] {
+        let server = MockServer::start().await;
+        let reply = json!({"ok": ok, "error": "is_archived"});
+        Mock::given(path("/api/chat.postMessage"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(&reply))
+            .mount(&server)
+            .await;
+        let e = (client(&server).post_message("C0GENERAL", "hi", None, false))
+            .await
+            .unwrap_err();
+        assert!(e.to_string().contains("is_archived"), "{reply}: {e}");
+    }
+}
+
+#[tokio::test]
+async fn a_new_section_without_an_id_is_looked_up() {
+    let server = MockServer::start().await;
+    Mock::given(path("/api/users.channelSections.create"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"ok": true})))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let section = |id: &str, name: &str, updated: i64| json!({"channel_section_id": id, "name": name, "type": "standard", "last_updated": updated});
+    let list = json!({"ok": true, "channel_sections": [
+        section("L0OLD", "Plans", 1700000000),
+        section("L0NEW", "Plans", 1700000900),
+        section("L0OTHER", "Other", 1700000950),
+    ]});
+    Mock::given(path("/api/users.channelSections.list"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(list))
+        .mount(&server)
+        .await;
+    let id = client(&server).create_section("Plans", "").await.unwrap();
+    assert_eq!(id, "L0NEW");
 }
 
 #[tokio::test]
