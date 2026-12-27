@@ -769,3 +769,10 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - Every posted notification flashes on Windows, reminders included, and sounds with no notification do not · alt: only direct messages and mentions.
 - Windows skips the flash while Focus Assist holds notifications back.
 - A closed window has no taskbar button, so nothing flashes · alt: mark the tray icon.
+
+## Low windows
+
+- In a low pane the message box grows to fewer than 12 lines: the list keeps 96 pt and the box three lines where there is room · alt: let the box cover the whole list · cost: nothing shows of what you answer.
+- Pending files scroll inside the box there, one row first · alt: smaller tiles · cost: a second tile size.
+- A window under 650 pt holds the toast lower in views without a composer · alt: the same height everywhere · cost: it covers the empty view's button in a small window.
+- Compact layout: the day chip still covers the top of a toolbar of a row that is nearly scrolled out, so the pointer can reach the toolbar from its row · alt: drop it off the row · cost: it is lost on the way there.

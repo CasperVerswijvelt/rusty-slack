@@ -28,6 +28,8 @@ mod clip_player;
 mod clips;
 mod compact_row;
 mod composer;
+mod composer_parts;
+mod composer_room;
 mod controls;
 mod copy_image;
 mod day_chip;

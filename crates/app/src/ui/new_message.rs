@@ -11,7 +11,7 @@ mod handover;
 use super::{
     Pane, State, avatar,
     clickable::{clickable, roomy},
-    composer,
+    composer, composer_room,
     edit_flow::Return,
     empty, fit, icons, list_counts, pending_files, pick_list, richtext_edit,
     switcher::appear_now,
@@ -561,7 +561,8 @@ pub(super) fn pane(s: &State, t: &Theme) -> Option<El> {
     );
     let hint = (n.chips.is_empty() && n.to.text.is_empty()).then(|| {
         empty::top("new-message-hint")
-            .pt(z(56.0))
+            // Less air above it in a low pane, so both sentences show.
+            .pt((s.window_h - 470.0).clamp(z(8.0), z(56.0)))
             .gap(z(6.0))
             .child(empty::line(
                 HINT_TITLE,
@@ -583,14 +584,15 @@ pub(super) fn pane(s: &State, t: &Theme) -> Option<El> {
         .child(el().w_full().h(CHROME_BORDER).fill(t.divider))
         .child(to)
         .child(el().w_full().h(1.0).fill(t.divider))
-        .child(
+        .child(composer_room::top(
             col()
                 .key("new-message-body")
                 .w_full()
                 .grow(1.0)
                 .min_h(0.0)
                 .children(hint),
-        )
+            Pane::Channel,
+        ))
         .children(composer::new_message_view(s, t))
         .child(super::toast::slot(s, t, Some("composer")));
     Some(pending_files::drop_target(s, t, Pane::Channel, body))

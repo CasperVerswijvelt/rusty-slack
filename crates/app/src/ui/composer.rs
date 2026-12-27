@@ -4,8 +4,10 @@
 
 use super::edit_flow::Return;
 use super::{
-    Pane, State, checkbox,
-    clickable::{DISABLED, clickable, roomy_line, tall},
+    Pane, State,
+    clickable::{DISABLED, clickable},
+    composer_parts::{also_send_row, scheduled_note, typing_row},
+    composer_room,
     emoji_picker::Target,
     enter_key,
     fit::measured,
@@ -15,17 +17,17 @@ use super::{
     pending_files, record,
     richtext_edit::{doc_from_edit, empty_edit},
     snippet_modal, spelling,
-    switcher::{appear_now, fade_through, fold, instant},
+    switcher::{fade_through, fold, instant},
     theme::*,
     tooltip,
 };
 use rune::{
     ClipboardContent, El, HasPopup, Icon, Key, KeyEvent, Mods, Span, TextEdit, TextStyle, Tx,
-    auto_grow, col, edit_access, edit_access_opt, el, icon, rich, row, text, text_input,
+    auto_grow, col, edit_access, edit_access_opt, el, icon, rich, row, text_input,
 };
 use slack_core::record::{RECORD_AUDIO_LABEL, RECORD_VIDEO_LABEL, RecordKind};
 use slack_core::shortcuts::BoxAction;
-use slack_core::{ComposerBar, NEW_MESSAGE_KEY as NEW_KEY, ViewKind, composer_key};
+use slack_core::{ComposerBar, NEW_MESSAGE_KEY as NEW_KEY, composer_key};
 
 /// The composer of the open conversation, `None` while none is open.
 pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
@@ -207,11 +209,12 @@ fn build(
         true => field,
         false => snippet_modal::shortcut(field, pane),
     };
+    let fit = s.composer_fit(pane, files);
     let input = col()
         .w_full()
         .px(COMPOSER_INSET)
         .py(COMPOSER_INPUT_PAD_Y)
-        .child(auto_grow(field, 1, COMPOSER_MAX_LINES).frame_motion(Motion::size(Motion::MEDIUM)));
+        .child(auto_grow(field, 1, fit.lines).frame_motion(Motion::size(Motion::MEDIUM)));
 
     // The thread's reply box sits inside its own landmark, so only this one is a form.
     let boxed = col()
@@ -234,9 +237,9 @@ fn build(
         // while the top rises (mixed springs let it sink).
         .frame_motion(Motion::size(Motion::MEDIUM))
         .child(strip_slot(s, t, pane, &field_of(&key_of_strip, new), edit))
-        .child(input)
+        .child(composer_room::input(input, pane))
         .child(record::panel(s, t, pane, &key_of_strip))
-        .child(pending_files::strip(s, t, pre, &key_of_strip))
+        .child(pending_files::strip(s, t, pane, &key_of_strip, fit.files_h))
         .children(
             also_send.map(|(label, target)| also_send_row(s.thread_broadcast, label, target, t)),
         )
@@ -249,7 +252,8 @@ fn build(
             edit.text.is_empty(),
             (pane, &key_of_strip, new),
         ));
-    framed(s, pane, new, "box", around(s, t, pane, new, boxed))
+    let outer = composer_room::block(around(s, t, pane, new, boxed), pane);
+    framed(s, pane, new, "box", outer)
 }
 
 /// `boxed` in its place: the margins, the notes above and the typing line under it.
@@ -383,102 +387,6 @@ pub(super) fn strip_slot(s: &State, t: &Theme, pane: Pane, field: &Field, edit: 
         .on_focus_within_change(refocus)
         .children(strip);
     if shown { slot } else { slot.inert() }
-}
-
-/// "N scheduled messages · See all" above the box (D23): its slot grows from nothing and back over
-/// `Motion::MEDIUM`. "See all" opens the Scheduled view.
-fn scheduled_note(count: usize, t: &Theme) -> El {
-    let note = (count > 0 && slack_core::SCHEDULING_AVAILABLE).then(|| {
-        let plural = if count == 1 { "message" } else { "messages" };
-        row()
-            .key("scheduled-note")
-            .w_full()
-            .h(COMPOSER_NOTE_H)
-            .px(COMPOSER_INSET)
-            .center_y()
-            .child(
-                text(format!("{count} scheduled {plural} \u{b7} "))
-                    .font(TextStyle::new(SECONDARY_FONT, 400.0))
-                    .color(t.text_secondary),
-            )
-            .child(clickable(
-                row()
-                    .key("scheduled-see-all")
-                    .role("button")
-                    .label("See all")
-                    .child(
-                        text("See all")
-                            .font(TextStyle::new(SECONDARY_FONT, 400.0))
-                            .color(t.link),
-                    ),
-                t.hover_pane,
-                Some(|s: &mut State| s.open_view(ViewKind::Scheduled)),
-            ))
-    });
-    col()
-        .key("scheduled-note-slot")
-        .w_full()
-        .frame_motion(Motion::size(Motion::MEDIUM))
-        .children(note)
-}
-
-/// The fixed row under the box, `h` tall, reaching the pane's bottom edge: "Ana is typing…" in
-/// regular weight and the secondary colour, its cap top to baseline centred vertically in the
-/// row, left aligned with the composer text. The line shows at once and fades out over `SHORT`.
-fn typing_row(pre: &str, line: Option<String>, h: f32, t: &Theme) -> El {
-    row()
-        .key(format!("{pre}typing-row"))
-        .w_full()
-        .h(h)
-        .px(COMPOSER_INSET)
-        .pt(TYPING_CAP_NUDGE)
-        .center_y()
-        .children(line.map(|l| {
-            appear_now(
-                rich(l, Vec::<Span>::new())
-                    .key(format!("{pre}typing-line"))
-                    .font(TextStyle::new(TYPING_FONT, 400.0))
-                    .color(t.text_secondary)
-                    .truncate(),
-            )
-        }))
-}
-
-/// The "Also send ..." checkbox row of a reply composer (slack-ui.md "Thread reply composer and
-/// checkbox row"). The label comes from `slack-core`; the channel name after it is bold.
-fn also_send_row(checked: bool, label: &str, target: Option<&str>, t: &Theme) -> El {
-    let full = format!("{label}{}", target.unwrap_or_default());
-    let bold = target.map(|_| Span::new(label.len(), full.len()).bold());
-    let boxed = checkbox::checkbox(checked, CHECKBOX, t);
-    // The hover covers the box and the label only, not the row.
-    let target = roomy_line(
-        row()
-            .key("thread-broadcast")
-            .role("checkbox")
-            .label(full.clone())
-            .checked(checked)
-            .max_w_full(),
-        row().gap(CHECKBOX_GAP).center_y().child(boxed).child(
-            rich(full, bold.into_iter().collect())
-                .font(TextStyle::new(CHECKBOX_LABEL_FONT, 400.0))
-                .color(t.text_secondary)
-                .truncate(),
-        ),
-        tall(),
-        CHECKBOX_RADIUS,
-        t.hover_pane,
-        // The focus goes back to the reply field, so Enter still sends. Files go along (#54).
-        Some(|s: &mut State| {
-            s.thread_broadcast = !s.thread_broadcast;
-            s.focus_composer(Pane::Thread);
-        }),
-    );
-    row()
-        .w_full()
-        .px(COMPOSER_INSET)
-        .pt(CHECKBOX_ROW_PAD_TOP)
-        .pb(CHECKBOX_ROW_PAD_BOTTOM)
-        .child(target)
 }
 
 /// The 1 px divider between button groups, in the strip and the bottom row.

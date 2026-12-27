@@ -116,9 +116,13 @@ pub(super) fn slot(s: &State, t: &Theme, composer: Option<&str>) -> El {
         Some(key) => FloatingPlacement::new(Placement::Top)
             .gap(TOAST_GAP_ABOVE)
             .apply(slot.max_w_frac(TOAST_MAX_FRAC), key),
-        None => slot
-            .w_full()
-            .pin(Some(0.0), None, Some(0.0), Some(TOAST_BOTTOM)),
+        // Lower in a low window, clear of the empty view's button.
+        None => slot.w_full().pin(
+            Some(0.0),
+            None,
+            Some(0.0),
+            Some((s.window_h - TOAST_LOW_H).clamp(TOAST_LOW_BOTTOM, TOAST_BOTTOM)),
+        ),
     }
 }
 
