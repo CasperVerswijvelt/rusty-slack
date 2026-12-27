@@ -73,15 +73,24 @@ fn color_of(c: Rgb) -> Color {
 
 /// A decoded image of `key` filling `w` x `h`, an empty rounded box until it is decoded.
 pub(super) fn image_box(s: &State, key: &MediaKey, w: f32, h: f32, radius: f32, t: &Theme) -> El {
-    image_fill(s, el().size(w, h), key, radius, t)
+    image_fill(s, el().size(w, h), key, SurfaceFit::Fill, radius, t)
 }
 
 /// Draws [`image_box`]'s picture in `e`, which the caller sizes, before or after.
-fn image_fill(s: &State, e: El, key: &MediaKey, radius: f32, t: &Theme) -> El {
+fn image_fill(s: &State, e: El, key: &MediaKey, fit: SurfaceFit, radius: f32, t: &Theme) -> El {
     let b = s.plays_on_hover(e.radius(radius), key);
     match s.message_image(key) {
-        Some(img) => b.pixels_fit(img.pixels(), SurfaceFit::Fill),
+        Some(img) => b.pixels_fit(img.pixels(), fit),
         None => b.fill(t.pane_bg_raised),
+    }
+}
+
+/// How `p`'s picture fills its box.
+pub(super) fn preview_fit(p: &ImagePreview) -> SurfaceFit {
+    if p.draw_whole() {
+        SurfaceFit::Fit
+    } else {
+        SurfaceFit::Fill
     }
 }
 
@@ -108,7 +117,8 @@ pub(super) fn preview(
     alt: Option<&str>,
     t: &Theme,
 ) -> El {
-    fitted(image_fill(s, el(), &p.key, IMAGE_RADIUS, t), p)
+    let picture = image_fill(s, el(), &p.key, preview_fit(p), IMAGE_RADIUS, t);
+    fitted(picture, p)
         .key(key)
         .data(ClickedPicture(CopyImage::for_preview(p)))
         .role("img")

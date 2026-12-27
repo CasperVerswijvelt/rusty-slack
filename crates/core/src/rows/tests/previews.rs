@@ -103,3 +103,25 @@ fn every_kind_of_file_is_a_card_with_file_previews_off_but_sound() {
         ["card", "card", "clip", "card", "card", "card"]
     );
 }
+
+/// A link image with no reported size gets a box that is not its shape: it is drawn whole there.
+#[test]
+fn an_image_of_unknown_size_is_drawn_whole() {
+    let image = |w, h| {
+        let row = row_of(MessageRecord {
+            attachments: vec![AttachmentRecord {
+                image_url: Some("demo:image-portrait".into()),
+                image_width: w,
+                image_height: h,
+                title: Some("a page".into()),
+                ..Default::default()
+            }],
+            ..rec(1, "U1", "see https://example.com/a")
+        });
+        row.attachments[0].image.clone().expect("an image")
+    };
+    assert!(image(None, None).draw_whole());
+    assert!(image(Some(480), None).draw_whole());
+    assert!(!image(Some(480), Some(640)).draw_whole());
+    assert!(!image(Some(1200), Some(630)).draw_whole());
+}
