@@ -260,7 +260,7 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - Each workspace has its own decoded image budget · alt: one shared.
 - A failed media load is retried after an interval; the app remembers failures for the `:name:` fallback; a media key is "Loading" from the ask.
 - 64 MB decoded image budget counting every frame; GIFs over 4 MB stream · alt: first frame only for emoji (no animation).
-- 64 MB of encoded bytes in memory; scroll target within 10% of a plain channel · alt: other budgets.
+- 16 MB of encoded bytes in memory beside a disk cache, 64 MB without one; scroll target within 10% of a plain channel · alt: other budgets.
 - Files rows: type tile (no thumbnails), name, sharer, first place, date; a press opens a picture, browser or download · alt: thumbnails · cost: a fetch per row.
 - Files opens in the message pane beside Home · alt: its own sidebar column as Slack.
 - "Files and links" replaces messages and the box, per window, not saved · alt: a side pane.
@@ -698,7 +698,7 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 
 ## Memory
 
-- A closed window keeps its decoded pictures, up to the 64 MB budget (24 MB after a session with GIFs and the viewer, demo) · alt: drop them on close · pictures load again from memory on reopen, with a flash.
+- A closed window keeps its decoded pictures, up to the 64 MB budget: dropping them freed live heap (120 to 6 MB in the picture bench) but no footprint · alt: drop them on close · cost: about 25 lines, and 4 to 5 frames of placeholders on reopen.
 
 ## Messages with only files, and notifications taken back
 
@@ -793,3 +793,4 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - A free fetch slot goes to the newest ask waiting, and a picture keeps its place when scrolled back to · alt: move it to the front when it is drawn again · cost: core has to be told what is in view.
 - A link image with no reported size is shown whole in the fixed box, inside its edge, with room beside or above it · alt: size the box once the picture is in · cost: the row changes height.
 - Message pictures and posters are decoded for their box; icons, thumbs, GIF picker tiles and playing GIFs stay at source size (a scaled playing GIF costs about 30% more instructions) · alt: size those too · cost: CPU for the GIFs; the source ratio has to be known first for icons and thumbs.
+- The decoded budget stays 64 MB, though a long picture channel leaves about 145 MB of footprint behind · alt: 32 MB, about 110 MB · cost: 35% more instructions on a second pass through the channel (48 MB: 25%).
