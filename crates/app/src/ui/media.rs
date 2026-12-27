@@ -31,6 +31,8 @@ const GPU_RESIDENT: u64 = 128 * 1024 * 1024;
 const GPU_VOLATILE: u64 = 64 * 1024 * 1024;
 /// Decoded bytes (every animation frame and mip level, see `Loaded::bytes`) kept as handles
 /// before the least recently drawn go. One image over the budget on its own stays while drawn.
+/// Less would lower the footprint a long scroll leaves (48 MB: a second pass through a picture
+/// channel costs 25% more instructions; 32 MB: 35%), see docs/measurements.md.
 const IMAGE_BUDGET: usize = 64 * 1024 * 1024;
 /// An animation whose decoded frames pass this streams (first frame, the encoded bytes and two
 /// decoded frames) instead of holding every frame.
