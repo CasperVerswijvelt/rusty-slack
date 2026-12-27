@@ -333,3 +333,16 @@ fn a_repair_that_fails_loses_nothing_and_is_tried_again() {
     assert!(!Store::open_repaired(&path).unwrap().1, "repaired once");
     assert!(!Store::open_in_memory().unwrap().repair().unwrap());
 }
+
+/// Whoever still holds the id of a lost message does not delete a new one with it.
+#[test]
+fn a_rebuild_gives_no_outbox_id_again() {
+    let (_tmp, path) = scratch();
+    let mut s = Store::open(&path).unwrap();
+    let before = s.put_outbox(&sent("before")).unwrap();
+    let (page, size) = root_page(&path, "outbox");
+    overwrite(&path, (page - 1) * size, &vec![0xff; size as usize]);
+    assert!(s.repair().unwrap());
+    assert!(s.outbox().unwrap().is_empty());
+    assert_ne!(s.put_outbox(&sent("after")).unwrap(), before);
+}

@@ -40,7 +40,7 @@ pub(super) fn wait_without_session(
             // The cached rows show: a clip pressed there must not wait for ever.
             Some(Command::LoadClip(key)) => refuse_clip(shared, key),
             Some(cmd @ Command::SendRecording { .. }) => {
-                write(shared, store.as_deref_mut());
+                write(shared, store.as_deref_mut(), m);
                 if let Command::SendRecording { key, doc, .. } = &cmd {
                     shared.unsaved.taken(key, &doc.to_draft());
                 }
@@ -48,7 +48,7 @@ pub(super) fn wait_without_session(
             }
             // Kept for the next start: nothing opens a conversation here.
             Some(Command::OpenDmAndSendDoc { .. } | Command::KeepNewMessage { .. }) => {
-                write(shared, store.as_deref_mut())
+                write(shared, store.as_deref_mut(), m)
             }
             Some(Command::DiscardPending { key }) => {
                 if key == NEW_MESSAGE_KEY {
@@ -117,10 +117,10 @@ pub(super) fn wait_without_session(
             ),
             Some(Command::SaveDraft { key, .. }) => {
                 shared.unsaved.handled(&key);
-                write(shared, store.as_deref_mut());
+                write(shared, store.as_deref_mut(), m);
             }
             Some(Command::FlushDrafts(FlushTicket(t))) => {
-                write(shared, store.as_deref_mut());
+                write(shared, store.as_deref_mut(), m);
                 shared.flushed(t);
             }
             Some(Command::SetChoices(c)) => prefs.choices = c,
@@ -132,10 +132,10 @@ pub(super) fn wait_without_session(
 }
 
 /// Writes the drafts and messages not on disk.
-fn write(shared: &Shared, store: Option<&mut Store>) {
+fn write(shared: &Shared, store: Option<&mut Store>, m: &mut Model) {
     if let Some(store) = store {
         let _disk = shared.unsaved.lock_disk();
-        shared.unsaved.write_or_repair(store);
+        shared.unsaved.write_or_repair(store, m);
     }
 }
 
@@ -147,7 +147,7 @@ fn give_back(
     thread: Option<&str>,
     out: Outgoing,
 ) {
-    write(shared, store);
+    write(shared, store, m);
     let key = composer_key(channel, thread);
     shared.unsaved.taken(&key, &out.typed());
     m.uploads.restore(&key, out);

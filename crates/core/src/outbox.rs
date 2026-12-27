@@ -92,9 +92,8 @@ pub(crate) fn unkept<S>(ctx: &Ctx<S>) -> bool {
 }
 
 /// The cache was rebuilt: the messages in memory that it lost wait for [`keep_again`].
-pub(crate) fn rewrite<S>(ctx: &Ctx<S>) {
-    let mut m = ctx.model.lock().unwrap();
-    let Ok(rows) = ctx.store.lock().unwrap().outbox() else {
+pub(crate) fn rewrite(m: &mut Model, store: &Store) {
+    let Ok(rows) = store.outbox() else {
         return;
     };
     let lost = |stored: &mut Option<i64>| {
@@ -108,6 +107,15 @@ pub(crate) fn rewrite<S>(ctx: &Ctx<S>) {
     }
     for job in (m.uploads.composers.values_mut()).filter_map(|c| c.send.as_mut()) {
         job.unkept |= lost(&mut job.stored);
+    }
+}
+
+/// [`rewrite`] for a core without a session, which writes them at once.
+pub(crate) fn put_lost(m: &mut Model, store: &Store) {
+    rewrite(m, store);
+    for l in m.local.iter_mut().filter(|l| l.unkept.is_some()) {
+        l.stored = record(l).and_then(|rec| store.put_outbox(&rec).ok());
+        l.unkept = l.unkept.filter(|_| l.stored.is_none());
     }
 }
 

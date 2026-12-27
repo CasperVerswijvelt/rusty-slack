@@ -2,7 +2,7 @@
 //! it did not take stays in memory and is tried again every [`RETRY`]. A damaged one is rebuilt at
 //! once, and what it lost is written again from memory.
 
-use super::full::sync;
+use super::full::sync_fresh;
 use super::{Ctx, MEMORY_CACHE, Status};
 use crate::source::SlackSource;
 use crate::{drafts, outbox, unsent};
@@ -129,9 +129,9 @@ pub(super) async fn watch<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>) {
         if rebuilt {
             ctx.toast(REBUILT, None);
         }
-        // The new file has nothing of Slack's yet.
+        // The new file has nothing of Slack's yet, or only the end of a running sync.
         if rebuilt || !ctx.sync_ok.load(Ordering::SeqCst) {
-            tokio::spawn(sync(ctx.clone(), false));
+            tokio::spawn(sync_fresh(ctx.clone()));
         }
         let ok = ctx.sync_ok.load(Ordering::SeqCst);
         let all = [Trouble::Full, Trouble::Damaged, Trouble::Unwritable].map(words);
@@ -183,8 +183,12 @@ fn repair<S: SlackSource>(ctx: &Ctx<S>) {
         ctx.disk.rebuilt.store(true, Ordering::SeqCst);
     }
     drafts::rewrite(ctx);
-    outbox::rewrite(ctx);
-    unsent::rewrite(ctx);
+    {
+        let mut m = ctx.model.lock().unwrap();
+        let store = ctx.store.lock().unwrap();
+        outbox::rewrite(&mut m, &store);
+        unsent::rewrite(&m, ctx.unsaved(), &store);
+    }
     write_again(ctx);
 }
 

@@ -4,6 +4,7 @@
 pub(crate) mod files;
 
 use crate::channels::{PersonRow, person_row};
+use crate::drafts::Unsaved;
 use crate::model::Model;
 use crate::richtext::Doc;
 use crate::sync::Ctx;
@@ -146,15 +147,22 @@ pub(crate) fn write_gifs(m: &Model, store: &Store, key: &str) {
     let _ = store.set_unsent(&gifs_name(key), saved.as_deref());
 }
 
-/// The cache was rebuilt: writes the files and GIFs every composer holds.
-pub(crate) fn rewrite<S>(ctx: &Ctx<S>) {
-    let m = ctx.model.lock().unwrap();
-    let store = ctx.store.lock().unwrap();
+/// The cache was rebuilt: writes the files and GIFs every composer holds. A New message it lost
+/// waits to be written.
+pub(crate) fn rewrite(m: &Model, unsaved: &Unsaved, store: &Store) {
     let keys: Vec<&str> = m.uploads.composers.keys().map(String::as_str).collect();
     for key in &keys {
-        write_gifs(&m, &store, key);
+        write_gifs(m, store, key);
     }
-    files::write(&m, &store, &keys, None);
+    files::write(m, store, &keys, None);
+    let rows = store.unsent().unwrap_or_default();
+    if rows.iter().all(|(name, _)| name != NEW_MESSAGE) {
+        let earlier = m.kept_new_message.as_ref().and_then(|kept| {
+            let users: Vec<String> = kept.people.iter().map(|p| p.id.clone()).collect();
+            message_value(&users, &kept.doc)
+        });
+        unsaved.lost_new_message(earlier);
+    }
 }
 
 /// What an earlier run left, into `m`, whose people are loaded.

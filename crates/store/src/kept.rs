@@ -269,6 +269,12 @@ fn rebuild(path: &Path, aside: &Path, unfinished: bool) -> Result<()> {
             copy(&old, table, &tx, table)?;
         }
     }
+    // Its ids go on from the time in ms: a lost one, still held in memory, is not given again.
+    tx.execute_batch(
+        "DELETE FROM sqlite_sequence WHERE name = 'outbox';
+         INSERT INTO sqlite_sequence (name, seq)
+         VALUES ('outbox', CAST(unixepoch('subsec') * 1000 AS INTEGER));",
+    )?;
     tx.commit()?;
     drop(store);
     std::fs::rename(&fresh, path)?;

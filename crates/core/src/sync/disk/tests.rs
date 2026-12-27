@@ -1,5 +1,6 @@
 use super::*;
 use crate::demo::DemoSource;
+use crate::richtext::Doc;
 use crate::sync::serve::serve;
 use crate::{Command, Core, DemoWorkspace, Prefs};
 use slack_store::Store;
@@ -244,4 +245,165 @@ async fn damage_met_while_the_disk_is_full_is_repaired() {
     ctx.disk.met(Trouble::Full);
     until("repaired", || aside(&path).exists() && !waits(&ctx)).await;
     assert_eq!(next_start(&path).0, [("C1".into(), big)]);
+}
+
+/// An edit of message `ts` in C1, as the row it is kept as.
+fn edit_of(ts: &str, text: &str) -> (String, String) {
+    let Command::SaveDraft { key, text } =
+        crate::kept_edits::as_draft("C1", ts, false, Some(&Doc::from_draft(text)))
+    else {
+        unreachable!()
+    };
+    (key, text)
+}
+
+/// Fills `store` as an earlier run did: a New message, two edits and a draft.
+fn earlier_run(store: &Store) {
+    let pane = unsent::message_value(&["U1".into()], &Doc::from_draft("old pane")).unwrap();
+    unsent::write_message(store, &pane).unwrap();
+    for ts in ["1.000001", "2.000001"] {
+        let (_, value) = edit_of(ts, "old edit");
+        store.set_edit("C1", ts, Some(&value)).unwrap();
+    }
+    store.save_draft("C1", "old draft", 1).unwrap();
+}
+
+/// The New message pane and the edits the next start finds.
+fn kept(path: &Path) -> (Option<Doc>, Vec<(String, Doc)>) {
+    let (store, _) = Store::open_repaired(path).unwrap();
+    let mut m = crate::model::Model::default();
+    unsent::load(&store, &mut m);
+    let edits = crate::kept_edits::load(&store);
+    let mut edits: Vec<_> = edits
+        .iter()
+        .map(|e| (e.ts.clone(), e.doc.clone()))
+        .collect();
+    edits.sort_by(|a, b| a.0.cmp(&b.0));
+    (m.kept_new_message.map(|k| k.doc.clone()), edits)
+}
+
+/// [`started_in_file`] on what an earlier run left.
+async fn started_again() -> (tempfile::TempDir, PathBuf, Core, Arc<Ctx<DemoSource>>) {
+    let (tmp, path, core, ctx) = started_in_file().await;
+    {
+        let mut m = ctx.model.lock().unwrap();
+        let store = ctx.store.lock().unwrap();
+        earlier_run(&store);
+        unsent::load(&store, &mut m);
+        m.kept_edits = crate::kept_edits::load(&store);
+        m.load_drafts(store.drafts_timed().unwrap());
+    }
+    (tmp, path, core, ctx)
+}
+
+async fn damaged_and_repaired(path: &Path, ctx: &Ctx<DemoSource>) {
+    damage(path, &["unsent", "edits"]);
+    ctx.disk.met(Trouble::Damaged);
+    until("repaired", || aside(path).exists() && !waits(ctx)).await;
+}
+
+/// The New message pane an earlier run left is there after a repair: as it was, as changed since,
+/// or gone when it was emptied.
+#[tokio::test(start_paused = true)]
+async fn a_repair_keeps_the_new_message_of_an_earlier_run() {
+    for typed in [None, Some("new pane"), Some("")] {
+        let (_tmp, path, core, ctx) = started_again().await;
+        if let Some(text) = typed {
+            let users = (!text.is_empty()).then(|| "U1".to_string());
+            core.send(Command::KeepNewMessage {
+                users: users.into_iter().collect(),
+                doc: Doc::from_draft(text),
+            });
+            let old = || kept(&path).0 == Some(Doc::from_draft("old pane"));
+            until("written", || !old()).await;
+        }
+        damaged_and_repaired(&path, &ctx).await;
+        let want = Some(typed.unwrap_or("old pane")).filter(|t| !t.is_empty());
+        assert_eq!(kept(&path).0, want.map(Doc::from_draft), "{typed:?}");
+    }
+}
+
+/// The edits an earlier run left are there after a repair, but not one ended since or one whose
+/// message was deleted.
+#[tokio::test(start_paused = true)]
+async fn a_repair_keeps_the_edits_of_an_earlier_run() {
+    let old = |ts: &str| (ts.to_string(), Doc::from_draft("old edit"));
+    let (_tmp, path, _core, ctx) = started_again().await;
+    damaged_and_repaired(&path, &ctx).await;
+    assert_eq!(kept(&path).1, [old("1.000001"), old("2.000001")]);
+
+    let (_tmp, path, core, ctx) = started_again().await;
+    core.send(Command::KeepEdit {
+        channel: "C1".into(),
+        ts: "1.000001".into(),
+        in_thread: false,
+        doc: None,
+    });
+    until("ended", || kept(&path).1 == [old("2.000001")]).await;
+    crate::kept_edits::forget(&ctx, "C1", "2.000001");
+    damaged_and_repaired(&path, &ctx).await;
+    assert_eq!(kept(&path).1, []);
+}
+
+/// Damage that only the next try of a draft meets is repaired too.
+#[tokio::test(start_paused = true)]
+async fn damage_met_by_a_retried_draft_is_noted() {
+    let (_tmp, path, _core, ctx) = started_in_file().await;
+    let key = "C1".to_string();
+    ctx.store.lock().unwrap().read_only(true);
+    drafts::save(&ctx, key.clone(), "typed".into());
+    until("refused", || drafts::failed(&ctx)).await;
+    ctx.store.lock().unwrap().read_only(false);
+    damage(&path, &["drafts"]);
+    drafts::write_failed(&ctx);
+    assert!(ctx.disk.damaged.load(Ordering::SeqCst));
+    until("repaired", || aside(&path).exists() && !waits(&ctx)).await;
+    assert_eq!(next_start(&path).0, [(key, "typed".into())]);
+}
+
+/// The sync that runs during a repair may have written to the old file: another follows it.
+#[tokio::test(start_paused = true)]
+async fn a_repair_during_a_sync_asks_for_another() {
+    let (_tmp, path, _core, ctx) = started_in_file().await;
+    ctx.syncing.store(true, Ordering::SeqCst);
+    ctx.disk.met(Trouble::Damaged);
+    until("repaired", || aside(&path).exists()).await;
+    until("asked", || ctx.sync_again.load(Ordering::SeqCst)).await;
+}
+
+/// Without a session: what an earlier run left and this one typed is all in the rebuilt file.
+#[test]
+fn a_repair_without_a_session_keeps_what_an_earlier_run_left() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("cache.sqlite");
+    let mut store = Store::open(&path).unwrap();
+    earlier_run(&store);
+    store.save_draft("C2", "older", 1).unwrap();
+    let unsent_message = slack_store::OutboxRecord {
+        channel: "C1".into(),
+        thread_ts: None,
+        user: None,
+        ts: "1.0".into(),
+        text: "not sent".into(),
+        broadcast: false,
+        files: false,
+        rich: None,
+    };
+    store.put_outbox(&unsent_message).unwrap();
+    let mut m = crate::model::Model::default();
+    m.load_drafts(store.drafts_timed().unwrap());
+    outbox::load(&store, &mut m);
+    unsent::load(&store, &mut m);
+    m.kept_edits = crate::kept_edits::load(&store);
+    damage(&path, &["drafts", "outbox", "unsent", "edits"]);
+
+    let unsaved = drafts::Unsaved::default();
+    unsaved.edited("C2", "newer");
+    unsaved.write_or_repair(&mut store, &mut m);
+    drop(store);
+    let want = [("C1", "old draft"), ("C2", "newer")].map(|(k, t)| (k.into(), t.into()));
+    assert_eq!(next_start(&path), (want.into(), vec!["not sent".into()]));
+    let (pane, edits) = kept(&path);
+    assert_eq!(pane, Some(Doc::from_draft("old pane")));
+    assert_eq!(edits.len(), 2);
 }

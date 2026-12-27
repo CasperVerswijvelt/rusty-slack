@@ -2,9 +2,11 @@
 //! (docs/decisions.md: kept over a schema bump), and recently opened conversations.
 
 use crate::kept_edits;
+use crate::model::Model;
 use crate::richtext::Doc;
 use crate::sync::Ctx;
 use crate::uploads::merge_restore_doc;
+use crate::{outbox, unsent};
 use slack_store::{Store, Trouble};
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -75,6 +77,16 @@ impl Edit {
     }
 }
 
+/// The New message pane as this run has it.
+#[derive(Default)]
+struct NewMessage {
+    /// The newest one sent to the core ([`crate::unsent::message_value`]), empty when it is gone.
+    /// `None`: as an earlier run left it.
+    value: Option<String>,
+    /// It is not on disk.
+    waits: bool,
+}
+
 /// The newest text of each composer sent to the core, kept on the caller's side, so quit can
 /// write it when the core thread is busy (a Keychain prompt, a slow first sync) or not
 /// serving. Every draft write of the cache holds `disk`, and a write of any other text is
@@ -82,8 +94,7 @@ impl Edit {
 #[derive(Default)]
 pub(crate) struct Unsaved {
     edits: Mutex<HashMap<String, Edit>>,
-    /// A New message Send on its way to the core ([`crate::unsent::message_value`]).
-    new_message: Mutex<Option<String>>,
+    new_message: Mutex<NewMessage>,
     /// The cache file, when there is one.
     disk: Mutex<Option<PathBuf>>,
 }
@@ -112,19 +123,33 @@ impl Unsaved {
     /// The New message pane, stored as `value`, is on its way to the core: a Send, or a change
     /// of a restored pane.
     pub fn sending_new_message(&self, value: String) {
-        *self.new_message.lock().unwrap() = Some(value);
+        *self.new_message.lock().unwrap() = NewMessage {
+            value: Some(value),
+            waits: true,
+        };
     }
 
     pub fn forget_new_message(&self) {
-        *self.new_message.lock().unwrap() = None;
+        *self.new_message.lock().unwrap() = NewMessage {
+            value: Some(String::new()),
+            waits: false,
+        };
+    }
+
+    /// The rebuilt cache lost the New message: it waits to be written, as `earlier` when this
+    /// run did not change what an earlier one left.
+    pub fn lost_new_message(&self, earlier: Option<String>) {
+        let mut pane = self.new_message.lock().unwrap();
+        pane.value = pane.value.take().or(earlier);
+        pane.waits = pane.value.is_some();
     }
 
     /// Writes the New message Send on its way, if any; the caller holds [`Unsaved::lock_disk`].
     pub fn write_new_message(&self, store: &Store) -> slack_store::Result<()> {
-        let mut waiting = self.new_message.lock().unwrap();
-        if let Some(value) = &*waiting {
+        let mut pane = self.new_message.lock().unwrap();
+        if let Some(value) = pane.value.as_ref().filter(|_| pane.waits) {
             crate::unsent::write_message(store, value)?;
-            *waiting = None;
+            pane.waits = false;
         }
         Ok(())
     }
@@ -248,15 +273,28 @@ impl Unsaved {
     }
 
     /// [`Unsaved::write_into`] for a core that has no context. A damaged file is rebuilt first,
-    /// and the edits of this run are all written again.
-    pub fn write_or_repair(&self, store: &mut Store) {
+    /// and the edits of this run and what it lost of `m`, the cache's model, are written again.
+    pub fn write_or_repair(&self, store: &mut Store, m: &mut Model) {
         let Err(e) = self.write_into(store) else {
             return;
         };
         if (store.broken() || e.trouble() == Some(Trouble::Damaged)) && store.repair().is_ok() {
-            for e in self.edits.lock().unwrap().values_mut() {
-                e.on_disk &= e.text.trim().is_empty();
+            let lost = lost(m, self, store);
+            {
+                let mut edits = self.edits.lock().unwrap();
+                for e in edits.values_mut() {
+                    e.on_disk &= e.text.trim().is_empty();
+                }
+                for (key, text) in lost {
+                    let edit = || Edit {
+                        text,
+                        ..Edit::default()
+                    };
+                    edits.entry(key).or_insert_with(edit);
+                }
             }
+            outbox::put_lost(m, store);
+            unsent::rewrite(m, self, store);
             let _ = self.write_into(store);
         }
     }
@@ -265,7 +303,7 @@ impl Unsaved {
     /// any. The caller holds `disk` (`path` is its value) and checked the team is not signed
     /// out.
     pub fn write_direct(&self, path: &Option<PathBuf>) {
-        if self.unwritten().is_empty() && self.new_message.lock().unwrap().is_none() {
+        if self.unwritten().is_empty() && !self.new_message.lock().unwrap().waits {
             return;
         }
         // Waits out a write of the core thread (the store's busy timeout).
@@ -331,6 +369,8 @@ impl Drafts {
                     self.pending.remove(&key);
                 }
                 Err(e) => {
+                    // Not every caller reports it.
+                    ctx.disk.failed(&e);
                     p.failed = true;
                     if first.is_ok() {
                         first = Err(e);
@@ -415,20 +455,28 @@ pub(crate) fn write_failed<S>(ctx: &Ctx<S>) {
     let _ = ctx.drafts.lock().unwrap().write_due(ctx, |_, p| p.failed);
 }
 
+/// The drafts and edits in memory, of this run and earlier ones, that the rebuilt `store` lost.
+fn lost(m: &Model, unsaved: &Unsaved, store: &Store) -> HashMap<String, String> {
+    let mut texts = HashMap::clone(&m.drafts);
+    texts.extend(m.kept_edits.iter().filter_map(kept_edits::as_row));
+    texts.extend(unsaved.saved());
+    let drafts = store.drafts_timed().unwrap_or_default().into_iter();
+    let edits = store.edits().unwrap_or_default().into_iter();
+    let edits = edits.map(|(channel, ts, _)| kept_edits::key(&channel, &ts));
+    for key in drafts.map(|(key, ..)| key).chain(edits) {
+        texts.remove(&key);
+    }
+    texts
+}
+
 /// The cache was rebuilt: the drafts in memory that it lost wait to be written ([`write_failed`]).
+/// One with a newer edit is skipped then.
 pub(crate) fn rewrite<S>(ctx: &Ctx<S>) {
     let mut d = ctx.drafts.lock().unwrap();
-    let mut texts = HashMap::clone(&ctx.model.lock().unwrap().drafts);
-    texts.extend(ctx.unsaved().saved());
-    {
-        let store = ctx.store.lock().unwrap();
-        let drafts = store.drafts_timed().unwrap_or_default().into_iter();
-        let edits = store.edits().unwrap_or_default().into_iter();
-        let edits = edits.map(|(channel, ts, _)| kept_edits::key(&channel, &ts));
-        for key in drafts.map(|(key, ..)| key).chain(edits) {
-            texts.remove(&key);
-        }
-    }
+    let texts = {
+        let m = ctx.model.lock().unwrap();
+        lost(&m, ctx.unsaved(), &ctx.store.lock().unwrap())
+    };
     for (key, text) in texts {
         let generation = d.generation(&key);
         d.pending.entry(key).or_insert(Pending {
