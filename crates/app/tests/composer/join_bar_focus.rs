@@ -7,7 +7,7 @@ use crate::join_bar::{
 use crate::support;
 use rune::{Env, Key, KeyEvent, Mods, Runtime, Tx};
 use rusty_slack::ui::{self, State};
-use slack_core::{Command, ViewKind};
+use slack_core::{ArchivedBar, Command, ComposerBar, ViewKind};
 use support::{
     demo_runtime_keys, demo_state, focused_key, has_key, info, primary, settle, type_text, wait,
 };
@@ -218,5 +218,30 @@ fn unarchiving_by_keyboard_ends_in_the_box() {
         assert!(!has_key(&rt, "archived-bar") && !has_key(&rt, "join-bar"));
         let focused = focused_key(&rt);
         assert_eq!(focused.as_deref(), Some("composer-input"), "{join_between}");
+    }
+}
+
+/// Without "Unarchive", someone else's unarchive takes "Close channel" from under the keyboard.
+#[test]
+fn an_unarchive_elsewhere_moves_close_channel_focus_to_the_box() {
+    for k in [Key::Function(6), Key::Escape] {
+        let mut rt = demo_runtime_keys();
+        wait(&mut rt, "sections", |s| s.view_state().sections_editable);
+        on_a_message(&mut rt);
+        let before = rt.state.view_state().clone();
+        let mut archived = before.clone();
+        archived.composer_bar = Some(ComposerBar::Archived(ArchivedBar {
+            channel: before.selected.clone().expect("a channel"),
+            name: "here".into(),
+            private: false,
+            can_unarchive: false,
+            unarchiving: false,
+        }));
+        take(&mut rt, archived);
+        key(&mut rt, k.clone(), Mods::NONE);
+        assert_eq!(focused_key(&rt).as_deref(), Some("archived-close"), "{k:?}");
+        take(&mut rt, before);
+        assert!(!has_key(&rt, "archived-bar"));
+        assert_eq!(focused_key(&rt).as_deref(), Some("composer-input"), "{k:?}");
     }
 }

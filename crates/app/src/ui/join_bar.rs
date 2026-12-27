@@ -338,7 +338,8 @@ impl State {
             .into_iter()
             .filter(|p| went(*p))
             .find(|p| match &held {
-                Some(k) => *k == button_key(*p),
+                // Without "Unarchive", "Close channel" has the focus when someone else unarchives.
+                Some(k) => *k == button_key(*p) || *k == close_key(*p),
                 None => self.focused().is_none(),
             });
         if let Some(pane) = to {
