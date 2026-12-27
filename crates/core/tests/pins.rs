@@ -300,3 +300,84 @@ async fn demo_general_has_pins_and_bookmarks_that_change_in_memory() {
     assert_eq!(v.bookmarks.len(), 5);
     assert_eq!(v.bookmarks[4].title, "example.com");
 }
+
+fn toggle(r: &Run, ts: &str) {
+    r.send(Command::TogglePin {
+        channel: "C1".into(),
+        ts: ts.into(),
+    });
+}
+
+/// Pin, unpin, pin while the first is on its way: one call says it all, and its refusal ends on
+/// what Slack has.
+#[tokio::test(start_paused = true)]
+async fn pin_unpin_pin_ends_on_the_answer_of_its_one_call() {
+    for fail in [true, false] {
+        let s = Shared::plain();
+        s.pin_hold.store(true, Ordering::SeqCst);
+        s.pin_fail.store(fail, Ordering::SeqCst);
+        let r = start(s).await;
+        open_loaded(&r).await;
+        for n in [1, 0, 1] {
+            toggle(&r, T1);
+            r.until(|v| pinned(v) == n).await;
+        }
+        r.s.pin_release.notify_one();
+        r.settle().await;
+        let v = r.core.view();
+        assert_eq!(*r.s.pin_writes.lock().unwrap(), [(true, T1.to_string())]);
+        assert_eq!(pinned(&v), usize::from(!fail));
+        let toast = &v.toast.as_ref().unwrap().text;
+        assert_eq!(toast.starts_with("Couldn't pin"), fail, "{toast}");
+    }
+}
+
+/// A lost answer is no refusal: the list says whether Slack took the pin.
+#[tokio::test(start_paused = true)]
+async fn a_pin_with_a_lost_answer_is_read_again() {
+    for taken in [true, false] {
+        let r = start(Shared::plain()).await;
+        open_loaded(&r).await;
+        r.s.pin_lost.store(true, Ordering::SeqCst);
+        if taken {
+            *r.s.pins.lock().unwrap() = vec![pin(msg(T1, "U1", &["C1"]), ME, 100)];
+        }
+        toggle(&r, T1);
+        r.settle().await;
+        let v = r.core.view();
+        assert_eq!(pinned(&v), usize::from(taken));
+        let toast = &v.toast.as_ref().unwrap().text;
+        assert_eq!(toast.starts_with("Couldn't pin"), !taken, "{toast}");
+    }
+}
+
+/// While a pin is on its way, another change of the message stores it without the pin.
+#[tokio::test(start_paused = true)]
+async fn the_cache_has_a_pin_only_once_slack_took_it() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("cache.sqlite");
+    let s = Shared::plain();
+    s.pin_hold.store(true, Ordering::SeqCst);
+    let r = start_with(s, slack_store::Store::open(&path).unwrap()).await;
+    open_loaded(&r).await;
+    toggle(&r, T1);
+    r.until(|v| pinned(v) == 1).await;
+    r.event(Event::ReactionAdded {
+        channel: "C1".into(),
+        ts: T1.into(),
+        name: "tada".into(),
+        user: "U1".into(),
+    });
+    r.until(|v| !row(v, T1).reactions.is_empty()).await;
+    r.settle().await;
+    let stored = || {
+        let store = slack_store::Store::open(&path).unwrap();
+        let rows = store.latest_messages("C1", 10).unwrap();
+        let row = rows.into_iter().find(|m| m.ts == T1).unwrap();
+        (row.reactions.len(), row.pinned_to)
+    };
+    assert_eq!(stored(), (1, Vec::<String>::new()));
+    r.s.pin_release.notify_one();
+    r.settle().await;
+    assert_eq!(stored(), (1, vec!["C1".to_string()]));
+}

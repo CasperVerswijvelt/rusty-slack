@@ -709,3 +709,34 @@ fn add_reaction_never_takes_one_off() {
         ]
     );
 }
+
+/// Add, then take back at once: the second call waits for the first, so Slack ends without it.
+#[test]
+fn a_reaction_added_and_taken_back_is_sent_in_that_order() {
+    let gate = Arc::new(Semaphore::new(0));
+    let mut f = writes_fake();
+    f.write_gate = Some(gate.clone());
+    let writes = writes_of(&f);
+    let (core, rx) = ready_on(Store::open_in_memory().unwrap(), f, "C1", 2);
+    for count in [2, 1] {
+        core.send(Command::ToggleReaction {
+            channel: "C1".into(),
+            ts: HELLO.into(),
+            name: "tada".into(),
+        });
+        wait_for(&core, &rx, |v| v.messages[0].reactions.len() == count);
+    }
+    wait_for(&core, &rx, |_| !writes.lock().unwrap().is_empty());
+    assert_eq!(
+        *writes.lock().unwrap(),
+        [format!("react C1 {HELLO} tada")],
+        "one call at a time"
+    );
+    gate.add_permits(2);
+    wait_for(&core, &rx, |_| writes.lock().unwrap().len() == 2);
+    assert_eq!(
+        writes.lock().unwrap()[1],
+        format!("unreact C1 {HELLO} tada")
+    );
+    assert_eq!(core.view().messages[0].reactions.len(), 1);
+}

@@ -47,6 +47,7 @@ mod groups;
 mod header;
 mod hidden_files;
 mod image_fold;
+mod in_turn;
 pub mod interact;
 mod join_bar;
 mod jump;

@@ -257,7 +257,8 @@ async fn a_slow_reply_does_not_undo_a_newer_move() {
     assert_eq!(later_ts(&r.core.view()), [T1]);
 }
 
-/// The first of two moves fails after the second was made: the second stays.
+/// The first of two moves fails after the second was made: the second stays and is sent. When
+/// that fails too, the item is where Slack still has it.
 #[tokio::test(start_paused = true)]
 async fn a_failed_move_does_not_undo_a_newer_one() {
     let r = start(vec![saved(T1, 10, None, None)]).await;
@@ -269,14 +270,21 @@ async fn a_failed_move_does_not_undo_a_newer_one() {
     r.settle().await;
     r.s.fail_writes.store(true, Ordering::SeqCst);
     r.s.release_write.notify_one();
+    r.settle().await;
+    assert!(later_ts(&r.core.view()).is_empty());
+    assert_eq!(
+        r.writes()[1..],
+        [Write::Delete("C1".into(), T1.into())],
+        "sent after the refusal"
+    );
+    r.s.release_write.notify_one();
     let v = r
         .until(|v| {
-            v.toast.as_ref().is_some_and(|t| {
-                t.text == "Couldn't complete the item. Slack had a problem. Please try again."
-            })
+            let toast = v.toast.as_ref();
+            toast.is_some_and(|t| t.text.starts_with("Couldn't remove the saved item."))
         })
         .await;
-    assert!(later_ts(&v).is_empty());
+    assert_eq!(later_ts(&v), [T1]);
 }
 
 #[tokio::test(start_paused = true)]

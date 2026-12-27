@@ -1,6 +1,7 @@
 //! The Activity view (D8): mentions, thread replies and reactions from `activity.feed`, with
 //! bodies from `messages.list`. In memory only. Fetching lives in `sync/activity.rs`.
 
+use crate::in_turn::InTurn;
 use crate::media::MediaKey;
 use crate::model::{Model, Names};
 use crate::mrkdwn::NameLookup;
@@ -202,8 +203,9 @@ pub(crate) struct Activity {
     pub hidden: HashSet<String>,
     /// The badge's load after the first sync was started.
     pub badge_started: bool,
-    /// Read states set here, by key.
+    /// Read states set here, by key, and the ones on their way.
     marks: HashMap<String, Mark>,
+    pub turns: InTurn<slack_api::ActivityEntry, bool>,
     /// Counts what happens to `marks`; a load remembers where it was when it asked Slack.
     pub mark_seq: u64,
     /// A badge reload waits or runs; triggers meanwhile set `refresh_again`.
@@ -217,8 +219,6 @@ pub(crate) struct Activity {
 /// The read state set here for an item.
 struct Mark {
     unread: bool,
-    /// Requests on their way to Slack.
-    pending: u32,
     /// [`Activity::mark_seq`] when it was set or last answered.
     at: u64,
 }
@@ -344,47 +344,17 @@ impl Activity {
             .find(|e| e.item.key == key)
     }
 
-    /// Sets the unread state of `key` in every feed, for a request that is about to go out.
-    /// Returns its entry for Slack; `None` when no feed has it or it already is so.
-    pub fn mark(&mut self, key: &str, unread: bool) -> Option<slack_api::ActivityEntry> {
-        // One feed may be older than another: any that differs counts.
-        let mut items = self
-            .feeds
-            .values()
-            .flat_map(|f| &f.entries)
-            .map(|e| &e.item);
-        let item = items.find(|i| i.key == key && i.is_unread != unread)?;
-        let entry = item.entry();
+    /// Sets the unread state of `key` in every feed.
+    pub fn mark(&mut self, key: &str, unread: bool) {
         self.mark_seq += 1;
         let at = self.mark_seq;
-        let mark = self.marks.entry(key.to_string()).or_insert(Mark {
-            unread,
-            pending: 0,
-            at,
-        });
-        (mark.unread, mark.at) = (unread, at);
-        mark.pending += 1;
-        self.show_unread(key, unread);
-        Some(entry)
-    }
-
-    /// Slack answered a request of [`Self::mark`]; a refused one puts back `undo`.
-    pub fn marked(&mut self, key: &str, undo: Option<bool>) {
-        self.mark_seq += 1;
-        if let Some(mark) = self.marks.get_mut(key) {
-            mark.pending = mark.pending.saturating_sub(1);
-            mark.at = self.mark_seq;
-            mark.unread = undo.unwrap_or(mark.unread);
-        }
-        if let Some(unread) = undo {
-            self.show_unread(key, unread);
-        }
-    }
-
-    fn show_unread(&mut self, key: &str, unread: bool) {
+        self.marks.insert(key.to_string(), Mark { unread, at });
         let entries = self.feeds.values_mut().flat_map(|f| &mut f.entries);
         for e in entries.filter(|e| e.item.key == key) {
             e.item.is_unread = unread;
+        }
+        if unread {
+            self.hidden.remove(key);
         }
     }
 
@@ -393,7 +363,7 @@ impl Activity {
     pub fn keep_marks(&self, page: &mut [Entry], since: u64) {
         for e in page {
             if let Some(m) = self.marks.get(&e.item.key)
-                && (m.pending > 0 || m.at > since)
+                && (m.at > since || self.turns.wished(&e.item.entry()).is_some())
             {
                 e.item.is_unread = m.unread;
             }

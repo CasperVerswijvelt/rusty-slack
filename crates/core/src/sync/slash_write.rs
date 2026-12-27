@@ -258,7 +258,7 @@ pub(super) async fn description<S: SlackSource + 'static>(
         opening(&mut ctx.model.lock().unwrap(), &at, open);
         return at.succeeded(&ctx);
     }
-    let call = details::set_note(&ctx, channel, text, true);
+    let call = super::notes::set_note(&ctx, channel, text, true);
     when_taken(ctx, at, call);
 }
 

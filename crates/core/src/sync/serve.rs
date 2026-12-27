@@ -4,7 +4,8 @@ pub(super) use super::ctx::user_message;
 pub(crate) use super::ctx::{Ctx, SyncError};
 use super::full::sync;
 use super::history::{load_older, open_channel, open_thread};
-use super::writes::{delete, edit, mark, mark_after_delay, toggle_reaction};
+use super::reactions::toggle_reaction;
+use super::writes::{delete, edit, mark, mark_after_delay};
 use super::{Command, FlushTicket, NoticeCommand, display};
 use super::{
     absent, ac, activity, attach, availability, back, bookmarks, channel_admin, channel_files,

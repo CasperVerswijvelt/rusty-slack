@@ -1,6 +1,8 @@
 //! Realtime events: the gateway's stream applied to model, store and view (D5, D7, D8,
 //! D21, D33).
 
+use crate::emoji_names::send_name;
+use crate::in_turn::ReactionOf;
 use crate::realtime_messages::{on_changed, on_message};
 use crate::source::SlackSource;
 use crate::sync::{
@@ -608,6 +610,15 @@ fn on_reaction<S: SlackSource + 'static>(
     let me = m.self_id.clone();
     let mut to_me = false;
     let emoji = m.emoji.clone();
+    let turn = ReactionOf {
+        channel: channel.into(),
+        ts: ts.into(),
+        name: send_name(name, &emoji),
+    };
+    // A change of yours on its way shows until its answer.
+    if own && m.turns.reactions.heard(&turn, add) {
+        return Ok(false);
+    }
     m.update(channel, ts, |r| {
         let local = spelled(&r.reactions, name, user, &emoji);
         let name = local.as_str();
@@ -623,7 +634,7 @@ fn on_reaction<S: SlackSource + 'static>(
         to_me = add && !own && me.is_some() && r.user == me;
         updated = Some(r.clone());
     });
-    let updated = updated.map(|r| m.pending_edits.cached(r));
+    let updated = updated.map(|r| m.cached(r));
     drop(m);
     // Someone reacted to your message: a new Activity item (#32).
     if to_me {

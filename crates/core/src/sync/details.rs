@@ -3,14 +3,14 @@
 //! the live events that change them. The state and rules are in `crate::details`.
 
 use super::Command;
-use super::channel_admin::{self, ask_rights, keep_rights, load_posting, read_rights, refusal};
+use super::channel_admin::{self, ask_rights, keep_rights, load_posting, read_rights};
+use super::notes::set_note;
 use super::serve::{Ctx, SyncError};
 use super::users::{fetch_users, user_record};
 use crate::channels::person_row;
 use crate::details::{
     DetailsTab, Loadable, app_row, normalize_rename_name, rename_error, validate_rename_name,
 };
-use crate::emoji_names::text_names;
 use crate::model::Model;
 use crate::refused_forms::{FormKey, FormText};
 use crate::source::SlackSource;
@@ -199,8 +199,6 @@ pub(super) fn apply_info(m: &mut Model, channel: &str, info: &ConversationInfo, 
     let archived = m.archived_since(channel, since);
     let private = m.private_since(channel, since).unwrap_or(info.is_private);
     let f = m.details.facts.entry(channel.into()).or_default();
-    f.topic = info.topic.value.clone();
-    f.purpose = info.purpose.value.clone();
     f.creator = info.creator.clone();
     f.created = info.created;
     f.private = private;
@@ -217,6 +215,7 @@ pub(super) fn apply_info(m: &mut Model, channel: &str, info: &ConversationInfo, 
         Some(list) => f.count = list.len() as u32,
         None => f.count = info.num_members.unwrap_or(f.count),
     }
+    super::notes::heard(m, channel, info, since);
     if m.window.visiting.as_ref().is_some_and(|v| v.id == channel) {
         let mut record = super::link_open::record(channel, info.clone());
         record.is_private = private;
@@ -447,77 +446,6 @@ fn show_error<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, conversation: &str, t
     } else {
         ctx.toast(text, None);
     }
-}
-
-/// [`Command::SetTopic`] and [`Command::SetPurpose`]: shown at once, put back with a toast
-/// when Slack refuses.
-pub(super) fn set_note<S: SlackSource + 'static>(
-    ctx: &Arc<Ctx<S>>,
-    conversation: String,
-    text: String,
-    purpose: bool,
-) -> Option<JoinHandle<bool>> {
-    if !ctx.has_conversation(&conversation) {
-        return None;
-    }
-    let key = match purpose {
-        true => FormKey::Description(conversation.clone()),
-        false => FormKey::Topic(conversation.clone()),
-    };
-    let typed = text.clone();
-    let attempt = ctx.model.lock().unwrap().refused_forms.sending(&key);
-    let text = text_names(&text, &ctx.model.lock().unwrap().emoji);
-    let prev = {
-        let mut m = ctx.model.lock().unwrap();
-        let f = m.details.facts.entry(conversation.clone()).or_default();
-        let slot = if purpose {
-            &mut f.purpose
-        } else {
-            &mut f.topic
-        };
-        std::mem::replace(slot, text.clone())
-    };
-    ctx.publish();
-    let ctx = ctx.clone();
-    Some(tokio::spawn(async move {
-        let r = if purpose {
-            ctx.source.set_purpose(&conversation, &text).await
-        } else {
-            ctx.source.set_topic(&conversation, &text).await
-        };
-        let Err(e) = r else { return true };
-        {
-            let mut m = ctx.model.lock().unwrap();
-            (m.refused_forms).refused(&key, attempt, FormText::Text(typed));
-            if let Some(f) = m.details.facts.get_mut(&conversation) {
-                let slot = if purpose {
-                    &mut f.purpose
-                } else {
-                    &mut f.topic
-                };
-                // A change since is left alone.
-                if *slot == text {
-                    *slot = prev;
-                }
-            }
-        }
-        let words = match &e {
-            slack_api::Error::Slack { code } if code == "too_long" => {
-                "That is too long. Topics and descriptions can have up to 250 characters.".into()
-            }
-            _ if purpose => {
-                let other = "Couldn't save the description. Try again.";
-                refusal(&e, "change this description", other)
-            }
-            _ => refusal(
-                &e,
-                "change this topic",
-                "Couldn't save the topic. Try again.",
-            ),
-        };
-        ctx.write_failed(e, Some(&words));
-        false
-    }))
 }
 
 /// Puts `name` on the sidebar row of `conversation` and in the loaded channel list; whether

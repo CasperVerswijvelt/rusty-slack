@@ -405,6 +405,12 @@ impl<S> Ctx<S> {
         m.convs.iter().any(|c| c.id == id) || visited.any(|v| v.id == id)
     }
 
+    /// Stores message `ts` when `sure` that its row is what Slack has, and publishes.
+    pub(super) fn store_row(&self, channel: &str, ts: &str, sure: bool) {
+        let rec = self.model.lock().unwrap().find_cached(channel, ts);
+        self.store_message(rec.filter(|_| sure));
+    }
+
     /// Stores a message Slack confirmed a change of, then publishes.
     pub(super) fn store_message(&self, rec: Option<MessageRecord>) {
         let stored = match &rec {

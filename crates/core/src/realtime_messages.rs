@@ -434,11 +434,16 @@ pub(super) fn on_changed<S: SlackSource + 'static>(
     }
     let joined = crate::thread_line::also_sent(ctx, &mut m, &new, apply)?;
     m.uses.update(channel, &new.ts, apply);
+    let (me, emoji) = (m.self_id.clone().unwrap_or_default(), m.emoji.clone());
+    let mut turns = std::mem::take(&mut m.turns);
+    turns.heard(&new, has_attachments, &me, &emoji);
     m.update(channel, &new.ts, |r| {
         apply(r);
+        turns.put(r, false, &me, &emoji);
         updated = Some(r.clone());
     });
-    let updated = updated.map(|r| m.pending_edits.cached(r));
+    m.turns = turns;
+    let updated = updated.map(|r| m.cached(r));
     let mut people = authors(updated.as_slice());
     people.retain(|u| !m.users.contains_key(u));
     drop(m);

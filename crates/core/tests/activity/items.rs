@@ -381,3 +381,37 @@ async fn open_activity_item_over_search_results_closes_them() {
     r.send(Command::Back);
     r.until(|v| v.search.is_some()).await;
 }
+
+/// Read, then unread before the answer: a refusal of the first changes nothing, and once it is
+/// taken the second goes out.
+#[tokio::test(start_paused = true)]
+async fn unread_after_read_stays_whatever_the_first_answer() {
+    for refuse in [true, false] {
+        let r = start().await;
+        r.activity(ActivityFilter::All, 3).await;
+        let gate = Arc::new(tokio::sync::Semaphore::new(0));
+        *r.s.mark_gate.lock().unwrap() = Some(gate.clone());
+        *r.s.mark_error.lock().unwrap() = refuse.then(|| refused("internal_error"));
+        for read in [true, false] {
+            r.send(Command::ActivityMarkRead {
+                key: KEY_M.into(),
+                read,
+            });
+            r.until(|v| unread_of(v, KEY_M) == Some(!read)).await;
+        }
+        gate.add_permits(2);
+        r.settle().await;
+        let v = r.core.view();
+        assert_eq!(unread_of(&v, KEY_M), Some(true));
+        assert!(v.toast.is_none(), "{:?}", v.toast);
+        let marks: Vec<_> = r.s.marks.lock().unwrap().iter().map(|m| m.1).collect();
+        assert_eq!(
+            marks,
+            if refuse {
+                vec![true]
+            } else {
+                vec![true, false]
+            }
+        );
+    }
+}

@@ -730,6 +730,9 @@ impl Fake {
         if self.s.pin_fail.load(Ordering::SeqCst) {
             return Err(refused());
         }
+        if self.s.pin_lost.load(Ordering::SeqCst) {
+            return Err(slack_api::Error::Status(503));
+        }
         Ok(())
     }
 }

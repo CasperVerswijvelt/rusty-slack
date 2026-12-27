@@ -76,3 +76,34 @@ async fn counting_loads_adds_no_publish() {
 
 /// Publishes one open makes: 6 with the counter silent, 10 when each load's end published.
 const LIMIT: usize = 6;
+
+/// Two topics in a row, both refused: Slack still has the first one, and the form keeps the last.
+#[tokio::test(start_paused = true)]
+async fn two_refused_topics_end_on_the_first() {
+    let r = start(Shared::plain()).await;
+    r.open("C2", DetailsTab::About).await;
+    r.s.hold.store(true, Ordering::SeqCst);
+    *r.s.write_error.lock().unwrap() = Some("restricted_action");
+    for topic in ["A", "B"] {
+        r.send(Command::SetTopic {
+            conversation: "C2".into(),
+            topic: topic.into(),
+        });
+        r.settle().await;
+        assert_eq!(r.core.view().channel_topic, topic);
+    }
+    assert_eq!(r.s.writes(), ["topic C2 A"], "one call at a time");
+    r.s.release.notify_one();
+    r.settle().await;
+    assert_eq!(r.s.writes(), ["topic C2 A", "topic C2 B"]);
+    let v = r.core.view();
+    assert_eq!(v.channel_topic, "B");
+    assert!(v.toast.is_none(), "A was replaced by you");
+    r.s.release.notify_one();
+    let v = r.until(|v| v.toast.is_some()).await;
+    assert_eq!(v.channel_topic, "Ship it");
+    assert_eq!(
+        v.refused_form(&FormKey::Topic("C2".into())),
+        Some(&FormText::Text("B".into()))
+    );
+}

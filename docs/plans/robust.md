@@ -28,12 +28,12 @@ reversible default, one line in docs/review-later.md. Only a real account can te
   then "App", never a raw id. Deleted, external and unknown users: a name or "Unknown user".
   A row with nothing to show says "This message can't be shown here." with the way to open it in Slack if there is one.
   One unreadable cached row does not lose the page.
-- [ ] W1 refused writes, words and typed text. crates/core/src/sync, crates/app/src/ui dialogs. One
+- [x] W1 refused writes, words and typed text. crates/core/src/sync, crates/app/src/ui dialogs. One
   table code -> plain sentence, used by every write and by `user_message`; no raw code in front
   of the user except in brackets for an unknown one. A failed message row says why. Text typed in the status
   dialog, topic and description, section name, bookmark, people to add and keywords comes
   back when the form is opened again after a refusal.
-- [ ] W2 undo order. `Model: opus`. Topic/purpose, activity marks, pins, saved, unfurl hide,
+- [x] W2 undo order. `Model: opus`. Topic/purpose, activity marks, pins, saved, unfurl hide,
   mute, reactions: two quick changes with refusals and late answers in any order end on what Slack last
   took. One shared helper (reuse the layered one in notify or status).
 

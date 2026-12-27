@@ -264,6 +264,8 @@ pub(crate) struct Model {
     pub failed_load: Option<(String, u64)>,
     /// Edits on their way.
     pub pending_edits: crate::pending_edits::PendingEdits,
+    /// Pins, reactions and hidden previews on their way.
+    pub turns: crate::in_turn::MessageTurns,
     /// The user whose profile popover is open.
     pub profile: Option<String>,
     /// The open full profile and the profiles read this run.

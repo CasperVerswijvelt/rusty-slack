@@ -18,6 +18,8 @@ pub struct Shared {
     pub pin_hold: AtomicBool,
     pub pin_release: Notify,
     pub pin_fail: AtomicBool,
+    /// Slack takes the pin (`pins` says so) but its answer is lost.
+    pub pin_lost: AtomicBool,
     pub bookmarks: Mutex<Vec<Bookmark>>,
     pub bookmark_calls: AtomicUsize,
     /// (channel, title, link) of each `bookmarks.add`.

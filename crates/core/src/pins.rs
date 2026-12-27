@@ -21,6 +21,21 @@ pub(crate) struct PinItem {
     pub rec: Option<MessageRecord>,
 }
 
+/// Whether a message is pinned, and its place in the list when known.
+#[derive(Debug, Clone)]
+pub(crate) struct Pin {
+    pub pinned: bool,
+    pub item: Option<PinItem>,
+}
+
+impl PartialEq for Pin {
+    fn eq(&self, other: &Self) -> bool {
+        self.pinned == other.pinned
+    }
+}
+
+impl crate::in_turn::Wish for Pin {}
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum PinsStatus {
     #[default]

@@ -123,7 +123,7 @@ fn later_row_rebuilds_when_its_message_changes() {
         assert!(same(&b.message, &a.message), "{} rebuilt", b.ts);
     }
     // An entry no longer listed leaves the cache.
-    m.views.saved.place(CH, &ts, None);
+    m.views.saved.put(CH, &ts, Default::default());
     later(&mut m);
     assert_eq!(m.views.saved.rows.len(), 2);
 }
@@ -177,9 +177,9 @@ fn cached_view_rows_match_full_rebuild() {
             3 => {
                 let ts = format!("{}.000100", 1_700_000_000 + 1000 * rng.below(4) as i64);
                 let on = rng.below(2) == 0;
-                m.views
-                    .saved
-                    .place(CH, &ts, on.then(|| new_entry(CH, &ts, 10, None)));
+                let saved = &mut m.views.saved;
+                let to = saved.place_of(on.then(|| new_entry(CH, &ts, 10, None)));
+                saved.put(CH, &ts, to);
             }
             _ => {}
         }

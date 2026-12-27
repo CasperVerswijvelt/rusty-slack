@@ -767,3 +767,11 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - A person of another company is named by the message's own `user_profile` until known; its picture is not used.
 - An unknown person is "Unknown user", also in the box, a channel "unknown channel", a conversation "Unknown conversation".
 - At most 500 underlined pieces of one message are marked.
+
+## Two quick changes
+
+- When Slack's answer to a pin, reaction, save, topic, hidden preview or Activity mark is lost, the app reads the thing again at once, after 2 s and after 10 s. If that fails too, your change stays on screen, is not stored, and a toast says "Slack didn't answer. The last change may not be saved."
+- An error Slack itself names, also `internal_error`, counts as a refusal · alt: read again first · cost: a read per refusal.
+- A refused change you already replaced by another says nothing.
+- `/topic` or `/purpose` sent while an earlier change of it is on its way counts as done. If Slack refuses it, a toast says so.
+- An Activity item on an older page is not found by the read after a lost answer: your mark stays.
