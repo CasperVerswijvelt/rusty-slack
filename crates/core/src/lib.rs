@@ -55,6 +55,7 @@ mod left_off;
 mod link_route;
 mod login_start;
 mod media;
+mod menu_fit;
 mod min_window;
 mod model;
 mod mrkdwn;
@@ -219,7 +220,10 @@ pub use gallery::{
 pub use gifs::{GifOpen, GifResults, GifStatus, GifTile};
 pub use grid::{GridAt, GridKey, grid_first, grid_step};
 pub use groups::GroupView;
-pub use header::{APP_NAME, ChannelHeader, HEADER_FACES, HeaderFace, HeaderPeople, fit_leading};
+pub use header::{
+    APP_NAME, ChannelHeader, HEADER_FACES, HeaderFace, HeaderPeople, TitleRoom, fit_leading,
+    title_room,
+};
 pub use image_fold::{FILES_FOLD_ID, FoldAll, ImageFold, image_fold};
 pub use join_bar::JoinBar;
 pub use jump::{
@@ -238,6 +242,7 @@ pub use media::{
     DownloadState, FolderRow, MediaKey, MediaOptions, MediaState, OpenAction, Opener, Resolved,
     folder_name_ok,
 };
+pub use menu_fit::{PeekRow, peek_height};
 pub use min_window::{
     LowWindow, MIN_WINDOW, grown_to_min, low_window, min_window, screen_points, zoom_factor,
 };

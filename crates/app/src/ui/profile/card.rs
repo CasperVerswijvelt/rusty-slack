@@ -15,6 +15,10 @@ const WINDOW_GAP: f32 = 16.0;
 const RADIUS: f32 = 8.0;
 const NAME_FONT: f32 = 18.0;
 const TEXT_FONT: f32 = 15.0;
+/// What the card keeps around the photo so the name shows without a scroll: the gap to the
+/// window, paddings, gaps, the name and two rows of buttons.
+const BESIDE_PHOTO: f32 = 190.0;
+const PHOTO_MIN: f32 = 96.0;
 
 /// The popover beside the element that opened it, while a profile is open.
 pub(crate) fn popover(s: &State, t: &Theme, window_h: f32) -> Option<El> {
@@ -25,11 +29,13 @@ pub(crate) fn popover(s: &State, t: &Theme, window_h: f32) -> Option<El> {
         s,
         p.avatar.as_ref(),
         initial(&p.name),
-        WIDTH - 2.0 * PAD,
+        // Smaller in a low window.
+        (window_h - BESIDE_PHOTO).clamp(PHOTO_MIN, WIDTH - 2.0 * PAD),
         RADIUS,
         96.0,
         t,
     );
+    let tile = row().w_full().center().child(tile);
     let body = col()
         .w_full()
         .gap(6.0)

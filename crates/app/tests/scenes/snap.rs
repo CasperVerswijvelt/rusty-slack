@@ -1,5 +1,6 @@
 //! Runs a scene and writes its snaps. The settings are listed in the header of `scenes.rs`.
 
+use super::support;
 use super::{HELD, NARROW, SCENES, Scene, WHOLE_WINDOW};
 use rune::{Env, Key, KeyEvent, Mods, Runtime, text::TextSystem};
 use rusty_slack::ui::{self, State};
@@ -35,6 +36,25 @@ impl Variant {
             Variant::Zoom200 => "-zoom200",
         }
     }
+}
+
+/// Brings the sidebar's row `key` into view for a setup, opening the sidebar where a small
+/// window has it shut.
+pub(super) fn reveal(rt: &mut Runtime<State>, key: &str) {
+    if !support::has_key(rt, key) {
+        rt.on_key = Some(ui::on_key);
+        rt.key(KeyEvent {
+            key: Key::Command('d'),
+            mods: Mods {
+                shift: true,
+                ..Mods::CMD
+            },
+        });
+        support::settle(rt);
+    }
+    let key = key.to_string();
+    rt.update(|_, tx| tx.scroll_into_view(key));
+    support::settle(rt);
 }
 
 /// The app with scene `name` set up and settled.
@@ -138,8 +158,9 @@ fn build(
     opened(&mut rt);
     // Let size changes finish, except where the state shown is a moment of an animation.
     if !HELD.contains(&name) {
+        // Answers `after_presented` as a window would: a menu is sized there.
         for _ in 0..40 {
-            rt.frame(0.05);
+            support::step(&mut rt, 0.05);
         }
     } else {
         // After a resize the layout has to arrive too, before the held moment is over.

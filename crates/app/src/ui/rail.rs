@@ -35,6 +35,8 @@ const RAIL_ITEM_LABEL_FONT: f32 = 10.4;
 const RAIL_ITEM_GAP: f32 = 4.4;
 /// Keeps the tile where it was in the pitch.
 const RAIL_ITEM_PAD_B: f32 = 11.8;
+/// The space between the add tile and Home.
+const TILES_GAP: f32 = z(6.0);
 /// The least the workspace tiles shrink to: the first one and the add tile.
 const TILES_MIN_H: f32 = 2.0 * RAIL_TILE_PITCH;
 
@@ -52,15 +54,16 @@ fn items_room(window_h: f32) -> f32 {
     scroll_h(window_h) - (RAIL_TILES_TOP - TILE_GAP + TILES_MIN_H) + RAIL_ITEM_PAD_B
 }
 
-/// The height of `tiles` workspace tiles and the add tile where `items` tabs, More among them,
-/// leave no room for all: it ends on a whole tile. None where nothing needs cutting.
-fn tiles_max(window_h: f32, tiles: usize, items: usize) -> Option<f32> {
+/// The height of `tiles` tiles and the add tile where `items` tabs leave no room for all, on a
+/// whole tile, and the gap under it (out of the last item's empty bottom). None if all fit.
+fn tiles_max(window_h: f32, tiles: usize, items: usize) -> Option<(f32, f32)> {
     // The tiles give way to the whole of every item, its empty bottom too.
     let items_h = items as f32 * RAIL_ITEM_PITCH;
     let room = scroll_h(window_h) - (RAIL_TILES_TOP - TILE_GAP) - items_h;
-    let all = (tiles + 1) as f32 * RAIL_TILE_PITCH + z(6.0);
-    let whole = (room / RAIL_TILE_PITCH).floor().max(2.0);
-    (window_h > 0.0 && room < all).then_some(whole * RAIL_TILE_PITCH)
+    let all = (tiles + 1) as f32 * RAIL_TILE_PITCH + TILES_GAP;
+    let h = (room / RAIL_TILE_PITCH).floor().max(2.0) * RAIL_TILE_PITCH;
+    let gap = (room + RAIL_ITEM_PAD_B - h).clamp(0.0, TILES_GAP);
+    (window_h > 0.0 && room < all).then_some((h, gap))
 }
 
 /// What one workspace tile draws, built from that workspace's view.
@@ -205,27 +208,29 @@ pub(super) fn view(
     let mut stack = col()
         .key("rail-tiles")
         .w_full()
-        // At least the first tile and the add tile show: a rail shorter than its items scrolls as a
-        // whole, nothing in it shrinks.
+        // Never under the first tile and the add tile.
         .min_h(TILES_MIN_H)
         .shrink()
         .scroll(ScrollSpec::default())
         .pl(RAIL_TILE_X)
         // The first tile's own space is part of the distance to the top.
         .mt(RAIL_TILES_TOP - TILE_GAP)
-        .pb(z(6.0))
         .items_start();
-    if let Some(h) = tiles_max(nav.window_h, tiles.len(), nav.shown.len() + 1) {
-        stack = stack.max_h(h);
-    }
+    stack = match tiles_max(nav.window_h, tiles.len(), nav.shown.len() + 1) {
+        Some((h, gap)) => {
+            let inside = gap.min(RAIL_RING_GAP);
+            let stack = stack.shrink_by(0.0).max_h(h + inside);
+            stack.pb(inside).mb(gap - inside)
+        }
+        None => stack.pb(TILES_GAP),
+    };
     for (i, tile) in tiles.iter().enumerate() {
         let item = place(&tile.team_id, workspace_tile(tile, i == active, t));
         stack = stack.child(fixed(glides(item)));
     }
     let add = col().pt(TILE_GAP).child(add_tile(can_add, t));
     stack = stack.child(fixed(glides(add)));
-    // Everything above the create and avatar tiles scrolls when the rail is short; the two tiles
-    // stay pinned at the bottom.
+    // All above the create and avatar tiles scrolls in a short rail.
     let mut scrolling = col()
         .key("rail-scroll")
         .w_full()

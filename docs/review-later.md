@@ -776,3 +776,12 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - Pending files scroll inside the box there, one row first · alt: smaller tiles · cost: a second tile size.
 - A window under 650 pt holds the toast lower in views without a composer · alt: the same height everywhere · cost: it covers the empty view's button in a small window.
 - Compact layout: the day chip still covers the top of a toolbar of a row that is nearly scrolled out, so the pointer can reach the toolbar from its row · alt: drop it off the row · cost: it is lost on the way there.
+- A header name that is still cut shows its whole text as the title's tooltip, in place of "Conversation details" and its keys · alt: both in one tooltip.
+- A topic with under 80 px left is dropped, then the disabled huddle button · alt: keep a stub of the topic.
+- A menu that scrolls is sized once, ending 0.6 of a row down unless it already ends 0.4 to 0.65 down one · alt: a fade at the end.
+- In a low window the profile card's photo shrinks, to 96 px at the least · alt: scroll to the name.
+- Confirm, form and posting dialogs scroll their body above the buttons; forward, schedule, link and group dialogs stay as they were · alt: move those too · cost: a footer to split off in each.
+- Up and Down now move between the Preferences sections · alt: Tab only.
+- The rail's gap above Home shrinks when there is no room, so as many workspace tiles show as before · alt: one tile less.
+- The sidebar search placeholder is our own text under the field, so it can end in an ellipsis · alt: a shorter placeholder.
+- At 200% the Add channels menu, the VIP row menu and the bookmark folder menu are not snapped: their sidebar or bookmark bar is not shown there.

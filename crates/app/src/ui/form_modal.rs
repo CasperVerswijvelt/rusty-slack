@@ -388,7 +388,7 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
             t,
             primary,
         ));
-    Some(modal::scrim_tx(
+    Some(modal::scrim_pinned_tx(
         modal::Frame {
             key: "form-modal".into(),
             scrim_key: "form-scrim".into(),
@@ -399,7 +399,7 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
             shadow: true,
         },
         t,
-        [title, body, footer],
+        modal::footed(FORM_DIALOG_GAP, title, [body], footer),
         |s, tx| s.dismiss_form(tx),
     ))
 }

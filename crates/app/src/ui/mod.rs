@@ -71,6 +71,7 @@ mod mark_all_confirm;
 mod media;
 mod media_fold;
 mod menu;
+mod menu_peek;
 mod message_actions;
 mod message_focus;
 mod message_parts;
