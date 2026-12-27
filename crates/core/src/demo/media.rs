@@ -90,6 +90,8 @@ pub(crate) fn generate(key: &str) -> Option<(Vec<u8>, &'static str)> {
     match name.strip_prefix("emoji-")? {
         "demo-dance" => Some((dance(), "image/gif")),
         "demo-ship" => Some((ship(), "image/png")),
+        // The emoji of a large demo (demo/large.rs): one picture each, under its own key.
+        n if n.starts_with("size-") => Some((ship(), "image/png")),
         _ => None,
     }
 }

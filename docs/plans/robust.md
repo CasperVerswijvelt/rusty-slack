@@ -60,7 +60,7 @@ Landing 2 after review.
 
 ## Step 3: size
 
-- [ ] S1 measure. bench size XL (20,000 joined, 50,000 users, 5,000 emoji, 1,000 unread), a demo
+- [x] S1 measure. bench size XL (20,000 joined, 50,000 users, 5,000 emoji, 1,000 unread), a demo
   parameter for joined conversations and emoji, frame times for sidebar, Cmd+K, # and :, picker,
   browser, Unreads, a 40,000 character message, a 5,000 line code block.
 - [ ] S2 fix what a user would feel (over about 16 ms per key, event or frame, 100 ms per opening).

@@ -145,6 +145,89 @@ The app, 30 s each (no package idle wakeups in any):
 | Animated emoji in view | 446 (1.5% of a core) | 190 |
 | GIF in view | 518 (1.7%) | 211 |
 
+## A large workspace
+
+2026-12-27, `31039f04` plus the S1 benches. Apple M2 Pro, 32 GB, release, demo data, headless, load 4 to 14, so read differences under about 30% as noise. CPU ms on the measuring thread; painting on the GPU is not in it.
+
+| Size | Joined | Unread | Custom emoji | Users | Channel browser |
+|---|---|---|---|---|---|
+| real | 2,000 | 200 | 5,000 | 3,000 | 20,000 |
+| XL | 20,000 | 1,000 | 5,000 | 50,000 | 20,000 (28,000 in the app) |
+
+Limits: 16 ms per key, event or frame, 100 ms for opening something.
+
+### Core
+
+| What | real | XL | Passes (real / XL) | Cause |
+|---|---|---|---|---|
+| Load the cache at start (with 100 rows and the first view) | 7 (10) | 107 (143) | yes / no | A |
+| Apply a full sync, with its publishes (source answers alone) | 8.5 (1.6) | 78 (17) | yes / no | B |
+| Publish, nothing changed | 1.7 | 24 | yes / no | B |
+| One message, open or other channel: handle + publish | 2.2 | 23 | yes / no | B |
+| Presence, typing, user status or name: publish | 1.9 to 2.1 | 22 to 28 | yes / no | B |
+| Read mark, click to publish | 1.7 | 24 | yes / no | B |
+| Reaction: handle + publish | 2.2 | 24 | yes / no | B |
+| 100 events queued, one publish | 41 | 129 | no / no | B, and applying the 100 |
+| DMs open / People open: publish | 3.4 / 3.5 | 43 / 74 | yes / no | B, C |
+| Open a cached channel | 3.6 | 65 | yes / yes | |
+| `@` keystroke | 0.9 to 1.5 | 15 to 33 | yes / no | D |
+| `#` / `:` keystroke | 0.3 / 0.9 | 2.7 / 0.9 | yes / yes | |
+| Cmd+K: items, then results per keystroke | 0.1, 0.4 to 1.4 | 1.8, 4 to 15 | yes / yes | |
+| Search box menu, per keystroke | 2.3 | 26 | yes / no | E |
+| Emoji set changed: apply, then publish | 0.6, 10.5 | 0.6, 67 | yes / no | F |
+| Unreads: choose the groups | 1.8 | 39 | yes / no | G |
+| Unreads: first publish with rows / while open | 2.4 / 1.8 | 28 / 24 | yes / no | B |
+| Channel browser rows of 20,000: open / key | 3.8 / 3.9 | 4.5 / 4.6 | yes / yes | |
+| Live heap: loaded model / with one view (MB) | 5.1 / 8.2 | 61 / 89 | no limit | |
+
+Causes, from `sample` of the XL run (share of the named operation):
+
+- A: `load_cache` (`core/src/sync/launch.rs:561`). Reading users from SQLite (`store/src/lib.rs:513` and `users`) 32%, `Owners::add` (`core/src/model/owners.rs:25`) 27%.
+- B: `Model::view` (`core/src/model/view.rs:8`) is 91% of a publish. `view_sidebar::sidebar` (`view_sidebar.rs:174`, called at `model/view.rs:67`) is 65% of the publish: `channel_row` for every conversation (`view_sidebar.rs:379`) 37%, the two sorts in `section` (`view_sidebar.rs:268`) 25%.
+- C: `build_view` (`views/build.rs:291`) 59% of the People publish, the sidebar 23%.
+- D: `autocomplete::people::entries` (`autocomplete/people.rs:97`) 88%: it builds an entry for every match before ranking.
+- E: `jump_results` (`jump.rs:80`) 77%, nearly all `fuzzy` (`jump.rs:140`, 74%); `search_menu.rs:143` calls it, also through `search_hints` (`search_ui.rs:216`).
+- F: `ac_data` rebuilt (`model/ac.rs:199`) 38% and dropping the old one 17%; the sidebar 26%; dropping the old `ViewState` 20%.
+- G: `views/unreads.rs:204` finds each unread conversation's place with a linear scan of the sidebar order (`at`, sorted at line 216): about 51%. Building that order with `sidebar()` (line 199): 43%.
+
+### App
+
+The frame with core's update in it. "with 25 rows" is the split: the same XL users, emoji and browser with the demo's own sidebar.
+
+| What | real | XL | with 25 rows | Passes (real / XL) |
+|---|---|---|---|---|
+| Sidebar, first frame | 216 to 382 | 2,000 to 3,300 | 30 | no / no |
+| Redraw of the whole view | 28 to 52 | 468 | 1 to 3 | no / no |
+| Sidebar scroll, median / worst | 11 / 15 | 93 / 129 | | yes / no |
+| One incoming event | 39 to 57 | 450 to 535 | | no / no |
+| Fold Channels, first / median frame | 101 to 142 / 68 | 1,350 to 1,500 / 730 to 920 | | no / no |
+| Cmd+K open / per key | 70 / 43 | 530 / 355 | 8 / 4 | open yes, key no / no |
+| `#`, `:`, `@` key in the composer | 40 to 45 | 341 to 344 | 6 | no / no |
+| Channel browser open (rows ready) / key | 82 (180) / 42 | 660 (1,100) / 360 | 9 (56) / 9 | open no, key no / no |
+| Channel browser scroll, median / worst | 17 / 28 | 150 / 190 to 270 | 4 / 6 | no / no |
+| Open a channel | 55 to 84 | 530 to 690 | 15 | yes / no |
+| Emoji picker, first open (images ready) | 166 (534) | 1,340 (3,070) | 23 (220) | no / no |
+| Emoji picker, second open / search key | 104 / 54 | 1,100 / 390 | 13 / 12 | no / no |
+| Open Unreads, ready / worst frame | 172 / 82 | 1,660 / 870 | 52 / 9 | no / no |
+| Unreads scroll, median | 37 | 51 (worst 350) | | no / no |
+
+Hard messages, the newest of 40 in their channel. "alone" is with the demo's own 25 sidebar rows and no custom emoji, so its reactions draw names, not images.
+
+| Message | Open, first frame: alone / real / XL | Scroll frame, median | Redraw |
+|---|---|---|---|
+| 40,000 characters | 11 / 57 / 614 | 0.6 / 8 / 55 | 1.0 / 40 / 427 |
+| 40,000 characters, one word | 13 / 62 / 653 | 0.6 / 8 / 52 | 1.2 / 38 / 401 |
+| 5,000 line code block | 13 / 56 / 626 | 0.7 / 22 / 52 | 1.4 / 24 / 414 |
+| 50 reactions | 8 / 46 / 702 | 0.2 / 0.5 / 7 (worst 128) | 2.5 / 29 / 446 |
+
+All four pass alone. At real size opening passes and a redraw (any event) fails, as does a scroll frame of the code block. At XL everything fails but the median scroll over 50 reactions.
+
+Cause of the failing app rows: the sidebar builds every row. `section_rows` (`app/src/ui/sidebar.rs:374`) maps each conversation through `sidebar_row` (line 404), and Rune then lays out, diffs and paints all of them on every frame. The split above puts over 95% of a redraw on those rows. In the XL redraw profile `Runtime::commit` is 81% (apply 44%, measure 35%), our view code 16% (`sidebar::view`, `sidebar.rs:31`, is 15 of those 16) and paint 15%. A scroll frame is Rune's paint replay of the kept nodes (`keep_replay_clean` 45%). Core adds at most 28 ms of an XL event.
+
+Over the limit without the sidebar's share: the emoji picker's first open shows in 23 ms and has its images after 220 ms.
+
+Not measured: painting on the GPU, a real account, and the network's part of a full sync.
+
 ## To repeat
 
 For 12-22, copy the bench files into that commit and adapt them.
@@ -156,6 +239,16 @@ BENCH_SIZES=M,L cargo test -p slack-core --release --lib sync::launch::bench -- 
 cargo build --release -p rusty-slack --features snap
 /usr/bin/time -l target/release/rusty-slack --demo --snap /tmp/snap.png --settle
 ```
+
+For the large workspace (`RUSTY_SLACK_DEMO_SIZE=joined=n,users=n,unread=n,emoji=n` makes the demo that large, totals, and adds four channels with hard messages: `CSIZELONG`, `CSIZEWORD`, `CSIZECODE`, `CSIZEREACT`; `joined=0` adds only those):
+
+```sh
+BENCH_SIZES=real,XL cargo test -p slack-core --release --lib sync::launch::bench -- --ignored --nocapture --test-threads=1
+RUSTY_SLACK_DEMO_SIZE=joined=2000,users=3000,unread=200,emoji=5000 RUSTY_SLACK_DEMO_CHANNELS=18800 cargo nextest run --release -p rusty-slack --test bench size_bench:: --run-ignored only --no-capture -j1
+RUSTY_SLACK_DEMO_SIZE=joined=20000,users=50000,unread=1000,emoji=5000 RUSTY_SLACK_DEMO_CHANNELS=8000 cargo nextest run --release -p rusty-slack --test bench size_bench:: --run-ignored only --no-capture -j1
+```
+
+For names in a profile, build with `CARGO_PROFILE_RELEASE_STRIP=false` and run `sample <pid>`.
 
 To compare two builds under load, run one bench of each test binary in turn under `/usr/bin/time -l` and read `instructions retired`: `/usr/bin/time -l <bench binary> action_bench::switching --exact --ignored --nocapture --test-threads=1`.
 

@@ -11,6 +11,7 @@ mod details;
 mod dialogs;
 mod emoji;
 mod format;
+mod large;
 mod links;
 mod media;
 mod notify;
@@ -208,6 +209,9 @@ pub(crate) fn build_for(w: DemoWorkspace) -> Data {
             pdf::extend(&mut d);
             texts::extend(&mut d);
             quiet::extend(&mut d, quiet::MAIN_QUIET);
+            if let Some(size) = large::from_env() {
+                large::extend(&mut d, size);
+            }
             d
         }
         DemoWorkspace::Second => {

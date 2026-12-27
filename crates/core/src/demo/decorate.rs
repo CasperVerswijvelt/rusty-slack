@@ -85,10 +85,9 @@ pub(super) const EMOJI: [(&str, &str); 3] = [
 ];
 
 pub(super) fn emoji_pairs() -> Vec<(String, String)> {
-    EMOJI
-        .iter()
-        .map(|&(n, v)| (n.to_string(), v.to_string()))
-        .collect()
+    let own = EMOJI.iter().map(|&(n, v)| (n.to_string(), v.to_string()));
+    let size = super::large::from_env().unwrap_or_default();
+    own.chain(super::large::emoji(size, EMOJI.len())).collect()
 }
 
 /// Custom emoji in #design: text on every second message, reactions on every seventh.

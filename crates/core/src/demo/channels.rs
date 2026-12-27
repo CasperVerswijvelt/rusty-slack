@@ -350,6 +350,7 @@ pub(crate) fn added(id: &str) -> bool {
     JOINED.iter().any(|c| c.0 == id)
         || DMS.iter().any(|c| c.0 == id)
         || [super::links::LINKS, super::apps::APPS].contains(&id)
+        || super::large::added(id)
 }
 
 /// A channel the demo's user is not in, so it can only be visited.
@@ -478,7 +479,7 @@ fn noon(day: &str) -> Option<i64> {
 }
 
 /// (id, name) of the channels of a large team, for timing and tests:
-/// `RUSTY_SLACK_DEMO_CHANNELS=<n>` adds n.
+/// `RUSTY_SLACK_DEMO_CHANNELS=<n>` adds n (joined ones: `RUSTY_SLACK_DEMO_SIZE`, in large.rs).
 fn extra() -> impl Iterator<Item = (String, String)> {
     let n = std::env::var("RUSTY_SLACK_DEMO_CHANNELS")
         .ok()

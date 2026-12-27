@@ -5,5 +5,7 @@
 mod action_bench;
 mod memory_bench;
 mod scroll_bench;
+#[cfg(unix)]
+mod size_bench;
 #[path = "../support/mod.rs"]
 mod support;

@@ -4,10 +4,13 @@
 //! `cargo test -p slack-core --release --lib sync::launch::bench -- --ignored --nocapture
 //! --test-threads=1`
 //!
-//! `BENCH_SIZES=S,M,L` picks sizes (also `Lc`, `Lu`, `Lr`: medium with one axis large).
+//! `BENCH_SIZES=S,M,L` picks sizes (also `Lc`, `Lu`, `Lr`: medium with one axis large; and
+//! `XL`, `real`, which only run when named and add the rows of `bench/large.rs`).
 //! Times are this thread's CPU time (median of the repeats); allocations and bytes count the
 //! whole process, so run it alone.
 
+mod data;
+mod large;
 mod queries;
 
 use super::load_cache;
@@ -20,11 +23,9 @@ use crate::view::RowContext;
 use crate::view_sidebar::sidebar;
 use crate::views::ViewKind;
 use crate::{MediaOptions, MenuOpen, composer_key, jump_results};
+use data::{OPEN, OTHER, SIZES, Size, T0, conv, fill, message, sections, ts, uid, user};
 use slack_api::{ConversationCounts, Counts, Event, GatewayEvent, Presence};
-use slack_store::{
-    ConversationKind, ConversationRecord, MessageRecord, ReactionRecord, SectionRecord, Store,
-    UserRecord, WorkspaceRecord,
-};
+use slack_store::{ConversationRecord, MessageRecord, Store, UserRecord};
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::hint::black_box;
 use std::sync::Arc;
@@ -108,185 +109,13 @@ fn bench(size: &str, name: &str, mut f: impl FnMut(usize, &mut Meter)) -> Cost {
     m.0.sort_by(|a, b| a.cpu_us.total_cmp(&b.cpu_us));
     let c = m.0[m.0.len() / 2];
     println!(
-        "{size:<3}| {name:<44}| cpu {:>10.1} us | wall {:>10.1} us | {:>8} allocs | {:>9.1} KB",
+        "{size:<4}| {name:<44}| cpu {:>10.1} us | wall {:>10.1} us | {:>8} allocs | {:>9.1} KB",
         c.cpu_us,
         c.wall_us,
         c.allocs,
         c.bytes as f64 / 1024.0
     );
     c
-}
-
-#[derive(Clone, Copy)]
-struct Size {
-    name: &'static str,
-    convs: usize,
-    users: usize,
-    rows: usize,
-}
-
-const fn size(name: &'static str, convs: usize, users: usize, rows: usize) -> Size {
-    Size {
-        name,
-        convs,
-        users,
-        rows,
-    }
-}
-
-const SIZES: [Size; 6] = [
-    size("S", 50, 100, 50),
-    size("M", 500, 3_000, 1_000),
-    size("L", 5_000, 30_000, 10_000),
-    size("Lc", 5_000, 3_000, 1_000),
-    size("Lu", 500, 30_000, 1_000),
-    size("Lr", 500, 3_000, 10_000),
-];
-
-const T0: i64 = 1_700_000_000;
-const OPEN: &str = "C000000";
-/// A channel that is not the open one.
-const OTHER: &str = "C000001";
-
-fn ts(i: usize) -> String {
-    format!("{}.000100", T0 + 60 * i as i64)
-}
-
-fn uid(i: usize) -> String {
-    format!("U{i:06}")
-}
-
-fn user(i: usize) -> UserRecord {
-    UserRecord {
-        id: uid(i),
-        name: format!("user{i}"),
-        real_name: format!("Test Person {i}"),
-        display_name: format!("person{i}"),
-        avatar_url: Some(format!("https://example.invalid/avatar/{i}_72.png")),
-        image_192: Some(format!("https://example.invalid/avatar/{i}_192.png")),
-        title: Some("Invented role".into()),
-        tz: Some("Europe/Brussels".into()),
-        status_emoji: i.is_multiple_of(10).then(|| ":palm_tree:".into()),
-        status_text: i.is_multiple_of(10).then(|| "Away for a while".into()),
-        ..Default::default()
-    }
-}
-
-/// Six in ten are channels, three DMs, one a group DM.
-fn conv(i: usize, users: usize) -> ConversationRecord {
-    let kind = match i % 10 {
-        0..=5 => ConversationKind::Channel,
-        6..=8 => ConversationKind::Im,
-        _ => ConversationKind::Mpim,
-    };
-    let unread = i % 7 == 3;
-    ConversationRecord {
-        id: format!("C{i:06}"),
-        name: match kind {
-            ConversationKind::Channel => format!("project-{i}-updates"),
-            _ => String::new(),
-        },
-        kind,
-        is_private: i.is_multiple_of(4),
-        unread,
-        mentions: u32::from(unread && i.is_multiple_of(3)),
-        latest_ts: Some(ts(i % 90 + if unread { 100 } else { 0 })),
-        dm_peer: (kind == ConversationKind::Im).then(|| uid(1 + i % (users - 1))),
-        mpim_members: match kind {
-            ConversationKind::Mpim => (1..4).map(|k| uid(1 + (i + k) % (users - 1))).collect(),
-            _ => Vec::new(),
-        },
-        last_read: Some(ts(99)),
-    }
-}
-
-fn message(channel: &str, i: usize, users: usize) -> MessageRecord {
-    let author = uid((i * 7) % users.min(200));
-    let text = match i % 8 {
-        0 => format!("Can <@{}> take a look at item {i} before lunch?", uid(1)),
-        1 => format!("Notes are at <https://example.invalid/notes/{i}|the notes page> now."),
-        2 => format!("*Done* with step {i}, `cargo test` passes :tada:"),
-        _ => format!("Update {i}: the invented report is ready, nothing else changed since."),
-    };
-    MessageRecord {
-        root: None,
-        channel: channel.into(),
-        ts: ts(i),
-        user: Some(author),
-        text,
-        edited: false,
-        reply_count: 0,
-        subtype: None,
-        author_name: None,
-        bot_id: None,
-        app_id: None,
-        bot: None,
-        thread_ts: None,
-        latest_reply: None,
-        reply_users: Vec::new(),
-        reactions: if i.is_multiple_of(10) {
-            vec![ReactionRecord {
-                name: "eyes".into(),
-                count: 2,
-                users: vec![uid(1), uid(2)],
-            }]
-        } else {
-            Vec::new()
-        },
-        files: Vec::new(),
-        files_deleted: false,
-        attachments: Vec::new(),
-        blocks: Vec::new(),
-        pinned_to: Vec::new(),
-        rich_text: Vec::new(),
-    }
-}
-
-fn sections(convs: usize) -> Vec<SectionRecord> {
-    let custom = (0..8).map(|s| SectionRecord {
-        id: format!("L{s}"),
-        name: format!("Section {s}"),
-        emoji: String::new(),
-        kind: "standard".into(),
-        next_id: None,
-        channel_ids: (0..convs / 40)
-            .map(|k| format!("C{:06}", (s + 8 * k) * 5 % convs))
-            .collect(),
-    });
-    let built_in = ["channels", "direct_messages"].map(|kind| SectionRecord {
-        id: kind.into(),
-        name: String::new(),
-        emoji: String::new(),
-        kind: kind.into(),
-        next_id: None,
-        channel_ids: Vec::new(),
-    });
-    custom.chain(built_in).collect()
-}
-
-/// A cache file as a sync would leave it, `rows` messages in the open channel.
-fn fill(path: &std::path::Path, s: Size) -> Store {
-    let store = Store::open(path).unwrap();
-    store
-        .put_workspace(&WorkspaceRecord {
-            team_id: "T0".into(),
-            team_name: "Invented".into(),
-            team_url: "https://example.invalid/".into(),
-            self_user_id: uid(0),
-            icon_url: None,
-        })
-        .unwrap();
-    let convs: Vec<_> = (0..s.convs).map(|i| conv(i, s.users)).collect();
-    store.replace_conversations(&convs).unwrap();
-    let all: Vec<_> = (0..s.users).map(user).collect();
-    store.put_users(&all).unwrap();
-    let msgs: Vec<_> = (0..s.rows).map(|i| message(OPEN, i, s.users)).collect();
-    store.put_messages(OPEN, &msgs).unwrap();
-    for c in [OTHER, "C000002"] {
-        let msgs: Vec<_> = (0..100).map(|i| message(c, i, s.users)).collect();
-        store.put_messages(c, &msgs).unwrap();
-    }
-    store
 }
 
 /// The model of a long session: every user loaded, the open channel's rows all paged in.
@@ -657,7 +486,7 @@ fn burst(w: &World) {
 fn sync_work(w: &World) {
     let n = w.s.name;
     let _rt = w.rt.enter();
-    let convs: Vec<_> = (0..w.s.convs).map(|i| conv(i, w.s.users)).collect();
+    let convs: Vec<_> = (0..w.s.convs).map(|i| conv(i, w.s)).collect();
     let peers = users::peers(&convs);
     {
         let mut m = w.ctx.model.lock().unwrap();
@@ -788,5 +617,8 @@ fn core_costs_by_size() {
         parts(&w);
         events(&w);
         sync_work(&w);
+        if s.browser > 0 {
+            large::run(&w);
+        }
     }
 }

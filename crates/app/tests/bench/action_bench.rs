@@ -48,7 +48,7 @@ fn cpu_ms(clock: i32) -> f64 {
     t.sec as f64 * 1000.0 + t.nsec as f64 / 1e6
 }
 
-fn ui_cpu() -> f64 {
+pub(crate) fn ui_cpu() -> f64 {
     cpu_ms(if cfg!(target_os = "macos") { 16 } else { 3 })
 }
 
@@ -56,7 +56,7 @@ fn proc_cpu() -> f64 {
     cpu_ms(if cfg!(target_os = "macos") { 12 } else { 2 })
 }
 
-fn launch(live: bool, size: (f32, f32)) -> Runtime<State> {
+pub(crate) fn launch(live: bool, size: (f32, f32)) -> Runtime<State> {
     let spec = AppSpec {
         on_key: Some(ui::on_key),
         poll: Some(ui::poll),
