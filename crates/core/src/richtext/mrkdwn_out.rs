@@ -8,6 +8,11 @@ use slack_api::RichTextInline;
 /// Starts every draft in the rich format; a draft without it is plain text from before.
 pub(super) const DRAFT_MARK: char = '\u{1}';
 
+/// The heads of the tokens a draft keeps an element it does not edit in: `<head|its JSON>`,
+/// inline or a line of its own.
+pub(super) const DRAFT_ELEMENT: &str = "!element";
+pub(super) const DRAFT_BLOCK: &str = "!block";
+
 /// Characters a draft writes after a backslash to keep them literal. `.` and `|` are escaped
 /// only where they would mean something (a list number, a link label).
 pub(super) const DRAFT_ESCAPED: &[char] = &['\\', '*', '_', '~', '`', '<', '>', ':', '•', '.', '|'];
@@ -84,6 +89,9 @@ fn write(blocks: &[DocBlock], mode: Mode) -> String {
                     edge(text.ends_with('\n'))
                 ));
             }
+            Out::Block(DocBlock::Other(v)) if mode == Mode::Draft => {
+                lines.push(kept_token(DRAFT_BLOCK, v));
+            }
             Out::Block(DocBlock::Other(v)) => {
                 let inlines: Vec<Inline> = v
                     .get("elements")
@@ -118,14 +126,20 @@ fn escape(text: &str, mode: Mode) -> String {
     out
 }
 
-/// A link's URL or label: in a draft only `\`, `>` and `|` need a backslash there.
+/// The draft token of element `v`.
+fn kept_token(head: &str, v: &Value) -> String {
+    format!("<{head}|{}>", escape_token(&v.to_string(), Mode::Draft))
+}
+
+/// A link's URL or label, or an element's JSON: in a draft only `\`, `>`, `|` and a backtick
+/// (three would open a code block) need a backslash there.
 fn escape_token(text: &str, mode: Mode) -> String {
     match mode {
         Mode::Mrkdwn => escape(text, mode),
         Mode::Draft => {
             let mut out = String::with_capacity(text.len());
             for c in text.chars() {
-                if matches!(c, '\\' | '>' | '|') {
+                if matches!(c, '\\' | '>' | '|' | '`') {
                     out.push('\\');
                 }
                 out.push(c);
@@ -201,6 +215,9 @@ fn segments(inlines: &[Inline], mode: Mode) -> Vec<(Seg, [bool; 4])> {
                     .map(|t| format!(":skin-tone-{t}:"))
                     .unwrap_or_default();
                 (Seg::Atom(format!(":{name}:{tone}")), pill_marks(*style))
+            }
+            Inline::Other(v) if mode == Mode::Draft => {
+                (Seg::Atom(kept_token(DRAFT_ELEMENT, v)), plain)
             }
             Inline::Other(v) => {
                 let text = ["fallback", "text"]

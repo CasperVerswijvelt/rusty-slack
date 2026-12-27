@@ -3,6 +3,7 @@
 
 use super::richtext_edit::{OTHER, OTHER_LABEL, lost_pill, stray_labels};
 use rune::TextEdit;
+use std::cell::Cell;
 
 /// What a field held when its box opened.
 #[derive(Debug, Clone)]
@@ -18,6 +19,21 @@ impl Opened {
         Self {
             strays: stray_labels(edit),
             dates: worded(edit),
+        }
+    }
+
+    /// The field changed; `typed`: by the keyboard. A date's words typed out again after its
+    /// pill went are the user's own.
+    pub(super) fn observe(&mut self, edit: &TextEdit, typed: bool) {
+        let caret = edit.range().1;
+        for w in &mut self.dates {
+            let room = outside_pills(edit, &w.label).saturating_sub(w.strays);
+            let here = typed
+                && edit
+                    .text
+                    .get(..caret)
+                    .is_some_and(|t| t.ends_with(&w.label));
+            w.typed.set((w.typed.get() + usize::from(here)).min(room));
         }
     }
 
@@ -39,6 +55,7 @@ impl Opened {
             let label = &edit.text[r];
             if label != w.label {
                 w.label = label.to_string();
+                w.typed.set(0);
                 w.strays = outside_pills(edit, label);
             }
         }
@@ -53,6 +70,8 @@ struct Worded {
     pills: usize,
     /// How often the words stood outside any pill.
     strays: usize,
+    /// How often the user typed them since a pill of this date went.
+    typed: Cell<usize>,
 }
 
 fn worded(edit: &TextEdit) -> Vec<Worded> {
@@ -67,6 +86,7 @@ fn worded(edit: &TextEdit) -> Vec<Worded> {
             label: label.to_string(),
             pills: pills_of(edit, id),
             strays: outside_pills(edit, label),
+            typed: Cell::new(0),
         });
     }
     all
@@ -87,11 +107,19 @@ fn outside_pills(edit: &TextEdit, words: &str) -> usize {
 }
 
 /// Whether one of them became its words: fewer pills and the words more often as text. Words
-/// typed beside the pill, or a pill deleted whole, are no loss.
+/// typed beside the pill or typed again after it went, or a pill deleted whole, are no loss.
 fn lost_words(edit: &TextEdit, opened: &[Worded]) -> bool {
-    opened
-        .iter()
-        .any(|w| pills_of(edit, &w.id) < w.pills && outside_pills(edit, &w.label) > w.strays)
+    let mut lost = false;
+    for w in opened {
+        if pills_of(edit, &w.id) >= w.pills {
+            // Forgotten here, on the frame: an undo that brings the pill back with the same
+            // text reports no change.
+            w.typed.set(0);
+        } else {
+            lost |= outside_pills(edit, &w.label) > w.strays + w.typed.get();
+        }
+    }
+    lost
 }
 
 #[cfg(test)]

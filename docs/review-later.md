@@ -112,6 +112,8 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - A custom emoji is sent without its tone; a mention, emoji or unknown element counts as one character.
 - Received rich text drops Slack's read-only style flags and keeps unknown elements whole.
 - A standard emoji is a glyph pill, a custom one a `:name:` pill; unsupported elements show as `[unsupported]` pills (a date as its words) and survive an edit · alt: insert text; drop them.
+- A draft keeps an element the box does not edit (a date, an unknown block) as its JSON in an `<!element|…>` or `<!block|…>` token, so a restart and a returned message give it back; an older build would show the token as text · alt: a column beside the text · cost: a schema change.
+- A composer has no lost-element check: a date pill the user cuts and pastes, or joins into a code line, is sent as its words · alt: the edit box's check on Send · cost: a held state per composer.
 - Enter in a list or quote is a new line; Shift+Enter starts a paragraph; list keys are Rune's · alt: send from lists.
 - Cmd+Shift+F reads only plain runs as markdown · alt: the whole field, losing marks and pills.
 - The link dialog adds `https://`, locks its text over a pill; typing after a link leaves the link · alt: save as typed.
@@ -233,7 +235,7 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - From lists no bots (typing works) and In no group DMs · alt: list bots.
 - No file type filter, "Only my channels" or "Exclude automations": no syntax, and local filtering breaks totals.
 - A retry that finds a filtered person renamed restarts both tabs · alt: keep the loaded tab.
-- A filter name that meant nobody when asked stays so for that search while Messages or Files has a page, also on a tab opened after a rename · alt: pins per tab.
+- Closed: a filter name that meant nobody when asked stays so for that search, also on a tab opened after a rename, until a chip change or the query sent again. Both tabs ask for the same people: looking again on a later tab would make Files and Messages disagree, restarting the loaded tab throws away what is read, and telling a rename from a user loaded later needs new state · alt: pins per tab · cost: state per tab.
 - Scheduling `+:emoji:` alone schedules it as text · alt: refuse it.
 - After a listed file is deleted, Files search asks the last two or more pages again so no result is skipped, a few extra requests per delete · alt: skip at most one result.
 
@@ -676,7 +678,7 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - Underline shows on words and links, not on mentions or emoji.
 - Dates say "yesterday", "today" and "tomorrow" in lower case. "ago" counts from when the row was built: it and the day words move on only when the rows are next rebuilt (a change, or the first update of a new day) · alt: a minute timer.
 - A rich text date in the edit box shows what messages say of it, else its fallback; with neither a time nor a fallback it stays "[unsupported]" · alt: the plain time or "unknown date" · cost: none.
-- A date deleted from the edit box with the same words then typed by hand refuses the save · alt: follow each pill through edits · cost: toolkit work.
+- A date deleted from an edit box saves, also with its words then typed by hand. Words that turn up any other way (pasted, dropped, joined into a code line, redone) still refuse the save, as do typed ones in a kept edit reopened after a quit · alt: follow each pill through edits · cost: toolkit work.
 
 ## Runs of join and leave lines
 
