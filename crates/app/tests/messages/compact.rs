@@ -264,7 +264,9 @@ fn switching_layout_keeps_the_top_message_of_a_view() {
         shift: true,
         ..Mods::CMD
     };
-    for (key, by) in [('a', 260.0), ('a', 700.0), ('t', 150.0), ('t', 900.0)] {
+    // The launch channel is marked read after a delay. A slow core does that before Unreads
+    // opens, which then has no #firehose: 400 is a place both layouts can hold either way.
+    for (key, by) in [('a', 260.0), ('a', 400.0), ('t', 150.0), ('t', 900.0)] {
         let mut rt = launch(demo_state(), true);
         settle(&mut rt);
         press(&mut rt, Key::Command(key), shift);

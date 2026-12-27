@@ -157,6 +157,10 @@ fn opening_a_channel_with_saved_rows_is_instant() {
         .collect();
     for id in ids {
         rt.click(&id);
+        // Idle first: pins load after the history, and their line is not the saved one.
+        rt.state
+            .settle_cores(support::scaled(Duration::from_secs(20)));
+        rt.state.refresh();
         support::wait_state(&mut rt.state, "the channel", |s| {
             s.view_state().selected.as_deref() == Some(&id) && !s.view_state().messages.is_empty()
         });

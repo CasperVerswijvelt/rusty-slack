@@ -6,7 +6,8 @@ use rune::{Env, Key, Mods, Runtime};
 use rusty_slack::ui::{self, State};
 use slack_core::Command;
 use support::{
-    count, demo_runtime_keys, focused_key, has_key, info, press, settle, step, type_text, wait,
+    count, demo_runtime_keys, focused_key, has_key, info, press, settle, settle_frames, step,
+    type_text, wait,
 };
 
 const FRAME: f64 = 1.0 / 60.0;
@@ -45,7 +46,9 @@ fn a_keystroke_builds_the_menu_once() {
     settle(&mut rt);
     let before = rt.state.search_menu_builds();
     type_text(&mut rt, "e");
-    settle(&mut rt);
+    // Frames only: a view core publishes meanwhile (the channel is marked read after a delay)
+    // rightly builds the menu again.
+    settle_frames(&mut rt);
     assert_eq!(rt.state.search_menu_builds() - before, 1);
 }
 

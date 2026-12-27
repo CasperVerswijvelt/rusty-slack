@@ -74,8 +74,9 @@ fn ready(rt: &mut Runtime<State>) {
     });
 }
 
-/// Draws frames until core's toast shows. Core clears it after seconds of real time, so each
-/// frame looks for it: a second of frames on a busy machine could miss it.
+/// Draws frames until core's toast shows, and checks that it is drawn. Core clears it after
+/// seconds of real time, so each frame looks for it: a second of frames on a busy machine could
+/// miss it, and after [`settle`] on a slow core it can be gone.
 fn see_toast(rt: &mut Runtime<State>) {
     let deadline = Instant::now() + Duration::from_secs(20);
     while rt.state.view_state().toast.is_none() {
@@ -86,6 +87,9 @@ fn see_toast(rt: &mut Runtime<State>) {
         rt.state.refresh();
     }
     rt.invalidate();
+    step(rt, 0.0);
+    let text = rt.state.view_state().toast.as_ref().unwrap().text.clone();
+    assert!(has_text(rt, &text), "the toast is drawn");
     settle(rt);
 }
 
