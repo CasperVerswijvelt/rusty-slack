@@ -59,6 +59,8 @@ sha2 = "0.10"
 hex = "0.4"
 png = "0.18"
 gif = "0.14"
+# Text cut for a preview keeps drawn characters whole.
+unicode-segmentation = "1"
 # macOS quarantine flag on downloads (setxattr).
 libc = "0.2"
 

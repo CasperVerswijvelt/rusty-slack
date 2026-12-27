@@ -171,9 +171,7 @@ fn decode(mut bytes: Vec<u8>) -> String {
 }
 
 fn cut(line: &str) -> &str {
-    line.char_indices()
-        .nth(LINE_CHARS)
-        .map_or(line, |(at, _)| &line[..at])
+    crate::cut::cut(line, LINE_CHARS)
 }
 
 /// Slack's `preview` as the cache keeps it: 5 lines of 400 characters.

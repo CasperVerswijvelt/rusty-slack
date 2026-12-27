@@ -186,7 +186,7 @@ pub(crate) fn label(m: &MessageRecord, names: &impl NameLookup) -> Option<String
     }
     Some(match names.pinner(&m.channel, &m.ts) {
         Some(u) if names.me() == Some(u.as_str()) => "Pinned by you".into(),
-        Some(u) => format!("Pinned by {}", names.user(&u).unwrap_or(u)),
+        Some(u) => format!("Pinned by {}", names.user_or_unknown(&u)),
         None => "Pinned".into(),
     })
 }

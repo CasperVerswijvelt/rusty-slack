@@ -436,9 +436,8 @@ pub(super) struct Editing {
     /// The message's document as Slack sent it: code blocks get their border and language back.
     pub(super) source: Doc,
     pub(super) edit: TextEdit,
-    /// `[unsupported]` labels the field held on open (a message may say the word): more than that
-    /// means Rune dropped a pill, and saving would send the label and lose the element.
-    pub(super) strays: usize,
+    /// More labels of unsupported elements than on open: Rune dropped a pill, see `lost_pill`.
+    pub(super) strays: super::lost_pill::Strays,
     /// While parked: whether the box comes back with its row, or only when its edit is
     /// started again.
     pub(super) reopen: bool,

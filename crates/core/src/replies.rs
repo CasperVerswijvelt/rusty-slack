@@ -52,7 +52,7 @@ pub(crate) fn repliers(m: &MessageRecord, names: &impl NameLookup) -> Vec<Replie
     let ids = m.reply_users.iter().take(MAX_REPLIERS);
     ids.map(|id| Replier {
         avatar: names.avatar(id).map(MediaKey),
-        initial: initial(&names.user(id).unwrap_or_else(|| id.clone())),
+        initial: initial(names.user(id).as_deref().unwrap_or_default()),
     })
     .collect()
 }

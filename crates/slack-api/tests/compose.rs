@@ -230,10 +230,11 @@ fn emoji_element_has_unicode_or_skin_tone() {
 #[test]
 fn message_keeps_rich_text_blocks() {
     let m = &messages()[0];
-    // Other blocks still go to `blocks`; rich_text has its own field.
-    assert_eq!(m.blocks, Some(vec![Block::Divider]));
+    // All blocks go to `blocks` when one is no rich_text, which has its own field too.
     assert_eq!(m.rich_text.len(), 1);
     let block = &m.rich_text[0];
+    let all = [Block::RichText(block.clone()), Block::Divider];
+    assert_eq!(m.blocks.as_deref(), Some(&all[..]));
     assert_eq!(block.block_id.as_deref(), Some("rt1"));
     let RichTextElement::Section { elements } = &block.elements[0] else {
         panic!("section")

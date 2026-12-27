@@ -156,7 +156,7 @@ pub struct ReactionRecord {
 }
 
 /// A file attached to a message. All but `id` may be missing.
-#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct FileRecord {
     pub id: String,
     /// The uploader; `None` while unknown.
@@ -194,9 +194,12 @@ pub struct FileRecord {
     /// What playing it needs; empty for other files.
     #[serde(default)]
     pub clip: ClipRecord,
-    /// `hosted`, `external`, `snippet` or `post`.
+    /// `hosted`, `external`, `snippet`, `post` or `hidden_by_limit`.
     #[serde(default)]
     pub mode: Option<String>,
+    /// Slack's `file_access`; none and `visible` are a file like any other.
+    #[serde(default)]
+    pub access: Option<String>,
     /// The first lines of a text file, cut to 5 of 400 characters.
     #[serde(default)]
     pub preview: Option<String>,
@@ -219,7 +222,7 @@ impl FileRecord {
 }
 
 /// The video and audio fields of a file.
-#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ClipRecord {
     #[serde(default)]
     pub subtype: Option<String>,
@@ -244,7 +247,7 @@ pub struct ClipRecord {
 }
 
 /// A file thumbnail: Slack's `thumb_<size>`, which fits a `size` px square.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ThumbRecord {
     pub size: u32,
     pub url: String,

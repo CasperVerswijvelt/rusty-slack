@@ -4,6 +4,7 @@
 use crate::model::{Model, Names};
 use crate::mrkdwn::Span;
 use crate::rows::EntryRows;
+use crate::said::UNKNOWN_CONVERSATION;
 use crate::view::{MessageRow, RowContext, title, ts_num};
 use crate::view_sidebar::channel_row;
 use crate::views::{LaterTab, ViewStatus};
@@ -396,7 +397,7 @@ impl Model {
                 let title = match self.convs.iter().find(|c| c.id == e.channel) {
                     Some(c) => title(&channel_row(c, &names)),
                     None => crate::mrkdwn::NameLookup::channel(&names, &e.channel)
-                        .map_or_else(|| e.channel.clone(), |n| format!("#{n}")),
+                        .map_or_else(|| UNKNOWN_CONVERSATION.into(), |n| format!("#{n}")),
                 };
                 let body = self.saved_body(&e.channel, &e.ts);
                 let message =

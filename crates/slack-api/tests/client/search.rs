@@ -44,9 +44,9 @@ async fn history_parses_files() {
         .await
         .unwrap();
     let files = page.messages[0].files.as_ref().unwrap();
-    // Tombstones and hidden files (both with an id) and id-less entries are dropped.
+    // Tombstones (with an id) and id-less entries are dropped. One past the plan's limit stays.
     let ids: Vec<&str> = files.iter().map(|f| f.id.as_str()).collect();
-    assert_eq!(ids, ["F0IMAGE", "F0PDF"]);
+    assert_eq!(ids, ["F0IMAGE", "F0PDF", "F0OLD"]);
 
     let image = &files[0];
     let url = |u: &Option<String>| u.as_deref().unwrap().to_owned();

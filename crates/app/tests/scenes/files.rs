@@ -191,6 +191,6 @@ pub fn deleted_line(rt: &mut Runtime<State>) {
         let row = std::sync::Arc::make_mut(row);
         row.files.clear();
         row.spans.clear();
-        row.deleted_note = Some("This file was deleted.");
+        row.notes = vec!["This file was deleted."];
     });
 }

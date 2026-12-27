@@ -1,7 +1,8 @@
 //! The edit, delete and modal flow.
 
 use super::format_strip::Field;
-use super::richtext_edit::{doc_from_edit, edit_from_doc, lost_pill, stray_labels};
+use super::lost_pill::{lost_pill, stray_labels};
+use super::richtext_edit::{doc_from_edit, edit_from_doc};
 use super::{Editing, Pane, State, emoji_picker::Target, modal, pane_info};
 use rune::{TextEdit, Tx};
 use slack_core::{Command, Doc, KeptEdit, MessageRow, ViewState};
@@ -331,7 +332,7 @@ impl State {
             return;
         };
         // Enter bypasses the disabled button.
-        if lost_pill(&e.edit, e.strays) {
+        if lost_pill(&e.edit, &e.strays) {
             return;
         }
         let pane = e.pane;

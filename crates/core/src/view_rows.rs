@@ -8,6 +8,8 @@ use crate::media::MediaKey;
 use crate::mrkdwn::{NameLookup, Span, emoji_ref_with};
 use crate::reactors::reactors;
 use crate::rows::content::{attachment_rows, block_rows, body_spans};
+use crate::rows::notes::{Gone, file_notes, note_nothing};
+use crate::said::sender;
 use crate::view::{FileRow, Membership, MessageRow, ReactionRow, RowContext, SendState, file_row};
 use chrono::{DateTime, Datelike, TimeZone, Timelike};
 use slack_store::{BotRecord, FileRecord, MessageRecord};
@@ -224,18 +226,6 @@ fn only_emoji(spans: &[Span]) -> bool {
     rest_is_space && (1..=LARGE_EMOJI_MAX).contains(&count)
 }
 
-const FILE_DELETED: &str = "This file was deleted.";
-
-/// Whether `m`, none of whose files show, had nothing but files and one of them was deleted: a
-/// file still in the record is hidden as this app deletes it.
-fn lost_its_files(m: &MessageRecord) -> bool {
-    let empty = m.text.trim().is_empty()
-        && m.attachments.is_empty()
-        && m.blocks.is_empty()
-        && m.rich_text.is_empty();
-    empty && (m.files_deleted || !m.files.is_empty())
-}
-
 /// The row of `m`, which follows `prev`. `pending`: its local id and state when not sent yet.
 pub(crate) fn build_row(
     m: &MessageRecord,
@@ -256,13 +246,6 @@ pub(crate) fn build_row(
             && same_sender(p, m, names)
             && secs - ts_secs(&p.ts) <= GROUP_SECS
     });
-    let author = match &m.user {
-        Some(id) => names.user(id).unwrap_or_else(|| id.clone()),
-        None => m
-            .author_name
-            .clone()
-            .unwrap_or_else(|| "unknown".to_string()),
-    };
     let bot = shown_bot(m, names);
     let saved_entry = ctx
         .saved
@@ -271,14 +254,27 @@ pub(crate) fn build_row(
         .copied();
     let own = is_own(m, ctx);
     let controls = Controls::new(m, ctx.uses, tz);
-    let attachments = attachment_rows(m, own, names, tz, &controls);
     let blocks = block_rows(&m.blocks, names, &controls, None);
-    let shows = |f: &&FileRecord| ctx.hidden_files.is_none_or(|h| !h.hides(&f.id));
+    let hidden = |f: &FileRecord| ctx.hidden_files.is_some_and(|h| h.hides(&f.id));
+    let shows = |f: &&FileRecord| !hidden(f) && Gone::of(f).is_none();
     let file = |f: &FileRecord| FileRow {
         can_delete: pending.is_none() && deletable(f, ctx.self_id),
         ..file_row(f)
     };
     let mut files: Vec<FileRow> = m.files.iter().filter(shows).map(file).collect();
+    let mut gone: Vec<Gone> = (m.files.iter())
+        .filter(|f| !hidden(f))
+        .filter_map(Gone::of)
+        .collect();
+    // A file this app is deleting goes like one Slack says is gone.
+    if m.files_deleted || m.files.iter().any(hidden) {
+        gone.push(Gone::Deleted);
+    }
+    let notes = match pending {
+        None => file_notes(gone),
+        Some(_) => Vec::new(),
+    };
+    let attachments = attachment_rows(m, own, !files.is_empty(), names, tz, &controls);
     let spans = body_spans(m, &files, &blocks, &attachments, names);
     crate::text_files::apply(&mut files, ctx.texts);
     let reactions: Vec<ReactionRow> = m
@@ -300,10 +296,10 @@ pub(crate) fn build_row(
     let only_emoji =
         blocks.is_empty() && attachments.is_empty() && files.is_empty() && only_emoji(&spans);
     let time_label = clock_label(&m.ts, tz, names.clock());
-    MessageRow {
+    let mut row = MessageRow {
         theme: crate::theme::theme_in_message(&spans, &blocks),
         ts: m.ts.clone(),
-        author,
+        author: sender(m, names),
         time_label,
         full_time: crate::search_state::full_stamp(&local, names.clock()),
         date_label: crate::search_state::day_label(&local, Some(chrono::Utc::now().year())),
@@ -328,8 +324,7 @@ pub(crate) fn build_row(
             .map(|e| emoji_ref_with(e.trim_matches(':'), |base| names.custom_emoji(base)))
             .filter(|e| e.unicode.is_some() || e.custom.is_some()),
         app: bot.is_some(),
-        deleted_note: (pending.is_none() && files.is_empty() && lost_its_files(m))
-            .then_some(FILE_DELETED),
+        notes,
         files,
         is_own: is_own(m, ctx),
         edit_text: own.then(|| edit_text(&m.text)),
@@ -352,7 +347,9 @@ pub(crate) fn build_row(
         keyword_hits: Vec::new(),
         membership: Membership::of(m),
         run: None,
-    }
+    };
+    note_nothing(&mut row, &m.blocks);
+    row
 }
 
 /// The bot whose picture `m` shows. A person's message sent through an app names the app too:

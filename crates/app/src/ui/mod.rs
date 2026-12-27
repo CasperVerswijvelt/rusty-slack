@@ -65,6 +65,7 @@ mod link_dialog;
 mod links;
 mod list_counts;
 mod login;
+mod lost_pill;
 mod mark_all_confirm;
 mod media;
 mod media_fold;

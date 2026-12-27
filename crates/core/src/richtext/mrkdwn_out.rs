@@ -2,6 +2,7 @@
 
 use super::blocks::inline_in;
 use super::{Doc, DocBlock, Inline, Mode, Out, Style, group_lists, split_lines};
+use crate::mrkdwn::NameLookup;
 use serde_json::Value;
 use slack_api::RichTextInline;
 
@@ -85,20 +86,79 @@ fn write(blocks: &[DocBlock], mode: Mode) -> String {
                 ));
             }
             Out::Block(DocBlock::Other(v)) => {
-                let inlines: Vec<Inline> = v
-                    .get("elements")
-                    .and_then(Value::as_array)
-                    .into_iter()
-                    .flatten()
-                    .filter_map(|e| serde_json::from_value::<RichTextInline>(e.clone()).ok())
-                    .map(|e| inline_in(&e))
-                    .collect();
-                lines.push(write_line(&inlines, mode));
+                other_lines(v, mode, MAX_DEPTH, &mut lines);
             }
             Out::Block(DocBlock::List { .. }) => unreachable!("lists are grouped"),
         }
     }
     lines.join("\n")
+}
+
+/// Deeper than this nothing of an unknown element is read.
+const MAX_DEPTH: usize = 16;
+
+/// The words of a block this client does not edit: a line for each `rich_text_*` element in it.
+fn other_lines(v: &Value, mode: Mode, depth: usize, lines: &mut Vec<String>) {
+    if depth == 0 {
+        return;
+    }
+    let is = |v: &Value, start: &str| {
+        let kind = v.get("type").and_then(Value::as_str);
+        kind.is_some_and(|k| k.starts_with(start))
+    };
+    let children = v.get("elements").and_then(Value::as_array);
+    let children = children.map_or(&[][..], Vec::as_slice);
+    if children.iter().any(|c| is(c, "rich_text_")) {
+        let from = lines.len();
+        for child in children {
+            other_lines(child, mode, depth - 1, lines);
+        }
+        if is(v, "rich_text_list") {
+            lines[from..].iter_mut().for_each(|l| l.insert_str(0, "• "));
+        }
+        return;
+    }
+    let inlines: Vec<Inline> = match children {
+        [] => vec![Inline::Other(v.clone())],
+        some => some
+            .iter()
+            .filter_map(|e| serde_json::from_value::<RichTextInline>(e.clone()).ok())
+            .map(|e| inline_in(&e))
+            .collect(),
+    };
+    for line in split_lines(inlines) {
+        lines.push(write_line(&line, mode));
+    }
+}
+
+/// What an element this client does not know says: only keys known to hold words.
+fn known_words(v: &Value) -> Option<&str> {
+    let mut keys = ["fallback", "text", "title", "name"].iter();
+    keys.find_map(|k| v.get(*k)?.as_str().filter(|t| !t.trim().is_empty()))
+}
+
+/// The words of an element or block this client does not edit, on one line and cut short, for
+/// where it stands in a text field. `None` when none are known.
+pub fn unknown_label(v: &Value) -> Option<String> {
+    const MOST: usize = 80;
+    struct NoNames;
+    impl NameLookup for NoNames {
+        fn user(&self, _: &str) -> Option<String> {
+            None
+        }
+        fn channel(&self, _: &str) -> Option<String> {
+            None
+        }
+    }
+    let mut lines = Vec::new();
+    other_lines(v, Mode::Mrkdwn, MAX_DEPTH, &mut lines);
+    let text = crate::notify::plain(&lines.join(" "), &NoNames);
+    let short = crate::cut::cut(&text, MOST);
+    match text.is_empty() {
+        true => None,
+        false if short.len() < text.len() => Some(format!("{short}…")),
+        false => Some(text),
+    }
 }
 
 fn escape(text: &str, mode: Mode) -> String {
@@ -203,11 +263,20 @@ fn segments(inlines: &[Inline], mode: Mode) -> Vec<(Seg, [bool; 4])> {
                 (Seg::Atom(format!(":{name}:{tone}")), pill_marks(*style))
             }
             Inline::Other(v) => {
-                let text = ["fallback", "text"]
-                    .iter()
-                    .find_map(|k| v.get(*k).and_then(Value::as_str))
-                    .unwrap_or_default();
-                (Seg::Text(text.to_string()), plain)
+                let date = |v: &Value| {
+                    let ts = v.get("timestamp").filter(|t| t.is_i64())?;
+                    let format = v.get("format").and_then(Value::as_str).unwrap_or_default();
+                    Some(format!("<!date^{ts}^{}>", escape(format, mode)))
+                };
+                let is_date = v.get("type").and_then(Value::as_str) == Some("date");
+                let seg = match known_words(v) {
+                    Some(text) => Seg::Text(text.to_string()),
+                    None if is_date && mode == Mode::Mrkdwn => {
+                        date(v).map_or(Seg::Text(String::new()), Seg::Atom)
+                    }
+                    None => Seg::Text(String::new()),
+                };
+                (seg, plain)
             }
         };
         match (segs.last_mut(), seg) {

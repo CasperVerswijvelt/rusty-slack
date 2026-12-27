@@ -12,11 +12,12 @@ use crate::ui::{
     format_strip::Field,
     icons,
     inline::{NO_HITS, content},
+    lost_pill::{Strays, lost_pill, stray_labels},
     menu::{Anchor, Item, Menu},
     message_parts::{EditSpec, edit_frame},
     modal,
     motion::Motion,
-    richtext_edit::{doc_from_edit, edit_from_doc, lost_pill, stray_labels},
+    richtext_edit::{doc_from_edit, edit_from_doc},
     theme::*,
 };
 use rune::{El, TextEdit, TextStyle, Tx, col, row, text};
@@ -38,8 +39,8 @@ pub(in crate::ui) struct ScheduledEdit {
     original: Doc,
     /// As Slack sent it: code blocks get their border and language back.
     source: Doc,
-    /// `[unsupported]` labels the field held on open: see `Editing::strays`.
-    strays: usize,
+    /// See `Editing::strays`.
+    strays: Strays,
     /// Saving: the core's edit `seq` shown when Save was pressed; core tells how a newer one went.
     saving: Option<u64>,
 }
@@ -266,9 +267,9 @@ fn edit_box(s: &State, e: &ScheduledEdit, t: &Theme) -> El {
         cancel: State::cancel_scheduled_edit,
         save: State::save_scheduled_edit,
         can_save: e.saving.is_none()
-            && !lost_pill(&e.edit, e.strays)
+            && !lost_pill(&e.edit, &e.strays)
             && !doc_from_edit(&e.edit).is_empty(),
-        lost_pill: lost_pill(&e.edit, e.strays),
+        lost_pill: lost_pill(&e.edit, &e.strays),
     };
     edit_frame(s, &e.edit, spec, t).mt(z(4.0))
 }
@@ -326,7 +327,7 @@ impl State {
             return;
         };
         // Enter bypasses the disabled button.
-        if lost_pill(&e.edit, e.strays) {
+        if lost_pill(&e.edit, &e.strays) {
             return;
         }
         let doc = doc_from_edit(&e.edit);

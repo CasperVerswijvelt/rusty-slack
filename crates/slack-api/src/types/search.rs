@@ -4,6 +4,7 @@ use serde_json::Value;
 use url::Url;
 
 use super::value::{bool_at, items_at, list_at, need_obj, need_str, need_ts, num_at, str_at};
+use super::words::words_of_message;
 use crate::decode::{Read, deserialize_by_reading};
 
 deserialize_by_reading!(SearchPage);
@@ -105,7 +106,9 @@ impl SearchMatch {
             files: list_at(v, "files").into_iter().filter_map(name).collect(),
             user: str_at(v, "user"),
             username: str_at(v, "username"),
-            text: str_at(v, "text").unwrap_or_default(),
+            text: str_at(v, "text")
+                .or_else(|| words_of_message(v))
+                .unwrap_or_default(),
             thread_ts: str_at(v, "permalink").and_then(thread_of),
         })
     }

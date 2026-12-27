@@ -3,8 +3,8 @@
 use serde_json::Value;
 
 use super::value::{
-    bool_at, count_at, flag_at, int_of, items, items_at, latest_at, list_of, need_str, need_ts,
-    next_cursor, num_at, str_at, strs_at, ts_at,
+    bool_at, count_at, flag_at, int_of, items, items_at, latest_at, list_at, list_of, need_str,
+    need_ts, next_cursor, num_at, str_at, strs_at, ts_at,
 };
 use super::{Attachment, Block, MessageIcons, RichTextBlock, attachments, blocks, rich_text};
 use crate::decode::{Read, deserialize_by_reading, lost};
@@ -45,10 +45,12 @@ pub struct Message {
     /// The workflow step the message belongs to; a press of its controls names it.
     pub function_execution_id: Option<String>,
     pub username: Option<String>,
+    /// What the message calls its sender besides `username`: the name in `bot_profile`, else
+    /// the one in `user_profile`, which people of another workspace come with.
+    pub sender: Option<String>,
     pub icons: MessageIcons,
     pub reactions: Vec<Reaction>,
-    /// Attached files. Deleted (`mode: tombstone`), hidden (`hidden_by_limit`)
-    /// and id-less entries are left out. `None` when the payload has no `files` key
+    /// Attached files. Deleted (`mode: tombstone`) and id-less entries are left out. `None` when the payload has no `files` key
     /// (or null), so a partial update can keep the known files; `Some(empty)` when
     /// every listed file was filtered out (the last file was deleted).
     pub files: Option<Vec<File>>,
@@ -59,7 +61,7 @@ pub struct Message {
     /// `attachments` array (a `message_replied` parent has none), so a partial update keeps
     /// the known ones; `Some(empty)` when the last one was removed.
     pub attachments: Option<Vec<Attachment>>,
-    /// Block Kit blocks, `rich_text` left out. `None` like `attachments`.
+    /// Block Kit blocks, with the `rich_text` ones only beside others. `None` like `attachments`.
     pub blocks: Option<Vec<Block>>,
     /// The `rich_text` blocks of `blocks` (what composers send); empty when none.
     pub rich_text: Vec<RichTextBlock>,
@@ -84,6 +86,9 @@ pub struct Message {
 pub struct Root {
     pub ts: String,
     pub text: String,
+    /// As [`Message::blocks`] and [`Message::rich_text`].
+    pub blocks: Vec<Block>,
+    pub rich_text: Vec<RichTextBlock>,
     /// Names (else titles) of its files; empty for a file without either.
     pub files: Vec<String>,
 }
@@ -94,9 +99,12 @@ fn root_of(v: &Value) -> Option<Root> {
         return None;
     }
     let files = v.get("files").and_then(list_of).unwrap_or_default();
+    let blocks = list_at(v, "blocks");
     Some(Root {
         ts: ts_at(v, "ts")?,
         text: str_at(v, "text").unwrap_or_default(),
+        blocks: blocks::parse_blocks(&blocks),
+        rich_text: rich_text::parse_rich_text(&blocks),
         files: (files.into_iter())
             .filter(|f| f.is_object() && mode(f) != Some("tombstone"))
             .map(|f| {
@@ -138,8 +146,11 @@ pub struct File {
     pub original_h: Option<u32>,
     /// The file's page in the workspace.
     pub permalink: Option<String>,
-    /// `hosted`, `external`, `snippet` or `post`.
+    /// `hosted`, `external`, `snippet`, `post`, or `hidden_by_limit` for one past the plan's limit.
     pub mode: Option<String>,
+    /// `file_access`: `visible`, or why Slack sends nothing else of the file (`access_denied`,
+    /// `file_not_found`, `check_file_info`).
+    pub access: Option<String>,
     /// The first few lines of a text file, plain, each maybe cut.
     pub preview: Option<String>,
     /// Lines of a text file.
@@ -220,11 +231,12 @@ impl Read for Message {
             bot_team_id: of_bot("team_id"),
             function_execution_id: str_at(v, "function_execution_id"),
             username: str_at(v, "username"),
+            sender: of_bot("name").or_else(|| profile_name(v.get("user_profile")?)),
             icons: MessageIcons::read(v.get("icons"), bot),
             reactions: items_at(v, "reactions", Reaction::read),
             files_deleted: (files.iter().flatten()).any(|f| mode(f) == Some("tombstone")),
             files: files.map(|mut files| {
-                files.retain(|f| !matches!(mode(f), Some("tombstone" | "hidden_by_limit")));
+                files.retain(|f| mode(f) != Some("tombstone"));
                 items(files, "files", File::read)
             }),
             attachments: v
@@ -283,6 +295,7 @@ impl Read for File {
             original_h: px("original_h"),
             permalink: text("permalink"),
             mode: text("mode"),
+            access: text("file_access"),
             preview: text("preview"),
             lines: num_at(v, "lines"),
             preview_is_truncated: bool_at(v, "preview_is_truncated"),
@@ -303,6 +316,12 @@ impl Read for File {
             thumb_video_h: px("thumb_video_h"),
         })
     }
+}
+
+fn profile_name(profile: &Value) -> Option<String> {
+    ["display_name", "real_name", "name"]
+        .iter()
+        .find_map(|k| str_at(profile, k))
 }
 
 fn mode(file: &Value) -> Option<&str> {

@@ -3,7 +3,7 @@
 //! (their `t` is theirs).
 
 use super::element_records::element_record;
-use super::users::drop_token as drop_slack_token;
+use super::users::{drop_token as drop_slack_token, file_record};
 use slack_api::{Attachment, Block, BlockImage, BlockText, ContextElement};
 use slack_store::{
     AttachmentFieldRecord, AttachmentRecord, BlockImageRecord, BlockRecord, BlockTextRecord,
@@ -71,6 +71,7 @@ fn attachment_record(a: Attachment) -> AttachmentRecord {
         app_id: a.app_id,
         callback_id: a.callback_id,
         blocks: a.blocks.into_iter().map(block_record).collect(),
+        files: a.files.into_iter().map(file_record).collect(),
     }
 }
 
@@ -132,6 +133,9 @@ fn block_record(b: Block) -> BlockRecord {
             width,
             height,
         },
+        Block::RichText(b) => {
+            serde_json::to_value(b).map_or(BlockRecord::Other, BlockRecord::RichText)
+        }
         Block::Other => BlockRecord::Other,
     }
 }

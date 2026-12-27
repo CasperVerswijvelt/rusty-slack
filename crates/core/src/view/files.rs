@@ -125,6 +125,10 @@ pub(crate) fn file_row(f: &FileRecord) -> FileRow {
         info: match (size_label.is_empty(), kind_label.is_empty()) {
             (false, false) => format!("{size_label} \u{b7} {kind_label}"),
             (false, true) => size_label.clone(),
+            // Kept outside Slack, without an address of it.
+            _ if f.kept_outside() && f.url_private.is_none() && f.permalink.is_none() => {
+                "Can't be opened here".into()
+            }
             _ => kind_label.into(),
         },
         size_label,

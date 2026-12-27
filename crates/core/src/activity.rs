@@ -6,6 +6,7 @@ use crate::model::{Model, Names};
 use crate::mrkdwn::NameLookup;
 use crate::notify::truncate;
 use crate::rows::EntryRows;
+use crate::said::UNKNOWN_CONVERSATION;
 use crate::stand_in::line;
 use crate::view::{MessageRow, RowContext, title, ts_num};
 use crate::view_sidebar::channel_row;
@@ -501,7 +502,7 @@ impl Model {
             Some(c) => title(&channel_row(c, names)),
             None => names
                 .channel(&channel)
-                .map_or_else(|| channel.clone(), |n| format!("#{n}")),
+                .map_or_else(|| UNKNOWN_CONVERSATION.into(), |n| format!("#{n}")),
         };
         let when = ts_num(&i.feed_ts).0;
         let local = tz

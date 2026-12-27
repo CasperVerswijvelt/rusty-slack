@@ -8,6 +8,7 @@ use crate::interact::uses::Controls;
 use crate::media::MediaKey;
 use crate::mrkdwn::{NameLookup, Span, parse_literal, parse_mrkdwn, parse_plain};
 use crate::richtext::CONTROL_SCHEMES;
+use crate::rows::attached::{file_lines, forward_spans, joined};
 use crate::settings::Rgb;
 use crate::view::{FileRow, ImagePreview, PREVIEW_MAX};
 use chrono::{Datelike, TimeZone};
@@ -282,7 +283,7 @@ pub(crate) fn text_spans(t: &BlockTextRecord, names: &impl NameLookup) -> Vec<Sp
 }
 
 /// A `plain_text`, its `:name:` codes left alone when it says so.
-fn plain_spans(t: &BlockTextRecord, names: &impl NameLookup) -> Vec<Span> {
+pub(super) fn plain_spans(t: &BlockTextRecord, names: &impl NameLookup) -> Vec<Span> {
     if t.emoji {
         parse_plain(&t.text, names)
     } else {
@@ -307,7 +308,7 @@ fn plain(spans: &[Span]) -> String {
         .collect()
 }
 
-fn non_empty(s: &Option<String>) -> Option<&str> {
+pub(super) fn non_empty(s: &Option<String>) -> Option<&str> {
     s.as_deref().filter(|s| !s.trim().is_empty())
 }
 
@@ -365,10 +366,13 @@ pub(crate) fn block_rows(
                 let items: Vec<ContextItem> = elements
                     .iter()
                     .filter_map(|e| match e {
-                        ContextElementRecord::Image { url, alt } => Some(ContextItem::Image {
-                            key: media_key(url)?,
-                            alt: alt.clone(),
-                        }),
+                        ContextElementRecord::Image { url, alt } => match media_key(url) {
+                            Some(key) => Some(ContextItem::Image {
+                                key,
+                                alt: alt.clone(),
+                            }),
+                            None => non_empty(alt).map(|a| ContextItem::Text(parse_literal(a))),
+                        },
                         ContextElementRecord::Text(t) => {
                             Some(ContextItem::Text(text_spans(t, names)))
                         }
@@ -383,16 +387,41 @@ pub(crate) fn block_rows(
                 title,
                 width,
                 height,
-            } => Some(BlockRow::Image {
-                preview: preview(url, *width, *height)?,
-                natural: sized(*width, *height),
-                title: title.as_ref().map(|t| plain_spans(t, names)),
-                alt: alt.clone(),
-            }),
+            } => {
+                let title = title.as_ref().map(|t| plain_spans(t, names));
+                match preview(url, *width, *height) {
+                    Some(preview) => Some(BlockRow::Image {
+                        preview,
+                        natural: sized(*width, *height),
+                        title,
+                        alt: alt.clone(),
+                    }),
+                    None => (title.or_else(|| non_empty(alt).map(parse_literal))).map(said),
+                }
+            }
+            BlockRecord::RichText(v) => {
+                let spans = rich_spans(v, names);
+                (!spans.is_empty()).then(|| said(spans))
+            }
             BlockRecord::Other => None,
         })
         .collect();
     named(rows)
+}
+
+/// Words as a block of their own.
+fn said(spans: Vec<Span>) -> BlockRow {
+    BlockRow::Section {
+        spans,
+        fields: Vec::new(),
+        image: None,
+        accessory: None,
+    }
+}
+
+pub(super) fn rich_spans(block: &serde_json::Value, names: &impl NameLookup) -> Vec<Span> {
+    let spans = parse_mrkdwn(&crate::said::rich_text(block), names);
+    crate::underline::apply(spans, std::slice::from_ref(block))
 }
 
 /// Names each group of checkboxes and radios after the text above it.
@@ -440,40 +469,6 @@ fn date_label(ts: &str, tz: chrono_tz::Tz) -> Option<String> {
         &t,
         Some(chrono::Utc::now().year()),
     ))
-}
-
-/// The text of a forwarded message: its section and header blocks when there are any, each
-/// read as its own kind of text and on its own line, else the attachment's plain `text`.
-fn forward_spans(a: &AttachmentRecord, names: &impl NameLookup) -> Vec<Span> {
-    let mut out: Vec<Span> = Vec::new();
-    for b in &a.message_blocks {
-        let spans = match b {
-            BlockRecord::Section { text: Some(t), .. } => text_spans(t, names),
-            BlockRecord::Header { text } => bold(plain_spans(text, names)),
-            _ => continue,
-        };
-        if !out.is_empty() {
-            out.extend(parse_literal("\n"));
-        }
-        out.extend(spans);
-    }
-    if out.is_empty() {
-        return a
-            .text
-            .as_deref()
-            .map(|t| parse_mrkdwn(t, names))
-            .unwrap_or_default();
-    }
-    out
-}
-
-fn bold(mut spans: Vec<Span>) -> Vec<Span> {
-    for s in &mut spans {
-        if let Span::Text { style, .. } = s {
-            style.bold = true;
-        }
-    }
-    spans
 }
 
 fn forward_card(a: &AttachmentRecord, names: &impl NameLookup, tz: chrono_tz::Tz) -> ForwardCard {
@@ -546,10 +541,13 @@ fn attachment_row(
             .then(|| labelled(&a.author_name, &a.author_icon, &a.author_link))
             .flatten(),
         title: non_empty(&a.title).map(|t| (t.to_string(), a.title_link.clone())),
-        text: non_empty(&a.text)
-            .filter(|_| kind != AttachmentKind::Forward)
-            .map(|t| parse_mrkdwn(t, names))
-            .unwrap_or_default(),
+        text: match kind {
+            AttachmentKind::Forward => Vec::new(),
+            _ => {
+                let text = non_empty(&a.text).map(|t| parse_mrkdwn(t, names));
+                joined(text.into_iter().chain(file_lines(a)).collect())
+            }
+        },
         text_long: non_empty(&a.text).is_some_and(is_long) && kind != AttachmentKind::Forward,
         fields: a
             .fields
@@ -666,22 +664,39 @@ fn picture_of(row: &AttachmentRow, a: &AttachmentRecord) -> Option<Picture> {
     }
 }
 
+/// `files`: whether the message shows any.
 pub(crate) fn attachment_rows(
     m: &MessageRecord,
     own: bool,
+    files: bool,
     names: &impl NameLookup,
     tz: chrono_tz::Tz,
     controls: &Controls,
 ) -> Vec<AttachmentRow> {
-    m.attachments
-        .iter()
-        .enumerate()
-        .filter_map(|(i, a)| attachment_row(a, i, own, names, tz, controls))
-        .collect()
+    let row = |i, a: &AttachmentRecord| attachment_row(a, i, own, names, tz, controls);
+    let rows: Vec<Option<AttachmentRow>> = (m.attachments.iter().enumerate())
+        .map(|(i, a)| row(i, a))
+        .collect();
+    // Else [`body_spans`] shows the fallback texts.
+    let body = files || !m.text.trim().is_empty() || rows.iter().flatten().any(has_content);
+    let rows = rows.into_iter().zip(&m.attachments).enumerate();
+    rows.filter_map(|(i, (drawn, a))| {
+        drawn.or_else(|| {
+            let unsaid = |f: &&str| body && !m.text.contains(f.trim());
+            let text = non_empty(&a.fallback).filter(unsaid)?.to_string();
+            let a = AttachmentRecord {
+                text: Some(text),
+                ..a.clone()
+            };
+            row(i, &a)
+        })
+    })
+    .collect()
 }
 
 /// What a message with attachments or blocks shows as its text: the message's own text,
-/// except that blocks with text replace it (it is only their notification text). A message with
+/// except that blocks with text replace it (it is only their notification text), but for what it
+/// says of a block nothing is known of. A message with
 /// nothing else to show but controls falls back to its attachments' `fallback` text.
 pub(crate) fn body_spans(
     m: &MessageRecord,
@@ -691,7 +706,10 @@ pub(crate) fn body_spans(
     names: &impl NameLookup,
 ) -> Vec<Span> {
     if blocks.iter().any(has_text) {
-        return Vec::new();
+        return match m.blocks.contains(&BlockRecord::Other) {
+            true => parse_mrkdwn(&crate::said::unsaid(&m.text, &m.blocks), names),
+            false => Vec::new(),
+        };
     }
     if m.text.trim().is_empty() && !attachments.iter().any(has_content) && files.is_empty() {
         let fallback: Vec<&str> = m

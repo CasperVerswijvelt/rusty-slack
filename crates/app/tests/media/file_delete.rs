@@ -182,7 +182,7 @@ fn a_message_left_with_nothing_says_so() {
     let row = view.messages.iter_mut().find(|m| m.ts == gone).unwrap();
     let row = Arc::make_mut(row);
     row.files.clear();
-    row.deleted_note = Some(NOTE);
+    row.notes = vec![NOTE];
     rt.update(move |s, tx| s.wake_with(view, tx));
     settle(&mut rt);
     assert!(has_text(&rt, NOTE));

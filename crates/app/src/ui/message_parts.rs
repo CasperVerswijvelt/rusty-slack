@@ -1,6 +1,7 @@
 //! Pieces of the message list: the edit box, the failed line and the "New" divider.
 
 use super::edit_flow::Return;
+use super::lost_pill::lost_pill;
 use super::{
     Editing, Pane, State,
     clickable::{roomy_line, tall_below},
@@ -10,7 +11,6 @@ use super::{
     format_strip::Field,
     icons,
     modal::{self, Kind},
-    richtext_edit::lost_pill,
     theme::*,
 };
 use rune::{
@@ -32,8 +32,8 @@ pub(super) fn edit_box(s: &State, e: &Editing, t: &Theme) -> El {
         access: |s| s.editing.as_mut().map(|e| &mut e.edit),
         cancel: State::cancel_edit,
         save: State::save_edit,
-        can_save: !lost_pill(&e.edit, e.strays),
-        lost_pill: lost_pill(&e.edit, e.strays),
+        can_save: !lost_pill(&e.edit, &e.strays),
+        lost_pill: lost_pill(&e.edit, &e.strays),
     };
     edit_frame(s, &e.edit, spec, t)
 }
