@@ -8,6 +8,7 @@ use crate::view::ts_num;
 use crate::view_sidebar::{channel_row, sidebar};
 use slack_store::{ConversationKind, ConversationRecord};
 use std::cmp::Reverse;
+use std::collections::HashMap;
 
 /// The order of the groups.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -196,12 +197,13 @@ impl Model {
         );
         let selected = self.selected.as_deref();
         let closed = self.closed.ids();
-        let order: Vec<String> = sidebar(&self.convs, &self.layout, selected, &closed, &names)
-            .into_iter()
-            .flat_map(|s| s.rows)
-            .map(|r| r.id)
-            .collect();
-        let at = |id: &str| order.iter().position(|o| o == id).unwrap_or(usize::MAX);
+        // Each conversation's first place in the sidebar.
+        let mut order: HashMap<String, usize> = HashMap::new();
+        let rows = sidebar(&self.convs, &self.layout, selected, &closed, &names);
+        for (i, r) in rows.into_iter().flat_map(|s| s.rows).enumerate() {
+            order.entry(r.id).or_insert(i);
+        }
+        let at = |id: &str| order.get(id).copied().unwrap_or(usize::MAX);
         // A zero ts counts as unknown, which comes last either way.
         let latest = |c: &ConversationRecord| {
             let ts = c.latest_ts.as_deref().map(ts_num);

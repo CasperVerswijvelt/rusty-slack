@@ -119,6 +119,7 @@ mod shortcuts;
 mod side_pane;
 mod sidebar;
 mod sidebar_hold;
+mod sidebar_window;
 mod signin;
 mod slash_open;
 mod status_modal;

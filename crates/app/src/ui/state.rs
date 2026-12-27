@@ -42,6 +42,8 @@ pub struct State {
     /// `None` in headless tests: nothing wakes the UI, the test refreshes by hand.
     pub(super) app: Option<AppHandle<State>>,
     pub(super) sidebar: PaneState,
+    /// Which sidebar rows are built (`sidebar_window.rs`).
+    pub(super) sidebar_window: super::sidebar_window::SidebarWindow,
     /// The sidebar, then the thread pane: resized by the user and not saved yet.
     pub(super) pane_moved: [bool; 2],
     /// The width the card (sidebar, message pane and thread pane) laid out at: the window's, so
@@ -240,6 +242,7 @@ impl State {
             card_w: 0.0,
             view_size: [0.0; 2],
             pane_moved: [false; 2],
+            sidebar_window: Default::default(),
             sidebar: PaneState::new(theme::SIDEBAR_W)
                 .range(theme::SIDEBAR_MIN_W, theme::SIDEBAR_MAX_W)
                 .auto_collapse(false),

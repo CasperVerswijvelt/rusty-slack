@@ -848,3 +848,11 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - The rail's gap above Home shrinks when there is no room, so as many workspace tiles show as before · alt: one tile less.
 - The sidebar search placeholder is our own text under the field, so it can end in an ellipsis · alt: a shorter placeholder.
 - At 200% the Add channels menu, the VIP row menu and the bookmark folder menu are not snapped: their sidebar or bookmark bar is not shown there.
+
+## Large sidebar
+
+- The sidebar builds the rows in view plus one viewport (400 px at least) above and below · alt: less above and below · cost: more rebuilds while scrolling.
+- A row beyond that changes without a fold, also while a section folds · alt: build every row on the move · cost: a slow fold in a long section.
+- Typing a name in the sidebar is matched in `slack-core`, so it finds rows that are not built; with Alt or Ctrl held only the built rows are searched.
+- A sidebar row now tells a screen reader its place and the size of its section · alt: nothing, as before.
+- The channel browser still stops at 3,000 channels you are not in, without "Load more": the fetch is in core sync · alt: add the button later.

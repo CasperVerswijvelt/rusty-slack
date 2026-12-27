@@ -63,7 +63,7 @@ Landing 2 after review.
 - [x] S1 measure. bench size XL (20,000 joined, 50,000 users, 5,000 emoji, 1,000 unread), a demo
   parameter for joined conversations and emoji, frame times for sidebar, Cmd+K, # and :, picker,
   browser, Unreads, a 40,000 character message, a 5,000 line code block.
-- [ ] S2 fix what a user would feel (over about 16 ms per key, event or frame, 100 ms per opening).
+- [x] S2 fix what a user would feel (over about 16 ms per key, event or frame, 100 ms per opening).
   Suspects: sidebar draws every row; `jump_items` cloned per view; autocomplete rebuilt per presence
   event; Unreads N x C lookup; channel browser stops at 3,000 of 20,000 and must say or search further.
 - [ ] Closing review (correctness), README if features changed, delete this file, land.

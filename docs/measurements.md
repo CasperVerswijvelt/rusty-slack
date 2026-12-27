@@ -175,7 +175,7 @@ Limits: 16 ms per key, event or frame, 100 ms for opening something.
 | Cmd+K: items, then results per keystroke | 0.1, 0.4 to 1.4 | 1.8, 4 to 15 | yes / yes | |
 | Search box menu, per keystroke | 2.3 | 26 | yes / no | E |
 | Emoji set changed: apply, then publish | 0.6, 10.5 | 0.6, 67 | yes / no | F |
-| Unreads: choose the groups | 1.8 | 39 | yes / no | G |
+| Unreads: choose the groups | 1.8, now 1.3 | 39, now 15 | yes / yes | G |
 | Unreads: first publish with rows / while open | 2.4 / 1.8 | 28 / 24 | yes / no | B |
 | Channel browser rows of 20,000: open / key | 3.8 / 3.9 | 4.5 / 4.6 | yes / yes | |
 | Live heap: loaded model / with one view (MB) | 5.1 / 8.2 | 61 / 89 | no limit | |
@@ -188,43 +188,46 @@ Causes, from `sample` of the XL run (share of the named operation):
 - D: `autocomplete::people::entries` (`autocomplete/people.rs:97`) 88%: it builds an entry for every match before ranking.
 - E: `jump_results` (`jump.rs:80`) 77%, nearly all `fuzzy` (`jump.rs:140`, 74%); `search_menu.rs:143` calls it, also through `search_hints` (`search_ui.rs:216`).
 - F: `ac_data` rebuilt (`model/ac.rs:199`) 38% and dropping the old one 17%; the sidebar 26%; dropping the old `ViewState` 20%.
-- G: `views/unreads.rs:204` finds each unread conversation's place with a linear scan of the sidebar order (`at`, sorted at line 216): about 51%. Building that order with `sidebar()` (line 199): 43%.
+- G: `views/unreads.rs:204` finds each unread conversation's place with a linear scan of the sidebar order (`at`, sorted at line 216): about 51%. Building that order with `sidebar()` (line 199): 43%. The linear scan is gone since.
 
 ### App
 
-The frame with core's update in it. "with 25 rows" is the split: the same XL users, emoji and browser with the demo's own sidebar.
+The frame with core's update in it. "before" builds every sidebar row, "with 25 rows" is its split: the same XL users, emoji and browser with the demo's own sidebar. "after" builds only the rows near what shows (`app/src/ui/sidebar_window.rs`): `1ef07cad` plus that change, ranges over two runs (keys at real size also two runs of the dialogs alone). Single key and frame times moved up to 3 times between runs here: the 25-row demo's keys measured 4 to 6 ms in one run and 16 to 25 ms in another on the same machine, so compare a time with the 25-row time of its own run.
 
-| What | real | XL | with 25 rows | Passes (real / XL) |
-|---|---|---|---|---|
-| Sidebar, first frame | 216 to 382 | 2,000 to 3,300 | 30 | no / no |
-| Redraw of the whole view | 28 to 52 | 468 | 1 to 3 | no / no |
-| Sidebar scroll, median / worst | 11 / 15 | 93 / 129 | | yes / no |
-| One incoming event | 39 to 57 | 450 to 535 | | no / no |
-| Fold Channels, first / median frame | 101 to 142 / 68 | 1,350 to 1,500 / 730 to 920 | | no / no |
-| Cmd+K open / per key | 70 / 43 | 530 / 355 | 8 / 4 | open yes, key no / no |
-| `#`, `:`, `@` key in the composer | 40 to 45 | 341 to 344 | 6 | no / no |
-| Channel browser open (rows ready) / key | 82 (180) / 42 | 660 (1,100) / 360 | 9 (56) / 9 | open no, key no / no |
-| Channel browser scroll, median / worst | 17 / 28 | 150 / 190 to 270 | 4 / 6 | no / no |
-| Open a channel | 55 to 84 | 530 to 690 | 15 | yes / no |
-| Emoji picker, first open (images ready) | 166 (534) | 1,340 (3,070) | 23 (220) | no / no |
-| Emoji picker, second open / search key | 104 / 54 | 1,100 / 390 | 13 / 12 | no / no |
-| Open Unreads, ready / worst frame | 172 / 82 | 1,660 / 870 | 52 / 9 | no / no |
-| Unreads scroll, median | 37 | 51 (worst 350) | | no / no |
+| What | before: real | before: XL | with 25 rows | after: real | after: XL | Passes after (real / XL) |
+|---|---|---|---|---|---|---|
+| Sidebar, first frame | 216 to 382 | 2,000 to 3,300 | 30 | 30 to 39 | 52 to 54 | yes / yes |
+| Redraw of the whole view, median / worst | 28 to 52 | 468 | 1 to 3 | 5 / 21 to 24 | 8 / 29 to 34 | median only |
+| Sidebar scroll, median / worst | 11 / 15 | 93 / 129 | | 3 to 5 / 26 to 29 | 4 to 5 / 34 to 38 | median only |
+| One incoming event | 39 to 57 | 450 to 535 | | 16 to 22 | 11 to 20 | no / no |
+| Fold Channels, first / median frame | 101 to 142 / 68 | 1,350 to 1,500 / 730 to 920 | | 33 to 51 / 7 to 14 | 12 to 51 / 13 to 20 | median only / no |
+| Cmd+K open / per key | 70 / 43 | 530 / 355 | 8 / 4 | 12 to 37 / 10 to 25 | 44 to 50 / 46 to 57 | as with 25 rows / key no |
+| `#`, `:`, `@` key in the composer | 40 to 45 | 341 to 344 | 6 | 6 to 18 | 11 to 29 | as with 25 rows / no |
+| Channel browser open (rows ready) / key | 82 (180) / 42 | 660 (1,100) / 360 | 9 (56) / 9 | 9 to 37 (40 to 96) / 7 to 12 | 35 to 48 (88 to 142) / 11 to 13 | yes / key yes, rows just over |
+| Channel browser scroll, median / worst | 17 / 28 | 150 / 190 to 270 | 4 / 6 | 5 to 9 / 6 to 14 | 7 to 9 / 12 to 13 | yes / yes |
+| Open a channel | 55 to 84 | 530 to 690 | 15 | 15 to 24 | 31 to 39 | yes / yes |
+| Emoji picker, first open (images ready) | 166 (534) | 1,340 (3,070) | 23 (220) | 26 to 51 (172 to 205) | 66 to 77 (207 to 256) | open yes, images no / same |
+| Emoji picker, second open / search key | 104 / 54 | 1,100 / 390 | 13 / 12 | 14 to 45 / 13 to 34 | 51 to 59 / 20 to 27 | as with 25 rows / key no |
+| Open Unreads, ready / worst frame | 172 / 82 | 1,660 / 870 | 52 / 9 | 70 to 133 / 10 to 23 | 630 to 642 / 28 to 29 | at times no / no |
+| Unreads scroll, median | 37 | 51 (worst 350) | | 1 to 5 (worst 25) | 4 to 5 (worst 37) | median only |
 
-Hard messages, the newest of 40 in their channel. "alone" is with the demo's own 25 sidebar rows and no custom emoji, so its reactions draw names, not images.
+Hard messages, the newest of 40 in their channel. "before, alone" is with the demo's own 25 sidebar rows and no custom emoji, so its reactions draw names, not images.
 
-| Message | Open, first frame: alone / real / XL | Scroll frame, median | Redraw |
-|---|---|---|---|
-| 40,000 characters | 11 / 57 / 614 | 0.6 / 8 / 55 | 1.0 / 40 / 427 |
-| 40,000 characters, one word | 13 / 62 / 653 | 0.6 / 8 / 52 | 1.2 / 38 / 401 |
-| 5,000 line code block | 13 / 56 / 626 | 0.7 / 22 / 52 | 1.4 / 24 / 414 |
-| 50 reactions | 8 / 46 / 702 | 0.2 / 0.5 / 7 (worst 128) | 2.5 / 29 / 446 |
+| Message | Open, first frame: before alone / real / XL | after: real / XL | Scroll median, before real / XL | after | Redraw, before real / XL | after, median |
+|---|---|---|---|---|---|---|
+| 40,000 characters | 11 / 57 / 614 | 26 to 29 / 21 to 28 | 8 / 55 | 3 to 4 | 40 / 427 | 4 to 7 |
+| 40,000 characters, one word | 13 / 62 / 653 | 27 to 35 / 38 to 39 | 8 / 52 | 3 to 4 | 38 / 401 | 3 to 7 |
+| 5,000 line code block | 13 / 56 / 626 | 23 to 25 / 29 to 36 | 22 / 52 | 3 to 4 | 24 / 414 | 4 to 7 |
+| 50 reactions | 8 / 46 / 702 | 12 to 15 / 22 to 32 | 0.5 / 7 (worst 128) | 0.4 to 0.5 | 29 / 446 | 5 to 8 |
 
-All four pass alone. At real size opening passes and a redraw (any event) fails, as does a scroll frame of the code block. At XL everything fails but the median scroll over 50 reactions.
+Cause of what failed before: the sidebar built every row, and Rune laid out, diffed and painted all of them on every frame, over 95% of a redraw.
 
-Cause of the failing app rows: the sidebar builds every row. `section_rows` (`app/src/ui/sidebar.rs:374`) maps each conversation through `sidebar_row` (line 404), and Rune then lays out, diffs and paints all of them on every frame. The split above puts over 95% of a redraw on those rows. In the XL redraw profile `Runtime::commit` is 81% (apply 44%, measure 35%), our view code 16% (`sidebar::view`, `sidebar.rs:31`, is 15 of those 16) and paint 15%. A scroll frame is Rune's paint replay of the kept nodes (`keep_replay_clean` 45%). Core adds at most 28 ms of an XL event.
+What still fails:
 
-Over the limit without the sidebar's share: the emoji picker's first open shows in 23 ms and has its images after 220 ms.
+- At real size, keys, events and the first frame of a fold sit around the limit. The keys measure as with 25 rows, so the sidebar is no longer their cause. An event's frame has core's publish in it (median 2.5 ms at real size, one instrumented run of the dialogs) and a whole redraw. The worst redraw and scroll frames (21 to 38) are single frames and were not split.
+- At XL, core's publish and search grow with the joined conversations (causes B to E above), so keys in Cmd+K and the composer stay over.
+- Emoji images take 170 to 260 ms after the picker opens, as with 25 rows (220 ms).
+- Opening Unreads at XL takes 630 ms until every group has its rows.
 
 Not measured: painting on the GPU, a real account, and the network's part of a full sync.
 

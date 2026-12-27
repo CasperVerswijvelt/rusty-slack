@@ -589,6 +589,10 @@ impl State {
             return;
         }
         let loaded = before.status != Status::Loading && after.status != Status::Loading;
+        let near = (
+            self.rows_near(before, |r| !r.out_of_sight || held.contains_key(&r.id)),
+            self.rows_near(&after, |r| self.row_drawn(r)),
+        );
         for b in &before.sections {
             let id = self.drawn_as(&b.id).to_string();
             let mut sections = after.sections.iter();
@@ -610,7 +614,9 @@ impl State {
                     .collect();
                 for r in &a.rows {
                     let now = self.row_drawn(r);
-                    if was.get(r.id.as_str()).is_some_and(|d| *d != now) {
+                    // A row far from what shows has nothing to ease.
+                    let seen = near.0.contains(r.id.as_str()) || near.1.contains(r.id.as_str());
+                    if seen && was.get(r.id.as_str()).is_some_and(|d| *d != now) {
                         self.fold_flips(&row_fold(&id, &r.id), tx);
                     }
                 }

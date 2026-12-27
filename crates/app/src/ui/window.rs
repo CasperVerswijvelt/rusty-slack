@@ -254,6 +254,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     s.apply_animations();
     // Read before any pane is built: a resize rebuilds the view.
     s.low.set(slack_core::low_window(cx.window_height()));
+    s.sidebar_window.window_h.set(cx.window_height());
     let zoom = s.zoom_factor();
     s.track_scale(cx.env().scale, zoom);
     cx.zoom(zoom);

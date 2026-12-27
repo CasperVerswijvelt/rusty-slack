@@ -88,6 +88,12 @@ impl Arrange {
         self.glide.as_ref().map(|(id, _)| id.as_str())
     }
 
+    /// The conversation whose row is dragged.
+    pub(super) fn dragged_row(&self) -> Option<&str> {
+        let row = self.dragging.as_ref()?.downcast_ref::<RowDrag>()?;
+        Some(&row.id)
+    }
+
     fn drags<P: PartialEq + Send + Sync + 'static>(&self, what: &P) -> bool {
         (self.dragging.as_ref()).is_some_and(|d| d.downcast_ref::<P>() == Some(what))
     }

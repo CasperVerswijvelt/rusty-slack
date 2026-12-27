@@ -121,6 +121,7 @@ mod theme;
 mod thread_line;
 mod toolbar_place;
 mod tray;
+mod type_select;
 mod typing;
 mod tz;
 mod underline;
@@ -365,6 +366,7 @@ pub use tray::{
     TRAY_HOST_GRACE, TrayCommand, TrayEntry, TrayGlyph, TrayGrace, TrayInput, TrayView, can_reopen,
     must_reopen, tray_live, tray_setting_label, tray_view,
 };
+pub use type_select::TypeSelect;
 pub use typing::TypingEntry;
 pub use tz::{system_tz, tz_from};
 pub use unread_bar::{BarSight, UnreadBar};
