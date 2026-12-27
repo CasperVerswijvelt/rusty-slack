@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 use crate::support;
 use support::{
     click, demo_runtime_keys, focused_key, has_key, has_text, hover, info, press, settle, wait,
+    wait_synced,
 };
 
 fn listed(s: &State) -> bool {
@@ -48,6 +49,8 @@ fn open_menu(rt: &mut Runtime<State>, id: &str) {
 
 /// Changes what the listed file `id` copies.
 fn set_copy(rt: &mut Runtime<State>, id: &str, copy: CopyImage) {
+    // A sync still on its way would publish over the change.
+    wait_synced(rt);
     rt.state.edit_view(|v| {
         let data = Arc::make_mut(v.view.as_mut().unwrap());
         let ViewBody::Files(files) = &mut data.body else {
@@ -233,6 +236,12 @@ fn the_large_view_copies_it_too() {
 
     let mut rt = view_of("pdfs");
     let pdf = files(&rt)[0].clone();
+    // A PDF has a large view only where PDFs are drawn: say so, for every system. After the
+    // sync, which would publish over it.
+    wait_synced(&mut rt);
+    rt.state.edit_view(|v| v.can_view_pdf = true);
+    rt.invalidate();
+    settle(&mut rt);
     click(&mut rt, &format!("file-row-{}", pdf.id));
     settle(&mut rt);
     click(&mut rt, "viewer-more");
