@@ -9,6 +9,10 @@ on:
         description: Also run on macOS
         type: boolean
         default: false
+      slow_ms:
+        description: Slow core for the tests, in ms (empty is off)
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -31,7 +35,7 @@ jobs:
         os: ${{ fromJSON(inputs.macos && '["macos-latest", "ubuntu-latest", "windows-latest"]' || '["ubuntu-latest", "windows-latest"]') }}
         skip_snap: ["0"]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 90
+    timeout-minutes: ${{ inputs.slow_ms && 180 || 90 }}
     defaults:
       run:
         shell: bash
@@ -81,7 +85,11 @@ jobs:
         env:
           RUSTY_SLACK_SKIP_SNAP: ${{ matrix.skip_snap }}
           RUSTY_SLACK_SNAP_DIR: ${{ runner.temp }}/snaps
-        run: scripts/gate full
+          SLOW_MS: ${{ inputs.slow_ms }}
+        # Set only when asked for: core reads an empty value as an error.
+        run: |
+          if [ -n "$SLOW_MS" ]; then export RUSTY_SLACK_TEST_SLOW_MS="$SLOW_MS"; fi
+          scripts/gate full
       - name: Upload demo snaps
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
