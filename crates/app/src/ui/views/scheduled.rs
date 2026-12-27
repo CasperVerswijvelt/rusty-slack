@@ -12,12 +12,12 @@ use crate::ui::{
     format_strip::Field,
     icons,
     inline::{NO_HITS, content},
-    lost_pill::{Strays, lost_pill, stray_labels},
     menu::{Anchor, Item, Menu},
     message_parts::{EditSpec, edit_frame},
     modal,
     motion::Motion,
     richtext_edit::{doc_from_edit, edit_from_doc},
+    richtext_words::Opened,
     theme::*,
 };
 use rune::{El, TextEdit, TextStyle, Tx, col, row, text};
@@ -39,8 +39,8 @@ pub(in crate::ui) struct ScheduledEdit {
     original: Doc,
     /// As Slack sent it: code blocks get their border and language back.
     source: Doc,
-    /// See `Editing::strays`.
-    strays: Strays,
+    /// What the field held on open: see `Editing::opened`.
+    opened: Opened,
     /// Saving: the core's edit `seq` shown when Save was pressed; core tells how a newer one went.
     saving: Option<u64>,
 }
@@ -267,14 +267,19 @@ fn edit_box(s: &State, e: &ScheduledEdit, t: &Theme) -> El {
         cancel: State::cancel_scheduled_edit,
         save: State::save_scheduled_edit,
         can_save: e.saving.is_none()
-            && !lost_pill(&e.edit, &e.strays)
+            && !e.opened.lost(&e.edit)
             && !doc_from_edit(&e.edit).is_empty(),
-        lost_pill: lost_pill(&e.edit, &e.strays),
+        lost_pill: e.opened.lost(&e.edit),
     };
     edit_frame(s, &e.edit, spec, t).mt(z(4.0))
 }
 
 impl ScheduledEdit {
+    /// The field's pills were built again: see [`Opened::relabel`].
+    pub(in crate::ui) fn relabel(&mut self) {
+        self.opened.relabel(&self.edit);
+    }
+
     #[cfg(feature = "test-support")]
     pub(in crate::ui) fn id(&self) -> &str {
         &self.id
@@ -312,7 +317,7 @@ impl State {
             // As the field holds it, so a save with no change compares equal.
             original: doc_from_edit(&edit),
             source: doc,
-            strays: stray_labels(&edit),
+            opened: Opened::of(&edit),
             edit,
             saving: None,
         });
@@ -327,7 +332,7 @@ impl State {
             return;
         };
         // Enter bypasses the disabled button.
-        if lost_pill(&e.edit, &e.strays) {
+        if e.opened.lost(&e.edit) {
             return;
         }
         let doc = doc_from_edit(&e.edit);

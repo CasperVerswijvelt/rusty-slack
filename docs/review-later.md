@@ -111,7 +111,7 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - Edit opens from cached blocks, else from mrkdwn; an edit event without blocks clears the old ones · alt: keep them.
 - A custom emoji is sent without its tone; a mention, emoji or unknown element counts as one character.
 - Received rich text drops Slack's read-only style flags and keeps unknown elements whole.
-- A standard emoji is a glyph pill, a custom one a `:name:` pill; unsupported elements show as pills of their own words in brackets, else `[unsupported]`, and survive an edit · alt: insert text; drop them.
+- A standard emoji is a glyph pill, a custom one a `:name:` pill; unsupported elements show as pills of their own words in brackets (a date as its words, without brackets), else `[unsupported]`, and survive an edit · alt: insert text; drop them.
 - Enter in a list or quote is a new line; Shift+Enter starts a paragraph; list keys are Rune's · alt: send from lists.
 - Cmd+Shift+F reads only plain runs as markdown · alt: the whole field, losing marks and pills.
 - The link dialog adds `https://`, locks its text over a pill; typing after a link leaves the link · alt: save as typed.
@@ -233,6 +233,8 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - From lists no bots (typing works) and In no group DMs · alt: list bots.
 - No file type filter, "Only my channels" or "Exclude automations": no syntax, and local filtering breaks totals.
 - A retry that finds a filtered person renamed restarts both tabs · alt: keep the loaded tab.
+- A filter name that meant nobody when asked stays so for that search while Messages or Files has a page, also on a tab opened after a rename · alt: pins per tab.
+- Scheduling `+:emoji:` alone schedules it as text · alt: refuse it.
 - After a listed file is deleted, Files search asks the last two or more pages again so no result is skipped, a few extra requests per delete · alt: skip at most one result.
 
 ## Jump
@@ -673,7 +675,8 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - Copying a quote gives its words without "> ", as copying a code block gives no backticks.
 - Underline shows on words and links, not on mentions or emoji.
 - Dates say "yesterday", "today" and "tomorrow" in lower case. "ago" counts from when the row was built: it and the day words move on only when the rows are next rebuilt (a change, or the first update of a new day) · alt: a minute timer.
-- A rich text date in the edit box shows its own text in brackets, "[unsupported]" without one, and is kept as sent.
+- A rich text date in the edit box shows what messages say of it, else its fallback; with neither a time nor a fallback it stays "[unsupported]" · alt: the plain time or "unknown date" · cost: none.
+- A date deleted from the edit box with the same words then typed by hand refuses the save · alt: follow each pill through edits · cost: toolkit work.
 
 ## Runs of join and leave lines
 
@@ -681,7 +684,12 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - One person who joined then left reads "ada joined and left" (or "left and joined"); in a longer run they count under the last thing they did. A mixed run does not name the channel.
 - The full sentence names up to 20 people per part, then "N others".
 - Only the channel's list collapses; the Unreads view shows each line.
-- All the names of a run show in a tooltip on hover only (a focused row is not a toolkit focus) · alt: show it while the row has the keyboard focus. A screen reader hears them.
+- All the names of a run show in a tooltip, on hover and while the row has the message keys' focus. The forced one beats hover tooltips until the focus moves on · alt: a second line in the row · cost: the row grows as the focus passes it.
+
+## A low window's rail
+
+- Workspace tiles shrink to the first one and the add tile, then the last tabs fold under More, Home never · alt: keep Home, DMs and Activity and scroll the tiles away · cost: none.
+- At 200% on a 13 inch screen only Home and More stay. With no room for both the rail scrolls as before · alt: smaller items at high zoom · cost: a second rail size.
 
 ## Wording
 
@@ -730,6 +738,8 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 
 - Reacts to the newest message someone or an app wrote: until Slack has sent the newest messages or the thread's replies, and after a jump into history, the text stays in the box · alt: react to Slack's latest or the cached one.
 - Only alone in the box with nothing attached. An unknown emoji is sent as text; a reaction you have stays.
+- With only join lines loaded and older messages out there, the press keeps the text, says the latest message isn't loaded yet and loads them: press again · alt: react by itself once they arrive · cost: a waiting reaction to keep and cancel.
+- With no message at all the text stays, with "There is no message to react to yet" · alt: send it as text.
 
 ## Long paste offer
 
@@ -804,3 +814,37 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - A catch-up that cannot reach Slack runs once more after 5 s, then "Try again" or the next connection does it.
 - Slack's clock is used from 5 s of difference on, for messages being sent and the look for one sent · not for reminders due and status expiry, which follow this computer's clock · cost: the clock passed to every place that asks for now.
 - A message not sent for lack of a network is never sent again by itself: the row says so, and Retry sends it.
+
+## Snaps at narrow and 200%
+
+- The variants lay text out with the app's fonts · alt: the headless default, as the usual snaps do.
+- A scene that cannot be set up in a small window is set up at its own size and then resized, listed in `resized-<variant>.txt` · alt: leave it out · cost: what a user would see on the way there is not shown.
+
+## Sound for the open conversation
+
+- With "System default" picked, a message on screen plays our Ping, as no notification carries the system's sound · alt: stay silent.
+- The tone plays during the system's Do not disturb, as our other sounds do · alt: ask the system first · cost: separate code per system.
+- A thread reply in the open conversation counts as on screen with its thread closed, as it never notified there · alt: notify for it.
+- In the demo, live messages still sound only while the window is unfocused.
+
+## Taskbar flash
+
+- Every posted notification flashes on Windows, reminders included, and sounds with no notification do not · alt: only direct messages and mentions.
+- Windows skips the flash while Focus Assist holds notifications back.
+- A closed window has no taskbar button, so nothing flashes · alt: mark the tray icon.
+
+## Low windows
+
+- In a low pane the message box grows to fewer than 12 lines: the list keeps 96 pt and the box three lines where there is room · alt: let the box cover the whole list · cost: nothing shows of what you answer.
+- Pending files scroll inside the box there, one row first · alt: smaller tiles · cost: a second tile size.
+- A window under 650 pt holds the toast lower in views without a composer · alt: the same height everywhere · cost: it covers the empty view's button in a small window.
+- Compact layout: the day chip still covers the top of a toolbar of a row that is nearly scrolled out, so the pointer can reach the toolbar from its row · alt: drop it off the row · cost: it is lost on the way there.
+- A header name that is still cut shows its whole text as the title's tooltip, in place of "Conversation details" and its keys · alt: both in one tooltip.
+- A topic with under 80 px left is dropped, then the disabled huddle button · alt: keep a stub of the topic.
+- A menu that scrolls is sized once, ending 0.6 of a row down unless it already ends 0.4 to 0.65 down one · alt: a fade at the end.
+- In a low window the profile card's photo shrinks, to 96 px at the least · alt: scroll to the name.
+- Confirm, form and posting dialogs scroll their body above the buttons; forward, schedule, link and group dialogs stay as they were · alt: move those too · cost: a footer to split off in each.
+- Up and Down now move between the Preferences sections · alt: Tab only.
+- The rail's gap above Home shrinks when there is no room, so as many workspace tiles show as before · alt: one tile less.
+- The sidebar search placeholder is our own text under the field, so it can end in an ellipsis · alt: a shorter placeholder.
+- At 200% the Add channels menu, the VIP row menu and the bookmark folder menu are not snapped: their sidebar or bookmark bar is not shown there.

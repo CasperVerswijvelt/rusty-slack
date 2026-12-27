@@ -22,13 +22,8 @@ pub(crate) fn span(
     let ts = parts.next().unwrap_or_default();
     let format = parts.next().unwrap_or_default();
     let link = parts.next().map(unescape).filter(|l| !l.is_empty());
-    let when = When::new(ts, names);
-    let written = |format| when.as_ref().and_then(|w| w.write(format));
-    let text = written(format)
-        .filter(|_| !format.is_empty())
-        .or_else(|| fallback.map(str::to_string))
-        .or_else(|| written(PLAIN))
-        .unwrap_or_else(|| "unknown date".into());
+    let when = When::new(ts, names.zone(), names.now(), names.clock());
+    let text = words(when, format, fallback);
     match link.filter(|url| crate::richtext::link_scheme_allowed(url)) {
         Some(url) => Span::Link {
             url,
@@ -40,6 +35,39 @@ pub(crate) fn span(
     }
 }
 
+/// The words of a date: `format` filled in, else `fallback`, else the plain time.
+fn words(when: Option<When>, format: &str, fallback: Option<&str>) -> String {
+    let written = |format| when.as_ref().and_then(|w| w.write(format));
+    written(format)
+        .filter(|_| !format.is_empty())
+        .or_else(|| fallback.map(str::to_string))
+        .or_else(|| written(PLAIN))
+        .unwrap_or_else(|| "unknown date".into())
+}
+
+/// The words of a `rich_text` `date` element, on one line; `None` for another element, or
+/// one with neither a time nor a fallback.
+pub(crate) fn element_words(
+    element: &serde_json::Value,
+    tz: Tz,
+    now: i64,
+    clock: HourClock,
+) -> Option<String> {
+    let field = |name: &str| element.get(name).and_then(serde_json::Value::as_str);
+    if field("type") != Some("date") {
+        return None;
+    }
+    let ts = element.get("timestamp").and_then(serde_json::Value::as_i64);
+    let fallback = field("fallback").filter(|f| !f.trim().is_empty());
+    let when = ts.and_then(|ts| When::new(&ts.to_string(), tz, now, clock));
+    if when.is_none() && fallback.is_none() {
+        return None;
+    }
+    let words = words(when, field("format").unwrap_or_default(), fallback);
+    let words = words.replace(['\r', '\n'], " ");
+    (!words.trim().is_empty()).then_some(words)
+}
+
 struct When {
     at: DateTime<Tz>,
     now: DateTime<Tz>,
@@ -47,13 +75,12 @@ struct When {
 }
 
 impl When {
-    fn new(ts: &str, names: &impl NameLookup) -> Option<When> {
-        let tz = names.zone();
+    fn new(ts: &str, tz: Tz, now: i64, clock: HourClock) -> Option<When> {
         let local = |secs| tz.timestamp_opt(secs, 0).single();
         Some(When {
             at: local(ts.parse().ok()?)?,
-            now: local(names.now())?,
-            clock: names.clock(),
+            now: local(now)?,
+            clock,
         })
     }
 

@@ -220,8 +220,7 @@ fn edit_field_loads_rich_message() {
 #[test]
 fn edit_keeps_what_the_user_did_not_touch() {
     let unknown_block = serde_json::json!({"type": "rich_text_unknown", "n": [1, {"a": 2}]});
-    let unknown_inline = serde_json::json!({"type": "date", "timestamp": 5, "format": "{date}",
-        "fallback": "May 5"});
+    let unknown_inline = serde_json::json!({"type": "widget", "fallback": "May 5"});
     let code = DocBlock::Code {
         text: "let a = 1;\n\n  let b = 2;".into(),
         border: false,

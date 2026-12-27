@@ -5,6 +5,7 @@
 //! Keys: Up and Down move over the enabled items (wrapping), Enter runs the item, Right opens a
 //! submenu, Left closes it, Esc closes the menu, a letter moves in a list of choices. A pointer hover moves the key highlight: one highlight.
 
+use super::menu_peek::{self as peek, Peek};
 use super::{
     Pane, State,
     attachments::spans,
@@ -195,6 +196,8 @@ pub(super) struct Menu {
     letters: bool,
     /// What a screen reader calls it.
     name: Option<&'static str>,
+    /// Where it scrolls: the height that shows half a row at its end.
+    pub(super) peek: Peek,
 }
 
 impl Menu {
@@ -222,7 +225,20 @@ impl Menu {
             max_h: None,
             letters: false,
             name: None,
+            peek: Peek::default(),
         }
+    }
+
+    /// How many top-level rows it has.
+    pub(super) fn len(&self) -> usize {
+        self.items.len()
+    }
+
+    /// The ticked top-level item, or else the highlighted one: its row and key.
+    pub(super) fn chosen(&self) -> Option<(usize, &str)> {
+        let ticked = self.items.iter().position(|i| i.checked == Some(true));
+        let at = ticked.or(self.hot)?;
+        Some((at, self.items[at].key.as_str()))
     }
 
     pub(super) fn named(mut self, name: &'static str) -> Menu {
@@ -524,7 +540,7 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
     let items = m.items.iter().enumerate().map(|(i, item)| {
         // With the pointer or keys in the submenu, its item is the one highlight.
         let hot = m.hot == Some(i) && !(m.sub_open && m.sub_hot.is_some());
-        item_el(s, item, (i, None), hot, t)
+        peek::row(item_el(s, item, (i, None), hot, t), i, item.separator)
     });
     let mut surface = bounds::surface(surface(&m.key, t));
     if let Some(name) = m.name {
@@ -534,10 +550,8 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
         surface = surface.w(w);
     }
     // Always a scrolling list: a menu taller than the room left in the window scrolls.
-    let mut list = col().key(format!("{}-list", m.key)).w_full();
-    if let Some(h) = m.max_h {
-        list = list.max_h(h);
-    }
+    let list = col().key(format!("{}-list", m.key)).w_full();
+    let list = peek::list(list, m.max_h, m.peek.height(s.window_h));
     surface = surface.child(bounds::scrolling(list.children(items)));
     if let Some(parent) = m.hot.filter(|_| m.sub_open).map(|h| (h, &m.items[h])) {
         let sub =

@@ -345,6 +345,20 @@ impl State {
         if let Some(pane) = to {
             self.focus_composer(pane);
         }
+        // "Close channel" goes with its bar when a Join bar takes the place: its button next.
+        let replaced = |(a, b): (Option<&str>, Option<&str>)| {
+            a == Some("archived-bar") && b == Some("join-bar")
+        };
+        let to_join = [Pane::Thread, Pane::Channel].into_iter().find(|p| {
+            let here = match p {
+                Pane::Channel => same_channel && replaced(channel),
+                Pane::Thread => same_thread && replaced(thread),
+            };
+            here && held.as_deref() == Some(close_key(*p).as_str())
+        });
+        if let Some(button) = to_join.and_then(|p| self.working_button(p)) {
+            tx.focus_when_shown(button, tx.focus_visible());
+        }
         // The neutral card gives way at once: opening a channel is instant.
         let swapped = |(a, b): (Option<&str>, Option<&str>)| {
             a != b && a != Some("pending-bar") && b != Some("pending-bar")

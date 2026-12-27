@@ -423,9 +423,9 @@ pub(super) fn field_input(s: &State, font: f32, ink: Color, hint: Color) -> El {
         .single_line()
         .grow(1.0)
         .color(ink)
-        .placeholder(&placeholder, hint)
         .no_focus_ring()
-        .label("Search")
+        // The drawn placeholder is hidden from readers: the field says its text.
+        .label(placeholder.clone())
         .on_edit_opt(edit_access_opt(|s: &mut State| Some(&mut s.search.field)))
         .on_mount(|s: &mut State, tx: &mut Tx| s.blur_if_search_closed(tx))
         .on_key_preview(|s: &mut State, ev: &KeyEvent, tx: &mut Tx| {
@@ -475,14 +475,26 @@ pub(super) fn field_input(s: &State, font: f32, ink: Color, hint: Color) -> El {
             }
         });
     // Chained after the handler above: the menu is open by the time its rows are counted.
-    list_counts::counted(input, |s, tx| {
+    let input = list_counts::counted(input, |s, tx| {
         tx.animated();
         s.search.prefilled = false;
         s.search.resting = false;
         s.search.sel = None;
         s.menu_changed();
         s.menu_show_selected(tx);
-    })
+    });
+    // The placeholder is its own text under the field, as a field's cannot end in an ellipsis.
+    let empty = s.search.field.text.is_empty() && s.search.field.preedit().is_none();
+    let under = empty.then(|| {
+        text(placeholder)
+            .key("search-placeholder")
+            .font(TextStyle::new(font, 400.0))
+            .color(hint)
+            .truncate()
+            .a11y_hidden()
+            .pin(Some(0.0), Some(0.0), Some(0.0), None)
+    });
+    row().grow(1.0).min_w(0.0).children(under).child(input)
 }
 
 /// Draws nothing. It mounts anew whenever another workspace's field takes the bar, which is the

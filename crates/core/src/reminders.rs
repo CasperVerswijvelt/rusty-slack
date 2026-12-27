@@ -198,6 +198,7 @@ impl Model {
             team_id: self.team_key(),
             subtitle: None,
             kind: NotifyKind::Direct,
+            quiet: false,
             sound: match self.notify.sound() {
                 true => local.sounds.of(NotifyKind::Direct),
                 false => Sound::None,

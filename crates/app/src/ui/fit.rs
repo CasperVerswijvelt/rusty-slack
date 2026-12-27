@@ -26,12 +26,12 @@ pub(super) fn fit(e: El) -> El {
 
 #[derive(Default)]
 pub(super) struct Fit {
-    widths: HashMap<String, f32>,
+    values: HashMap<String, f32>,
 }
 
 impl Fit {
     pub(super) fn get(&self, key: &str) -> f32 {
-        self.widths.get(key).copied().unwrap_or(0.0)
+        self.values.get(key).copied().unwrap_or(0.0)
     }
 
     /// How many of the leading `keys` fit in `avail`, the keys' own widths `gap` apart.
@@ -43,10 +43,16 @@ impl Fit {
 
 /// `el` reports its width under `key`.
 pub(super) fn measured(el: El, key: impl Into<String>) -> El {
+    measured_by(el, key, |r| r[2])
+}
+
+/// `el` reports what `pick` takes of its rect under `key`.
+pub(super) fn measured_by(el: El, key: impl Into<String>, pick: fn([f32; 4]) -> f32) -> El {
     let key = key.into();
     el.on_layout(move |s: &mut State, r: [f32; 4]| {
-        if s.fit.widths.get(&key) != Some(&r[2]) {
-            s.fit.widths.insert(key.clone(), r[2]);
+        let value = pick(r);
+        if s.fit.values.get(&key) != Some(&value) {
+            s.fit.values.insert(key.clone(), value);
         }
     })
 }

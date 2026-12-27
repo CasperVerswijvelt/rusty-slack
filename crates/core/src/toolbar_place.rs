@@ -49,7 +49,8 @@ pub fn may_meet_chip(bar_x: [f32; 2], list_x: [f32; 2], chip_width: f32) -> bool
 
 /// `rise`, unless the toolbar (`bar_x` wide, `height` tall) would then lie over `chip` both
 /// across and down: then it drops to start at the chip's bottom, but at most `overlap` above the
-/// row's bottom, so that the pointer still reaches it from its row.
+/// row's bottom, so that the pointer still reaches it from its row, and never past `floor`, the
+/// bottom of what of the list is in sight.
 pub fn clear_of_chip(
     rise: f32,
     row: VSpan,
@@ -57,13 +58,15 @@ pub fn clear_of_chip(
     height: f32,
     chip: Block,
     overlap: f32,
+    floor: f32,
 ) -> f32 {
     let top = row.top - rise;
     let down = top < chip.y.bottom && chip.y.top < top + height;
     if !(across(bar_x, chip.x) && down) {
         return rise;
     }
-    row.top - chip.y.bottom.min(row.bottom - overlap).max(top)
+    let below = chip.y.bottom.min(row.bottom - overlap).max(top);
+    row.top - below.min((floor - height).max(top))
 }
 
 #[cfg(test)]
@@ -122,7 +125,7 @@ mod tests {
                 bottom: 135.0,
             },
         };
-        clear_of_chip(39.0, row, bar_x, 40.0, chip, 1.0)
+        clear_of_chip(39.0, row, bar_x, 40.0, chip, 1.0, 600.0)
     }
 
     #[test]
@@ -132,6 +135,27 @@ mod tests {
             bottom: 200.0,
         };
         assert_eq!(cleared(row, [250.0, 500.0]), -5.0);
+    }
+
+    #[test]
+    fn stays_in_the_list_when_there_is_no_room_below_the_chip() {
+        let row = VSpan {
+            top: 130.0,
+            bottom: 200.0,
+        };
+        let chip = Block {
+            x: [200.0, 300.0],
+            y: VSpan {
+                top: 105.0,
+                bottom: 135.0,
+            },
+        };
+        let top =
+            |floor| row.top - clear_of_chip(39.0, row, [250.0, 500.0], 40.0, chip, 1.0, floor);
+        // The list ends under the composer at 160: the toolbar ends there too.
+        assert_eq!(top(160.0), 120.0);
+        // And never goes back above where the layout put it.
+        assert_eq!(top(100.0), 91.0);
     }
 
     #[test]

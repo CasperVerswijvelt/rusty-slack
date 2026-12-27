@@ -2,8 +2,8 @@
 //! composer. Numbers in `slack-ui.md` ("Thread side pane"). The pane it sits in is `side_pane.rs`.
 
 use super::{
-    Pane, State, compact_row, composer, day_chip, ephemeral, messages, motion::Motion,
-    pending_files, side_pane, switcher::fade_through, theme::*,
+    Pane, State, compact_row, composer, composer_room, day_chip, ephemeral, messages,
+    motion::Motion, pending_files, side_pane, switcher::fade_through, theme::*,
 };
 use rune::{El, GrowthSpec, ScrollSpec, Spring, TextStyle, Tx, col, el, row, text};
 use slack_core::{ListItem, ThreadView, feed_label, header_items, list_items, reply_label};
@@ -78,7 +78,10 @@ fn body(s: &State, thread: &ThreadView, t: &Theme) -> El {
         )
     };
     let slot = fade_through(id, content).w_full().grow(1.0).min_h(0.0);
-    composer::under_box(slot, THREAD_COMPOSER_MARGIN_TOP)
+    composer_room::top(
+        composer::under_box(slot, THREAD_COMPOSER_MARGIN_TOP),
+        Pane::Thread,
+    )
 }
 
 /// Key of the pane: the scope the jump centres a reply in.

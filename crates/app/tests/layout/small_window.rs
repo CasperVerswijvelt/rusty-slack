@@ -200,7 +200,7 @@ fn preferences_content_is_reachable() {
 fn a_selected_rail_list_is_shown() {
     for (size, zoom) in [((1000.0, 800.0), 150), ((1280.0, 775.0), 200)] {
         let mut rt = at(size, zoom);
-        rt.click("rail-tile-DMs");
+        support::open_tab(&mut rt, "DMs");
         support::wait(&mut rt, "the DMs", |s| {
             s.view_state().side.as_ref().is_some_and(|d| {
                 d.kind == slack_core::ViewKind::Dms
@@ -486,7 +486,7 @@ fn assert_pins_and_add_reachable(rt: &mut Runtime<State>, what: &str) {
 #[test]
 fn pins_and_add_a_bookmark_stay_reachable() {
     let mut rt = at((1280.0, 775.0), 200);
-    rt.click("rail-tile-DMs");
+    support::open_tab(&mut rt, "DMs");
     support::wait(&mut rt, "the DMs", |s| {
         s.view_state()
             .side

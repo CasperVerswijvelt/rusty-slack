@@ -65,6 +65,8 @@ pub fn prefs_notifications_sound(rt: &mut Runtime<State>) {
         rt.wheel(700.0, 400.0, -300.0);
         rt.frame(1.0 / 60.0);
     }
+    // In a small window the wheel may miss the pane.
+    rt.update(|_, tx| tx.scroll_into_view("here-focused-sound"));
     frames(rt);
 }
 

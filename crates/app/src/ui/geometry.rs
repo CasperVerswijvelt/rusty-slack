@@ -242,8 +242,6 @@ pub const COMPOSER_INSET: f32 = z(10.5);
 pub const COMPOSER_STRIP_PAD_L: f32 = COMPOSER_INSET - COMPOSER_STRIP_ICON * 4.0 / 24.0;
 /// Input text padding above and below: 6.4 (the sourced 8 at 100% less the build's 0.8).
 pub const COMPOSER_INPUT_PAD_Y: f32 = z(6.4);
-/// Most lines the input grows to before it scrolls (D17).
-pub const COMPOSER_MAX_LINES: usize = 12;
 /// Bottom row height, button tile 22.4 plus 4.8 above and 4.8 below (box 94 = 31 + 30.8 + 32).
 pub const COMPOSER_BOTTOM_H: f32 = z(32.0);
 /// Bottom row button: 22.4 square (28 at 100%).
@@ -352,6 +350,9 @@ pub const TOAST_GAP_ABOVE: f32 = 12.0;
 pub const TOAST_MAX_FRAC: f32 = 0.9;
 /// Distance from the pane's bottom edge when there is no composer.
 pub const TOAST_BOTTOM: f32 = z(104.0);
+/// A window under `TOAST_LOW_H + TOAST_BOTTOM` holds it lower, down to `TOAST_LOW_BOTTOM`.
+pub const TOAST_LOW_H: f32 = 520.0;
+pub const TOAST_LOW_BOTTOM: f32 = z(8.0);
 /// The toast's distance from the window's bottom while a dialog is open.
 pub const TOAST_OVER_DIALOG_BOTTOM: f32 = z(24.0);
 

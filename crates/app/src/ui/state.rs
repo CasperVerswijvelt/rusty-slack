@@ -124,6 +124,8 @@ pub struct State {
     pub(super) strip_hidden: bool,
     /// What the window folds for its height, and whether Aa brought the strip back meanwhile.
     pub(super) low: Cell<slack_core::LowWindow>,
+    /// The window's height in view points as last laid out: what the rail has.
+    pub(super) window_h: f32,
     pub(super) low_strip_shown: bool,
     /// What the system and the settings say together, as the view last read them.
     pub(super) text_scale: Cell<f32>,
@@ -281,6 +283,7 @@ impl State {
             settings_dir: None,
             sent_drafts: Vec::new(),
             strip_hidden: false,
+            window_h: 0.0,
             low: Cell::default(),
             low_strip_shown: false,
             text_scale: Cell::new(1.0),

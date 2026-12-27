@@ -6,7 +6,10 @@
 use super::edit_flow::Return;
 use super::emoji_picker::Target;
 use super::{State, clickable::clickable, icons, modal, switcher::fade_through, theme::*};
-use rune::{Color, El, ScrollSpec, TextEdit, TextStyle, Tx, col, el, icon, row, spacer, text};
+use rune::{
+    Color, El, Key, KeyEvent, Mods, ScrollSpec, TextEdit, TextStyle, Tx, col, el, icon, row,
+    spacer, text,
+};
 use slack_core::{Command, FormKey, FormText};
 
 mod accessibility;
@@ -206,6 +209,10 @@ pub(super) fn modal(s: &State, t: &Theme, dark: bool) -> Option<El> {
         .px(12.0)
         .py(12.0)
         .gap(2.0)
+        // A low window scrolls the sections.
+        .min_h(0.0)
+        .scroll(ScrollSpec::default())
+        .on_key_preview(|_: &mut State, ev: &KeyEvent, tx: &mut Tx| nav_arrow(ev, tx))
         .children(
             SECTIONS
                 .iter()
@@ -232,6 +239,27 @@ pub(super) fn modal(s: &State, t: &Theme, dark: bool) -> Option<El> {
     }))
 }
 
+/// Up and Down move the focus between the sections and bring it into view.
+fn nav_arrow(ev: &KeyEvent, tx: &mut Tx) -> bool {
+    let down = match ev.key {
+        Key::Down => true,
+        Key::Up => false,
+        _ => return false,
+    };
+    let focused = tx.focused().filter(|_| ev.mods == Mods::NONE);
+    let Some(at) = focused.and_then(|k| SECTIONS.iter().position(|s| s.nav == k)) else {
+        return false;
+    };
+    let next = if down {
+        (at + 1).min(SECTIONS.len() - 1)
+    } else {
+        at.saturating_sub(1)
+    };
+    tx.focus(SECTIONS[next].nav, true);
+    tx.scroll_into_view(SECTIONS[next].nav);
+    true
+}
+
 /// One row of the left nav; the open section is filled.
 fn nav_item(section: Section, on: bool, t: &Theme) -> El {
     let label = text(section.label)
@@ -245,6 +273,7 @@ fn nav_item(section: Section, on: bool, t: &Theme) -> El {
             .checked(on)
             .w_full()
             .h(FIELD_H)
+            .shrink_by(0.0)
             .px(10.0)
             .radius(6.0)
             .fill(if on {

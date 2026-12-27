@@ -4,6 +4,7 @@
 use crate::support;
 
 use rune::{Key, Mods, Runtime};
+use rusty_slack::badge::RecordingBadge;
 use rusty_slack::notify::RecordingNotifier;
 use rusty_slack::sound::RecordingPlayer;
 use rusty_slack::ui::State;
@@ -127,7 +128,22 @@ fn note(kind: NotifyKind, sound: Sound) -> Notification {
         kind,
         sound,
         reminder: None,
+        quiet: false,
     }
+}
+
+#[test]
+fn a_sound_only_note_plays_and_posts_nothing() {
+    let (notes, sounds) = (RecordingNotifier::default(), RecordingPlayer::default());
+    let mut s = state(&notes);
+    s.set_sound_player(Arc::new(sounds.clone()));
+    let quiet = Notification {
+        quiet: true,
+        ..note(NotifyKind::Direct, Sound::Ping)
+    };
+    s.deliver_notifications(&[quiet]);
+    assert_eq!(sounds.played(), [Sound::Ping]);
+    assert!(notes.posted().is_empty());
 }
 
 #[test]
@@ -167,6 +183,29 @@ fn ours_posts_silent_and_plays_once_for_a_burst() {
     assert_eq!(sounds.played(), [Sound::Pop, Sound::Ping]);
     let asked: Vec<bool> = notes.posted().iter().map(|n| n.system_sound()).collect();
     assert_eq!(asked[6..], [false, true, false, false, false]);
+}
+
+#[test]
+fn the_taskbar_is_flashed_for_a_posted_note_while_the_window_is_away() {
+    let badge = RecordingBadge::default();
+    let mut rt = looking();
+    rt.state.set_badge_sink(Arc::new(badge.clone()));
+    rt.state
+        .set_notifier(Arc::new(RecordingNotifier::default()));
+    let posted = note(NotifyKind::Direct, Sound::None);
+    rt.state
+        .deliver_notifications(std::slice::from_ref(&posted));
+    assert_eq!(badge.flashes(), 0, "the window has focus");
+    rt.window_focus(false);
+    settle(&mut rt);
+    let quiet = Notification {
+        quiet: true,
+        ..posted.clone()
+    };
+    rt.state.deliver_notifications(&[quiet]);
+    assert_eq!(badge.flashes(), 0, "nothing posted");
+    rt.state.deliver_notifications(&[posted]);
+    assert_eq!(badge.flashes(), 1);
 }
 
 /// The demo with its open conversation in sight.

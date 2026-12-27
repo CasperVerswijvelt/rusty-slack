@@ -85,7 +85,8 @@ impl Notices {
     /// The notifications to post, which count as posted from here.
     pub fn take(&mut self) -> Vec<Notification> {
         let notes = std::mem::take(&mut self.waiting);
-        for n in &notes {
+        // A quiet one is never posted, so there is nothing to take back.
+        for n in notes.iter().filter(|n| !n.quiet) {
             self.remember(n.id(), n.notice());
         }
         notes
@@ -115,7 +116,8 @@ impl Notices {
     /// Drops what `gone` picks: a waiting one is never posted, a posted one is taken back.
     /// Returns whether there is one to take back.
     fn withdraw(&mut self, gone: impl Fn(&Notice) -> bool) -> bool {
-        self.waiting.retain(|n| !gone(&n.notice()));
+        // The conversation on screen is read at once: its sound still plays.
+        self.waiting.retain(|n| n.quiet || !gone(&n.notice()));
         let before = self.withdrawn.len();
         self.posted.retain(|(id, n)| {
             let go = gone(n);
@@ -190,6 +192,29 @@ mod tests {
             assert_eq!(parse(&id("T1", &n)), Some(("T1", n)));
         }
         assert_eq!(parse("msg-4"), None);
+    }
+
+    #[test]
+    fn a_sound_only_note_survives_the_read_mark_and_is_not_posted() {
+        let mut all = Notices::default();
+        all.push(Notification {
+            title: "Ann".into(),
+            body: "Ann: hi".into(),
+            channel: "C1".into(),
+            ts: "1.0".into(),
+            in_channel: true,
+            thread_ts: None,
+            team_id: "T1".into(),
+            subtitle: None,
+            kind: crate::NotifyKind::Direct,
+            sound: crate::Sound::Ping,
+            reminder: None,
+            quiet: true,
+        });
+        // The conversation is on screen, so it is read before the app takes it.
+        all.read(|_| Some("9.0"));
+        assert_eq!(all.take().len(), 1);
+        assert!(all.is_empty());
     }
 
     #[test]

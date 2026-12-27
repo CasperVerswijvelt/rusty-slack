@@ -28,6 +28,7 @@ impl Model {
                 .with_groups(&self.groups);
             self.pill_names = (gen_now, Arc::new(built));
         }
+        crate::PillNames::set_time(&mut self.pill_names.1, tz, self.display.clock);
         let control_menu = self.menu_view();
         let dialog = self.dialog_view(tz);
         let view = self.view_data(tz);

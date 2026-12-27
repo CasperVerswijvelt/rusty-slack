@@ -4,7 +4,7 @@
 use crate::support;
 use rune::{Key, Mods, Runtime};
 use rusty_slack::ui::State;
-use slack_core::{Command, Doc, DocBlock, Inline, Style};
+use slack_core::{Command, Doc, DocBlock, Inline, PLUS_NONE, PLUS_UNKNOWN, Style};
 use support::{
     click, count, demo_runtime_keys, focused_key, has_key, press, primary, settle, type_text, wait,
 };
@@ -148,6 +148,57 @@ fn an_unknown_emoji_is_sent_as_text() {
     settle(&mut rt);
     assert_eq!(added(&rt), vec![]);
     assert_eq!(sends(&rt), 1);
+}
+
+/// Only join lines are loaded: as core says it, with `older` messages above them or none.
+fn joins_only(rt: &mut Runtime<State>, older: bool) {
+    rt.state.edit_view(|v| {
+        v.latest_ts = None;
+        v.has_older = older;
+    });
+    rt.invalidate();
+}
+
+fn said(rt: &Runtime<State>, words: &str) -> bool {
+    count(
+        rt,
+        |c| matches!(c, Command::ShowToast { text } if text == words),
+    ) == 1
+}
+
+fn asked_older(rt: &Runtime<State>) -> usize {
+    count(rt, |c| matches!(c, Command::LoadOlder))
+}
+
+#[test]
+fn plus_emoji_under_joins_asks_for_older_messages_and_reacts_after_them() {
+    let mut rt = open();
+    let ts = rt.state.view_state().latest_ts.clone().expect("a message");
+    keys(&mut rt, "+:tada:");
+    joins_only(&mut rt, true);
+    press(&mut rt, Key::Enter, Mods::NONE);
+    assert_eq!(rt.state.composer_text(), "+:tada:");
+    assert!(said(&rt, PLUS_UNKNOWN));
+    assert_eq!((sends(&rt), asked_older(&rt)), (0, 1));
+    assert_eq!(added(&rt), vec![]);
+
+    // The page arrived.
+    rt.state.edit_view(|v| v.latest_ts = Some(ts.clone()));
+    press(&mut rt, Key::Enter, Mods::NONE);
+    settle(&mut rt);
+    assert_eq!(added(&rt), vec![(ts, "tada".to_string())]);
+    assert_eq!(rt.state.composer_text(), "");
+}
+
+#[test]
+fn plus_emoji_with_no_message_at_all_keeps_the_text() {
+    let mut rt = open();
+    keys(&mut rt, "+:tada:");
+    joins_only(&mut rt, false);
+    press(&mut rt, Key::Enter, Mods::NONE);
+    assert_eq!(rt.state.composer_text(), "+:tada:");
+    assert!(said(&rt, PLUS_NONE));
+    assert_eq!((sends(&rt), asked_older(&rt)), (0, 0));
 }
 
 fn long() -> String {

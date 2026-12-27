@@ -17,7 +17,7 @@ use super::{
 use rune::{El, Icon, IntoPressHandler, TextStyle, Tx, col, icon, row, text};
 use rune_kit::Placement;
 use slack_core::shortcuts::{self, Action, Platform, WindowAction};
-use slack_core::{BellChoice, ChannelHeader, Command, DetailsTab, ViewState};
+use slack_core::{BellChoice, ChannelHeader, Command, DetailsTab, TitleRoom, ViewState};
 
 // Pixels at 100%, measured 1:1 in `docs/reference/channel-header.md` (no `z()`).
 const TITLE_ROW_H: f32 = 54.0;
@@ -53,6 +53,9 @@ pub(super) const KEBAB_KEY: &str = "header-kebab";
 const TITLE_ROW_KEY: &str = "header-title-row";
 const NAME_KEY: &str = "header-name";
 const NATURAL_KEY: &str = "header-name-natural";
+const SHOWN_KEY: &str = "header-name-title";
+/// What a status emoji after the name takes.
+const STATUS_W: f32 = 26.0;
 /// What the title row keeps besides the name's minimum and the controls: both paddings, the
 /// lead, three gaps and the topic's margin (the topic itself shrinks to nothing).
 const TITLE_FIXED: f32 = PAD_LEFT + PAD_RIGHT + LEAD + 3.0 * NAME_PAD + TOPIC_GAP;
@@ -86,7 +89,8 @@ pub(super) fn header(s: &State, v: &ViewState, t: &Theme) -> El {
 }
 
 fn title_row(s: &State, v: &ViewState, h: &ChannelHeader, t: &Theme) -> El {
-    let topic = (!h.topic.is_empty()).then(|| {
+    let (room, controls) = controls(s, v, h, t);
+    let topic = (!h.topic.is_empty() && room.topic).then(|| {
         text(h.topic.clone())
             .key("header-topic")
             .font(TextStyle::new(TOPIC_FONT, 400.0))
@@ -112,12 +116,13 @@ fn title_row(s: &State, v: &ViewState, h: &ChannelHeader, t: &Theme) -> El {
                 .ml(TOPIC_GAP)
                 .children(topic),
         )
-        .child(controls(s, v, h, t))
+        .child(controls)
 }
 
 /// The controls on the right, in reading order. A pane too narrow for all of them builds only the
-/// last ones that fit (people first to go), never fewer than the menu.
-fn controls(s: &State, v: &ViewState, h: &ChannelHeader, t: &Theme) -> El {
+/// last ones that fit (people first to go), never fewer than the menu. The huddle button, which
+/// does nothing, goes before any of them, and before the name is cut; the topic before it.
+fn controls(s: &State, v: &ViewState, h: &ChannelHeader, t: &Theme) -> (TitleRoom, El) {
     let mut all: Vec<(String, El)> = Vec::new();
     // The people button's width follows its faces and the digits of its count, and a width is
     // kept while the button is left out: a key per shape, so another channel's is not borrowed.
@@ -131,11 +136,17 @@ fn controls(s: &State, v: &ViewState, h: &ChannelHeader, t: &Theme) -> El {
     all.extend(bell_button(v, t).map(|e| (HEADER_BELL.into(), e)));
     all.push(("header-search".into(), search_button(t)));
     all.push((KEBAB_KEY.into(), kebab_button(t)));
+    let row_w = s.fit.get(TITLE_ROW_KEY);
+    let widths = all.iter().map(|c| s.fit.get(&c.0) + BUTTON_GAP);
+    let whole = widths.sum::<f32>() - BUTTON_GAP;
+    let room = slack_core::title_room(row_w, TITLE_FIXED, name_room(s, h), whole);
+    if !room.huddle {
+        all.retain(|c| c.0 != "header-huddle");
+    }
     let name = match s.fit.get(NAME_KEY) {
         w if w > 0.0 => w.min(NAME_MIN_W),
         _ => NAME_MIN_W,
     };
-    let row_w = s.fit.get(TITLE_ROW_KEY);
     let avail = if row_w > 0.0 {
         (row_w - TITLE_FIXED - name).max(0.001)
     } else {
@@ -144,11 +155,22 @@ fn controls(s: &State, v: &ViewState, h: &ChannelHeader, t: &Theme) -> El {
     let from_end: Vec<&str> = all.iter().rev().map(|c| c.0.as_str()).collect();
     let shown = s.fit.leading(&from_end, BUTTON_GAP, avail).max(1);
     let skip = all.len() - shown.min(all.len());
-    row()
+    let bar = row()
         .h(BUTTON)
         .gap(BUTTON_GAP)
         .center_y()
-        .children(all.into_iter().skip(skip).map(|(k, e)| measured(e, k)))
+        .children(all.into_iter().skip(skip).map(|(k, e)| measured(e, k)));
+    (room, bar)
+}
+
+/// The width the name button needs to show the whole title, 0 before it is measured.
+fn name_room(s: &State, h: &ChannelHeader) -> f32 {
+    let lock = if h.private { LOCK + NAME_GAP } else { 0.0 };
+    let status = if h.status.is_some() { STATUS_W } else { 0.0 };
+    match s.fit.get(NATURAL_KEY) {
+        w if w > 0.0 => w + lock + status + 2.0 * NAME_PAD,
+        _ => 0.0,
+    }
 }
 
 /// What stands before the name: the star of a channel, the person's avatar in a direct message.
@@ -248,6 +270,9 @@ fn name(s: &State, h: &ChannelHeader, t: &Theme) -> El {
         .font(font)
         .color(t.text_strong)
         .truncate();
+    let title = measured(title, SHOWN_KEY);
+    let shown = s.fit.get(SHOWN_KEY);
+    let cut = shown > 0.0 && s.fit.get(NATURAL_KEY) - shown > 0.5;
     // The text's natural width, which the shown one (squeezed in a narrow pane) cannot tell.
     let natural = measured(
         text(h.title.clone())
@@ -274,34 +299,38 @@ fn name(s: &State, h: &ChannelHeader, t: &Theme) -> El {
         w if w > 0.0 => (w + locked + 2.0 * NAME_PAD).min(NAME_MIN_W),
         _ => 0.0,
     };
+    let button = row()
+        .key(NAME_KEY)
+        .role("button")
+        .label(slack_core::details_label(
+            &h.title,
+            h.status.as_ref().map(|c| c.label.as_str()),
+            h.private,
+        ))
+        .gap(NAME_GAP)
+        .px(NAME_PAD)
+        .py(3.0)
+        .shrink()
+        .min_w(least)
+        .radius(MODAL_BUTTON_RADIUS)
+        .center_y()
+        .child(natural)
+        .children(lock)
+        .child(title)
+        .children(status);
+    // A cut name has its whole text in the tooltip.
+    let button = if cut {
+        button.help(h.title.clone())
+    } else {
+        button
+            .help("Conversation details")
+            .help_keys(shortcuts::keycaps(
+                Platform::here(),
+                Action::Window(WindowAction::Details),
+            ))
+    };
     clickable(
-        measured(
-            row()
-                .key(NAME_KEY)
-                .role("button")
-                .label(slack_core::details_label(
-                    &h.title,
-                    h.status.as_ref().map(|c| c.label.as_str()),
-                    h.private,
-                ))
-                .help("Conversation details")
-                .help_keys(shortcuts::keycaps(
-                    Platform::here(),
-                    Action::Window(WindowAction::Details),
-                ))
-                .gap(NAME_GAP)
-                .px(NAME_PAD)
-                .py(3.0)
-                .shrink()
-                .min_w(least)
-                .radius(MODAL_BUTTON_RADIUS)
-                .center_y()
-                .child(natural)
-                .children(lock)
-                .child(title)
-                .children(status),
-            NAME_KEY,
-        ),
+        measured(button, NAME_KEY),
         t.hover_pane,
         Some(|s: &mut State| s.open_details(DetailsTab::About)),
     )

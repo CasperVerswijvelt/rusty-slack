@@ -1,14 +1,25 @@
 //! Scene snaps for critique (D24). `RUSTY_SLACK_SCENES=<dir> cargo nextest run -p rusty-slack
-//! --test scenes --run-ignored only` writes `<name>-light.png` and `<name>-dark.png` of the message pane for
-//! each scene below. To add a scene: write a function that sets the state up and add it to
-//! `SCENES`.
+//! --test scenes --run-ignored only` writes `<name>-light.png` and `<name>-dark.png` of the
+//! message pane (or the window) for each scene below. To add a scene: write a function that sets
+//! the state up and add it to `SCENES`.
+//!
+//! Settings, all optional:
+//! - `RUSTY_SLACK_ONLY=theme-|join-runs`: the scenes whose name contains one of the parts.
+//! - `RUSTY_SLACK_THEMES=light`: one theme (`light`, `dark`, or both as `light|dark`).
+//! - `RUSTY_SLACK_VARIANT=narrow|zoom200`: the whole window with the app's fonts, at 732x540,
+//!   or at 1280x775 zoomed to 200% before the setup. Files are `<name>-<variant>-<theme>.png`.
+//!   A scene whose setup does not open there what it opens in its own window is set up in that
+//!   window and then shrunk (`resized-<variant>.txt`). One where neither does is shot anyway
+//!   and listed in `unsure-<variant>.txt`; one that cannot be shot is in `failed-<variant>.txt`.
 
 use messaging::*;
-use rune::{Env, ImageCache, Key, KeyEvent, Mods, Runtime};
+use rune::{ImageCache, Key, KeyEvent, Mods, Runtime};
 use rusty_slack::ui::{self, State};
 use settings::*;
 use shell::*;
-use slack_core::{DemoWorkspace, Doc, DocBlock, Inline, SendState, Source, Style};
+use shell_sidebar::*;
+use slack_core::{Doc, DocBlock, Inline, SendState, Style};
+use snap::{scene, scene_with};
 use support::step;
 use unreads::*;
 
@@ -64,10 +75,14 @@ mod search_controls;
 mod settings;
 #[path = "scenes/shell.rs"]
 mod shell;
+#[path = "scenes/shell_sidebar.rs"]
+mod shell_sidebar;
 #[path = "scenes/sidebar_drag.rs"]
 mod sidebar_drag;
 #[path = "scenes/slash.rs"]
 mod slash;
+#[path = "scenes/snap.rs"]
+mod snap;
 #[path = "scenes/snippet_dialog.rs"]
 mod snippet_dialog;
 #[path = "scenes/snippets.rs"]
@@ -695,102 +710,3 @@ const WHOLE_WINDOW: &[&str] = &[
     "prefs_notifications_sound",
     "prefs_reminder_menu",
 ];
-
-/// The app with scene `name` set up and settled.
-fn scene(name: &str, setup: Scene, dark: bool) -> Runtime<State> {
-    scene_with(name, setup, dark, false, |_| {})
-}
-
-/// [`scene`], with Reduce Motion asked for by the system when `reduced`, and `opened` looking
-/// at it before it settles.
-fn scene_with(
-    name: &str,
-    setup: Scene,
-    dark: bool,
-    reduced: bool,
-    opened: impl FnOnce(&mut Runtime<State>),
-) -> Runtime<State> {
-    let state = State::new(
-        None,
-        Some(Source::Demo {
-            live: false,
-            workspace: DemoWorkspace::Main,
-        }),
-        chrono_tz::Tz::UTC,
-    );
-    // The smallest window: 732x540 at 150%.
-    let size = if name.starts_with("status-low")
-        || ["profile-menu-small", "snippet-dialog-low"].contains(&name)
-    {
-        (488.0, 360.0)
-    } else if name == "status-narrow-sidebar"
-        || name == "full-profile-narrow"
-        || name == "full-profile-edit-narrow"
-    {
-        (732.0, 540.0)
-    } else if name == "join-runs" {
-        // Tall: every kind of run at once.
-        (1000.0, 1300.0)
-    } else if NARROW.contains(&name) {
-        (700.0, 800.0)
-    } else {
-        (1200.0, 800.0)
-    };
-    let mut rt = Runtime::new(state, ui::view, size, Env::new(dark, 1.0));
-    rt.set_system_reduced_motion(reduced);
-    rt.frame(0.0);
-    rt.frame(1.0 / 60.0);
-    setup(&mut rt);
-    rt.invalidate();
-    opened(&mut rt);
-    // Let size changes finish, except where the state shown is a moment of an animation.
-    if !HELD.contains(&name) {
-        for _ in 0..40 {
-            rt.frame(0.05);
-        }
-    } else {
-        for _ in 0..3 {
-            rt.frame(1.0 / 60.0);
-        }
-    }
-    rt
-}
-
-fn snap(name: &str, setup: Scene, dark: bool) -> (u32, u32, Vec<u8>) {
-    let mut rt = scene(name, setup, dark);
-    let root = if WHOLE_WINDOW.contains(&name)
-        || name.starts_with("search-controls-")
-        || name.starts_with("snippet-dialog-")
-        || name == "pending-edit"
-        || name.starts_with("arrange-")
-        || name.starts_with("channel-admin-")
-    {
-        "kit-root"
-    } else {
-        "pane"
-    };
-    let (w, h, rgba) = rt
-        .capture_subtree_pixels(root)
-        .unwrap_or_else(|e| panic!("{name}: {e}"))
-        .to_rgba()
-        .expect("pixels");
-    (w, h, rgba.to_vec())
-}
-
-#[test]
-#[ignore = "writes PNGs to RUSTY_SLACK_SCENES"]
-fn scene_snaps() {
-    let dir = std::path::PathBuf::from(
-        std::env::var_os("RUSTY_SLACK_SCENES").expect("set RUSTY_SLACK_SCENES to an output dir"),
-    );
-    std::fs::create_dir_all(&dir).unwrap();
-    // `RUSTY_SLACK_ONLY=theme-` shoots the scenes whose name contains it.
-    let only = std::env::var("RUSTY_SLACK_ONLY").unwrap_or_default();
-    for (name, setup) in SCENES.iter().filter(|(n, _)| n.contains(only.as_str())) {
-        for (theme, dark) in [("light", false), ("dark", true)] {
-            let (w, h, rgba) = snap(name, *setup, dark);
-            let png = rune::encode_png_rgba8(w, h, &rgba).expect("encode png");
-            std::fs::write(dir.join(format!("{name}-{theme}.png")), png).unwrap();
-        }
-    }
-}
