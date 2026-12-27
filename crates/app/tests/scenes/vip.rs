@@ -89,6 +89,7 @@ pub fn full_small(rt: &mut Runtime<State>) {
 
 pub fn row_menu(rt: &mut Runtime<State>) {
     sections_ready(rt);
+    crate::snap::reveal(rt, "DDEMO3");
     right_click(rt, "DDEMO3");
     frames(rt);
 }

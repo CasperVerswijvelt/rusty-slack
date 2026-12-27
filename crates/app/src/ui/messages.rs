@@ -1,7 +1,7 @@
 //! The message pane: channel header, status banners and the message list.
 
 use super::{
-    Pane, State, banners, compact_row, composer, day_chip, ephemeral,
+    Pane, State, banners, compact_row, composer, composer_room, day_chip, ephemeral,
     motion::Motion,
     switcher::{covered, fade_through, instant},
     theme::*,
@@ -98,7 +98,7 @@ fn body(s: &State, v: &ViewState, t: &Theme) -> El {
         .min_h(0.0)
         .child(slot)
         .children(unread_bar::bar(s, t));
-    composer::under_box(slot, 0.0)
+    composer_room::top(composer::under_box(slot, 0.0), Pane::Channel)
 }
 
 fn body_content(s: &State, v: &ViewState, t: &Theme) -> (&'static str, El) {
@@ -250,7 +250,14 @@ pub(super) fn list_end(s: &State) -> (f32, Option<El>) {
 }
 
 pub(super) fn placeholders(t: &Theme) -> El {
-    let bar = |w: f32| el().w(w).h(z(9.0)).radius(z(4.0)).fill(t.divider);
+    // A narrow pane cuts the bars short.
+    let bar = |w: f32| {
+        el().w(w)
+            .max_w_full()
+            .h(z(9.0))
+            .radius(z(4.0))
+            .fill(t.divider)
+    };
     col()
         .w_full()
         .grow(1.0)
@@ -270,6 +277,9 @@ pub(super) fn placeholders(t: &Theme) -> El {
                 )
                 .child(
                     col()
+                        .grow(1.0)
+                        .min_w(0.0)
+                        .pr(GUTTER)
                         .gap(z(6.0))
                         .child(bar(z(90.0)))
                         .child(bar(z(220.0 + 30.0 * (i % 3) as f32))),

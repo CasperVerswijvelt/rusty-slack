@@ -36,6 +36,17 @@ pub fn batch_sounds(notes: &mut [Notification]) -> Option<Sound> {
     sound.is_own().then_some(sound)
 }
 
+/// Whether to flash the taskbar button: `choice` is wanted, a notification was posted and the
+/// window is away.
+pub fn flash(choice: bool, posted_any: bool, window_focused: bool) -> bool {
+    choice && posted_any && !window_focused
+}
+
+/// The label of the switch for [`flash`], which only Windows lists.
+pub fn flash_switch(windows: bool) -> Option<&'static str> {
+    windows.then_some("Flash the taskbar button until you open the app")
+}
+
 /// A notification for the app to post.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Notification {
@@ -59,6 +70,8 @@ pub struct Notification {
     pub sound: Sound,
     /// It is a reminder of the saved message falling due, not a new message.
     pub reminder: Option<crate::Reminder>,
+    /// Only its sound: the message is on screen, so nothing is posted.
+    pub quiet: bool,
 }
 
 /// What a click on a notification opens.
@@ -182,8 +195,9 @@ fn mentions_you(text: &str, everyone: bool, ctx: &NotifyCtx) -> bool {
 /// (https://slack.com/help/articles/202009646). With `threads_everything` or the local thread
 /// switch off, following is
 /// no reason. An explicit unfollow also silences replies in direct and group messages, except a
-/// direct mention. Never your own, never the open conversation while the window has
-/// focus, nor a reply in the thread open beside it, never a muted or temporarily muted
+/// direct mention. Never your own. The open conversation while the window has focus, and a reply
+/// in the thread open beside it, give nothing, or with that choice on a [`Notification::quiet`]
+/// one for its sound. Never a muted or temporarily muted
 /// conversation. Do Not Disturb holds all but a
 /// VIP's direct or group message or mention of you, and at the global Nothing those too.
 pub(crate) fn should_notify(msg: &MessageRecord, ctx: &NotifyCtx) -> Option<Notification> {
@@ -202,11 +216,11 @@ pub(crate) fn should_notify(msg: &MessageRecord, ctx: &NotifyCtx) -> Option<Noti
     {
         return None;
     }
-    if ctx.focused && ctx.open == Some(msg.channel.as_str()) {
-        return None;
-    }
     let root = msg.thread_ts.as_deref().filter(|t| *t != msg.ts);
-    if ctx.focused && root.is_some_and(|r| ctx.open_thread == Some((msg.channel.as_str(), r))) {
+    let quiet = ctx.focused
+        && (ctx.open == Some(msg.channel.as_str())
+            || root.is_some_and(|r| ctx.open_thread == Some((msg.channel.as_str(), r))));
+    if quiet && !ctx.local.focused_sound {
         return None;
     }
     let kind = ctx.conv.kind;
@@ -261,6 +275,19 @@ pub(crate) fn should_notify(msg: &MessageRecord, ctx: &NotifyCtx) -> Option<Noti
     } else {
         NotifyKind::Other
     };
+    let mut sound = if ctx.prefs.sound() {
+        ctx.local.sounds.of(why)
+    } else {
+        Sound::None
+    };
+    if quiet {
+        match sound {
+            // No notification carries the system's sound, so ours stands in.
+            Sound::System => sound = Sound::Ping,
+            Sound::None => return None,
+            _ => {}
+        }
+    }
     let author = author(msg, ctx.names);
     let body = if ctx.local.show_text {
         let shown = line(msg, ctx.names, &HashSet::new());
@@ -287,12 +314,9 @@ pub(crate) fn should_notify(msg: &MessageRecord, ctx: &NotifyCtx) -> Option<Noti
         team_id: ctx.team_id.to_string(),
         subtitle: None,
         kind: why,
-        sound: if ctx.prefs.sound() {
-            ctx.local.sounds.of(why)
-        } else {
-            Sound::None
-        },
+        sound,
         reminder: None,
+        quiet,
     })
 }
 

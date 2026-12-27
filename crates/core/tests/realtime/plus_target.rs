@@ -100,3 +100,62 @@ async fn no_rows_before_the_latest_page_are_no_target() {
     };
     assert_eq!(target(&v), PlusTarget::Nothing);
 }
+
+/// A newest page of join lines alone, at [`C`]; `more`: Slack has older messages.
+fn joins_only(f: &Fake, more: bool) {
+    let mut newest = page(&[], more);
+    newest.messages.push(join(C));
+    f.history.lock().unwrap().insert("C1".into(), newest);
+}
+
+#[tokio::test(start_paused = true)]
+async fn only_joins_with_older_messages_asks_for_them_and_then_reacts() {
+    let (mut f, gw) = fake();
+    joins_only(&f, true);
+    f.older.insert(
+        ("C1".into(), C.into()),
+        page(&[(A, "U1", "one"), (B, "U2", "two")], false),
+    );
+    let r = start(f, gw).await;
+    let v = r.open("C1", 1).await;
+    let v = match v.latest_known {
+        true => v,
+        false => r.until(|v| v.latest_known).await,
+    };
+    assert_eq!(target(&v), PlusTarget::Older { ask: true });
+    let mut loading = (*v).clone();
+    loading.older.loading = true;
+    assert_eq!(target(&loading), PlusTarget::Older { ask: false });
+
+    r.send(Command::LoadOlder);
+    let v = r.until(|v| v.messages.len() == 3).await;
+    assert_eq!(target(&v), at("C1", B));
+}
+
+#[tokio::test(start_paused = true)]
+async fn only_joins_and_nothing_older_is_no_message() {
+    let (f, gw) = fake();
+    joins_only(&f, false);
+    let r = start(f, gw).await;
+    let v = r.open("C1", 1).await;
+    let v = match v.latest_known {
+        true => v,
+        false => r.until(|v| v.latest_known).await,
+    };
+    assert_eq!(target(&v), PlusTarget::Nothing);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_join_above_a_message_is_passed_over() {
+    let (f, gw) = fake();
+    let mut newest = page(&[(A, "U1", "one"), (B, "U2", "two")], true);
+    newest.messages.insert(0, join(C));
+    f.history.lock().unwrap().insert("C1".into(), newest);
+    let r = start(f, gw).await;
+    let v = r.open("C1", 3).await;
+    let v = match v.latest_known {
+        true => v,
+        false => r.until(|v| v.latest_known).await,
+    };
+    assert_eq!(target(&v), at("C1", B));
+}

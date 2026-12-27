@@ -65,9 +65,33 @@ pub(super) fn view(s: &State, t: &Theme) -> El {
             (!text).then_some("Only who wrote and where"),
             t,
         ));
+    if let Some(label) = slack_core::flash_switch(cfg!(windows)) {
+        let flash = here.flash_taskbar;
+        c = c.child(switch_row(
+            "here-flash-taskbar",
+            label,
+            flash,
+            Some(move |s: &mut State| {
+                s.set_choices(|set| set.notifications.flash_taskbar = !flash)
+            }),
+            None,
+            t,
+        ));
+    }
     for (kind, key, label) in MENUS {
         c = c.child(menu_row(kind, key, label, here.sounds.of(kind), !muted, t));
     }
+    let focused = here.focused_sound;
+    c = c.child(switch_row(
+        "here-focused-sound",
+        "Play a sound for messages in the conversation you have open",
+        focused,
+        (!muted).then_some(move |s: &mut State| {
+            s.set_choices(|set| set.notifications.focused_sound = !focused)
+        }),
+        Some("Only the sound, with no notification"),
+        t,
+    ));
     if muted {
         c = c.child(note("All sounds are muted", t).key("here-muted").px(8.0));
     }

@@ -85,6 +85,7 @@ fn choose(rt: &mut Runtime<State>, button: &str, at: usize) {
 
 fn add_channels(rt: &mut Runtime<State>) {
     sections_ready(rt);
+    crate::snap::reveal(rt, "add-channels");
     rt.click("add-channels");
     rt.frame(1.0 / 60.0);
 }

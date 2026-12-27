@@ -116,7 +116,37 @@ pub(super) fn dialog(was: Posting, draft: Posting, t: &Theme) -> El {
             (draft != was.normal()).then_some(|s: &mut State, _: &mut Tx| s.save_posting()),
         ));
     let title = "Posting permissions";
-    modal::scrim(
+    let header = row()
+        .w_full()
+        .center_y()
+        .child(
+            text(title)
+                .role("heading")
+                .font(TextStyle::new(MODAL_TITLE_FONT, 900.0))
+                .color(t.text_strong),
+        )
+        .child(spacer())
+        .child(modal::glyph_button(
+            "posting-close",
+            "Close",
+            &icons::CLOSE_16,
+            t,
+            |s| s.details_confirm = None,
+        ));
+    let body = [
+        col()
+            .w_full()
+            .gap(8.0)
+            .child(heading("Who can post"))
+            .child(post),
+        col()
+            .w_full()
+            .gap(8.0)
+            .child(heading("Who can reply in threads"))
+            .child(threads),
+        mentions(draft.mentions, t),
+    ];
+    modal::scrim_pinned(
         modal::Frame {
             key: "details-posting".into(),
             scrim_key: "details-posting-scrim".into(),
@@ -127,37 +157,7 @@ pub(super) fn dialog(was: Posting, draft: Posting, t: &Theme) -> El {
             shadow: true,
         },
         t,
-        [
-            row()
-                .w_full()
-                .center_y()
-                .child(
-                    text(title)
-                        .role("heading")
-                        .font(TextStyle::new(MODAL_TITLE_FONT, 900.0))
-                        .color(t.text_strong),
-                )
-                .child(spacer())
-                .child(modal::glyph_button(
-                    "posting-close",
-                    "Close",
-                    &icons::CLOSE_16,
-                    t,
-                    |s| s.details_confirm = None,
-                )),
-            col()
-                .w_full()
-                .gap(8.0)
-                .child(heading("Who can post"))
-                .child(post),
-            col()
-                .w_full()
-                .gap(8.0)
-                .child(heading("Who can reply in threads"))
-                .child(threads),
-            mentions(draft.mentions, t),
-            footer,
-        ],
+        modal::footed(FORM_DIALOG_GAP, header, body, footer),
         |s| s.details_confirm = None,
     )
     .on_mount(move |_: &mut State, tx: &mut Tx| tx.focus(focus_key(&was), true))

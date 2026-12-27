@@ -4,7 +4,7 @@
 //! out over `Motion::SHORT`, like every modal.
 
 use super::pick_list::{self, CHIP_AVATAR, ROW_AVATAR, ROW_H, TEXT_SIZE};
-use super::{State, avatar, icons, list_counts, modal, switcher::appear_now, theme::*};
+use super::{State, avatar, bounds, icons, list_counts, modal, switcher::appear_now, theme::*};
 use rune::{
     El, Key, KeyEvent, Mods, TextEdit, TextStyle, Tx, col, edit_access_opt, el, row, spacer, text,
     text_input,
@@ -20,6 +20,10 @@ const ADD_KEY: &str = "add-people-add";
 const MODAL_WIDTH: f32 = 520.0;
 const FIELD_RADIUS: f32 = 8.0;
 const FIELD_INSET: f32 = 12.0;
+/// The dropdown's space under the field.
+const DROPDOWN_DROP: f32 = 4.0;
+/// The dialog's gap.
+const GAP: f32 = z(12.0);
 /// The height of a full dropdown, kept free under the field.
 const DROPDOWN_ROOM: f32 = ROW_H * ADD_PEOPLE_LIMIT as f32 + 2.0 * MENU_PAD;
 
@@ -38,6 +42,8 @@ pub(super) struct AddPeople {
     chips: Vec<Chip>,
     /// The highlighted row of the dropdown.
     selected: usize,
+    /// The height the dropdown's room got: less than `DROPDOWN_ROOM` in a low window.
+    room: f32,
 }
 
 impl State {
@@ -62,6 +68,7 @@ impl State {
             query: TextEdit::default(),
             chips: Vec::new(),
             selected: 0,
+            room: 0.0,
         });
         tx.focus(FIELD_KEY, true);
     }
@@ -113,6 +120,14 @@ impl State {
             a.selected = next;
         }
         true
+    }
+
+    /// The highlighted match stays in view in a dropdown that scrolls.
+    fn add_people_reveal(&self, tx: &mut Tx) {
+        let selected = self.add_people.as_ref().map_or(0, |a| a.selected);
+        if let Some(r) = self.add_people_rows().get(selected) {
+            tx.scroll_into_view(format!("add-people-person-{}", r.person.id));
+        }
     }
 
     /// Makes a pill of `person` and empties the field.
@@ -216,13 +231,16 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
         .on_edit_opt(edit_access_opt(|s: &mut State| {
             s.add_people.as_mut().map(|a| &mut a.query)
         }))
-        .on_key_preview(|s: &mut State, ev: &KeyEvent, _: &mut Tx| {
+        .on_key_preview(|s: &mut State, ev: &KeyEvent, tx: &mut Tx| {
             if ev.mods != Mods::NONE {
                 return false;
             }
             match ev.key {
-                Key::Down => s.add_people_move(true),
-                Key::Up => s.add_people_move(false),
+                Key::Down | Key::Up => {
+                    s.add_people_move(ev.key == Key::Down);
+                    s.add_people_reveal(tx);
+                    true
+                }
                 Key::Escape => {
                     s.close_add_people();
                     true
@@ -266,8 +284,12 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
         .w_full()
         .child(field_box)
         .children(dropdown(s, t).map(|d| {
-            d.raise()
-                .pin(Some(0.0), Some(MODAL_FIELD_H + 4.0), Some(0.0), None)
+            d.raise().pin(
+                Some(0.0),
+                Some(MODAL_FIELD_H + DROPDOWN_DROP),
+                Some(0.0),
+                None,
+            )
         }));
     let add = (!a.chips.is_empty()).then_some(|s: &mut State, _: &mut Tx| s.add_people_submit());
     let footer = row()
@@ -290,19 +312,29 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
             t,
             add,
         ));
-    Some(modal::scrim(
+    // The room for the dropdown, so the footer stays visible. It gives way in a low window.
+    let room = el()
+        .key("add-people-room")
+        .h(DROPDOWN_ROOM)
+        .shrink()
+        .min_h(0.0)
+        .on_layout(|s: &mut State, r: [f32; 4]| {
+            if let Some(a) = &mut s.add_people {
+                a.room = r[3];
+            }
+        });
+    Some(modal::scrim_pinned(
         modal::Frame {
             key: "add-people-modal".into(),
             scrim_key: "add-people-scrim".into(),
             role: "dialog",
             label: title,
             w: MODAL_WIDTH,
-            gap: z(12.0),
+            gap: GAP,
             shadow: true,
         },
         t,
-        // The spacer is room for the dropdown, so the footer stays visible.
-        [header, field, el().h(DROPDOWN_ROOM), footer],
+        [header, field, room, footer],
         |s| s.close_add_people(),
     ))
 }
@@ -340,6 +372,7 @@ fn dropdown(s: &State, t: &Theme) -> Option<El> {
     }
     let a = s.add_people.as_ref()?;
     let selected = a.selected.min(rows.len() - 1);
+    let mut list = col().w_full();
     let mut surface = col()
         .key("add-people-dropdown")
         .role("listbox")
@@ -395,7 +428,11 @@ fn dropdown(s: &State, t: &Theme) -> Option<El> {
             let person = p.clone();
             move |s: &mut State| s.add_people_pick(&person)
         });
-        surface = surface.child(pick_list::option(line, current, a.query.focused, action, t));
+        list = list.child(pick_list::option(line, current, a.query.focused, action, t));
     }
-    Some(appear_now(surface))
+    // With less room than it needs, it ends above the buttons and scrolls.
+    if a.room > 0.0 && a.room < DROPDOWN_ROOM - 0.5 {
+        surface = surface.max_h((a.room + GAP - DROPDOWN_DROP).max(ROW_H + 2.0 * MENU_PAD));
+    }
+    Some(appear_now(surface.child(bounds::scrolling(list))))
 }

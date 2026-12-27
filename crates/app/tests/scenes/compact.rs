@@ -103,12 +103,15 @@ pub fn day_line(rt: &mut Runtime<State>) {
     pick(rt);
     open_channel(rt, "CDEMOFIRE");
     for _ in 0..200 {
-        rt.wheel(700.0, 400.0, 100.0);
+        let list = crate::support::info(rt, "message-list")
+            .expect("the list")
+            .rect;
+        rt.wheel(list[0] + list[2] / 2.0, list[1] + list[3] / 2.0, 100.0);
         for _ in 0..4 {
             rt.frame(0.05);
         }
         let low = |e: &rune::ElementInfo| {
-            e.key.as_deref() == Some("day-line") && e.rect[1] > 300.0 && !e.exiting
+            e.key.as_deref() == Some("day-line") && e.rect[1] > list[1] + 100.0 && !e.exiting
         };
         if rt.elements().iter().any(low) {
             return;

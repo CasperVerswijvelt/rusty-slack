@@ -93,6 +93,13 @@ pub(super) fn estimate(s: &State, clean: f32) -> f32 {
 /// One placeholder message in the compact layout: a time and a line of text.
 pub(super) fn placeholder(s: &State, i: usize, t: &Theme) -> El {
     let bar = |w: f32| el().w(w).h(z(9.0)).radius(z(4.0)).fill(t.divider);
+    let line = |w: f32| {
+        row()
+            .grow(1.0)
+            .min_w(0.0)
+            .pr(GUTTER)
+            .child(bar(w).max_w_full())
+    };
     let w = compact_time_w(s.settings.clock);
     row()
         .w_full()
@@ -101,7 +108,7 @@ pub(super) fn placeholder(s: &State, i: usize, t: &Theme) -> El {
         .gap(AVATAR_GAP)
         .center_y()
         .child(bar(w))
-        .child(bar(z(220.0 + 30.0 * (i % 3) as f32)))
+        .child(line(z(220.0 + 30.0 * (i % 3) as f32)))
 }
 
 /// The placeholders of a loading list of messages, in the layout picked.

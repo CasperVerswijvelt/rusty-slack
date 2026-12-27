@@ -17,8 +17,8 @@ use rune::{
 };
 use rune_kit::Placement;
 use slack_core::{
-    Presence, RailTab, ViewKind, ViewState, count_label, hidden_tabs, initial, later_item_label,
-    more_item_label, rail_item_label, rail_self_label, shown_tabs, tile_badge,
+    Presence, RailTab, ViewKind, ViewState, count_label, initial, later_item_label,
+    more_item_label, rail_item_label, rail_self_label, rail_split, tile_badge,
 };
 use std::time::Duration;
 
@@ -35,6 +35,36 @@ const RAIL_ITEM_LABEL_FONT: f32 = 10.4;
 const RAIL_ITEM_GAP: f32 = 4.4;
 /// Keeps the tile where it was in the pitch.
 const RAIL_ITEM_PAD_B: f32 = 11.8;
+/// The space between the add tile and Home.
+const TILES_GAP: f32 = z(6.0);
+/// The least the workspace tiles shrink to: the first one and the add tile.
+const TILES_MIN_H: f32 = 2.0 * RAIL_TILE_PITCH;
+
+/// What scrolls in a window `window_h` high: the title bar and the tiles pinned at the bottom
+/// take the rest.
+fn scroll_h(window_h: f32) -> f32 {
+    let create = RAIL_TILE_H + z(10.0);
+    let me = RAIL_SELF_SIZE + RAIL_SELF_BOTTOM;
+    window_h - TITLE_BAR_H - create - me
+}
+
+/// The height the tabs and More have, with the workspace tiles at their least. The last item's
+/// bottom padding is empty, so it may be cut.
+fn items_room(window_h: f32) -> f32 {
+    scroll_h(window_h) - (RAIL_TILES_TOP - TILE_GAP + TILES_MIN_H) + RAIL_ITEM_PAD_B
+}
+
+/// The height of `tiles` tiles and the add tile where `items` tabs leave no room for all, on a
+/// whole tile, and the gap under it (out of the last item's empty bottom). None if all fit.
+fn tiles_max(window_h: f32, tiles: usize, items: usize) -> Option<(f32, f32)> {
+    // The tiles give way to the whole of every item, its empty bottom too.
+    let items_h = items as f32 * RAIL_ITEM_PITCH;
+    let room = scroll_h(window_h) - (RAIL_TILES_TOP - TILE_GAP) - items_h;
+    let all = (tiles + 1) as f32 * RAIL_TILE_PITCH + TILES_GAP;
+    let h = (room / RAIL_TILE_PITCH).floor().max(2.0) * RAIL_TILE_PITCH;
+    let gap = (room + RAIL_ITEM_PAD_B - h).clamp(0.0, TILES_GAP);
+    (window_h > 0.0 && room < all).then_some((h, gap))
+}
 
 /// What one workspace tile draws, built from that workspace's view.
 pub(super) struct TileData {
@@ -91,18 +121,23 @@ pub(super) struct Nav {
     pub more_open: bool,
     pub shown: Vec<RailTab>,
     pub hidden: Vec<RailTab>,
+    /// The window's height in view points, 0 before it is laid out.
+    pub window_h: f32,
 }
 
 impl Nav {
     pub(super) fn new(s: &State) -> Nav {
+        let room = items_room(s.window_h);
+        let (shown, hidden) = rail_split(&s.settings, room, RAIL_ITEM_PITCH);
         Nav {
             pane: s.view_kind(),
             side: s.side_kind(),
             activity_unread: s.view_state().activity_unread,
             later_due: s.view_state().later_due,
             more_open: s.more_menu_open(),
-            shown: shown_tabs(&s.settings),
-            hidden: hidden_tabs(&s.settings),
+            shown,
+            hidden,
+            window_h: s.window_h,
         }
     }
 
@@ -173,24 +208,29 @@ pub(super) fn view(
     let mut stack = col()
         .key("rail-tiles")
         .w_full()
-        // At least the first tile and the add tile show: a rail shorter than its items scrolls as a
-        // whole, nothing in it shrinks.
-        .min_h(TILE_GAP + 2.0 * RAIL_TILE_PITCH + z(6.0))
+        // Never under the first tile and the add tile.
+        .min_h(TILES_MIN_H)
         .shrink()
         .scroll(ScrollSpec::default())
         .pl(RAIL_TILE_X)
         // The first tile's own space is part of the distance to the top.
         .mt(RAIL_TILES_TOP - TILE_GAP)
-        .pb(z(6.0))
         .items_start();
+    stack = match tiles_max(nav.window_h, tiles.len(), nav.shown.len() + 1) {
+        Some((h, gap)) => {
+            let inside = gap.min(RAIL_RING_GAP);
+            let stack = stack.shrink_by(0.0).max_h(h + inside);
+            stack.pb(inside).mb(gap - inside)
+        }
+        None => stack.pb(TILES_GAP),
+    };
     for (i, tile) in tiles.iter().enumerate() {
         let item = place(&tile.team_id, workspace_tile(tile, i == active, t));
         stack = stack.child(fixed(glides(item)));
     }
     let add = col().pt(TILE_GAP).child(add_tile(can_add, t));
     stack = stack.child(fixed(glides(add)));
-    // Everything above the create and avatar tiles scrolls when the rail is short; the two tiles
-    // stay pinned at the bottom.
+    // All above the create and avatar tiles scrolls in a short rail.
     let mut scrolling = col()
         .key("rail-scroll")
         .w_full()
@@ -247,13 +287,12 @@ fn fixed(e: El) -> El {
 
 impl State {
     /// The More menu beside the rail's More item (Ctrl+0, Alt+0 off macOS): the tabs hidden
-    /// from the rail, then the views that have no item of their own.
+    /// from the rail or folded for its height, then the views that have no item of their own.
     pub(super) fn open_more_menu(&mut self) {
         let open = |kind: ViewKind| move |s: &mut State, _: &mut Tx| s.open_view(kind);
         let nav = Nav::new(self);
-        let mut items: Vec<Item> = hidden_tabs(&self.settings)
-            .into_iter()
-            .map(|tab| {
+        let mut items: Vec<Item> = (nav.hidden.iter())
+            .map(|&tab| {
                 Item::new(format!("more-{}", tab.id()), tab.label())
                     .icon(glyph(tab).outline)
                     .count(nav.count(tab))
@@ -701,7 +740,7 @@ fn glyph_stack(g: &Glyph, selected: bool, t: &Theme) -> El {
 mod tests {
     use super::*;
     use rune::{Env, Runtime};
-    use slack_core::Settings;
+    use slack_core::{Settings, shown_tabs};
 
     fn tiles(n: usize) -> Vec<TileData> {
         (0..n)
@@ -737,6 +776,7 @@ mod tests {
                         more_open: false,
                         shown: shown_tabs(&Settings::default()),
                         hidden: Vec::new(),
+                        window_h: 600.0,
                     },
                     tile_place,
                     &Theme::new(false),

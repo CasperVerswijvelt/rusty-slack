@@ -10,7 +10,6 @@ use super::{
     format_strip::Field,
     icons,
     modal::{self, Kind},
-    richtext_edit::lost_pill,
     theme::*,
 };
 use rune::{
@@ -32,8 +31,8 @@ pub(super) fn edit_box(s: &State, e: &Editing, t: &Theme) -> El {
         access: |s| s.editing.as_mut().map(|e| &mut e.edit),
         cancel: State::cancel_edit,
         save: State::save_edit,
-        can_save: !lost_pill(&e.edit, e.strays),
-        lost_pill: lost_pill(&e.edit, e.strays),
+        can_save: !e.lost_pill(),
+        lost_pill: e.lost_pill(),
     };
     edit_frame(s, &e.edit, spec, t)
 }
@@ -114,7 +113,7 @@ pub(super) fn edit_frame(s: &State, edit: &TextEdit, spec: EditSpec, t: &Theme) 
         .px(COMPOSER_INSET)
         .pt(COMPOSER_INPUT_PAD_Y)
         .pb(EDIT_INPUT_PAD_B)
-        .child(auto_grow(field, 1, COMPOSER_MAX_LINES));
+        .child(auto_grow(field, 1, s.edit_lines(pane, prefix, message)));
     let glyph = |i: &'static Icon| icon(i, COMPOSER_GLYPH * 1.4).color(t.text_secondary);
     // A box too narrow for both left buttons builds only those that fit, from the left; Cancel
     // and Save always stay.
@@ -180,7 +179,7 @@ pub(super) fn edit_frame(s: &State, edit: &TextEdit, spec: EditSpec, t: &Theme) 
         .center_y()
         .child(left)
         .child(buttons);
-    col()
+    let boxed = col()
         .key(format!("{prefix}-box"))
         .on_focus_within_change(move |s: &mut State, within, _: &mut Tx| {
             s.edit_within_changed(&within_field, within)
@@ -190,8 +189,9 @@ pub(super) fn edit_frame(s: &State, edit: &TextEdit, spec: EditSpec, t: &Theme) 
         .border(HAIRLINE, t.composer_border)
         .fill(t.composer_fill)
         .child(strip_slot(s, t, pane, &f, edit))
-        .child(input)
-        .child(bottom)
+        .child(super::composer_room::edit_input(input, prefix))
+        .child(bottom);
+    super::composer_room::edit_box(boxed, prefix)
 }
 
 /// "Not sent" with Retry and Remove under a message that failed to send (D7).

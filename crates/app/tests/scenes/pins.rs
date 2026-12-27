@@ -45,7 +45,15 @@ pub fn chip_menu(rt: &mut Runtime<State>) {
 /// The folder's links.
 pub fn folder_menu(rt: &mut Runtime<State>) {
     channel(rt);
-    click(rt, "bookmark-BkDemoDir");
+    // A narrow window folds the folder under More.
+    let folded = !crate::support::has_key(rt, "bookmark-BkDemoDir")
+        && crate::support::has_key(rt, "bookmark-more");
+    if folded {
+        click(rt, "bookmark-more");
+        click(rt, "bookmark-more-BkDemoDir");
+    } else {
+        click(rt, "bookmark-BkDemoDir");
+    }
 }
 
 /// A link's own menu, in place of the folder's.

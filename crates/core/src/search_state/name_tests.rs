@@ -439,6 +439,34 @@ fn a_retry_beside_a_loaded_tab_drops_a_renamed_person() {
     assert_eq!(files.state.status, SearchStatus::Idle);
 }
 
+#[test]
+fn a_tab_not_loaded_yet_asks_with_the_new_name() {
+    let q = "x from:@Sam";
+    for renamed in [false, true] {
+        let sam = person("U9", "sam.n", "Sam", "Sam Nine");
+        let mut m = model(&[], std::slice::from_ref(&sam), &[]);
+        begin(&mut m, q, SearchTab::Messages, 1);
+        let messages = &mut m.search.as_mut().unwrap().messages.state;
+        messages.status = SearchStatus::Done;
+        messages.page = 1;
+        let other = person("U3", "sam.t", "Sam", "Sam Three");
+        m.users.insert(other.id.clone(), other);
+        if renamed {
+            let bob = person("U9", "sam.n", "Bob", "Bob Nine");
+            m.users.insert(bob.id.clone(), bob);
+        }
+        let got = sent(begin(&mut m, q, SearchTab::Files, 1));
+        let id = if renamed { "U3" } else { "U9" };
+        assert!(
+            got.starts_with(&format!("from:<@{id}> ")),
+            "{renamed}: {got}"
+        );
+        // What was asked with the lost name starts over.
+        let messages = &m.search.as_ref().unwrap().messages.state;
+        assert_eq!(messages.status == SearchStatus::Idle, renamed);
+    }
+}
+
 /// The cached list is read now and then; the loaded record is the newer one.
 #[test]
 fn a_cached_name_its_person_lost_means_them_no_more() {

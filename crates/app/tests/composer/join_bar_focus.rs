@@ -245,3 +245,29 @@ fn an_unarchive_elsewhere_moves_close_channel_focus_to_the_box() {
         assert_eq!(focused_key(&rt).as_deref(), Some("composer-input"), "{k:?}");
     }
 }
+
+/// The unarchive elsewhere of a channel you are not in: the Join bar replaces the archived one.
+#[test]
+fn an_unarchive_elsewhere_moves_close_channel_focus_to_join() {
+    let mut rt = demo_runtime_keys();
+    wait(&mut rt, "sections", |s| s.view_state().sections_editable);
+    on_a_message(&mut rt);
+    let before = rt.state.view_state().clone();
+    let channel = before.selected.clone().expect("a channel");
+    let mut archived = before.clone();
+    archived.composer_bar = Some(ComposerBar::Archived(ArchivedBar {
+        channel: channel.clone(),
+        name: "here".into(),
+        private: false,
+        can_unarchive: false,
+        unarchiving: false,
+    }));
+    take(&mut rt, archived);
+    key(&mut rt, Key::Function(6), Mods::NONE);
+    assert_eq!(focused_key(&rt).as_deref(), Some("archived-close"));
+    let mut next = before;
+    next.composer_bar = join_here(&channel);
+    take(&mut rt, next);
+    assert!(!has_key(&rt, "archived-bar") && has_key(&rt, "join-bar"));
+    assert_eq!(focused_key(&rt).as_deref(), Some("join-button"));
+}

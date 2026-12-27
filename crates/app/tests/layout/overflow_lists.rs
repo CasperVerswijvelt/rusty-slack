@@ -83,7 +83,7 @@ fn keys_with(rt: &Runtime<State>, prefix: &str) -> Vec<String> {
 #[test]
 fn files_names_take_the_free_width() {
     let mut rt = runtime();
-    rt.click("rail-tile-Files");
+    support::open_tab(&mut rt, "Files");
     wait(&mut rt, "files", |s| {
         s.view_state()
             .view
