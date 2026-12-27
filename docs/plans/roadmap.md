@@ -129,10 +129,11 @@ fixed, outdated or a duplicate. Issues that need the live account wait in one pl
 | UX and motion pass | on main (572d6d69, ff6850d0) | done, first half A, second half B with every finding fixed, full gates 4700 and 4706. CI 51963524790: Linux green, Windows cut off at 90 minutes because the test build there went from 7 to 57 minutes (slack-core at opt-level 2), fixed on main in 2e2f0da6 (opt-level 0 for slack-core on the Windows job, test build back to 7m33s; one dialog test now waits for the close), branch run 51990268336 green on both. Open edits survive a quit, drafts upload only once their box shows, one wording and one "Try again" state with a rule test, one dialog size. Defaults in docs/review-later.md. Left, goes with the next piece: Activity toasts say "Try again." when Slack refuses; F6 or Shift+Tab from a message loses focus when a Join bar replaces the box; the Tab walk tests failed once under load; half the scenes were not critiqued at 200% or narrow |
 | Sidebar, search and preference leftovers (pieces 25 to 27) | on main (6913c07e) | done, grade A, full gate 4606, CI red only on the two tests ci-fix repaired |
 | Red main | on main (9077e611) | done, grade A-, full gate 4617, CI green (51945710626). Alt+Left stays in a text field off macOS; a cache that sign-out cannot delete goes at the next start; focus after Join |
-| Everyday details (third comparison) | everyday | started on 12-26. Step 1 (reading) on main (2dc4ff73, 12-27), CI 52022218913: Linux green, Windows red on one timing test, see Steady tests. Step 2 (notices, writing, window) in work |
+| Everyday details (piece 28, third comparison) | on main (2dc4ff73, 591de028) | done, all 18 items, grade A twice, full gates 4766 and 4863. CI 52022218913: Linux green, Windows red on one timing test (see Steady tests); 52049698143 running. The proxy and certificate code is about 950 lines of our own; no PAC, NTLM or Kerberos. Window place comes back on macOS, only the size on Windows and Linux. Defaults in docs/review-later.md. Leftovers in small-rest |
+| Small leftovers | small-rest | started 04:30 on 12-27: `+:emoji:` after join lines, dates in the edit box, join names by keyboard, renamed person in search, sound for the focused conversation, taskbar flash on Windows, 200% and narrow check of the rest of the scenes |
 | Speed and memory, third pass | speed-3 | started 19:30 on 12-26, with the UX pass leftovers first and a rerun of the numbers of accessibility part 2 |
 | Steady tests | steady-tests | started 01:20 on 12-27: every CI run on main trips over one different test that judges before the core thread has answered (52011236689, 52022218913; three fixed one by one in 2e2f0da6, 394cddd9, 1e0a1622). Slows core on purpose to find them all |
-| Next to start | - | multi-window. external-people (21) needs a probe |
+| Next to start | - | multi-window, once steady-tests and speed-3 are on main (all other pieces that need no account are done). external-people (21) needs a probe |
 | Message box checks (piece 2) | on main (9efd857) | done |
 
 ## Order
@@ -348,6 +349,7 @@ conversation (Slack has it as an option, small, for a later batch).
 | 12-25 | Conversation in its own window: now or later | Later, high cost | docs/plans/multi-window.md |
 | 12-23 | New settings synced with Slack or on this computer | This computer only | add sync later |
 | 12-26 | Trust the system's certificates and proxy, as browsers and Slack do | Yes, besides the bundled ones | piece everyday, task 18 |
+| 12-27 | Overdue reminders on the Dock count, reminders that fall due during a pause | They keep the count up; during a pause they are only counted | docs/review-later.md |
 | 12-26 | Open slack:// links in our app | No, the official app keeps them | register the scheme in Info.plist |
 
 ## Issue batches (sorted 2026-12-23)
@@ -401,5 +403,6 @@ The notary profile `rusty-slack` is also stored in the login keychain file (12-2
 - Sidebar "Active only" against Slack's own list, Unreads sort and filter, search with `with:` and `is:saved` on the real account, app or system font.
 - Viewer and files: stepping through pictures (cross-fade), reordering files before sending, and on the real account the description, title and order as Slack stores them, and deleting a file (docs/live-testing.md).
 - Keys and commands: Cmd+Z right after sending takes a message back (no question asked, Slack asks once), and on the real account the slash commands that change something (docs/live-testing.md).
+- Everyday details: collapsed join lines, the reply bar, quotes; on the real system notices that go away once read, a due reminder, the window coming back in place, a copied picture pasted elsewhere, a real company proxy (docs/live-testing.md).
 - UX pass: an open edit after a real quit, a start in the background with draft files, how dragging in the resting search bar feels.
 - Compact layout, Mark as read and Emoji settings: how it reads, hover toolbar, animation on hover (docs/live-testing.md).

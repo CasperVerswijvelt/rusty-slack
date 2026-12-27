@@ -26,12 +26,19 @@ Fifth beta of 0.2.0, with voice messages, a much larger Preferences, custom them
 - You are asked before `@channel`, `@everyone` or `@here` goes to a channel with six or more people.
 - A channel you are viewing without being in it has a Join button.
 - Typed `www.` addresses are sent as links.
+- Hover a grouped message to see its time, and any time for the full date.
+- A thread shows who replied and when the last reply came. A reply that was also sent to the channel shows what it answers.
+- Quotes, underline and strikethrough look as they should, and dates show in your own time zone.
+- People who join or leave one after another take one line.
+- Type `- ` or `1. ` to start a list. Send `+:emoji:` to react to the latest message.
+- A very long paste can be sent as a text snippet.
 
 **Pictures and files**
 - Go to the next or previous picture in the large view with the buttons or the arrow keys.
 - Download all files of a message at once.
 - Give a file a name and a description before sending, and change the order.
 - Delete your own files.
+- Copy a picture to the clipboard.
 - Files waiting to be sent are kept when you quit, except pasted pictures.
 
 **Keyboard**
@@ -117,6 +124,8 @@ Fifth beta of 0.2.0, with voice messages, a much larger Preferences, custom them
 - Choose on this computer whether thread replies notify you and whether notifications show the message text.
 - A sound of its own for direct messages, mentions and everything else.
 - A reply in the thread you have open on screen stays quiet.
+- A notification goes away once you have read the message.
+- A reminder that is due notifies you and counts on the badge.
 
 **Drafts & sent**
 - All unsent messages and voice recordings of this computer in one list, to open, send or delete.
@@ -126,7 +135,8 @@ Fifth beta of 0.2.0, with voice messages, a much larger Preferences, custom them
 - New icons in the sidebar, the channel header and the views.
 - A new search bar in the title bar that grows into the search menu.
 - Color presets now also tint the sidebar in dark mode.
-- The sidebar and thread widths you drag are remembered.
+- The sidebar and thread widths you drag are remembered. On macOS the window opens where you left it, on Windows and Linux with the size it had.
+- Works behind a company proxy, and trusts the certificates your system trusts.
 
 ## Fixed
 
