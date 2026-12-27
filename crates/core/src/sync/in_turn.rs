@@ -9,15 +9,8 @@ use crate::source::SlackSource;
 use slack_api::Error;
 use std::hash::Hash;
 use std::sync::Arc;
-use std::time::Duration;
 use tokio::task::JoinHandle;
 
-/// After a lost answer Slack is read at most this often, each after its wait.
-const READS: [Duration; 3] = [
-    Duration::ZERO,
-    Duration::from_secs(2),
-    Duration::from_secs(10),
-];
 const UNSURE: &str = "Slack didn't answer. The last change may not be saved.";
 
 /// Something you can change, as the key of its turn.
@@ -41,7 +34,7 @@ pub(super) trait Change<S: SlackSource + 'static>:
         to: &Self::Value,
     ) -> impl Future<Output = slack_api::Result<()>> + Send;
 
-    /// What Slack has after a lost answer to `send`; `None` when it does not say.
+    /// What Slack has after a lost answer to `send`, asked once; `None` when it does not say.
     fn read(
         &self,
         ctx: &Arc<Ctx<S>>,
@@ -52,7 +45,7 @@ pub(super) trait Change<S: SlackSource + 'static>:
     /// The toast when `send` was refused.
     fn words(&self, e: &Error, from: &Self::Value, to: &Self::Value) -> String;
 
-    /// `wish` was given up.
+    /// `wish` was given up, or Slack may not have it: keep what was typed.
     fn given_up(&self, _: &mut Model, _wish: &Self::Value) {}
 
     /// Stores and publishes after an answer. Not `sure`: Slack may not have what shows.
@@ -60,7 +53,7 @@ pub(super) trait Change<S: SlackSource + 'static>:
         ctx.publish();
     }
 
-    /// Held while calls run.
+    /// Held while a call runs, but not while Slack is read after a lost answer.
     fn hold(&self, _: &Ctx<S>) -> Option<Write> {
         None
     }
@@ -75,7 +68,7 @@ pub(super) fn or_already(r: slack_api::Result<()>, codes: &[&str]) -> slack_api:
 }
 
 /// Shows what `to` makes of what shows now and sends it in turn; `to` may leave it (`None`).
-/// The caller publishes. The task says whether Slack took the last wish; for a change that
+/// The caller publishes. The task says whether Slack surely took the last wish; for a change that
 /// joined a running turn it says yes, and that turn says the rest.
 pub(super) fn change<S: SlackSource + 'static, C: Change<S>>(
     ctx: &Arc<Ctx<S>>,
@@ -92,9 +85,10 @@ pub(super) fn change<S: SlackSource + 'static, C: Change<S>>(
     drop(m);
     let ctx = ctx.clone();
     Some(tokio::spawn(async move {
-        let taken = !first || run(&ctx, &c).await;
-        drop(held);
-        taken
+        match held {
+            Some(held) => run(&ctx, &c, held).await,
+            None => true,
+        }
     }))
 }
 
@@ -113,7 +107,11 @@ fn next<S: SlackSource + 'static, C: Change<S>>(
     }
 }
 
-async fn run<S: SlackSource + 'static, C: Change<S>>(ctx: &Arc<Ctx<S>>, c: &C) -> bool {
+async fn run<S: SlackSource + 'static, C: Change<S>>(
+    ctx: &Arc<Ctx<S>>,
+    c: &C,
+    mut held: Option<Write>,
+) -> bool {
     let mut taken = true;
     let mut call = next(ctx, &mut ctx.model.lock().unwrap(), c);
     if call.is_none() {
@@ -123,25 +121,33 @@ async fn run<S: SlackSource + 'static, C: Change<S>>(ctx: &Arc<Ctx<S>>, c: &C) -
         let r = c.send(ctx, &from, &to).await;
         let answer = match &r {
             Ok(()) => Answer::Taken,
-            Err(e) if e.may_have_run() => reread(ctx, c, &from, &to).await,
+            Err(e) if e.may_have_run() => {
+                held = None;
+                let read = c.read(ctx, &from, &to).await;
+                read.map_or(Answer::Unknown, Answer::Read)
+            }
             Err(_) => Answer::Refused,
         };
         let unknown = matches!(answer, Answer::Unknown);
-        let given_up = {
+        let (given_up, unsure) = {
             let mut m = ctx.model.lock().unwrap();
-            let wish = C::turns(&mut m).wished(c).cloned();
+            let last = C::turns(&mut m).wished(c).cloned();
+            let unknown = unknown && !C::turns(&mut m).landed(c);
             let given_up = C::turns(&mut m).answered(c, answer);
-            if let Some(wish) = wish.filter(|_| given_up) {
-                c.given_up(&mut m, &wish);
-            }
             if let Some(wish) = C::turns(&mut m).wished(c).cloned() {
                 c.show(ctx, &mut m, &wish);
             }
             call = next(ctx, &mut m, c);
-            given_up
+            let unsure = unknown && call.is_none();
+            if let Some(last) = last.filter(|_| given_up || unsure) {
+                c.given_up(&mut m, &last);
+            }
+            if call.is_some() && held.is_none() {
+                held = c.hold(ctx);
+            }
+            (given_up, unsure)
         };
-        taken = !given_up;
-        let unsure = unknown && call.is_none();
+        taken = !given_up && !unsure;
         // The toast goes out with the row put back, not after it.
         match r {
             Err(e) if given_up || matches!(e, Error::InvalidAuth) => {
@@ -154,23 +160,4 @@ async fn run<S: SlackSource + 'static, C: Change<S>>(ctx: &Arc<Ctx<S>>, c: &C) -
         c.settled(ctx, !unsure);
     }
     taken
-}
-
-/// Reads what Slack has after a lost answer; a newer wish does not wait for a second try.
-async fn reread<S: SlackSource + 'static, C: Change<S>>(
-    ctx: &Arc<Ctx<S>>,
-    c: &C,
-    from: &C::Value,
-    to: &C::Value,
-) -> Answer<C::Value> {
-    for wait in READS {
-        tokio::time::sleep(wait).await;
-        if let Some(v) = c.read(ctx, from, to).await {
-            return Answer::Read(v);
-        }
-        if C::turns(&mut ctx.model.lock().unwrap()).wished(c) != Some(to) {
-            break;
-        }
-    }
-    Answer::Unknown
 }

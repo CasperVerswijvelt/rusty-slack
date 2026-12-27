@@ -6,6 +6,7 @@ use super::in_turn::{Change, change};
 use crate::emoji_names::text_names;
 use crate::in_turn::{InTurn, Wish};
 use crate::model::Model;
+use crate::mrkdwn::unescape;
 use crate::refused_forms::{FormKey, FormText};
 use crate::source::SlackSource;
 use slack_api::{ConversationInfo, Error};
@@ -100,15 +101,21 @@ impl<S: SlackSource + 'static> Change<S> for NoteOf {
         Ok(())
     }
 
-    async fn read(&self, ctx: &Arc<Ctx<S>>, from: &Note, to: &Note) -> Option<Note> {
+    async fn read(&self, ctx: &Arc<Ctx<S>>, _: &Note, to: &Note) -> Option<Note> {
         let info = ctx
             .source
             .conversation_info(&self.conversation)
             .await
             .ok()?;
-        // Slack may write the new text its own way: only the old one says it was not taken.
-        let same = self.text(&info) == from.text;
-        Some(if same { from } else { to }.clone())
+        // Slack trims the text and escapes `&`, `<` and `>`.
+        let (now, sent) = (self.text(&info), to.text.trim());
+        if now == sent || unescape(now) == sent {
+            return Some(to.clone());
+        }
+        Some(Note {
+            text: now.into(),
+            ..Note::default()
+        })
     }
 
     fn words(&self, e: &Error, _: &Note, _: &Note) -> String {

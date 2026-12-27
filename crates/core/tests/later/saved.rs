@@ -390,3 +390,56 @@ async fn save_unsave_save_ends_on_the_answer_of_its_one_call() {
         assert_eq!(toast.starts_with("Couldn't save"), fail, "{toast}");
     }
 }
+
+fn save(r: &Run, ts: &str) {
+    r.send(Command::SaveMessage {
+        channel: "C1".into(),
+        ts: ts.into(),
+    });
+}
+
+/// Several lost answers read the lists at most twice, and Later loads meanwhile: it shows the
+/// changes still on their way.
+#[tokio::test(start_paused = true)]
+async fn lost_saves_share_a_read_and_do_not_block_later() {
+    let r = start(vec![]).await;
+    r.open_general().await;
+    r.s.lose_writes.store(true, Ordering::SeqCst);
+    r.s.hold_list.store(true, Ordering::SeqCst);
+    let before = r.saved_reads();
+    for ts in [T1, T2, T3] {
+        save(&r, ts);
+    }
+    r.settle().await;
+    assert_eq!(r.saved_reads(), before + 1, "the others wait to share one");
+    // A save on its way while the list loads.
+    r.s.hold_list.store(false, Ordering::SeqCst);
+    r.send(Command::OpenView(ViewKind::Later(LaterTab::InProgress)));
+    r.until(|v| later(v).is_some_and(|l| l.len() == 3)).await;
+    r.s.release_list.notify_one();
+    r.settle().await;
+    let v = r.core.view();
+    assert!(
+        [T1, T2, T3]
+            .iter()
+            .all(|ts| row_saved(&v, ts) == Some(true))
+    );
+    let toast = &v.toast.as_ref().unwrap().text;
+    assert_eq!(toast, "Saved for later");
+}
+
+/// Slack cannot be read after a lost answer: said after one try.
+#[tokio::test(start_paused = true)]
+async fn a_lost_save_is_read_once() {
+    let r = start(vec![]).await;
+    r.open_general().await;
+    r.s.lose_writes.store(true, Ordering::SeqCst);
+    r.s.fail_list.store(true, Ordering::SeqCst);
+    let before = r.saved_reads();
+    save(&r, T1);
+    r.settle().await;
+    let v = r.core.view();
+    let toast = &v.toast.as_ref().unwrap().text;
+    assert!(toast.starts_with("Slack didn't answer."), "{toast}");
+    assert_eq!(r.saved_reads(), before + 1);
+}

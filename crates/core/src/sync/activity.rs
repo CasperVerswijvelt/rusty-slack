@@ -369,10 +369,13 @@ impl<S: SlackSource + 'static> Change<S> for ActivityEntry {
     }
 
     async fn read(&self, ctx: &Arc<Ctx<S>>, _: &bool, _: &bool) -> Option<bool> {
-        let types = ActivityFilter::All.types();
-        let page = ctx.source.activity_feed(types, None, ACTIVITY_PAGE);
-        let items = page.await.ok()?.items;
-        let item = items.into_iter().find(|i| i.key == self.key)?;
+        let items = async {
+            let types = ActivityFilter::All.types();
+            let page = ctx.source.activity_feed(types, None, ACTIVITY_PAGE);
+            Some(page.await.ok()?.items)
+        };
+        let items = ctx.rereads.activity_read.read((), items).await?;
+        let item = items.iter().find(|i| i.key == self.key)?;
         Some(item.is_unread)
     }
 

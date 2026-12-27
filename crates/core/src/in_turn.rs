@@ -93,6 +93,17 @@ impl<K: Eq + Hash, V: Wish> InTurn<K, V> {
         self.0.get(key).map(|t| &t.wish)
     }
 
+    /// An event showed the call on its way: Slack took it, whatever its answer.
+    pub fn landed(&self, key: &K) -> bool {
+        let sent = self.0.get(key).and_then(|t| t.sent.as_ref());
+        sent.is_some_and(|s| s.landed)
+    }
+
+    /// Every last wish.
+    pub fn wishes(&self) -> impl Iterator<Item = (&K, &V)> {
+        self.0.iter().map(|(k, t)| (k, &t.wish))
+    }
+
     /// The call to make now. `None` without a turn; its end forgets the turn.
     pub fn next(&mut self, key: &K) -> Option<Next<V>> {
         let turn = self.0.get_mut(key)?;
@@ -262,6 +273,15 @@ impl MessageTurns {
             let mine = is_mine(&new.reactions, &key.name, me, emoji);
             self.reactions.heard(&key, mine);
         }
+    }
+
+    /// The messages with a change on its way, as (channel, ts).
+    pub fn messages(&self) -> Vec<(String, String)> {
+        let pins = self.pins.0.keys().map(|k| (&k.channel, &k.ts));
+        let reactions = self.reactions.0.keys().map(|k| (&k.channel, &k.ts));
+        let previews = self.previews.0.keys().map(|k| (&k.channel, &k.ts));
+        let all = pins.chain(reactions).chain(previews);
+        all.map(|(c, ts)| (c.clone(), ts.clone())).collect()
     }
 
     /// Puts your wishes on `row`, or (`confirmed`) what Slack has instead of them.

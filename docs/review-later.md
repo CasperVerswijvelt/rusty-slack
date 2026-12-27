@@ -770,7 +770,8 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 
 ## Two quick changes
 
-- When Slack's answer to a pin, reaction, save, topic, hidden preview or Activity mark is lost, the app reads the thing again at once, after 2 s and after 10 s. If that fails too, your change stays on screen, is not stored, and a toast says "Slack didn't answer. The last change may not be saved."
+- When Slack's answer to a pin, reaction, save, topic, hidden preview or Activity mark is lost, the app reads the thing again, once. If that fails too, your change stays on screen, is not stored, and a toast says "Slack didn't answer. The last change may not be saved." A topic or description also stays in its form.
+- After a lost answer a topic or description counts as saved only when Slack has the sent text (trimmed, `&`, `<` and `>` escaped). Anything else shows as Slack has it, and yours stays in the form.
 - An error Slack itself names, also `internal_error`, counts as a refusal · alt: read again first · cost: a read per refusal.
 - A refused change you already replaced by another says nothing.
 - `/topic` or `/purpose` sent while an earlier change of it is on its way counts as done. If Slack refuses it, a toast says so.

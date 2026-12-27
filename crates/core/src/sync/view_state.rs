@@ -367,7 +367,7 @@ impl ViewState {
         self.conversations.contains(id)
     }
 
-    /// What was typed in the refused edit of message `ts`, if one is kept.
+    /// What was typed in the refused form `key`, if it is kept.
     pub fn refused_form(&self, key: &crate::FormKey) -> Option<&crate::FormText> {
         self.refused_forms.get(key)
     }
@@ -380,6 +380,7 @@ impl ViewState {
         }
     }
 
+    /// What was typed in the refused edit of message `ts`, if one is kept.
     pub fn failed_edit(&self, channel: &str, ts: &str) -> Option<&crate::failed_edits::FailedEdit> {
         let mut kept = self.failed_edits.iter();
         kept.find(|f| f.channel == channel && f.ts == ts)

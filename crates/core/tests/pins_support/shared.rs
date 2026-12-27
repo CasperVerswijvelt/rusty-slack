@@ -15,6 +15,7 @@ pub struct Shared {
     pub list_release: Notify,
     /// (pinned, ts) of each `pins.add` and `pins.remove`.
     pub pin_writes: Mutex<Vec<(bool, String)>>,
+    /// Pins and added reactions wait for `pin_release` while set.
     pub pin_hold: AtomicBool,
     pub pin_release: Notify,
     pub pin_fail: AtomicBool,

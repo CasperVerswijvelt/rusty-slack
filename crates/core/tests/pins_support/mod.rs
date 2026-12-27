@@ -479,6 +479,9 @@ impl SlackSource for Fake {
         Ok(())
     }
     async fn add_reaction(&self, _: &str, _: &str, _: &str) -> slack_api::Result<()> {
+        if self.s.pin_hold.load(Ordering::SeqCst) {
+            self.s.pin_release.notified().await;
+        }
         self.written()
     }
     async fn remove_reaction(&self, _: &str, _: &str, _: &str) -> slack_api::Result<()> {
@@ -703,6 +706,7 @@ impl Fake {
 
     fn written(&self) -> slack_api::Result<()> {
         match *self.s.write_code.lock().unwrap() {
+            Some("503") => Err(slack_api::Error::Status(503)),
             Some(code) => Err(slack_api::Error::Slack { code: code.into() }),
             None => Ok(()),
         }
