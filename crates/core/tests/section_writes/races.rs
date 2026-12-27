@@ -3,7 +3,7 @@
 
 use super::*;
 
-const REFUSAL: &str = "Couldn't delete the section. Try again.";
+const REFUSAL: &str = "Couldn't delete the section. Slack had a problem. Please try again.";
 
 fn created(id: &str) -> Event {
     Event::SectionUpserted {

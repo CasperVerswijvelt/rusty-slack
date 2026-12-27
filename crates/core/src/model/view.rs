@@ -435,6 +435,13 @@ impl Model {
             new_message_kept: self.kept_new_message.clone(),
             kept_edits: self.kept_edits.clone(),
             failed_edits: self.failed_edits.list(),
+            send_errors: Arc::new(
+                (self.local.iter())
+                    .filter(|l| l.failed)
+                    .filter_map(|l| Some((l.id, self.send_errors.get(&l.id)?.clone())))
+                    .collect(),
+            ),
+            refused_forms: self.refused_forms.list(),
             unconfirmed_edits: self.pending_edits.list(),
             self_status: me.and_then(|me| self.users.get(me)).and_then(|u| {
                 crate::status::self_status(

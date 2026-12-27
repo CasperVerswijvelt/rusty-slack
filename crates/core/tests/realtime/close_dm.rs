@@ -121,7 +121,7 @@ async fn a_refused_close_brings_the_row_back_with_a_toast() {
     let v = r.until(|v| v.toast.is_some()).await;
     assert_eq!(
         v.toast.as_ref().unwrap().text,
-        "Couldn't close the conversation. Try again."
+        "Couldn't close the conversation. Slack had a problem. Please try again."
     );
     assert!(has_row(&v, "D1"));
 }

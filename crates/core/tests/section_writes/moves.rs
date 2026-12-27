@@ -87,7 +87,10 @@ async fn failed_move_rolls_back_and_toasts() {
     let v = r.until(|v| v.toast.is_some()).await;
     assert_eq!(section_of(&v, "C2").as_deref(), Some("LPR"));
     let toast = v.toast.clone().unwrap();
-    assert_eq!(toast.text, "Couldn't move #random. Try again.");
+    assert_eq!(
+        toast.text,
+        "Couldn't move #random. Slack had a problem. Please try again."
+    );
     assert_eq!(toast.undo, None);
     assert_eq!(
         v.status,

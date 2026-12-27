@@ -129,9 +129,9 @@ async fn save_failure_rolls_back() {
     });
     let v = r
         .until(|v| {
-            v.toast
-                .as_ref()
-                .is_some_and(|t| t.text == "Couldn't save the message. Try again.")
+            v.toast.as_ref().is_some_and(|t| {
+                t.text == "Couldn't save the message. Slack had a problem. Please try again."
+            })
         })
         .await;
     assert_eq!(row_saved(&v, T1), Some(false));
@@ -360,4 +360,33 @@ async fn failed_first_load_is_not_the_lists_arrival() {
     r.s.fail_list.store(false, Ordering::SeqCst);
     r.send(Command::OpenView(ViewKind::Later(LaterTab::InProgress)));
     r.until(|v| v.saved_arrived).await;
+}
+
+/// Save, remove, save while the first is on its way: its refusal ends on what Slack has.
+#[tokio::test(start_paused = true)]
+async fn save_unsave_save_ends_on_the_answer_of_its_one_call() {
+    for fail in [true, false] {
+        let r = start(vec![]).await;
+        r.open_general().await;
+        r.s.hold_writes.store(true, Ordering::SeqCst);
+        r.s.fail_writes.store(fail, Ordering::SeqCst);
+        let (channel, ts) = ("C1".to_string(), T1.to_string());
+        let save = Command::SaveMessage {
+            channel: channel.clone(),
+            ts: ts.clone(),
+        };
+        let unsave = Command::UnsaveMessage { channel, ts };
+        for (cmd, saved) in [(save.clone(), true), (unsave, false), (save, true)] {
+            r.send(cmd);
+            r.until(|v| row_saved(v, T1) == Some(saved)).await;
+        }
+        r.settle().await;
+        r.s.release_write.notify_waiters();
+        r.settle().await;
+        assert_eq!(r.writes(), [Write::Add("C1".into(), T1.into(), None)]);
+        let v = r.core.view();
+        assert_eq!(row_saved(&v, T1), Some(!fail));
+        let toast = &v.toast.as_ref().unwrap().text;
+        assert_eq!(toast.starts_with("Couldn't save"), fail, "{toast}");
+    }
 }

@@ -151,7 +151,7 @@ fn invite<S: SlackSource + 'static>(
             }
             Err(slack_api::Error::InvalidAuth) => ctx.fail(slack_api::Error::InvalidAuth.into()),
             Err(e) => {
-                set_state(&ctx, request, InviteState::Failed(invite_words(&e).into()));
+                set_state(&ctx, request, InviteState::Failed(invite_words(&e)));
                 ctx.publish();
             }
         }

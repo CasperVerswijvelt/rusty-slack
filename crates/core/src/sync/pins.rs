@@ -2,10 +2,12 @@
 //! written at once and put back with a toast when Slack refuses, and live `pin_*` events.
 
 use super::Command;
-use super::ctx::try_again;
+use super::in_turn::{Change, change, or_already};
 use super::serve::{Ctx, SyncError};
 use super::users::{authors, fetch_users, records};
-use crate::pins::{PinItem, set_pinned};
+use crate::in_turn::{InTurn, PinOf};
+use crate::model::Model;
+use crate::pins::{Pin, PinItem, set_pinned};
 use crate::saved::now_secs;
 use crate::source::SlackSource;
 use slack_store::ConversationKind;
@@ -108,74 +110,90 @@ fn place(convs: &[slack_store::ConversationRecord], channel: &str) -> String {
     }
 }
 
+impl<S: SlackSource + 'static> Change<S> for PinOf {
+    type Value = Pin;
+
+    fn turns(m: &mut Model) -> &mut InTurn<Self, Pin> {
+        &mut m.turns.pins
+    }
+
+    fn now(&self, m: &Model) -> Option<Pin> {
+        let row = m.find(&self.channel, &self.ts)?;
+        Some(Pin {
+            pinned: row.pinned_to.contains(&self.channel),
+            item: m.pins.get(&self.channel, &self.ts).cloned(),
+        })
+    }
+
+    fn show(&self, _: &Ctx<S>, m: &mut Model, v: &Pin) {
+        let PinOf { channel, ts } = self;
+        m.update(channel, ts, |r| set_pinned(r, channel, v.pinned));
+        match &v.item {
+            Some(item) if v.pinned => m.pins.put(channel, item.clone()),
+            _ => drop(m.pins.remove(channel, ts)),
+        }
+    }
+
+    async fn send(&self, ctx: &Arc<Ctx<S>>, _: &Pin, to: &Pin) -> slack_api::Result<()> {
+        let PinOf { channel, ts } = self;
+        match to.pinned {
+            true => or_already(ctx.source.pins_add(channel, ts).await, &["already_pinned"]),
+            false => {
+                let r = ctx.source.pins_remove(channel, ts).await;
+                or_already(r, &["not_pinned", "no_pin"])
+            }
+        }
+    }
+
+    async fn read(&self, ctx: &Arc<Ctx<S>>, _: &Pin, _: &Pin) -> Option<Pin> {
+        let list = fetch(ctx, &self.channel).await.ok()?;
+        let item = list.into_iter().find(|i| i.ts == self.ts);
+        Some(Pin {
+            pinned: item.is_some(),
+            item,
+        })
+    }
+
+    fn words(&self, _: &slack_api::Error, _: &Pin, to: &Pin) -> String {
+        match to.pinned {
+            true => "Couldn't pin the message. Try again.",
+            false => "Couldn't unpin the message. Try again.",
+        }
+        .into()
+    }
+
+    fn settled(&self, ctx: &Arc<Ctx<S>>, sure: bool) {
+        ctx.store_row(&self.channel, &self.ts, sure);
+    }
+}
+
 /// [`Command::TogglePin`]: the row and the list change at once.
 fn toggle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: String, ts: String) {
-    let (pin, before, place) = {
-        let mut m = ctx.model.lock().unwrap();
+    let (item, place) = {
+        let m = ctx.model.lock().unwrap();
         let Some(mut rec) = m.find(&channel, &ts).cloned() else {
             return;
         };
-        let pin = !rec.pinned_to.contains(&channel);
-        set_pinned(&mut rec, &channel, pin);
-        m.update(&channel, &ts, |r| set_pinned(r, &channel, pin));
-        let before = if pin {
-            let before = m.pins.get(&channel, &ts).cloned();
-            let item = PinItem {
-                ts: ts.clone(),
-                created_by: m.self_id.clone(),
-                created: now_secs(),
-                rec: Some(rec),
-            };
-            m.pins.put(&channel, item);
-            before
-        } else {
-            m.pins.remove(&channel, &ts)
+        set_pinned(&mut rec, &channel, true);
+        let item = PinItem {
+            ts: ts.clone(),
+            created_by: m.self_id.clone(),
+            created: now_secs(),
+            rec: Some(rec),
         };
-        (pin, before, place(&m.convs, &channel))
+        (item, place(&m.convs, &channel))
     };
-    let toast = if pin {
-        format!("Pinned to {place}")
-    } else {
-        format!("Unpinned from {place}")
-    };
-    ctx.toast(toast, None);
-    let ctx = ctx.clone();
-    tokio::spawn(async move {
-        let r = if pin {
-            ctx.source.pins_add(&channel, &ts).await
-        } else {
-            ctx.source.pins_remove(&channel, &ts).await
+    let mut toast = String::new();
+    change(ctx, PinOf { channel, ts }, |now| {
+        let pinned = !now.pinned;
+        toast = match pinned {
+            true => format!("Pinned to {place}"),
+            false => format!("Unpinned from {place}"),
         };
-        match r {
-            Ok(()) => {
-                let rec = ctx.model.lock().unwrap().find_cached(&channel, &ts);
-                ctx.store_message(rec);
-            }
-            Err(e) => {
-                {
-                    let mut m = ctx.model.lock().unwrap();
-                    // A later change or event since is left alone.
-                    let still = m
-                        .find(&channel, &ts)
-                        .is_some_and(|r| r.pinned_to.contains(&channel) == pin);
-                    if still {
-                        m.update(&channel, &ts, |r| set_pinned(r, &channel, !pin));
-                        m.pins.remove(&channel, &ts);
-                        if let Some(item) = before {
-                            m.pins.put(&channel, item);
-                        }
-                    }
-                }
-                let text = if pin {
-                    "Couldn't pin the message."
-                } else {
-                    "Couldn't unpin the message."
-                };
-                let text = try_again(&e, text);
-                ctx.write_failed(e, Some(&text));
-            }
-        }
+        let item = pinned.then_some(item);
+        Some(Pin { pinned, item })
     });
+    ctx.toast(toast, None);
 }
 
 /// A live `pin_added`. Our own echo changes nothing. Returns whether the view changed.
@@ -187,23 +205,31 @@ pub(crate) fn on_added<S>(
 ) -> Result<bool, SyncError> {
     let Some(ts) = ts else { return Ok(false) };
     let mut m = ctx.model.lock().unwrap();
+    let existing = m.pins.get(&channel, &ts).cloned();
+    let known = existing
+        .as_ref()
+        .is_some_and(|e| by.is_none() || e.created_by == by);
+    let item = PinItem {
+        ts: ts.clone(),
+        created_by: by.or(existing.as_ref().and_then(|e| e.created_by.clone())),
+        created: existing.as_ref().map_or_else(now_secs, |e| e.created),
+        rec: m.find(&channel, &ts).cloned(),
+    };
+    let pin = Pin {
+        pinned: true,
+        item: Some(item.clone()),
+    };
+    // A change of yours on its way shows until its answer.
+    if m.turns.pins.heard(&pin_of(&channel, &ts), pin) {
+        return Ok(false);
+    }
     let was = m
         .find(&channel, &ts)
         .map(|r| r.pinned_to.contains(&channel));
     if was == Some(false) {
         m.update(&channel, &ts, |r| set_pinned(r, &channel, true));
     }
-    let existing = m.pins.get(&channel, &ts).cloned();
-    let known = existing
-        .as_ref()
-        .is_some_and(|e| by.is_none() || e.created_by == by);
     if !known {
-        let item = PinItem {
-            ts: ts.clone(),
-            created_by: by.or(existing.as_ref().and_then(|e| e.created_by.clone())),
-            created: existing.as_ref().map_or_else(now_secs, |e| e.created),
-            rec: m.find(&channel, &ts).cloned(),
-        };
         m.pins.put(&channel, item);
     }
     let rec = (was == Some(false))
@@ -212,6 +238,13 @@ pub(crate) fn on_added<S>(
     drop(m);
     store(ctx, rec)?;
     Ok(!known || was == Some(false))
+}
+
+fn pin_of(channel: &str, ts: &str) -> PinOf {
+    PinOf {
+        channel: channel.into(),
+        ts: ts.into(),
+    }
 }
 
 /// A live `pin_removed`; `has_pins` false empties the list.
@@ -224,7 +257,13 @@ pub(crate) fn on_removed<S>(
     let mut m = ctx.model.lock().unwrap();
     let mut changed = false;
     let mut rec = None;
-    if let Some(ts) = &ts {
+    let unpinned = Pin {
+        pinned: false,
+        item: None,
+    };
+    if let Some(ts) = &ts
+        && !m.turns.pins.heard(&pin_of(&channel, ts), unpinned)
+    {
         changed |= m.pins.remove(&channel, ts).is_some();
         let was = m
             .find(&channel, ts)

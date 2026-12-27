@@ -13,8 +13,8 @@ use super::{
 use rune::{El, Tx, icon, row};
 use rune_kit::Placement;
 use slack_core::{
-    BellChoice, ChannelKind, ChannelRow, Command, SectionDrop, SectionKind, Show, SidebarSection,
-    Sort, VipCommand, channel_url, drop_on,
+    BellChoice, ChannelKind, ChannelRow, Command, FormKey, FormText, SectionDrop, SectionKind,
+    Show, SidebarSection, Sort, VipCommand, channel_url, drop_on,
 };
 use std::sync::Arc;
 
@@ -414,12 +414,14 @@ impl State {
 
     /// The "Create a section" form; `channels` move into the new section.
     pub(super) fn ask_new_section(&mut self, channels: Vec<String>, tx: &mut Tx) {
+        let (initial, emoji) = self.section_form(FormKey::NewSection, "", "");
         let spec = form_modal::Spec {
             title: "Create a section".into(),
             label: "Section name".into(),
             placeholder: "e.g. Projects".into(),
             primary: "Create".into(),
-            emoji: Some(String::new()),
+            emoji: Some(emoji),
+            initial,
             ..form_modal::Spec::default()
         };
         let submit: form_modal::Submit = Arc::new(move |s, _, name, _| {
@@ -436,13 +438,15 @@ impl State {
 
     /// The "Rename section" form, with the current name and emoji.
     fn ask_rename_section(&mut self, id: &str, name: &str, emoji: &str, tx: &mut Tx) {
+        let key = FormKey::Section(id.to_string());
+        let (initial, emoji) = self.section_form(key, name, emoji);
         let spec = form_modal::Spec {
             title: "Rename section".into(),
             label: "Section name".into(),
             placeholder: "Section name".into(),
             primary: "Save".into(),
-            emoji: Some(emoji.to_string()),
-            initial: name.to_string(),
+            emoji: Some(emoji),
+            initial,
             ..form_modal::Spec::default()
         };
         let id = id.to_string();
@@ -455,6 +459,14 @@ impl State {
             s.close_form();
         });
         self.open_form(spec, submit, tx);
+    }
+
+    /// What a section form starts with: the refused name and emoji, else these.
+    fn section_form(&mut self, key: FormKey, name: &str, emoji: &str) -> (String, String) {
+        match self.take_refused(key) {
+            Some(FormText::Section { name, emoji }) => (name, emoji),
+            _ => (name.to_string(), emoji.to_string()),
+        }
     }
 
     /// Opens the delete confirm, with Delete focused so Enter confirms.

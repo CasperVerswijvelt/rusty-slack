@@ -21,7 +21,8 @@ use rune::{
 use rune_kit::Placement;
 use slack_core::status::MAX_TEXT;
 use slack_core::{
-    Availability, ClearAfter, Command, EmojiRef, StatusDialog, StatusSuggestion, ViewState,
+    Availability, ClearAfter, Command, EmojiRef, FormKey, FormText, StatusDialog, StatusSuggestion,
+    ViewState,
 };
 
 /// Key of the text field: focused on open.
@@ -112,7 +113,7 @@ impl State {
         let keep = current
             .as_ref()
             .and_then(|c| Some((ClearAfter::At(c.expires_at?), c.end_label.clone())));
-        self.status_modal = Some(StatusModal {
+        let mut modal = StatusModal {
             field,
             emoji: current.and_then(|c| c.emoji),
             clear: keep.as_ref().map_or(ClearAfter::Never, |k| k.0),
@@ -120,7 +121,23 @@ impl State {
             custom: None,
             pause: self.view.status_dialog.paused_by_status,
             from,
-        });
+        };
+        if let Some(FormText::Status {
+            text,
+            emoji,
+            clear,
+            end_label,
+            pause,
+        }) = self.take_refused(FormKey::Status)
+        {
+            modal.field.replace_text(text);
+            modal.field.set_caret(modal.field.text.len());
+            modal.emoji = emoji;
+            modal.clear = clear;
+            modal.keep = matches!(clear, ClearAfter::At(_)).then_some((clear, end_label));
+            modal.pause = pause;
+        }
+        self.status_modal = Some(modal);
     }
 
     /// Esc in the field: the open menu or calendar goes first.

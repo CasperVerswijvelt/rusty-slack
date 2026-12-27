@@ -166,21 +166,21 @@ async fn load<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, seq: u64, quiet: bool)
 }
 
 /// Why Slack refused a schedule, in plain words.
-fn refusal(e: &slack_api::Error) -> &'static str {
+fn refusal(e: &slack_api::Error) -> String {
     refusal_or(e, "Couldn't schedule the message. Try again.")
 }
 
 /// As [`refusal`], with `other` for a reason that has no words of its own.
-fn refusal_or(e: &slack_api::Error, other: &'static str) -> &'static str {
-    match e {
-        slack_api::Error::Slack { code } => match code.as_str() {
-            "time_in_past" => "That time has passed.",
-            "time_too_far" => "Pick a time within 120 days.",
-            "restricted_too_many" => "Too many scheduled messages in this conversation.",
-            _ => other,
-        },
-        _ => other,
-    }
+fn refusal_or(e: &slack_api::Error, other: &str) -> String {
+    let over = [
+        ("time_in_past", "That time has passed."),
+        ("time_too_far", "Pick a time within 120 days."),
+        (
+            "restricted_too_many",
+            "Too many scheduled messages in this conversation.",
+        ),
+    ];
+    crate::refusal::why(e, "schedule messages here", &over, other)
 }
 
 async fn schedule<S: SlackSource + 'static>(
@@ -230,7 +230,7 @@ async fn schedule<S: SlackSource + 'static>(
         }
         Err(e) => {
             let why = refusal(&e);
-            return ctx.write_failed(e, Some(why));
+            return ctx.write_failed(e, Some(&why));
         }
     };
     let when = when_label(now_secs(), item.post_at, ctx.tz(), ctx.clock());
@@ -456,7 +456,7 @@ async fn replace<S: SlackSource + 'static>(
                 true => refusal_or(&e, "Couldn't edit the scheduled message. Try again."),
                 false => refusal(&e),
             };
-            return ctx.write_failed(e, Some(why));
+            return ctx.write_failed(e, Some(&why));
         }
     };
     // Slack may answer blocks without its text: the list shows the mrkdwn until reloaded.

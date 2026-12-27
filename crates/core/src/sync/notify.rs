@@ -7,6 +7,7 @@ use super::serve::Ctx;
 use super::{Command, pref_writes};
 use crate::model::Change;
 use crate::notify_prefs::parse_keywords;
+use crate::refused_forms::{FormKey, FormText};
 use crate::source::SlackSource;
 use serde_json::{Map, Value};
 use slack_api::NotifyTarget;
@@ -37,6 +38,10 @@ impl Wire {
 }
 
 pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) {
+    // What the keywords field held, kept should Slack refuse it.
+    let mut typed = None;
+    // What to say once Slack took it.
+    let mut said = None;
     let (change, wire) = match cmd {
         Command::SetMuted { channel, muted } => {
             drop(super::mute::set_muted(ctx, &channel, muted));
@@ -92,7 +97,7 @@ pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) 
                     channel: channel.clone(),
                     mute: crate::TempMuteFor::At(0),
                 };
-                ctx.toast(text, Some(undo));
+                said = Some((text, undo));
             }
             let target = NotifyTarget::Channel(channel.clone());
             let wire = Wire::Notification(
@@ -116,6 +121,8 @@ pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) 
             ),
         ),
         Command::SetKeywords { text } => {
+            let attempt = (ctx.model.lock().unwrap().refused_forms).sending(&FormKey::Keywords);
+            typed = Some((attempt, text.clone()));
             let keywords = parse_keywords(&text);
             let csv = keywords.join(",");
             (
@@ -129,7 +136,24 @@ pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) 
         ),
         _ => return,
     };
-    drop(write(ctx, change, REFUSED, wire.send(ctx.clone())));
+    let send = wire.send(ctx.clone());
+    let task = ctx.clone();
+    let call = async move {
+        let r = send.await;
+        if let (Err(_), Some((attempt, text))) = (&r, typed) {
+            let mut m = task.model.lock().unwrap();
+            (m.refused_forms).refused(&FormKey::Keywords, attempt, FormText::Text(text));
+        }
+        r
+    };
+    let written = write(ctx, change, REFUSED, call);
+    let Some((text, undo)) = said else { return };
+    let ctx = ctx.clone();
+    tokio::spawn(async move {
+        if written.await.unwrap_or(false) {
+            ctx.toast(text, Some(undo));
+        }
+    });
 }
 
 /// Shows and sends `change` ([`pref_writes::write`]), and reads the prefs again once Slack took

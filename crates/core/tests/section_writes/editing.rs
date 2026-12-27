@@ -18,7 +18,7 @@ async fn rename_section_failure_restores_name() {
     assert_eq!(titles(&v), ["Starred", "Projects", "Channels"]);
     assert_eq!(
         v.toast.as_ref().unwrap().text,
-        "Couldn't rename the section. Try again."
+        "Couldn't rename the section. Slack had a problem. Please try again."
     );
     assert_eq!(
         r.calls(),
@@ -188,4 +188,39 @@ async fn collapse_all_and_expand_all() {
     r.until(|v| v.sections.iter().all(|s| !s.collapsed)).await;
     r.settle().await;
     assert!(r.calls().is_empty(), "collapse is local only");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_refused_section_name_comes_back() {
+    let (f, gw) = fake();
+    let fail = f.fail.clone();
+    let r = start(f, gw).await;
+    fail.store(true, Ordering::SeqCst);
+    let create = Command::CreateSection {
+        name: "Clients".into(),
+        emoji: "fire".into(),
+        channels: Vec::new(),
+    };
+    r.send(create.clone());
+    let rename = Command::RenameSection {
+        id: "LPR".into(),
+        name: "Ops".into(),
+        emoji: "rocket".into(),
+    };
+    r.send(rename.clone());
+    let key = FormKey::Section("LPR".into());
+    let v = r.until(|v| v.refused_form(&key).is_some()).await;
+    let kept = |name: &str, emoji: &str| FormText::Section {
+        name: name.into(),
+        emoji: emoji.into(),
+    };
+    assert_eq!(v.refused_form(&key), Some(&kept("Ops", "rocket")));
+    assert_eq!(
+        v.refused_form(&FormKey::NewSection),
+        Some(&kept("Clients", "fire"))
+    );
+    fail.store(false, Ordering::SeqCst);
+    r.send(create);
+    r.send(rename);
+    r.until(|v| v.refused_forms.is_empty()).await;
 }

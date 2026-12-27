@@ -5,10 +5,12 @@
 use super::dnd::{self, PAUSE_REFUSED, RESUME_REFUSED};
 use super::serve::Ctx;
 use crate::emoji_names::{send_name, text_names};
+use crate::model::Model;
+use crate::refused_forms::{FormKey, FormText};
 use crate::saved::now_secs;
 use crate::schedule::check_status_end;
 use crate::source::SlackSource;
-use crate::status::{ClearAfter, expiration_in, wire};
+use crate::status::{ClearAfter, expiration_in, typed_status, wire};
 use crate::status_dialog::{PauseStep, remember};
 use slack_store::UserRecord;
 use std::sync::Arc;
@@ -38,6 +40,18 @@ pub(super) fn set<S: SlackSource + 'static>(
         m.users.get(me).cloned()
     };
     let at = now_secs();
+    let kept = {
+        let mut m = ctx.model.lock().unwrap();
+        let attempt = m.refused_forms.sending(&FormKey::Status);
+        let typed = (!clearing).then(|| {
+            let tz = m.self_tz(ctx.tz());
+            let (emojis, clock) = (m.emoji.clone(), m.display.clock);
+            typed_status(&text, &emoji, clear, pause, at, tz, clock, |n| {
+                emojis.resolve(n)
+            })
+        });
+        (attempt, typed)
+    };
     // Editing a status may keep its end, however far.
     let kept_end = matches!(clear, ClearAfter::At(end)
         if prev.as_ref().is_some_and(|p| p.status_expiration == Some(end)));
@@ -45,6 +59,7 @@ pub(super) fn set<S: SlackSource + 'static>(
         && !clearing
         && let Err(why) = check_status_end(end, at, kept_end)
     {
+        keep(&mut ctx.model.lock().unwrap(), kept);
         ctx.toast(format!("{REFUSED} {why}"), None);
         return None;
     }
@@ -98,9 +113,17 @@ pub(super) fn set<S: SlackSource + 'static>(
                 put(&ctx, prev);
             }
         }
+        keep(&mut ctx.model.lock().unwrap(), kept);
         ctx.write_failed(e, Some(failed));
         false
     }))
+}
+
+/// Keeps what the status dialog held, for its next opening.
+fn keep(m: &mut Model, (attempt, typed): (u64, Option<FormText>)) {
+    if let Some(typed) = typed {
+        m.refused_forms.refused(&FormKey::Status, attempt, typed);
+    }
 }
 
 fn add_recent<S: Send + Sync + 'static>(

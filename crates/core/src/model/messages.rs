@@ -170,7 +170,7 @@ impl Model {
             }
             parent = Some(p.clone());
         });
-        parent.map(|p| self.pending_edits.cached(p))
+        parent.map(|p| self.cached(p))
     }
 
     /// Hides the pending message the own message `rec` echoes (D33): in its conversation and
@@ -302,7 +302,21 @@ impl Model {
     /// [`Model::find`], as the cache may keep it.
     pub fn find_cached(&self, channel: &str, ts: &str) -> Option<MessageRecord> {
         let row = self.find(channel, ts).cloned();
-        row.map(|r| self.pending_edits.cached(r))
+        row.map(|r| self.cached(r))
+    }
+
+    /// `row` as the cache may keep it: as Slack last confirmed it. Every cache write of a
+    /// loaded row goes through this.
+    pub fn cached(&self, row: MessageRecord) -> MessageRecord {
+        let mut row = self.pending_edits.cached(row);
+        let me = self.self_id.as_deref().unwrap_or_default();
+        self.turns.put(&mut row, true, me, &self.emoji);
+        row
+    }
+
+    /// [`Model::cached`] for each of `rows`.
+    pub fn cached_all(&self, rows: Vec<MessageRecord>) -> Vec<MessageRecord> {
+        rows.into_iter().map(|r| self.cached(r)).collect()
     }
 
     /// Removes every loaded copy of message `ts`; returns it and whether it was in the

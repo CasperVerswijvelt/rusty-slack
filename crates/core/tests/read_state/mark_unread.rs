@@ -120,7 +120,7 @@ async fn mark_failure_toasts_drops_wish_and_shows_next_server_value() {
     let v = r.until(|v| v.toast.is_some()).await;
     assert_eq!(
         v.toast.as_ref().unwrap().text,
-        "Couldn't mark as unread. Try again."
+        "Couldn't mark as unread. Slack had a problem. Please try again."
     );
     assert_eq!(v.status, Status::Ready);
     assert_eq!(landed(&r, "C1"), [T3]);

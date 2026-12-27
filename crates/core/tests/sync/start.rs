@@ -417,7 +417,7 @@ fn history_success_clears_error() {
     let v = wait_for(&core, &rx, |v| matches!(v.status, Status::Error(_)));
     assert_eq!(
         v.status,
-        Status::Error("Slack returned an error: channel_not_found".into())
+        Status::Error("This conversation is no longer available.".into())
     );
 
     core.send(Command::OpenChannel("C2".into()));

@@ -18,6 +18,8 @@ pub struct Shared {
     pub pin_hold: AtomicBool,
     pub pin_release: Notify,
     pub pin_fail: AtomicBool,
+    /// Slack takes the pin (`pins` says so) but its answer is lost.
+    pub pin_lost: AtomicBool,
     pub bookmarks: Mutex<Vec<Bookmark>>,
     pub bookmark_calls: AtomicUsize,
     /// (channel, title, link) of each `bookmarks.add`.
@@ -104,6 +106,8 @@ pub struct Shared {
     /// Each `chat.command`, and what it answers: an error code, else the response text.
     pub command_calls: Mutex<Vec<CommandCall>>,
     pub command_error: Mutex<Option<&'static str>>,
+    /// The code an edit, delete, reaction, topic, invite or global pref write is refused with.
+    pub write_code: Mutex<Option<&'static str>>,
     /// `users.profile.set` of a status fails.
     pub status_fail: AtomicBool,
     /// Each `blocks.actions`.

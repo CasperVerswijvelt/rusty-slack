@@ -122,7 +122,7 @@ async fn a_refused_status_pauses_nothing_and_a_refused_pause_keeps_the_status() 
     assert_eq!(v.self_status.as_ref().unwrap().text, "Out");
     assert_eq!(
         v.toast.as_ref().unwrap().text,
-        "Couldn't pause notifications. Try again."
+        "Couldn't pause notifications. Slack had a problem. Please try again."
     );
     assert!(!v.dnd_badge && !v.status_dialog.paused_by_status);
 }
@@ -206,7 +206,10 @@ async fn a_refused_manual_change_leaves_the_pause_ours() {
     clear(&r);
     r.settle().await;
     let text = r.core.view().toast.as_ref().unwrap().text.clone();
-    assert_eq!(text, "Couldn't resume notifications. Try again.");
+    assert_eq!(
+        text,
+        "Couldn't resume notifications. Slack had a problem. Please try again."
+    );
     *r.s.refuse.lock().unwrap() = None;
     clear(&r);
     r.settle().await;
