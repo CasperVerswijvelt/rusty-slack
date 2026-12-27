@@ -18,6 +18,7 @@ mod message_a11y;
 mod message_focus;
 mod message_keys;
 mod message_links;
+mod mount_runs;
 mod reactions;
 mod reply_in_thread;
 mod save_while_loading;
