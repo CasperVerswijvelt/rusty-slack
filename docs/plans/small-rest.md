@@ -19,7 +19,7 @@ Out: anything that needs the real account, releases, refactors.
 ## C. Joins by keyboard, rail, narrow and 200%
 - [x] **Collapsed joins: names by keyboard.** While the row has the message list's keyboard focus, the full names show (as the tooltip does on hover, or as a second line if the tooltip cannot be opened without a real focus). Reader: the row already says all names; keep it, add a test if none.
 - [x] **Rail.** At any window height no visible tab is cut by the + button: what does not fit whole goes under More if that exists for it, else the scroll area ends on a whole item. Still reachable by keyboard and scroll.
-- [ ] **Snaps at 200% and narrow** in the repo: `scene_snaps` takes `RUSTY_SLACK_VARIANT=narrow|zoom200` (732x540; 1280x775 with the zoom stepped to 200%), documented in the file's header.
+- [x] **Snaps at 200% and narrow** in the repo: `scene_snaps` takes `RUSTY_SLACK_VARIANT=narrow|zoom200` (732x540; 1280x775 with the zoom stepped to 200%), documented in the file's header.
 - [ ] Names of the joins, reply bar faces and dates right at 200% and narrow.
 
 ## D. Critique

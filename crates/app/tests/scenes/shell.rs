@@ -1,6 +1,7 @@
 //! Scenes of the window around the pane: threads, uploads, design, switcher, themes, sidebar and views.
 
 use super::*;
+use slack_core::Command;
 
 /// Takes `Core`'s publishes until `done` holds, then draws them.
 pub fn wait(rt: &mut Runtime<State>, what: &str, done: impl Fn(&State) -> bool) {
@@ -10,8 +11,20 @@ pub fn wait(rt: &mut Runtime<State>, what: &str, done: impl Fn(&State) -> bool) 
     rt.frame(1.0 / 60.0);
 }
 
+/// Element `key` is drawn whole, so a click lands on it. A small window may clip it.
+fn whole(rt: &Runtime<State>, key: &str) -> bool {
+    crate::support::info(rt, key)
+        .is_some_and(|e| e.visible[2] > e.rect[2] - 0.5 && e.visible[3] > e.rect[3] - 0.5)
+}
+
+/// Opens conversation `id`: by its sidebar row, or by the command where the row is out of
+/// sight.
 pub fn open_channel(rt: &mut Runtime<State>, id: &'static str) {
-    rt.click(id);
+    if whole(rt, id) {
+        rt.click(id);
+    } else {
+        rt.state.send(Command::OpenChannel(id.to_string()));
+    }
     wait(rt, "the channel", |s| {
         s.view_state().selected.as_deref() == Some(id)
     });
@@ -24,6 +37,23 @@ pub fn open_channel(rt: &mut Runtime<State>, id: &'static str) {
 /// #announcements: its runs of join and leave lines.
 pub fn join_runs(rt: &mut Runtime<State>) {
     open_channel(rt, "CDEMOANN");
+    // A small window starts below the last run: up until it is in sight.
+    let run = (rt.state.view_state().messages.iter().rev())
+        .find(|m| m.run.is_some())
+        .map(|m| m.key().to_string())
+        .expect("a run");
+    for _ in 0..100 {
+        if whole(rt, &run) {
+            break;
+        }
+        let list = crate::support::info(rt, "message-list")
+            .expect("the list")
+            .rect;
+        rt.wheel(list[0] + list[2] / 2.0, list[1] + list[3] / 2.0, 60.0);
+        for _ in 0..4 {
+            rt.frame(0.05);
+        }
+    }
 }
 
 pub fn new_divider(rt: &mut Runtime<State>) {
@@ -64,7 +94,15 @@ pub fn thread_open(rt: &mut Runtime<State>) {
         .expect("a thread root")
         .ts
         .clone();
-    rt.click(&format!("replies-{root}"));
+    let replies = format!("replies-{root}");
+    if whole(rt, &replies) {
+        rt.click(&replies);
+    } else {
+        rt.state.send(Command::OpenThread {
+            channel: "CDEMOGEN".to_string(),
+            ts: root,
+        });
+    }
     wait(rt, "the thread", |s| s.view_state().thread.is_some());
     for _ in 0..40 {
         rt.frame(0.05);
@@ -671,7 +709,7 @@ pub fn rail_activity_badge(rt: &mut Runtime<State>) {
 
 /// The Later list in the sidebar column, the conversation beside it (D7, D21).
 pub fn side_later(rt: &mut Runtime<State>) {
-    rt.click("rail-tile-Later");
+    crate::support::open_tab(rt, "Later");
     wait(rt, "later", |s| {
         s.view_state().side.as_ref().is_some_and(|d| {
             d.later().is_some_and(|l| l.len() > 1) && d.state == slack_core::ViewStatus::Ready
@@ -698,7 +736,7 @@ pub fn rail_more_menu(rt: &mut Runtime<State>) {
 
 /// Files from the rail, downloads allowed.
 pub fn view_files(rt: &mut Runtime<State>) {
-    rt.click("rail-tile-Files");
+    crate::support::open_tab(rt, "Files");
     wait(rt, "files", |s| {
         s.view_state().view.as_ref().is_some_and(|d| {
             d.files().is_some_and(|f| f.len() > 1) && d.state == slack_core::ViewStatus::Ready

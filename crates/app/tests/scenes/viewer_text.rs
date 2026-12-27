@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 /// The DM's two text files as cards.
 pub fn cards(rt: &mut Runtime<State>) {
-    rt.click("DDEMO2");
+    super::shell::open_channel(rt, "DDEMO2");
     // With frames between the polls: polling the state alone can leave the DM unopened.
     let deadline = Instant::now() + Duration::from_secs(30);
     while !(rt.state.view_state().selected.as_deref() == Some("DDEMO2")

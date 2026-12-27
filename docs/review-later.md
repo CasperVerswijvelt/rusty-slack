@@ -745,3 +745,8 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - Automatic proxy scripts (PAC) are ignored: such a network connects directly or not at all · alt: ask the system per address · cost: separate code for macOS and Windows.
 - With channels already cached, a proxy that asks for a sign-in shows as offline; the reason shows only with nothing cached · alt: say it in the banner.
 - A SOCKS proxy is used too, with the host name resolved by the proxy.
+
+## Snaps at narrow and 200%
+
+- The variants lay text out with the app's fonts · alt: the headless default, as the usual snaps do.
+- A scene that cannot be set up in a small window is set up at its own size and then resized, listed in `resized-<variant>.txt` · alt: leave it out · cost: what a user would see on the way there is not shown.
