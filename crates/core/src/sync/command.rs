@@ -785,13 +785,11 @@ pub enum Command {
         key: u64,
         all: bool,
     },
-    /// Sent by [`Core::flush_drafts`]: writes pending drafts, deletes the refused-share files left
-    /// in the strips (once each), then acknowledges the ticket. Only the core can make a ticket.
+    /// [`Core::flush_drafts`]: saves drafts, drops the strips' refused-share files, acks.
     #[doc(hidden)]
     FlushDrafts(FlushTicket),
     #[cfg(feature = "test-support")]
     Idle(crate::idle::IdleTicket),
-    /// What the app knows of posted notifications.
     Notices(crate::NoticeCommand),
     /// Demo only: the next simulated event at once, live or not (tests and scene snaps).
     #[cfg(feature = "test-support")]

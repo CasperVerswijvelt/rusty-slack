@@ -123,6 +123,8 @@ mod switcher;
 mod system_row;
 mod tabs;
 mod take_back;
+#[cfg(feature = "test-support")]
+mod test_hooks;
 mod text_files;
 pub mod theme;
 mod theme_offer;
