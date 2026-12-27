@@ -248,6 +248,8 @@ fn begin(m: &mut Model, query: &str, tab: SearchTab, page: u32) -> Option<Load> 
             if s.state(tab, &m.channels).status != SearchStatus::Idle {
                 return Some(Load::Show);
             }
+            // Not loaded yet: asked with the names as they are now.
+            s.before_retry(tab, named);
         }
         Some(s) if s.state(tab, &m.channels).first_failed() => s.before_retry(tab, named),
         _ => {
@@ -636,7 +638,7 @@ impl SearchState {
         }
     }
 
-    /// Before the failed first page of `tab` is asked again: the pins become `named`
+    /// Before the first page of `tab` is asked, again after a failure or for the first time: the pins become `named`
     /// ([`still_named`]), so the rest is looked for again, unless Messages or Files has a page
     /// asked with the old ones. A person who lost their name is never kept: those tabs start
     /// over instead.
