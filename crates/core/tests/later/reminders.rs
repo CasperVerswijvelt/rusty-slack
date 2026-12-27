@@ -205,6 +205,32 @@ async fn slacks_own_message_about_it_makes_one_notification() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn slacks_message_in_a_muted_conversation_leaves_ours() {
+    let r = start(vec![due(T1, 600), due(T2, 1200)]).await;
+    // The conversation is new, so each message also starts a sync, whose prefs have no mute.
+    let mute = || {
+        r.event(Event::PrefChange {
+            name: "muted_channels".into(),
+            value: "D9".into(),
+        });
+    };
+    pass(600).await;
+    mute();
+    r.event(slackbot("1700001000.000000", T1));
+    moment().await;
+    assert_eq!(r.told().len(), 1, "ours was first");
+    advance_test_clock(595);
+    mute();
+    r.event(slackbot("1700002000.000000", T2));
+    moment().await;
+    assert_eq!(r.told(), [], "Slack's is muted");
+    pass(60).await;
+    let told = r.told();
+    assert_eq!(told.len(), 1, "Slack's was first");
+    assert!(told[0].reminder.is_some());
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_restart_does_not_tell_again() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("cache.sqlite");
