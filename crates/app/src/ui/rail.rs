@@ -36,16 +36,31 @@ const RAIL_ITEM_GAP: f32 = 4.4;
 /// Keeps the tile where it was in the pitch.
 const RAIL_ITEM_PAD_B: f32 = 11.8;
 /// The least the workspace tiles shrink to: the first one and the add tile.
-const TILES_MIN_H: f32 = TILE_GAP + 2.0 * RAIL_TILE_PITCH + z(6.0);
+const TILES_MIN_H: f32 = 2.0 * RAIL_TILE_PITCH;
 
-/// The height the tabs and More have in a window `window_h` high, with the tiles at their least:
-/// what the title bar and the tiles pinned at the bottom leave. The last item's bottom padding
-/// is empty, so it may be cut.
-fn items_room(window_h: f32) -> f32 {
+/// What scrolls in a window `window_h` high: the title bar and the tiles pinned at the bottom
+/// take the rest.
+fn scroll_h(window_h: f32) -> f32 {
     let create = RAIL_TILE_H + z(10.0);
     let me = RAIL_SELF_SIZE + RAIL_SELF_BOTTOM;
-    let tiles = RAIL_TILES_TOP - TILE_GAP + TILES_MIN_H;
-    window_h - TITLE_BAR_H - create - me - tiles + RAIL_ITEM_PAD_B
+    window_h - TITLE_BAR_H - create - me
+}
+
+/// The height the tabs and More have, with the workspace tiles at their least. The last item's
+/// bottom padding is empty, so it may be cut.
+fn items_room(window_h: f32) -> f32 {
+    scroll_h(window_h) - (RAIL_TILES_TOP - TILE_GAP + TILES_MIN_H) + RAIL_ITEM_PAD_B
+}
+
+/// The height of `tiles` workspace tiles and the add tile where `items` tabs, More among them,
+/// leave no room for all: it ends on a whole tile. None where nothing needs cutting.
+fn tiles_max(window_h: f32, tiles: usize, items: usize) -> Option<f32> {
+    // The tiles give way to the whole of every item, its empty bottom too.
+    let items_h = items as f32 * RAIL_ITEM_PITCH;
+    let room = scroll_h(window_h) - (RAIL_TILES_TOP - TILE_GAP) - items_h;
+    let all = (tiles + 1) as f32 * RAIL_TILE_PITCH + z(6.0);
+    let whole = (room / RAIL_TILE_PITCH).floor().max(2.0);
+    (window_h > 0.0 && room < all).then_some(whole * RAIL_TILE_PITCH)
 }
 
 /// What one workspace tile draws, built from that workspace's view.
@@ -103,6 +118,8 @@ pub(super) struct Nav {
     pub more_open: bool,
     pub shown: Vec<RailTab>,
     pub hidden: Vec<RailTab>,
+    /// The window's height in view points, 0 before it is laid out.
+    pub window_h: f32,
 }
 
 impl Nav {
@@ -117,6 +134,7 @@ impl Nav {
             more_open: s.more_menu_open(),
             shown,
             hidden,
+            window_h: s.window_h,
         }
     }
 
@@ -197,6 +215,9 @@ pub(super) fn view(
         .mt(RAIL_TILES_TOP - TILE_GAP)
         .pb(z(6.0))
         .items_start();
+    if let Some(h) = tiles_max(nav.window_h, tiles.len(), nav.shown.len() + 1) {
+        stack = stack.max_h(h);
+    }
     for (i, tile) in tiles.iter().enumerate() {
         let item = place(&tile.team_id, workspace_tile(tile, i == active, t));
         stack = stack.child(fixed(glides(item)));
@@ -750,6 +771,7 @@ mod tests {
                         more_open: false,
                         shown: shown_tabs(&Settings::default()),
                         hidden: Vec::new(),
+                        window_h: 600.0,
                     },
                     tile_place,
                     &Theme::new(false),

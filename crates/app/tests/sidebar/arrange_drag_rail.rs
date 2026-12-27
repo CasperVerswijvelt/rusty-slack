@@ -161,7 +161,7 @@ fn one_workspace_the_add_tile_and_the_items_do_not_drag() {
 fn a_short_rail_scrolls_under_a_dragged_tile() {
     let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
     let state = State::demo(None, false, chrono_tz::Tz::UTC, None);
-    let mut rt = Runtime::new(state, ui::view, (1200.0, 370.0), Env::new(true, 1.0));
+    let mut rt = Runtime::new(state, ui::view, (1200.0, 340.0), Env::new(true, 1.0));
     rt.frame(0.0);
     wait(&mut rt, "both workspaces", |s| {
         s.workspace_teams().0.len() == 2

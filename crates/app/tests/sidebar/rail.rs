@@ -779,6 +779,15 @@ fn rail_tabs(rt: &Runtime<State>) -> Vec<&'static str> {
     names.into_iter().filter(drawn).collect()
 }
 
+/// No workspace tile, the add tile among them, is half drawn.
+fn assert_whole_tiles(rt: &Runtime<State>, at: &str) {
+    for key in ["workspace-tile-TDEMO", "workspace-tile-TDEMO2", "rail-add"] {
+        let e = find(rt, key).expect("a tile");
+        let seen = e.visible[3];
+        assert!(seen < 0.5 || seen > e.rect[3] - 0.5, "{at}: {key} {seen}");
+    }
+}
+
 /// Every tab on the rail is drawn whole: its tile and its name end above the + button.
 fn assert_whole(rt: &Runtime<State>, at: &str) {
     let scroll = find(rt, "rail-scroll").expect("the rail").rect;
@@ -808,13 +817,16 @@ fn a_low_window_folds_whole_tabs_under_more() {
     let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
     let usual = rail_tabs(&sized(1200.0, 800.0));
     assert_eq!(usual, ["Home", "DMs", "Activity", "Later", "Files", "More"]);
-    assert_eq!(rail_tabs(&sized(732.0, 540.0)).last(), Some(&"More"));
+    let smallest = sized(732.0, 540.0);
+    assert_eq!(rail_tabs(&smallest), ["Home", "DMs", "Activity", "More"]);
+    assert_whole_tiles(&smallest, "the smallest window");
     let mut folds = std::collections::BTreeSet::new();
     let mut rt = sized(1200.0, 800.0);
     for h in (390..=800).rev().step_by(7) {
         rt.set_viewport((1200.0, h as f32), 1.0);
         frames(&mut rt, 2);
         assert_whole(&rt, &format!("{h}"));
+        assert_whole_tiles(&rt, &format!("{h}"));
         let tabs = rail_tabs(&rt);
         assert!(
             tabs.starts_with(&["Home"]) && tabs.ends_with(&["More"]),
@@ -845,7 +857,7 @@ fn a_folded_tab_is_in_the_more_menu_and_selects_more() {
             .any(|(_, n)| n.is_selected() == Some(true) && n.label().map(str::to_owned) == label)
     };
     // Resizing lands at once: no tab is leaving or gliding a frame later.
-    rt.set_viewport((1200.0, 500.0), 1.0);
+    rt.set_viewport((1200.0, 440.0), 1.0);
     // One frame lays the window out, the next folds.
     frames(&mut rt, 2);
     let leaving: Vec<String> = (rt.elements().into_iter())
