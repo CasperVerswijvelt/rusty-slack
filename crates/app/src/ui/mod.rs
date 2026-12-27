@@ -150,6 +150,8 @@ pub use app_menu::settings_menu_item;
 pub use font::font_families;
 pub use keys::on_key;
 use keys::{global_keys, hide_right_sidebar};
+#[cfg(feature = "test-support")]
+pub use media::HeldImage;
 use rune::{AppHandle, Cx, El, Image, ImageCache, KeyEvent, TextEdit, Tx, Waker, col, el, row};
 use rune_kit::Kit;
 use rune_kit::root;

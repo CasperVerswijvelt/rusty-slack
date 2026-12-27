@@ -4,6 +4,11 @@
 #[cfg(unix)]
 mod action_bench;
 mod memory_bench;
+// Instructions, footprint and allocation counts come from macOS calls.
+#[cfg(target_os = "macos")]
+mod picture_bench;
+#[cfg(target_os = "macos")]
+mod picture_scene;
 mod scroll_bench;
 #[path = "../support/mod.rs"]
 mod support;

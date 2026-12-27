@@ -729,6 +729,23 @@ impl State {
         self.media.size_of(key)
     }
 
+    /// The active workspace's decoded bytes and handles. For benches.
+    #[cfg(feature = "test-support")]
+    pub fn held_images(&self) -> (usize, Vec<super::HeldImage>) {
+        self.media.held_handles()
+    }
+
+    /// The encoded bytes core holds for `keys` in the active workspace. For benches.
+    #[cfg(feature = "test-support")]
+    pub fn encoded_held(&self, keys: &[MediaKey]) -> usize {
+        let Some(w) = self.ws() else { return 0 };
+        let len = |k| match w.core.media(k) {
+            Some(MediaState::Ready(bytes)) => bytes.len(),
+            _ => 0,
+        };
+        keys.iter().map(len).sum()
+    }
+
     /// How many image handles are kept, and how many keys failed. For tests.
     #[cfg(feature = "test-support")]
     pub fn image_counts(&self) -> (usize, usize) {

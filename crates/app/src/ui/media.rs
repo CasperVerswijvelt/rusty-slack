@@ -105,6 +105,15 @@ impl Loaded {
     }
 }
 
+/// One handle held: its key, decoded size, counted bytes and frames.
+#[cfg(feature = "test-support")]
+pub struct HeldImage {
+    pub key: MediaKey,
+    pub size: Option<[u32; 2]>,
+    pub bytes: usize,
+    pub frames: usize,
+}
+
 /// Decoded bytes the handles hold: handles that share one decode (same `Image::id`) count once.
 fn held(images: &HashMap<Slot, Loaded>) -> usize {
     let mut seen = HashSet::new();
@@ -417,6 +426,19 @@ impl Media {
     /// `key` failed and has not loaded since, even when its retry is under way.
     pub(super) fn has_failed(&self, key: &MediaKey) -> bool {
         self.failed.borrow().contains(key)
+    }
+
+    /// Every handle held, and the decoded bytes the budget counts for them (the picture bench).
+    #[cfg(feature = "test-support")]
+    pub(super) fn held_handles(&self) -> (usize, Vec<HeldImage>) {
+        let images = self.images.borrow();
+        let each = images.iter().map(|((key, _), l)| HeldImage {
+            key: key.clone(),
+            size: l.img.size(),
+            bytes: l.bytes(),
+            frames: l.img.frame_count(),
+        });
+        (held(&images), each.collect())
     }
 
     #[cfg(feature = "test-support")]
