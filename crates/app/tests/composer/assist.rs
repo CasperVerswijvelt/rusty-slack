@@ -15,8 +15,10 @@ const OFFER: &str = "long-paste";
 fn open() -> Runtime<State> {
     let mut rt = demo_runtime_keys();
     rt.click(GENERAL);
+    // `latest_ts` comes with the history, after the channel is selected.
     wait(&mut rt, "the channel", |s| {
-        s.view_state().selected.as_deref() == Some(GENERAL)
+        let view = s.view_state();
+        view.selected.as_deref() == Some(GENERAL) && view.latest_ts.is_some()
     });
     // It has a draft in the demo.
     rt.state.set_composer_doc(&Doc::default());
