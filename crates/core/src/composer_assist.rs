@@ -94,11 +94,17 @@ pub fn plus_reaction(doc: &Doc, custom: &CustomEmoji) -> Option<String> {
 /// Said when the newest message of the conversation or thread is not known yet.
 pub const PLUS_UNKNOWN: &str = "The latest message isn't loaded yet";
 
+/// Said when the conversation or thread holds no message someone wrote.
+pub const PLUS_NONE: &str = "There is no message to react to yet";
+
 /// What `+:name:` reacts to.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PlusTarget {
-    /// There is no message: send it as text.
+    /// There is no message: keep the text.
     Nothing,
+    /// Only older messages can hold one: keep the text, and `ask` for them unless they are
+    /// on their way.
+    Older { ask: bool },
     /// The newest message is not known here: keep the text.
     Unknown,
     /// `already`: your reaction is on it.
@@ -125,6 +131,10 @@ pub fn plus_target(view: &ViewState, thread: bool, name: &str) -> PlusTarget {
     let Some(ts) = latest else {
         // Only a conversation Slack sent in full up to now can have nothing to react to.
         return match known {
+            // After a failed page `has_older` is false, and asking again may still work.
+            true if view.has_older || view.older.failed => PlusTarget::Older {
+                ask: !view.older.loading,
+            },
             true => PlusTarget::Nothing,
             false => PlusTarget::Unknown,
         };

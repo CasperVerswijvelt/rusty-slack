@@ -724,6 +724,8 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 
 - Reacts to the newest message someone or an app wrote: until Slack has sent the newest messages or the thread's replies, and after a jump into history, the text stays in the box · alt: react to Slack's latest or the cached one.
 - Only alone in the box with nothing attached. An unknown emoji is sent as text; a reaction you have stays.
+- With only join lines loaded and older messages out there, the press keeps the text, says the latest message isn't loaded yet and loads them: press again · alt: react by itself once they arrive · cost: a waiting reaction to keep and cancel.
+- With no message at all the text stays, with "There is no message to react to yet" · alt: send it as text.
 
 ## Long paste offer
 
