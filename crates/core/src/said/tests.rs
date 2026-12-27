@@ -117,6 +117,25 @@ fn an_app_shows_its_rich_text_and_not_the_notification_text() {
 }
 
 #[test]
+fn an_app_keeps_its_text_when_the_rich_text_has_an_element_without_words() {
+    let m = |odd: Value| {
+        let theme = json!({"type": "text", "text": "Theme is "});
+        shown(
+            json!({"bot_id": "B1", "text": "Theme: #ff0000", "blocks": [rich(json!([theme, odd]))]}),
+        )
+    };
+    assert_eq!(m(json!({"type": "future", "n": 1})), ["Theme: #ff0000"]);
+    assert_eq!(
+        m(json!({"type": "color", "value": "#00ff00"})),
+        ["Theme is #00ff00"]
+    );
+    let nested = json!({"type": "rich_text", "elements": [{"type": "rich_text_future", "elements": [
+        {"type": "text", "text": "Theme is "}, {"type": "future"}]}]});
+    let m = json!({"bot_id": "B1", "text": "Theme: red", "blocks": [nested]});
+    assert_eq!(shown(m), ["Theme: red"]);
+}
+
+#[test]
 fn rich_text_beside_other_blocks_is_drawn_in_its_place() {
     let m = json!({"text": "fallback", "blocks": [
         section("one"), words("two"), {"type": "divider"}, section("three")]});

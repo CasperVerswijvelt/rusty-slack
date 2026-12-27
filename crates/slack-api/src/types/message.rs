@@ -3,11 +3,11 @@
 use serde_json::Value;
 
 use super::value::{
-    bool_at, count_at, flag_at, int_of, items, items_at, latest_at, list_at, list_of, need_str,
-    need_ts, next_cursor, num_at, str_at, strs_at, ts_at,
+    bool_at, count_at, flag_at, int_of, items, items_at, latest_at, list_at, list_of, need_list,
+    need_str, need_ts, next_cursor, num_at, str_at, strs_at, ts_at,
 };
 use super::{Attachment, Block, MessageIcons, RichTextBlock, attachments, blocks, rich_text};
-use crate::decode::{Read, deserialize_by_reading, lost};
+use crate::decode::{Read, deserialize_by_reading};
 
 deserialize_by_reading!(HistoryPage, Message, File);
 
@@ -98,7 +98,7 @@ fn root_of(v: &Value) -> Option<Root> {
     if str_at(v, "subtype").as_deref() == Some("tombstone") {
         return None;
     }
-    let files = v.get("files").and_then(list_of).unwrap_or_default();
+    let files = list_at(v, "files");
     let blocks = list_at(v, "blocks");
     Some(Root {
         ts: ts_at(v, "ts")?,
@@ -186,16 +186,9 @@ impl Read for HistoryPage {
     const NEEDS: &'static str = "list of messages";
 
     fn read(v: &Value) -> Option<Self> {
-        let sent = v.get("messages");
-        // An empty page would clear what is cached: only one that says so is empty.
-        let messages = match sent.and_then(list_of) {
-            Some(list) => items(list, "messages", Message::read),
-            None if sent.is_none_or(Value::is_null) => Vec::new(),
-            None => {
-                lost("messages", "a list", sent);
-                return None;
-            }
-        };
+        // An empty page clears what is cached: only one that says so is empty. An entry left out
+        // has no ts, so no cached message is known to be it.
+        let messages = need_list(v, "messages", Message::read)?;
         let next_cursor = next_cursor(v);
         Some(Self {
             messages,

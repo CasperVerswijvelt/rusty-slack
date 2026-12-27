@@ -267,7 +267,7 @@ fn select(v: &Value, kind: &str, info: ControlInfo) -> Option<Element> {
         Some(base) => (true, base),
         None => (false, kind),
     };
-    let ids = |one: &str, many: &str| {
+    let ids = |one: &str, many: &'static str| {
         Picks::Ids(if multi {
             strs_at(v, many)
         } else {

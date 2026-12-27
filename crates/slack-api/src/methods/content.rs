@@ -28,14 +28,17 @@ impl Client {
     }
 
     /// `users.prefs.get` (web-only) for the named prefs, as Slack sent them (values are
-    /// often JSON text). A reply without a `prefs` object gives an empty map.
+    /// often JSON text). A reply without `prefs` gives an empty map.
     pub async fn users_prefs_get(&self, names: &[&str]) -> Result<Map<String, Value>> {
         let names = names.join(",");
         let read = |v: &Value| match v.get("prefs") {
-            Some(Value::Object(prefs)) => prefs.clone(),
-            _ => Map::new(),
+            Some(Value::Object(prefs)) => Some(prefs.clone()),
+            None | Some(Value::Null) => Some(Map::new()),
+            Some(Value::Array(a)) if a.is_empty() => Some(Map::new()),
+            Some(_) => None,
         };
-        self.call_with("users.prefs.get", &[("prefs", names.as_str())], read)
+        let params = [("prefs", names.as_str())];
+        self.call_for("users.prefs.get", &params, "prefs", read)
             .await
     }
 
@@ -54,7 +57,8 @@ impl Client {
     /// `pins.list`: the pinned messages, newest first as Slack sends them. Files and file
     /// comments are left out.
     pub async fn pins_list(&self, channel: &str) -> Result<Vec<PinnedItem>> {
-        self.call_with("pins.list", &[("channel", channel)], PinnedItem::list_from)
+        let params = [("channel", channel)];
+        self.call_for("pins.list", &params, "items", PinnedItem::list_from)
             .await
     }
 
@@ -66,7 +70,7 @@ impl Client {
             ("channel_id", channel),
             ("include_folders", "true"),
         ];
-        self.call_with("bookmarks.list", &params, Bookmark::list_from)
+        self.call_for("bookmarks.list", &params, "bookmarks", Bookmark::list_from)
             .await
     }
 
@@ -218,8 +222,8 @@ impl Client {
         if let Some(cursor) = cursor {
             params.push(("cursor", cursor));
         }
-        let read = ScheduledMessage::page_from;
-        self.call_with("chat.scheduledMessages.list", &params, read)
+        let (read, needs) = (ScheduledMessage::page_from, "scheduled_messages");
+        self.call_for("chat.scheduledMessages.list", &params, needs, read)
             .await
     }
 

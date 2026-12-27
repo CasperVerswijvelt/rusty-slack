@@ -148,25 +148,15 @@ async fn a_refused_post_is_an_error_however_it_says_so() {
 }
 
 #[tokio::test]
-async fn a_new_section_without_an_id_is_looked_up() {
+async fn a_new_section_without_an_id_is_made() {
     let server = MockServer::start().await;
     Mock::given(path("/api/users.channelSections.create"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({"ok": true})))
         .expect(1)
         .mount(&server)
         .await;
-    let section = |id: &str, name: &str, updated: i64| json!({"channel_section_id": id, "name": name, "type": "standard", "last_updated": updated});
-    let list = json!({"ok": true, "channel_sections": [
-        section("L0OLD", "Plans", 1700000000),
-        section("L0NEW", "Plans", 1700000900),
-        section("L0OTHER", "Other", 1700000950),
-    ]});
-    Mock::given(path("/api/users.channelSections.list"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(list))
-        .mount(&server)
-        .await;
     let id = client(&server).create_section("Plans", "").await.unwrap();
-    assert_eq!(id, "L0NEW");
+    assert_eq!(id, "");
 }
 
 #[tokio::test]

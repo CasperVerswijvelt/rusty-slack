@@ -100,6 +100,19 @@ impl Model {
         self.confirmed(rec)
     }
 
+    /// Message `ts` is one of our sends: no other row is it.
+    pub fn note_post(&mut self, channel: &str, ts: &str) {
+        if self.recent_posts.len() == RECENT_POSTS {
+            self.recent_posts.pop_front();
+        }
+        self.recent_posts.push_back((channel.into(), ts.into()));
+    }
+
+    pub fn is_recent_post(&self, channel: &str, ts: &str) -> bool {
+        let mut posts = self.recent_posts.iter();
+        posts.any(|(c, t)| c == channel && t == ts)
+    }
+
     /// Shows `rec`, a message Slack confirmed posting without a local row (a send with
     /// files), as [`Model::posted`] does.
     pub fn confirmed(&mut self, rec: MessageRecord) -> Option<MessageRecord> {
@@ -109,11 +122,7 @@ impl Model {
                 l.echo_by_text = false;
             }
         }
-        if self.recent_posts.len() == RECENT_POSTS {
-            self.recent_posts.pop_front();
-        }
-        self.recent_posts
-            .push_back((rec.channel.clone(), rec.ts.clone()));
+        self.note_post(&rec.channel, &rec.ts);
         self.arrived(&rec);
         self.views.sent.posted(&rec);
         self.views.touch();
@@ -172,11 +181,7 @@ impl Model {
     /// text is dropped: Slack took it, the answer was lost. A row sent with another id than
     /// the echo's is never taken. The echo of a message already posted changes nothing.
     pub fn echoed(&mut self, rec: &MessageRecord, client_msg_id: Option<&str>) {
-        if self
-            .recent_posts
-            .iter()
-            .any(|(c, ts)| *c == rec.channel && *ts == rec.ts)
-        {
+        if self.is_recent_post(&rec.channel, &rec.ts) {
             return;
         }
         let thread = rec.thread_ts.as_deref().filter(|t| *t != rec.ts);

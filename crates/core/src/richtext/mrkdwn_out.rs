@@ -26,6 +26,16 @@ impl Doc {
         write(self.trimmed(), Mode::Mrkdwn)
     }
 
+    /// Whether [`Doc::to_mrkdwn`] has words for every element.
+    pub(crate) fn has_all_words(&self) -> bool {
+        self.blocks.iter().all(|b| match b {
+            DocBlock::Paragraph(line) | DocBlock::Quote(line) => line.iter().all(has_words),
+            DocBlock::List { items, .. } => items.iter().flatten().all(has_words),
+            DocBlock::Code { .. } => true,
+            DocBlock::Other(v) => other_has_words(v, MAX_DEPTH),
+        })
+    }
+
     /// The draft text of the document (D2): mrkdwn with every literal marker escaped by a
     /// backslash and no entities, after [`DRAFT_MARK`]. [`Doc::from_draft`] gives the
     /// document back without underline. Empty for an empty document.
@@ -133,8 +143,39 @@ fn other_lines(v: &Value, mode: Mode, depth: usize, lines: &mut Vec<String>) {
 
 /// What an element this client does not know says: only keys known to hold words.
 fn known_words(v: &Value) -> Option<&str> {
-    let mut keys = ["fallback", "text", "title", "name"].iter();
-    keys.find_map(|k| v.get(*k)?.as_str().filter(|t| !t.trim().is_empty()))
+    let color = v.get("type").and_then(Value::as_str) == Some("color");
+    let keys = ["fallback", "text", "title", "name"].into_iter();
+    let mut keys = keys.chain(color.then_some("value"));
+    keys.find_map(|k| v.get(k)?.as_str().filter(|t| !t.trim().is_empty()))
+}
+
+/// A `date` element as mrkdwn.
+fn date_token(v: &Value) -> Option<String> {
+    if v.get("type").and_then(Value::as_str) != Some("date") {
+        return None;
+    }
+    let ts = v.get("timestamp").filter(|t| t.is_i64())?;
+    let format = v.get("format").and_then(Value::as_str).unwrap_or_default();
+    Some(format!("<!date^{ts}^{}>", escape(format, Mode::Mrkdwn)))
+}
+
+fn has_words(inline: &Inline) -> bool {
+    match inline {
+        Inline::Other(v) => known_words(v).is_some() || date_token(v).is_some(),
+        _ => true,
+    }
+}
+
+/// [`Doc::has_all_words`] for what [`other_lines`] writes.
+fn other_has_words(v: &Value, depth: usize) -> bool {
+    if depth == 0 {
+        return false;
+    }
+    match v.get("elements").and_then(Value::as_array) {
+        Some(children) => children.iter().all(|c| other_has_words(c, depth - 1)),
+        None => serde_json::from_value::<RichTextInline>(v.clone())
+            .is_ok_and(|e| has_words(&inline_in(&e))),
+    }
 }
 
 /// The words of an element or block this client does not edit, on one line and cut short, for
@@ -263,18 +304,10 @@ fn segments(inlines: &[Inline], mode: Mode) -> Vec<(Seg, [bool; 4])> {
                 (Seg::Atom(format!(":{name}:{tone}")), pill_marks(*style))
             }
             Inline::Other(v) => {
-                let date = |v: &Value| {
-                    let ts = v.get("timestamp").filter(|t| t.is_i64())?;
-                    let format = v.get("format").and_then(Value::as_str).unwrap_or_default();
-                    Some(format!("<!date^{ts}^{}>", escape(format, mode)))
-                };
-                let is_date = v.get("type").and_then(Value::as_str) == Some("date");
+                let date = || date_token(v).filter(|_| mode == Mode::Mrkdwn);
                 let seg = match known_words(v) {
                     Some(text) => Seg::Text(text.to_string()),
-                    None if is_date && mode == Mode::Mrkdwn => {
-                        date(v).map_or(Seg::Text(String::new()), Seg::Atom)
-                    }
-                    None => Seg::Text(String::new()),
+                    None => date().map_or(Seg::Text(String::new()), Seg::Atom),
                 };
                 (seg, plain)
             }

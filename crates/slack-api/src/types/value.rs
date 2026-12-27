@@ -121,9 +121,39 @@ pub(crate) fn list_of(v: &Value) -> Option<Vec<&Value>> {
     }
 }
 
-/// The entries of the list at `key`, none when there is no list.
-pub(crate) fn list_at<'a>(v: &'a Value, key: &str) -> Vec<&'a Value> {
-    v.get(key).and_then(list_of).unwrap_or_default()
+/// The entries of the list at `key`, none when it is left out or null. Another type is noted.
+pub(crate) fn list_at<'a>(v: &'a Value, key: &'static str) -> Vec<&'a Value> {
+    let Some(sent) = v.get(key).filter(|l| !l.is_null()) else {
+        return Vec::new();
+    };
+    needed(v, key, "a list", list_of(sent)).unwrap_or_default()
+}
+
+/// The entries of the list at `key` of an answer that takes the place of what is cached.
+/// `None` fails the answer: it is of another type, or `read` can use none of its entries.
+pub(crate) fn whole_list<T>(
+    v: &Value,
+    key: &'static str,
+    read: impl Fn(&Value) -> Option<T>,
+) -> Option<Vec<T>> {
+    let Some(sent) = v.get(key).filter(|l| !l.is_null()) else {
+        return Some(Vec::new());
+    };
+    let by_id = || Some(sent.as_object()?.values().collect());
+    let list = needed(v, key, "a list", list_of(sent).or_else(by_id))?;
+    let empty = list.is_empty();
+    let read = items(list, key, read);
+    (empty || !read.is_empty()).then_some(read)
+}
+
+/// [`whole_list`] that Slack always sends: `None` without it too.
+pub(crate) fn need_list<T>(
+    v: &Value,
+    key: &'static str,
+    read: impl Fn(&Value) -> Option<T>,
+) -> Option<Vec<T>> {
+    needed(v, key, "a list", v.get(key).filter(|l| !l.is_null()))?;
+    whole_list(v, key, read)
 }
 
 /// The entries of the list at `key` that `read` can use. One it cannot is left out alone;
@@ -152,7 +182,7 @@ pub(crate) fn items<T>(
 }
 
 /// The strings of the list at `key`; other entries are left out.
-pub(crate) fn strs_at(v: &Value, key: &str) -> Vec<String> {
+pub(crate) fn strs_at(v: &Value, key: &'static str) -> Vec<String> {
     let strs = list_at(v, key).into_iter().filter_map(Value::as_str);
     strs.map(str::to_owned).collect()
 }
@@ -214,6 +244,23 @@ mod tests {
         assert_eq!(strs_at(&v, "a"), ["a", "b", "c"]);
         assert_eq!(v.get("b").and_then(list_of), Some(Vec::new()));
         assert_eq!(v.get("c").and_then(list_of), None);
+    }
+
+    #[test]
+    fn a_list_of_another_type_is_noted() {
+        let v = json!({"a": "x", "b": null, "c": {}, "d": {"x": 1}});
+        let before = crate::decode::losses();
+        for key in ["a", "b", "c", "d", "e"] {
+            assert!(list_at(&v, key).is_empty(), "{key}");
+        }
+        assert_eq!(crate::decode::losses() - before, 2);
+    }
+
+    #[test]
+    fn a_whole_list_keyed_by_id_reads_as_its_values() {
+        let v = json!({"m": {"A": {"id": "A"}, "B": {"id": "B"}}});
+        let ids = whole_list(&v, "m", |e| need_str(e, "id"));
+        assert_eq!(ids, Some(vec!["A".to_owned(), "B".to_owned()]));
     }
 
     #[test]

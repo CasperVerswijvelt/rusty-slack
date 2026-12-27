@@ -351,21 +351,16 @@ async fn prefs_get_reads_emoji_use() {
         Some("emoji_use,frecency")
     );
 
-    // Another shape reads as no prefs.
-    let server = MockServer::start().await;
-    mount(
-        &server,
-        "users.prefs.get",
-        ok_body(r#"{"ok":true,"prefs":"x"}"#),
-    )
-    .await;
-    assert!(
-        client(&server)
-            .users_prefs_get(&["emoji_use"])
-            .await
-            .unwrap()
-            .is_empty()
-    );
+    // None is no prefs; another shape is not.
+    for (body, reads) in [
+        (r#"{"ok":true}"#, true),
+        (r#"{"ok":true,"prefs":"x"}"#, false),
+    ] {
+        let server = MockServer::start().await;
+        mount(&server, "users.prefs.get", ok_body(body)).await;
+        let prefs = client(&server).users_prefs_get(&["emoji_use"]).await;
+        assert_eq!(prefs.ok().map(|p| p.len()), reads.then_some(0), "{body}");
+    }
 }
 
 #[tokio::test]

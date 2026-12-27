@@ -3,7 +3,6 @@
 use serde_json::{Value, json};
 
 use crate::client::Client;
-use crate::decode::missing;
 use crate::error::Result;
 use crate::types::{SectionsPage, StarsPage, need_str};
 
@@ -35,28 +34,12 @@ impl Client {
     }
 
     /// `users.channelSections.create`; `emoji` is a bare name, empty for none. Returns the new
-    /// section's id, looked up when Slack made it but did not name it.
+    /// section's id, empty when Slack made it but did not name it.
     pub async fn create_section(&self, name: &str, emoji: &str) -> Result<String> {
-        const CREATE: &str = "users.channelSections.create";
-        let read = |v: &Value| need_str(v, "channel_section_id");
+        let read = |v: &Value| need_str(v, "channel_section_id").unwrap_or_default();
         let params = [("name", name), ("emoji", emoji)];
-        if let Some(id) = self.call_with(CREATE, &params, read).await? {
-            return Ok(id);
-        }
-        let (mut cursor, mut newest) = (None, None);
-        loop {
-            let page = self.channel_sections(cursor.as_deref()).await?;
-            let made = page.sections.into_iter().filter(|s| s.name == name);
-            newest = made.chain(newest).max_by_key(|s| s.last_updated);
-            // A cursor that comes back would go on forever.
-            if page.next_cursor.is_none() || page.next_cursor == cursor {
-                break;
-            }
-            cursor = page.next_cursor;
-        }
-        newest
-            .map(|s| s.id)
-            .ok_or_else(|| missing(CREATE, "channel_section_id"))
+        self.call_with("users.channelSections.create", &params, read)
+            .await
     }
 
     /// `users.channelSections.set`. It clears omitted keys, so the section's `emoji` (bare

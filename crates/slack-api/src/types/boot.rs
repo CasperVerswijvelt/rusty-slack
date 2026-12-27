@@ -6,7 +6,7 @@ use serde_json::Value;
 use url::Url;
 
 use super::value::{
-    bool_at, flag_at, items_at, latest_at, need_obj, need_str, needed, str_at, strs_at,
+    bool_at, flag_at, latest_at, need_list, need_obj, need_str, needed, str_at, strs_at, whole_list,
 };
 use super::{User, prefs};
 use crate::decode::{Read, deserialize_by_reading};
@@ -135,7 +135,7 @@ pub struct Conversation {
 }
 
 impl Read for UserBoot {
-    const NEEDS: &'static str = "user or team id";
+    const NEEDS: &'static str = "user, team id or channels";
 
     fn read(v: &Value) -> Option<Self> {
         let me = need_obj(v, "self")?;
@@ -143,7 +143,7 @@ impl Read for UserBoot {
         let part = |v: &'_ Value| v.get("prefs").cloned().unwrap_or_default();
         let prefs = [&part(v), &part(me)];
         let pref = |name: &str| prefs.into_iter().find_map(|p| str_at(p, name));
-        let (mpims, channels) = items_at(v, "channels", Conversation::channel)
+        let (mpims, channels) = need_list(v, "channels", Conversation::channel)?
             .into_iter()
             .partition(|c| c.kind == ConversationKind::Mpim);
         let on_grid = |v: &Value| str_at(v, "enterprise_id");
@@ -151,7 +151,7 @@ impl Read for UserBoot {
             self_user: User::read(me)?,
             team: Team::read(team, me)?,
             channels,
-            ims: items_at(v, "ims", Conversation::im),
+            ims: whole_list(v, "ims", Conversation::im)?,
             mpims,
             is_open: strs_at(v, "is_open"),
             muted: prefs::muted_from_prefs(prefs),

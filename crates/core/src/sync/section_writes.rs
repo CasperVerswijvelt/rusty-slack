@@ -7,13 +7,14 @@ use super::section_list::{
     put_back, remove_section, restore, settle_pending, shown_in, take_section,
 };
 use super::section_queue::{hold, hold_name, name_sent, section_gone, settle, settle_name, turn};
-use super::sections::persist;
+use super::sections::{every_section, persist, read_again};
 use super::{Command, Ctx, section_layout, sidebar_filter};
 use crate::model::Model;
 use crate::source::SlackSource;
 use crate::view::title;
 use crate::view_sidebar::channel_row;
 use slack_store::SectionRecord;
+use std::collections::HashSet;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, MutexGuard};
 
@@ -333,6 +334,38 @@ fn section(id: &str, name: &str, emoji: &str) -> SectionRecord {
     }
 }
 
+/// The section Slack just made as `name` without giving its id: the one that was not there
+/// `before`, by the list or by its event. `None` when that is not certain.
+async fn made<S: SlackSource>(
+    ctx: &Ctx<S>,
+    name: &str,
+    before: &HashSet<String>,
+) -> Option<String> {
+    let list = every_section(&*ctx.source).await.unwrap_or_default();
+    let new = |s: &&SectionRecord| s.kind == CUSTOM && s.name == name && !before.contains(&s.id);
+    let mut found = list.iter().filter(new);
+    match (found.next(), found.next()) {
+        (Some(one), None) => Some(one.id.clone()),
+        _ => ctx.model.lock().unwrap().section_writes.created_as(),
+    }
+}
+
+/// The section shown as `pending` goes, and what `moved` into it goes back.
+fn give_up<S>(ctx: &Ctx<S>, pending: &str, moved: &[Moved]) {
+    section_layout::forget(ctx, pending);
+    section_layout::move_fold(ctx, pending, None);
+    let shown = (ctx.model.lock().unwrap().layout.section_show).remove(pending);
+    if shown.is_some() {
+        sidebar_filter::save_sections(ctx);
+    }
+    let mut m = ctx.model.lock().unwrap();
+    m.section_writes.created();
+    moved.iter().for_each(|x| settle(&mut m, &x.channel));
+    if let Some(list) = m.layout.sections.as_mut() {
+        remove_section(list, pending);
+    }
+}
+
 /// [`Command::CreateSection`]: shown at once before Channels under a pending id, then created;
 /// `channels` move into it once Slack gave the id.
 fn create<S: SlackSource + 'static>(
@@ -362,25 +395,28 @@ fn create<S: SlackSource + 'static>(
     let task = ctx.clone();
     turn.run(ctx, async move {
         let ctx = task;
-        (ctx.model.lock().unwrap().section_writes).creating(&pending, &name, &emoji);
+        let before: HashSet<String> = {
+            let mut m = ctx.model.lock().unwrap();
+            m.section_writes.creating(&pending, &name, &emoji);
+            let list = m.layout.sections.iter().flatten();
+            list.map(|s| s.id.clone()).collect()
+        };
         let id = match ctx.source.create_section(&name, &emoji).await {
-            Ok(id) => id,
+            Ok(id) if id.is_empty() => made(&ctx, &name, &before).await,
+            Ok(id) => Some(id),
             Err(e) => {
+                give_up(&ctx, &pending, &moved);
                 let text = "Couldn't create the section. Try again.";
-                section_layout::forget(&ctx, &pending);
-                section_layout::move_fold(&ctx, &pending, None);
-                let shown = (ctx.model.lock().unwrap().layout.section_show).remove(&pending);
-                if shown.is_some() {
-                    sidebar_filter::save_sections(&ctx);
-                }
-                return failed(&ctx, e, text, |m| {
-                    m.section_writes.created();
-                    moved.iter().for_each(|x| settle(m, &x.channel));
-                    if let Some(list) = m.layout.sections.as_mut() {
-                        remove_section(list, &pending);
-                    }
-                });
+                return failed(&ctx, e, text, |_| {});
             }
+        };
+        let Some(id) = id else {
+            // It is made: the next list has it.
+            give_up(&ctx, &pending, &moved);
+            persist(&ctx);
+            ctx.publish();
+            tokio::spawn(read_again(ctx));
+            return;
         };
         let chosen = {
             let mut m = ctx.model.lock().unwrap();

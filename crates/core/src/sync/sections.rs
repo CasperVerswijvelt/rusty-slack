@@ -36,7 +36,9 @@ pub(super) async fn fetch_sections<S: SlackSource>(ctx: &Ctx<S>) -> Fetched {
 
 /// Every section page, following the cursor until it is empty or repeats. Sections listed
 /// twice keep their first place.
-async fn every_section<S: SlackSource>(src: &S) -> slack_api::Result<Vec<SectionRecord>> {
+pub(super) async fn every_section<S: SlackSource>(
+    src: &S,
+) -> slack_api::Result<Vec<SectionRecord>> {
     let mut out: Vec<SectionRecord> = Vec::new();
     let mut ids = HashSet::new();
     let mut cursors = HashSet::new();
@@ -115,7 +117,7 @@ pub(super) fn apply<S: SlackSource + 'static>(
 }
 
 /// Reads the section list once our writes are through.
-async fn read_again<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>) {
+pub(super) async fn read_again<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>) {
     ctx.rereads.sections.writes_settled().await;
     let fetched = fetch_sections(&ctx).await;
     if !*ctx.stop.borrow() {

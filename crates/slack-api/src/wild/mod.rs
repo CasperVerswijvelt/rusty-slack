@@ -65,6 +65,8 @@ struct Case {
     name: String,
     reader: Reader,
     needs: Vec<String>,
+    /// The lists that take the place of what is cached.
+    replaces: &'static [&'static str],
     json: Value,
 }
 
@@ -86,6 +88,7 @@ fn fixtures() -> Vec<Case> {
     let mut add = |name: String, (reader, needs): table::Row, json: Value| {
         let needs = needs.iter().map(|n| (*n).to_owned()).collect();
         cases.push(Case {
+            replaces: table::replaces(&name),
             name,
             reader,
             needs,
@@ -113,6 +116,7 @@ fn fixtures() -> Vec<Case> {
     };
     cases.extend(events.into_iter().map(|(name, mut entry)| Case {
         name: format!("event {name}"),
+        replaces: &[],
         reader: table::EVENT,
         needs: serde_json::from_value(entry["needs"].take()).unwrap(),
         json: entry["event"].take(),
@@ -144,6 +148,15 @@ fn is_ts(s: &str) -> bool {
     })
 }
 
+/// What a list turns into when it is one no more, or holds nothing that can be used.
+const UNREADABLE: [&str; 5] = [
+    "object to text",
+    "to other text",
+    "to false",
+    "to an unknown object",
+    "to unusable entries",
+];
+
 /// What `v` at `path` can turn into: how it is called, the value, whether it means the same.
 fn odd_forms(v: &Value, key: Option<&str>) -> Vec<(&'static str, Value, bool)> {
     let mut forms = vec![("null", Value::Null, false)];
@@ -165,7 +178,9 @@ fn odd_forms(v: &Value, key: Option<&str>) -> Vec<(&'static str, Value, bool)> {
         Value::Object(m) => {
             forms.push(("object to list", json!([]), m.is_empty()));
             forms.push(("object to text", "".into(), false));
-            forms.push(("object to false", false.into(), false));
+            forms.push(("to other text", "odd".into(), false));
+            forms.push(("to false", false.into(), false));
+            forms.push(("to an unknown object", json!({"odd": 1}), false));
         }
         Value::Array(a) => {
             forms.push(("list to object", json!({}), a.is_empty()));
@@ -175,6 +190,10 @@ fn odd_forms(v: &Value, key: Option<&str>) -> Vec<(&'static str, Value, bool)> {
                 .map(|(i, v)| (i.to_string(), v.clone()));
             let numbered = Value::Object(numbered.collect::<Map<_, _>>());
             forms.push(("list with number keys", numbered, true));
+            forms.push(("to other text", "odd".into(), false));
+            forms.push(("to false", false.into(), false));
+            forms.push(("to an unknown object", json!({"odd": 1}), false));
+            forms.push(("to unusable entries", json!([null, 7]), false));
         }
         Value::Null => forms.push(("null to number", 7.into(), false)),
     }
@@ -269,6 +288,27 @@ impl Case {
         let mut accepted = ACCEPTED.iter().map(|(end, _)| *end);
         let needed = is_key && (self.needs.iter().any(|n| ends(n)) || accepted.any(ends));
         let kind = is_key && KINDS.iter().any(|k| ends(k));
+        if let [Step::Key(key), rest @ ..] = &path[..]
+            && self.replaces.contains(&key.as_str())
+        {
+            let left_out = needed && matches!(change.what, "gone" | "null");
+            if rest.is_empty() && (left_out || UNREADABLE.contains(&change.what)) {
+                return match got {
+                    None => Ok(()),
+                    Some(_) => Err("unreadable, but passes for an empty list".into()),
+                };
+            }
+            // Its only entry was lost, or is the odd one: nothing in it is readable.
+            let entries = match &change.json[key] {
+                Value::Array(a) => a.len(),
+                Value::Object(m) => m.len(),
+                _ => 0,
+            };
+            let in_entry = !rest.is_empty() || change.what.ends_with(" entry");
+            if got.is_none() && entries == 1 && in_entry {
+                return Ok(());
+            }
+        }
         let loss = match &got {
             Some(got) => base.loss(got, !change.same),
             None => base.weight(),

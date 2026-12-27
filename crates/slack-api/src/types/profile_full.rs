@@ -96,7 +96,10 @@ impl FullProfile {
 
 impl FieldValue {
     fn from_value(v: &Value) -> Option<Self> {
-        let value = str_at(v, "value").unwrap_or_else(|| strs_at(v, "value").join(","));
+        let value = match v.get("value") {
+            Some(Value::Array(_) | Value::Object(_)) => strs_at(v, "value").join(","),
+            _ => str_at(v, "value").unwrap_or_default(),
+        };
         (!value.is_empty()).then(|| Self {
             value,
             alt: str_at(v, "alt").unwrap_or_default(),

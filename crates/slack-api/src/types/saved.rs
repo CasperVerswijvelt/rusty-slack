@@ -3,7 +3,7 @@
 
 use serde_json::Value;
 
-use super::value::{bool_at, int_at, items_at, need_str, need_ts, next_cursor, str_at};
+use super::value::{bool_at, int_at, need_str, need_ts, next_cursor, str_at, whole_list};
 use crate::decode::{Read, deserialize_by_reading};
 
 deserialize_by_reading!(SavedPage);
@@ -63,11 +63,11 @@ pub struct SavedPage {
 }
 
 impl Read for SavedPage {
-    const NEEDS: &'static str = "object";
+    const NEEDS: &'static str = "readable saved items";
 
     fn read(v: &Value) -> Option<Self> {
         Some(Self {
-            items: items_at(v, "saved_items", SavedItem::from_value),
+            items: whole_list(v, "saved_items", SavedItem::from_value)?,
             next_cursor: next_cursor(v),
         })
     }

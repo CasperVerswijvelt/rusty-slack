@@ -193,7 +193,8 @@ pub trait SlackSource: AppSource + PeopleSource + ChannelAdminSource {
     fn starred_page(&self, _page: u32) -> impl Future<Output = Result<StarsPage>> + Send {
         async { Err(slack_api::Error::Unsupported) }
     }
-    /// `users.channelSections.create`, `emoji` empty for none; returns the new section's id.
+    /// `users.channelSections.create`, `emoji` empty for none; returns the new section's id,
+    /// empty when Slack did not name it.
     fn create_section(
         &self,
         _name: &str,

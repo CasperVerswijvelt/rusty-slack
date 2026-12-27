@@ -7,7 +7,7 @@ use serde_json::Value;
 use super::Message;
 use super::value::{
     bool_at, count_at, items, items_at, list_of, need_obj, need_str, needed, next_cursor, str_at,
-    time_at, ts_at,
+    time_at, ts_at, whole_list,
 };
 use crate::decode::{Read, deserialize_by_reading};
 
@@ -41,11 +41,11 @@ pub struct ThreadSummary {
 }
 
 impl Read for ThreadsView {
-    const NEEDS: &'static str = "object";
+    const NEEDS: &'static str = "readable threads";
 
     fn read(v: &Value) -> Option<Self> {
         Some(Self {
-            threads: items_at(v, "threads", ThreadSummary::read),
+            threads: whole_list(v, "threads", ThreadSummary::read)?,
             has_more: bool_at(v, "has_more"),
             max_ts: ts_at(v, "max_ts"),
             total_unread_replies: count_at(v, "total_unread_replies"),
@@ -170,11 +170,11 @@ pub struct ActivityPage {
 }
 
 impl Read for ActivityPage {
-    const NEEDS: &'static str = "object";
+    const NEEDS: &'static str = "readable activity";
 
     fn read(v: &Value) -> Option<Self> {
         Some(Self {
-            items: items_at(v, "items", ActivityItem::from_value),
+            items: whole_list(v, "items", ActivityItem::from_value)?,
             next_cursor: next_cursor(v),
         })
     }

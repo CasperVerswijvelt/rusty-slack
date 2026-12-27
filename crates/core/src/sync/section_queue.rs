@@ -166,6 +166,11 @@ impl InFlight {
         });
     }
 
+    /// The section an event already took for the one being created.
+    pub(super) fn created_as(&self) -> Option<String> {
+        self.create.as_ref()?.heard.clone()
+    }
+
     /// Slack answered the create. The section an event already took for it.
     pub(super) fn created(&mut self) -> Option<String> {
         self.create.take().and_then(|c| c.heard)

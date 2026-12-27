@@ -21,7 +21,7 @@ const NO_TEXT: &str = "This content can't be displayed.";
 
 /// A message's `text`, else the words of its `blocks` or `rich` text. Of an app the `rich` text
 /// wins over a `text` that says something else: Slack shows only the first, the second is for
-/// notifications.
+/// notifications. Not when it holds an element that has no known words.
 pub(crate) fn text_of(
     text: String,
     rich: &[RichTextBlock],
@@ -34,7 +34,13 @@ pub(crate) fn text_of(
         return text;
     }
     let said = match of_blocks.is_empty() {
-        true => Doc::from_blocks(rich).to_mrkdwn(),
+        true => {
+            let doc = Doc::from_blocks(rich);
+            if !blank && !doc.has_all_words() {
+                return text;
+            }
+            doc.to_mrkdwn()
+        }
         false => of_blocks,
     };
     let same = || letters(&said) == letters(&text);

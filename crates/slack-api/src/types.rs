@@ -105,14 +105,14 @@ pub struct ThreadCounts {
 }
 
 impl Read for Counts {
-    const NEEDS: &'static str = "object";
+    const NEEDS: &'static str = "readable counts";
 
     fn read(v: &Value) -> Option<Self> {
         let threads = v.get("threads").unwrap_or(&Value::Null);
         Some(Self {
-            channels: items_at(v, "channels", ConversationCounts::read),
-            mpims: items_at(v, "mpims", ConversationCounts::read),
-            ims: items_at(v, "ims", ConversationCounts::read),
+            channels: value::whole_list(v, "channels", ConversationCounts::read)?,
+            mpims: value::whole_list(v, "mpims", ConversationCounts::read)?,
+            ims: value::whole_list(v, "ims", ConversationCounts::read)?,
             threads: ThreadCounts {
                 has_unreads: bool_at(threads, "has_unreads"),
                 mention_count: value::count_at(threads, "mention_count"),
@@ -164,7 +164,7 @@ pub enum EmojiValue {
 }
 
 impl Read for EmojiList {
-    const NEEDS: &'static str = "object";
+    const NEEDS: &'static str = "readable emoji";
 
     fn read(v: &Value) -> Option<Self> {
         let named = |(name, value): (&String, &Value)| match value.as_str() {
@@ -174,12 +174,17 @@ impl Read for EmojiList {
                 None
             }
         };
-        let map = v.get("emoji").and_then(Value::as_object);
-        Some(Self {
-            emoji: inside("emoji", || {
-                map.into_iter().flatten().filter_map(named).collect()
-            }),
-        })
+        let sent = v.get("emoji");
+        let emoji: HashMap<_, _> = match sent {
+            Some(Value::Object(m)) => inside("emoji", || m.iter().filter_map(named).collect()),
+            Some(Value::Array(a)) if a.is_empty() => return Some(Self::default()),
+            _ => {
+                lost("emoji", "an object", sent);
+                return None;
+            }
+        };
+        let none = sent.and_then(list_of).is_some_and(|l| l.is_empty());
+        (none || !emoji.is_empty()).then_some(Self { emoji })
     }
 }
 

@@ -3,9 +3,7 @@
 use serde_json::Value;
 
 use super::rich_text::parse_rich_text;
-use super::value::{
-    int_at, items, items_at, list_at, need_str, needed, next_cursor, str_at, text_at,
-};
+use super::value::{int_at, list_at, need_str, needed, next_cursor, str_at, text_at, whole_list};
 use super::{Message, RichTextBlock};
 use crate::decode::Read;
 
@@ -20,17 +18,20 @@ pub struct PinnedItem {
 
 impl PinnedItem {
     /// The items with a message, in the order Slack sent them (newest first). Files are left
-    /// out.
-    pub(crate) fn list_from(body: &Value) -> Vec<Self> {
-        let mut pins = list_at(body, "items");
-        pins.retain(|i| i.get("message").is_some_and(Value::is_object));
-        items(pins, "items", |i| {
-            Some(Self {
+    /// out. `None` for a list that cannot be read.
+    pub(crate) fn list_from(body: &Value) -> Option<Vec<Self>> {
+        let pins = whole_list(body, "items", |i| {
+            let Some(message) = i.get("message").filter(|m| m.is_object()) else {
+                let file = str_at(i, "type").filter(|t| t != "message");
+                return needed(i, "message", "an object", file.map(|_| None));
+            };
+            Some(Some(Self {
                 created: int_at(i, "created"),
                 created_by: str_at(i, "created_by"),
-                message: Message::read(i.get("message")?)?,
-            })
-        })
+                message: Message::read(message)?,
+            }))
+        })?;
+        Some(pins.into_iter().flatten().collect())
     }
 }
 
@@ -73,11 +74,12 @@ impl Bookmark {
         })
     }
 
-    /// Entries without an id are left out; the rest in rank order.
-    pub(crate) fn list_from(body: &Value) -> Vec<Self> {
-        let mut list = items_at(body, "bookmarks", Self::from_value);
+    /// Entries without an id are left out; the rest in rank order. `None` for a list that
+    /// cannot be read.
+    pub(crate) fn list_from(body: &Value) -> Option<Vec<Self>> {
+        let mut list = whole_list(body, "bookmarks", Self::from_value)?;
         list.sort_by(|a, b| a.rank.cmp(&b.rank));
-        list
+        Some(list)
     }
 }
 
@@ -116,9 +118,10 @@ impl ScheduledMessage {
         })
     }
 
-    pub(crate) fn page_from(body: &Value) -> (Vec<Self>, Option<String>) {
-        let list = items_at(body, "scheduled_messages", Self::from_list_entry);
-        (list, next_cursor(body))
+    /// A page and the cursor of the next. `None` for a list that cannot be read.
+    pub(crate) fn page_from(body: &Value) -> Option<(Vec<Self>, Option<String>)> {
+        let list = whole_list(body, "scheduled_messages", Self::from_list_entry)?;
+        Some((list, next_cursor(body)))
     }
 
     /// The `chat.scheduleMessage` answer; `text` is what was sent when the answer has none. The

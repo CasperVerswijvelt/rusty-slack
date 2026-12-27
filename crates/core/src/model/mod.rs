@@ -680,7 +680,7 @@ impl Model {
 
 /// `text` with each `<target>` token shown as its target and `<target|label>` as its label, to
 /// match a sent text with its echo after Slack auto-links it.
-fn unlinked(text: &str) -> String {
+pub(crate) fn unlinked(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
     while let Some(start) = rest.find('<') {

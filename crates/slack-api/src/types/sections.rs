@@ -3,7 +3,7 @@
 
 use serde_json::Value;
 
-use super::value::{bool_at, int_at, items_at, list_at, need_str, num_at, str_at, strs_at};
+use super::value::{bool_at, int_at, need_str, num_at, str_at, strs_at, whole_list};
 use crate::decode::{Read, deserialize_by_reading};
 
 deserialize_by_reading!(StarsPage, SectionsPage);
@@ -94,20 +94,21 @@ pub struct StarsPage {
 }
 
 impl Read for StarsPage {
-    const NEEDS: &'static str = "object";
+    const NEEDS: &'static str = "readable stars";
 
     fn read(v: &Value) -> Option<Self> {
         let starred = |i: &Value| {
-            let kind = str_at(i, "type")?;
-            matches!(kind.as_str(), "channel" | "im" | "group").then(|| str_at(i, "channel"))?
+            Some(match need_str(i, "type")?.as_str() {
+                "channel" | "im" | "group" => Some(need_str(i, "channel")?),
+                _ => None,
+            })
         };
         let paging = v.get("paging").unwrap_or(&Value::Null);
         let page: Option<u32> = num_at(paging, "page");
         let pages = num_at(paging, "pages");
         Some(Self {
-            channels: list_at(v, "items")
-                .into_iter()
-                .filter_map(starred)
+            channels: (whole_list(v, "items", starred)?.into_iter())
+                .flatten()
                 .collect(),
             next_page: page.filter(|p| pages > Some(*p)).map(|p| p + 1),
         })
@@ -123,11 +124,11 @@ pub struct SectionsPage {
 }
 
 impl Read for SectionsPage {
-    const NEEDS: &'static str = "object";
+    const NEEDS: &'static str = "readable sections";
 
     fn read(v: &Value) -> Option<Self> {
         Some(Self {
-            sections: items_at(v, "channel_sections", ChannelSection::from_value),
+            sections: whole_list(v, "channel_sections", ChannelSection::from_value)?,
             next_cursor: str_at(v, "cursor"),
         })
     }

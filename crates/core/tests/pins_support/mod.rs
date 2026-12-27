@@ -267,7 +267,10 @@ impl SlackSource for Fake {
         if !self.s.post_ok.load(Ordering::SeqCst) {
             return Err(self.post_refused());
         }
-        Ok(msg("1700000900.000000", ME, &[]))
+        match self.s.post_unnamed.load(Ordering::SeqCst) {
+            true => Ok(msg("", ME, &[])),
+            false => Ok(msg("1700000900.000000", ME, &[])),
+        }
     }
     async fn post_blocks(
         &self,

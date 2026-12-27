@@ -144,11 +144,15 @@ const BOOT: Row = (
         "self.id",
         "team",
         "team.id",
+        "channels",
         "channels.id",
         "ims.id",
     ],
 );
-const COMMANDS: Row = (|v| show(SlashCommand::list_from(v)), &["commands.name"]);
+const COMMANDS: Row = (
+    |v| SlashCommand::list_from(v).and_then(show),
+    &["commands.name"],
+);
 const FILES_FOUND: Row = (|v| show(FilePage::read(v, 1, 20)), &["items.id"]);
 const COUNTS: Row = (read::<Counts>, &["channels.id", "ims.id", "mpims.id"]);
 const SECTIONS: Row = (
@@ -175,7 +179,7 @@ pub(super) fn fixture(name: &str) -> Option<Row> {
         "activity_feed" | "activity_feed_other" => ACTIVITY,
         "app_commands" | "commands_list" => COMMANDS,
         "auth_test" => (read::<AuthTest>, &["user_id", "team_id", "url"]),
-        "bookmarks_list" => (|v| show(Bookmark::list_from(v)), &["bookmarks.id"]),
+        "bookmarks_list" => (|v| Bookmark::list_from(v).and_then(show), &["bookmarks.id"]),
         "channel_info" | "channel_info_dm" => CHANNEL,
         "compose_messages" | "content_messages" | "history" | "history_files" | "replies" => PAGE,
         "conversations_open" => (
@@ -186,7 +190,7 @@ pub(super) fn fixture(name: &str) -> Option<Row> {
         "counts" | "counts_real" => COUNTS,
         "edge_users_list_page1" | "edge_users_list_page2" | "edge_users_search" => PEOPLE,
         "elements_message" => (read::<Message>, &["ts"]),
-        "emoji_list" => (read::<EmojiList>, &[]),
+        "emoji_list" => (read::<EmojiList>, &["emoji"]),
         "files_list" => (
             read::<FilesPage>,
             &[
@@ -207,7 +211,7 @@ pub(super) fn fixture(name: &str) -> Option<Row> {
         ),
         "ok" => (|_| show("ok"), &[]),
         "pins_list" => (
-            |v| show(PinnedItem::list_from(v)),
+            |v| PinnedItem::list_from(v).and_then(show),
             &["items.message", "items.message.ts"],
         ),
         "post_message" => (|v| show(PostedMessage::read(v, "C0SENT", sent())), &[]),
@@ -238,10 +242,38 @@ pub(super) fn fixture(name: &str) -> Option<Row> {
             |v| need_obj(v, "user").and_then(User::read).and_then(show),
             &["user", "user.id"],
         ),
-        "usergroups_list" => (|v| show(UserGroup::list_from(v)), &["usergroups.id"]),
+        "usergroups_list" => (
+            |v| UserGroup::list_from(v).and_then(show),
+            &["usergroups.id"],
+        ),
         "view" => (|v| show(view(&View::from_value(v)?)), &["id"]),
         _ => return None,
     })
+}
+
+/// The lists of an answer that take the place of what is cached. An unreadable one has to fail
+/// the answer; so has a missing one that the answer needs.
+pub(super) fn replaces(name: &str) -> &'static [&'static str] {
+    match name {
+        "compose_messages" | "content_messages" | "history" | "history_files" | "replies" => {
+            &["messages"]
+        }
+        "user_boot" | "user_boot_enterprise" | "user_boot_prefs" | "user_boot_real" => {
+            &["channels", "ims"]
+        }
+        "counts" | "counts_real" => &["channels", "ims", "mpims"],
+        "emoji_list" => &["emoji"],
+        "sections_page1" | "sections_page2" | "sections_real" => &["channel_sections"],
+        "stars.list" | "pins_list" => &["items"],
+        "saved_page1" | "saved_page2" => &["saved_items"],
+        "activity_feed" | "activity_feed_other" => &["items"],
+        "threads_view" => &["threads"],
+        "bookmarks_list" => &["bookmarks"],
+        "chat.scheduledMessages.list" => &["scheduled_messages"],
+        "usergroups_list" => &["usergroups"],
+        "app_commands" | "commands_list" => &["commands"],
+        _ => &[],
+    }
 }
 
 /// The reader of each reply in `methods.json`.
@@ -263,7 +295,7 @@ pub(super) fn method(name: &str) -> Option<Row> {
             &[],
         ),
         "chat.scheduledMessages.list" => (
-            |v| show(ScheduledMessage::page_from(v)),
+            |v| ScheduledMessage::page_from(v).and_then(show),
             &[
                 "scheduled_messages.id",
                 "scheduled_messages.channel_id",

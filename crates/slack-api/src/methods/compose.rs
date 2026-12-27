@@ -181,9 +181,12 @@ impl Client {
     /// or `commands.list` when Slack does not know that method. Sorted by name.
     pub async fn app_commands(&self) -> Result<Vec<SlashCommand>> {
         let read = SlashCommand::list_from;
-        match self.call_with("client.appCommands", &[], read).await {
+        match self
+            .call_for("client.appCommands", &[], "commands", read)
+            .await
+        {
             Err(Error::Slack { code }) if code == "unknown_method" => {
-                self.call_with("commands.list", &[], read).await
+                self.call_for("commands.list", &[], "commands", read).await
             }
             other => other,
         }
@@ -207,8 +210,13 @@ impl Client {
                 if include_users { "true" } else { "false" },
             ),
         ];
-        self.call_with("usergroups.list", &params, UserGroup::list_from)
-            .await
+        self.call_for(
+            "usergroups.list",
+            &params,
+            "usergroups",
+            UserGroup::list_from,
+        )
+        .await
     }
 }
 

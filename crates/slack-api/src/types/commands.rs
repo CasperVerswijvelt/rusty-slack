@@ -5,8 +5,8 @@
 use serde_json::Value;
 
 use super::Message;
-use super::value::{count_at, flag_at, items_at, need_str, needed, str_at, strs_at, ts_at};
-use crate::decode::{Read, inside};
+use super::value::{count_at, flag_at, need_str, needed, str_at, strs_at, ts_at, whole_list};
+use crate::decode::{Read, inside, lost};
 
 /// One slash command.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -63,21 +63,27 @@ impl SlashCommand {
     }
 
     /// `client.appCommands` (`commands` array) or `commands.list` (`commands` map), by name.
-    pub(crate) fn list_from(body: &Value) -> Vec<Self> {
+    /// `None` for a list that cannot be read.
+    pub(crate) fn list_from(body: &Value) -> Option<Vec<Self>> {
         let mut list: Vec<Self> = match body.get("commands") {
             Some(Value::Object(m)) => inside("commands", || {
-                m.iter()
+                let list: Vec<_> = (m.iter())
                     .filter_map(|(name, v)| {
+                        if !v.is_object() {
+                            lost("", "an object", Some(v));
+                            return None;
+                        }
                         // A list with holes has numbers for names.
                         let name = name.parse::<u32>().is_err().then_some(name.as_str());
                         Self::from_value(v, name)
                     })
-                    .collect()
-            }),
-            _ => items_at(body, "commands", |v| Self::from_value(v, None)),
+                    .collect();
+                (m.is_empty() || !list.is_empty()).then_some(list)
+            })?,
+            _ => whole_list(body, "commands", |v| Self::from_value(v, None))?,
         };
         list.sort_by(|a, b| a.name.cmp(&b.name));
-        list
+        Some(list)
     }
 }
 
@@ -101,8 +107,9 @@ pub struct UserGroup {
 }
 
 impl UserGroup {
-    pub(crate) fn list_from(body: &Value) -> Vec<Self> {
-        items_at(body, "usergroups", |v| {
+    /// `None` for a list that cannot be read.
+    pub(crate) fn list_from(body: &Value) -> Option<Vec<Self>> {
+        whole_list(body, "usergroups", |v| {
             Some(Self {
                 id: need_str(v, "id")?,
                 handle: str_at(v, "handle").unwrap_or_default(),

@@ -3,7 +3,7 @@
 
 use serde_json::{Value, json};
 
-use super::value::{int_of, items, list_at, list_of, need_obj, need_str, num_at, str_at};
+use super::value::{int_of, list_at, need_list, need_obj, need_str, num_at, str_at};
 
 /// One GIF of the picker: the small animated rendition (200 px wide), which is also the one a
 /// message carries.
@@ -21,10 +21,7 @@ impl Gif {
     /// The GIFs of a reply, in its order; one without a small rendition is skipped. `None`
     /// when the reply has no list of them, or none in it can be read.
     pub(crate) fn list_from(body: &Value) -> Option<Vec<Self>> {
-        let gifs = list_of(body.get("gifs")?)?;
-        let none = gifs.is_empty();
-        let read = items(gifs, "gifs", Self::from_value);
-        (none || !read.is_empty()).then_some(read)
+        need_list(body, "gifs", Self::from_value)
     }
 
     fn from_value(v: &Value) -> Option<Self> {

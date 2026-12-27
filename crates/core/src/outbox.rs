@@ -4,10 +4,11 @@
 
 use crate::compose::{Outgoing, edit_doc_of, edit_text};
 use crate::drafts::{self, composer_key};
-use crate::model::{Local, Model, RichSend};
+use crate::model::{Local, Model, RichSend, unlinked};
 use crate::sync::{Ctx, now_ts};
 use crate::unsent;
 use crate::uploads::NEW_MESSAGE_KEY;
+use crate::view::ts_num;
 use slack_store::{OutboxRecord, Store};
 
 /// What held a message's text before the outbox does.
@@ -239,7 +240,7 @@ pub(crate) fn load(store: &Store, m: &mut Model) {
             let held = m.drafts.get(&key).map_or("", String::as_str);
             let back = if o.files { o.text.clone() } else { out.typed() };
             let text = drafts::joined(held, &back);
-            let at = crate::view::ts_num(&o.ts).0 * 1000;
+            let at = ts_num(&o.ts).0 * 1000;
             let moved = store.in_one_write(|| {
                 store.save_draft(&key, &text, at)?;
                 if let Some(files) = files {
@@ -306,5 +307,30 @@ impl Model {
         }) {
             self.take_local(at);
         }
+        while let Some((at, ts)) = self.found_by_text(channel, msgs) {
+            self.take_local(at);
+            self.note_post(channel, &ts);
+        }
+    }
+
+    /// A row Slack did not name and that has no id either, and the ts of the message it is: the
+    /// first own one of `msgs` since the send with its text, unless that is another send's.
+    fn found_by_text(&self, channel: &str, msgs: &[slack_api::Message]) -> Option<(usize, String)> {
+        let me = self.self_id.as_deref()?;
+        self.local.iter().enumerate().find_map(|(at, l)| {
+            if !l.unnamed || l.rich.is_some() || l.rec.channel != channel {
+                return None;
+            }
+            let text = unlinked(&l.rec.text);
+            let is = |m: &&slack_api::Message| {
+                m.user.as_deref() == Some(me)
+                    && m.thread_ts.as_deref().filter(|t| *t != m.ts) == l.rec.thread_ts.as_deref()
+                    && ts_num(&m.ts) >= ts_num(&l.rec.ts)
+                    && unlinked(&m.text) == text
+                    && !self.is_recent_post(channel, &m.ts)
+            };
+            let first = msgs.iter().filter(is).min_by_key(|m| ts_num(&m.ts))?;
+            Some((at, first.ts.clone()))
+        })
     }
 }
