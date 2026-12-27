@@ -7,10 +7,15 @@ use rune::{Key, Mods, Runtime};
 use rusty_slack::notify::RecordingNotifier;
 use rusty_slack::sound::RecordingPlayer;
 use rusty_slack::ui::State;
-use slack_core::{Command, DemoWorkspace, Notification, NotifyKind, Sound, Source};
+use slack_core::{
+    Command, DemoWorkspace, LaterTab, NoticeCommand, NoticeTarget, Notification, NotifyKind, Sound,
+    Source, ViewKind,
+};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use support::{demo_runtime_keys, press, settle, wait_state, wait_synced};
+use support::{
+    click, demo_runtime_keys, hover, info, press, settle, wait, wait_state, wait_synced,
+};
 
 fn state(notes: &RecordingNotifier) -> State {
     let mut s = State::new(
@@ -66,16 +71,62 @@ fn notification_click_opens_conversation() {
     );
 }
 
+#[test]
+fn a_due_reminder_notifies_once_and_its_click_opens_the_message() {
+    let notes = RecordingNotifier::default();
+    let mut s = state(&notes);
+    // The demo's overdue item was due before this run: counted, not told.
+    wait_state(&mut s, "the overdue item", |s| {
+        s.view_state().later_due == 1 && !s.view_state().messages.is_empty()
+    });
+    let channel = s.view_state().selected.clone().unwrap();
+    let ts = s.view_state().messages.last().unwrap().ts.clone();
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap();
+    s.send(Command::SetDue {
+        channel: channel.clone(),
+        ts: ts.clone(),
+        due: Some(now.as_secs() as i64 + 2),
+    });
+    wait_state(&mut s, "the reminder", |_| !notes.posted().is_empty());
+    wait_state(&mut s, "its count", |s| s.view_state().later_due == 2);
+    for _ in 0..20 {
+        std::thread::sleep(Duration::from_millis(10));
+        s.refresh();
+    }
+    let posted = notes.posted();
+    assert_eq!(posted.len(), 1, "{posted:?}");
+    assert_eq!(posted[0].title, "Reminder");
+    let open = |s: &mut State, target| {
+        s.record_commands();
+        s.notice_clicked(&posted[0].team_id, target);
+        s.sent_commands().to_vec()
+    };
+    let opened = open(&mut s, posted[0].target());
+    let link = |c: &Command| {
+        matches!(c, Command::OpenLinked { channel: c, ts: Some(t), .. }
+            if *c == channel && *t == ts)
+    };
+    assert!(opened.iter().any(link), "{opened:?}");
+    let opened = open(&mut s, NoticeTarget::Later);
+    let later = Command::OpenView(ViewKind::Later(LaterTab::InProgress));
+    assert!(opened.contains(&later), "{opened:?}");
+}
+
 fn note(kind: NotifyKind, sound: Sound) -> Notification {
     Notification {
         title: "Ann".into(),
         body: "Ann: hi".into(),
         channel: "D1".into(),
+        ts: "1.0".into(),
+        in_channel: true,
         thread_ts: None,
         team_id: "TDEMO".into(),
         subtitle: None,
         kind,
         sound,
+        reminder: None,
     }
 }
 
@@ -180,4 +231,88 @@ fn a_waiting_message_is_not_said_in_another_workspace() {
     press(&mut rt, Key::Command('1'), Mods::CMD);
     settle(&mut rt);
     assert_eq!(wake(&mut rt), Vec::<String>::new());
+}
+
+#[test]
+fn reading_takes_the_right_notifications_back() {
+    let notes = RecordingNotifier::default();
+    let mut s = state(&notes);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let channels = |notes: &RecordingNotifier| {
+        let mut all: Vec<String> = (notes.posted().into_iter()).map(|n| n.channel).collect();
+        all.sort();
+        all.dedup();
+        all
+    };
+    while channels(&notes).len() < 2 {
+        assert!(
+            Instant::now() < deadline,
+            "two conversations never notified"
+        );
+        s.demo_tick();
+        std::thread::sleep(Duration::from_millis(10));
+        s.refresh();
+    }
+    assert_eq!(notes.removed(), Vec::<String>::new());
+    // The newest one's conversation is opened and read.
+    let read = notes.posted().last().unwrap().clone();
+    s.notification_clicked(&read.channel, None);
+    s.send(Command::MarkRead {
+        channel: read.channel.clone(),
+    });
+    while !notes.removed().contains(&read.id()) {
+        assert!(Instant::now() < deadline, "nothing taken back");
+        std::thread::sleep(Duration::from_millis(10));
+        s.refresh();
+    }
+    let removed = notes.removed();
+    for n in notes.posted() {
+        if n.channel != read.channel {
+            assert!(!removed.contains(&n.id()), "{}", n.channel);
+        }
+    }
+}
+
+#[test]
+fn a_thread_on_screen_in_a_focused_window_is_reported_seen() {
+    let mut rt = demo_runtime_keys();
+    settle(&mut rt);
+    let list = info(&rt, "message-list").expect("the list").rect;
+    let shows = |ts: &String| {
+        info(&rt, ts).is_some_and(|e| {
+            e.rect[1] > list[1] + 60.0 && e.rect[1] + e.rect[3] < list[1] + list[3]
+        })
+    };
+    let ts = rt.state.view_state().messages.iter().rev();
+    let ts = (ts.map(|m| m.ts.clone()).find(shows)).expect("a message that shows");
+    hover(&mut rt, &ts);
+    click(&mut rt, &format!("reply-{ts}"));
+    wait(&mut rt, "the replies", |s| {
+        (s.view_state().thread.as_ref()).is_some_and(|t| t.latest_ts.is_some())
+    });
+    settle(&mut rt);
+    let seen = |s: &State| {
+        let all = s.sent_seen().iter();
+        all.filter_map(|c| match c {
+            Command::Notices(NoticeCommand::ThreadSeen { ts, .. }) => Some(ts.clone()),
+            _ => None,
+        })
+        .collect::<Vec<_>>()
+    };
+    let latest = rt
+        .state
+        .view_state()
+        .thread
+        .as_ref()
+        .unwrap()
+        .latest_ts
+        .clone();
+    assert_eq!(seen(&rt.state).last(), latest.as_ref());
+    let told = seen(&rt.state).len();
+    rt.window_focus(false);
+    settle(&mut rt);
+    assert_eq!(seen(&rt.state).len(), told, "nothing while away");
+    rt.window_focus(true);
+    settle(&mut rt);
+    assert_eq!(seen(&rt.state).len(), told + 1, "told again on return");
 }

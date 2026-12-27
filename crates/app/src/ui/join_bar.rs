@@ -27,6 +27,10 @@ fn bar_channel(bar: &ComposerBar) -> Option<&str> {
     }
 }
 
+fn close_key(pane: Pane) -> String {
+    format!("{}archived-close", pane.prefix())
+}
+
 /// Its button's action runs: the button is disabled.
 fn bar_busy(bar: Option<&ComposerBar>) -> bool {
     match bar {
@@ -45,16 +49,28 @@ pub(super) fn card_key(bar: &ComposerBar) -> &'static str {
     }
 }
 
-pub(super) fn card(bar: &ComposerBar, pane: Pane, t: &Theme) -> El {
+/// Nothing to see: it mounts anew for each ask of this bar's focus ([`State::ask_bar`]).
+fn mark(s: &State, bar: &ComposerBar, pane: Pane) -> Option<El> {
+    let (at, channel) = s.bar_ask.as_ref()?;
+    let here = *at == pane && bar_channel(bar) == Some(channel.as_str());
+    here.then(|| {
+        el().key(format!("{}bar-ask-{}", pane.prefix(), s.bar_asks))
+            .on_mount(move |s: &mut State, tx: &mut Tx| s.bar_asked(pane, tx))
+    })
+}
+
+pub(super) fn card(s: &State, bar: &ComposerBar, pane: Pane, t: &Theme) -> El {
     let key = format!("{}{}", pane.prefix(), card_key(bar));
+    let mark = mark(s, bar, pane);
     match bar {
         ComposerBar::Join(bar) => {
             let line = said(viewing(&bar.name, bar.private, None, t), bar.a11y_label());
+            let line = line.children(mark);
             frame(key, t).child(line).child(join_button(bar, pane, t))
         }
         ComposerBar::Archived(bar) => {
             let line = viewing(&bar.name, bar.private, Some(", an archived channel"), t);
-            let line = said(line, bar.a11y_label());
+            let line = said(line, bar.a11y_label()).children(mark);
             let buttons = row()
                 .shrink_by(0.0)
                 .gap(COMPOSER_INSET)
@@ -117,7 +133,7 @@ fn close_button(bar: &ArchivedBar, pane: Pane, t: &Theme) -> El {
             channel,
         }));
     });
-    let key = format!("{}archived-close", pane.prefix());
+    let key = close_key(pane);
     let kind = modal::Kind::Outline;
     modal::button_opt(&key, "Close channel", kind, modal::MEDIUM, t, go).shrink_by(0.0)
 }
@@ -194,6 +210,61 @@ fn viewing(name: &str, private: bool, after: Option<&str>, t: &Theme) -> El {
 }
 
 impl State {
+    /// A key that goes from a message of `pane` to its box. A bar in the box's place takes the
+    /// keyboard on its first working button, and with none the message keeps it.
+    pub(super) fn leave_for_box(&mut self, pane: Pane, tx: &mut Tx) {
+        if self.composer_bar(pane).is_none() {
+            return self.focus_composer(pane);
+        }
+        if let Some(button) = self.working_button(pane) {
+            self.msg_focus = None;
+            // A thread that covers the channel is still closing: its bar shows a frame later.
+            tx.focus_when_shown(button, true);
+        }
+    }
+
+    fn working_button(&self, pane: Pane) -> Option<String> {
+        match self.composer_bar(pane)? {
+            ComposerBar::Join(bar) => (!bar.joining).then(|| button_key(pane)),
+            ComposerBar::Archived(bar) => (!bar.unarchiving).then(|| match bar.can_unarchive {
+                true => button_key(pane),
+                false => close_key(pane),
+            }),
+            ComposerBar::Pending => None,
+        }
+    }
+
+    /// The box was asked to take the focus and a bar stands in its place. Most who ask have no
+    /// `Tx`, so the bar takes it up as it is drawn ([`mark`]). A covered bar is not asked: the
+    /// ask would wait for it and take the focus much later.
+    pub(super) fn ask_bar(&mut self, pane: Pane) {
+        if pane == Pane::Thread || self.conversation_drawn() {
+            self.ask_uncovering_bar(pane);
+        }
+    }
+
+    /// Also for a bar still under what is closing now, a thread or the search results: core's
+    /// answer to the close draws it. Not under a pane view or the files tab, which stay.
+    pub(super) fn ask_uncovering_bar(&mut self, pane: Pane) {
+        if pane == Pane::Channel && (self.view_shown() || self.files_tab()) {
+            return;
+        }
+        if let Some(channel) = self.composer_bar(pane).and_then(bar_channel) {
+            self.bar_ask = Some((pane, channel.to_string()));
+            self.bar_asks += 1;
+        }
+    }
+
+    fn bar_asked(&mut self, pane: Pane, tx: &mut Tx) {
+        let asked = self.bar_ask.take_if(|(p, _)| *p == pane).is_some();
+        if asked
+            && !self.overlay_open()
+            && let Some(button) = self.working_button(pane)
+        {
+            tx.focus_when_shown(button, tx.focus_visible());
+        }
+    }
+
     /// The bar that stands in for `pane`'s composer now.
     pub(super) fn composer_bar(&self, pane: Pane) -> Option<&ComposerBar> {
         match pane {
@@ -224,6 +295,10 @@ impl State {
     /// it would hand it to a neighbour (an author's name). A wait that ends with its bar still
     /// there gives the button the focus back, unless something else took it since.
     pub(super) fn composer_bar_changed(&mut self, before: &ViewState, tx: &mut Tx) -> bool {
+        // An ask ends with its bar: another channel, or a join.
+        let ask = self.bar_ask.take();
+        self.bar_ask =
+            ask.filter(|(p, c)| self.composer_bar(*p).and_then(bar_channel) == Some(c.as_str()));
         let same_channel = before.selected == self.view.selected;
         let root = |v: &ViewState| v.thread.as_ref().map(|t| t.root_ts.clone());
         let same_thread = root(before) == root(&self.view);
@@ -263,7 +338,8 @@ impl State {
             .into_iter()
             .filter(|p| went(*p))
             .find(|p| match &held {
-                Some(k) => *k == button_key(*p),
+                // Without "Unarchive", "Close channel" has the focus when someone else unarchives.
+                Some(k) => *k == button_key(*p) || *k == close_key(*p),
                 None => self.focused().is_none(),
             });
         if let Some(pane) = to {

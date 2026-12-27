@@ -29,7 +29,8 @@ async fn redirect_is_not_followed() {
 async fn plain_http_is_refused_except_on_loopback() {
     // 127.0.0.2 is not on the allow list. Refused before connecting (a builder
     // error, not a connect error), so nothing leaves the machine either way.
-    let remote = Client::new(
+    let remote = Client::on(
+        &slack_api::Network::direct(),
         Session::new(TOKEN, COOKIE),
         Url::parse("http://127.0.0.2:9/api/").unwrap(),
         UA,

@@ -291,10 +291,7 @@ fn a_second_jump_names_the_channel_again_and_so_does_a_failed_join() {
     wait_for(&core, &rx, named);
     join(&core);
     let v = wait_for(&core, &rx, |v| v.toast.is_some());
-    assert_eq!(
-        v.toast.as_ref().unwrap().text,
-        "Couldn't join #elsewhere. Try again."
-    );
+    assert_eq!(v.toast.as_ref().unwrap().text, "Couldn't join #elsewhere.");
 }
 
 #[test]
@@ -337,10 +334,7 @@ fn a_refused_join_says_so_and_keeps_the_bar() {
     let (core, rx) = visit(f);
     join(&core);
     let v = wait_for(&core, &rx, |v| v.toast.is_some());
-    assert_eq!(
-        v.toast.as_ref().unwrap().text,
-        "Couldn't join #elsewhere. Try again."
-    );
+    assert_eq!(v.toast.as_ref().unwrap().text, "Couldn't join #elsewhere.");
     assert!(bar(&v).is_some_and(|b| !b.joining));
     assert!(!listed(&v));
     // It can be tried again.

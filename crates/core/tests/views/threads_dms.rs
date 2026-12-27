@@ -89,6 +89,36 @@ async fn opening_unread_thread_marks_it() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_refused_thread_mark_offers_no_retry() {
+    let refused = |code: &str| slack_api::Error::Slack { code: code.into() };
+    for (e, says) in [
+        (
+            refused("thread_not_found"),
+            "Couldn't mark the thread as read.",
+        ),
+        (
+            refused("no_permission"),
+            "You don't have permission to mark this as read.",
+        ),
+        (
+            slack_api::Error::Status(503),
+            "Couldn't mark the thread as read. Try again.",
+        ),
+    ] {
+        let r = start().await;
+        r.show(ViewKind::Threads).await;
+        r.until(|v| threads(v).len() == 3).await;
+        *r.s.thread_mark_error.lock().unwrap() = Some(e);
+        r.send(Command::OpenThreadFromView {
+            channel: "C1".into(),
+            ts: R2.into(),
+        });
+        let v = r.until(|v| v.toast.is_some()).await;
+        assert_eq!(v.toast.as_ref().unwrap().text, says);
+    }
+}
+
+#[tokio::test(start_paused = true)]
 async fn dms_view_newest_first_with_preview() {
     let store = store_at(None);
     store

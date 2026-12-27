@@ -5,11 +5,15 @@
 
 use rune::{Anim, Curve, Cx, Easing, LoopSpec, Spring, SpringPair};
 use rune_kit::shell::PaneMotion;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::cell::Cell;
 use std::time::Duration;
 
-static REDUCED: AtomicBool = AtomicBool::new(false);
-static SYSTEM_REDUCED: AtomicBool = AtomicBool::new(false);
+// Per thread, as a view is built and handled on one: tests of one process run side by side, and a
+// neighbour's setting would swap what is on screen halfway through.
+thread_local! {
+    static REDUCED: Cell<bool> = const { Cell::new(false) };
+    static SYSTEM_REDUCED: Cell<bool> = const { Cell::new(false) };
+}
 
 pub struct Motion;
 
@@ -89,8 +93,8 @@ impl Motion {
     /// once at the top of the root view.
     pub fn sync<S: 'static>(cx: &mut Cx<S>, own: bool) {
         let system = cx.system_reduced_motion();
-        SYSTEM_REDUCED.store(system, Ordering::Relaxed);
-        REDUCED.store(system || own, Ordering::Relaxed);
+        SYSTEM_REDUCED.set(system);
+        REDUCED.set(system || own);
         // Rune starts each commit from the system's value: only ever add to it.
         if own {
             cx.reduced_motion(true);
@@ -99,11 +103,11 @@ impl Motion {
 
     /// The system asks for reduced motion, whatever ours says.
     pub fn system_reduced() -> bool {
-        SYSTEM_REDUCED.load(Ordering::Relaxed)
+        SYSTEM_REDUCED.get()
     }
 
     pub fn reduced() -> bool {
-        REDUCED.load(Ordering::Relaxed)
+        REDUCED.get()
     }
 
     /// A fade keeps its duration under Reduce Motion.

@@ -61,6 +61,9 @@ pub struct WsUi {
     pub(super) last_message: Option<(String, String)>,
     /// The pane and channel of a join or unarchive that took the focus from its button.
     pub(super) bar_wait: Option<(Pane, String)>,
+    /// The pane and channel of a bar asked to take the focus, and the count of asks.
+    pub(super) bar_ask: Option<(Pane, String)>,
+    pub(super) bar_asks: u64,
     /// The last message row the pointer entered: only it builds its hover toolbar, which the
     /// row's hover group shows and hides (`message_actions::toolbar`).
     pub(super) hover_msg: Option<(Pane, String)>,
@@ -132,6 +135,7 @@ pub struct WsUi {
     /// What the list under the focused field last said (`list_counts`).
     pub(super) list_count: slack_core::ListCount,
     pub(super) dm_told: super::dm_notice::Told,
+    pub(super) long_paste: super::long_paste::LongPaste,
     #[cfg(feature = "test-support")]
     pub(super) list_said: Option<String>,
     /// An app's open dialog.
@@ -178,6 +182,8 @@ pub struct WsUi {
     pub(super) reported: Option<(String, Option<String>)>,
     /// The conversation core was last told is in sight.
     pub(super) seen_sent: Option<String>,
+    /// The thread, and how far in it, last told as seen.
+    pub(super) thread_seen_sent: Option<(String, String, String)>,
     /// The message list is within one screen of its top.
     pub(super) near_top: bool,
     /// Scroll reports of the channel list near its top, or away from it.
@@ -305,6 +311,8 @@ impl WsUi {
             msg_focus: None,
             last_message: None,
             bar_wait: None,
+            bar_ask: None,
+            bar_asks: 0,
             hover_msg: None,
             hover_prev: None,
             toolbar_room: Default::default(),
@@ -317,6 +325,7 @@ impl WsUi {
             menu: None,
             form: None,
             snippet: Default::default(),
+            long_paste: Default::default(),
             viewer: None,
             viewer_pane: Pane::Channel,
             viewer_return: None,
@@ -369,6 +378,7 @@ impl WsUi {
             thread_bottoms: HashMap::new(),
             reported: None,
             seen_sent: None,
+            thread_seen_sent: None,
             near_top: false,
             top_reports: 0,
             top_recheck: None,

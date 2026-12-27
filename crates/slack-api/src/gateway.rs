@@ -21,14 +21,14 @@ use serde_json::{Value, json};
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 use tokio::time::{Instant, MissedTickBehavior};
+use tokio_tungstenite::tungstenite::Message as Frame;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::http::header::{COOKIE, ORIGIN, USER_AGENT};
-use tokio_tungstenite::tungstenite::http::{HeaderValue, StatusCode, Uri};
-use tokio_tungstenite::tungstenite::{self, Message as Frame};
-use tokio_tungstenite::{Connector, MaybeTlsStream, WebSocketStream};
+use tokio_tungstenite::tungstenite::http::{HeaderValue, Uri};
 use url::Url;
 
-use crate::client::Session;
+use crate::client::{Session, is_loopback};
+use crate::network::{Network, Socket, SocketError};
 
 pub use events::{EmojiChange, Event, Presence};
 
@@ -189,16 +189,24 @@ impl Drop for Gateway {
 /// localhost), or the cookie or user agent is not a valid header value.
 /// Outside a tokio runtime.
 pub fn connect(session: Session, config: GatewayConfig, user_agent: &str) -> Gateway {
-    let loopback = matches!(
-        config.base.host_str(),
-        Some("127.0.0.1" | "[::1]" | "localhost")
-    );
+    let network = Network::for_host(is_loopback(&config.base));
+    connect_on(network, session, config, user_agent)
+}
+
+/// [`connect`] over `network`.
+pub fn connect_on(
+    network: Network,
+    session: Session,
+    config: GatewayConfig,
+    user_agent: &str,
+) -> Gateway {
+    let loopback = is_loopback(&config.base);
     let secure = config.base.scheme() == "wss";
     assert!(
         secure || (config.base.scheme() == "ws" && loopback),
         "gateway base must be wss:// (ws:// only to loopback)"
     );
-    let target = Target::new(&session, &config, user_agent);
+    let target = Target::new(network, &session, &config, user_agent);
     let (tx, events) = mpsc::unbounded_channel();
     let (out_tx, out_rx) = mpsc::unbounded_channel();
     let task = tokio::spawn(run(target, config, tx, out_rx));
@@ -213,33 +221,16 @@ pub fn connect(session: Session, config: GatewayConfig, user_agent: &str) -> Gat
     }
 }
 
-/// The rustls client config the gateway uses: the ring provider and the
-/// webpki roots, as reqwest is built.
-#[doc(hidden)]
-pub fn tls_config() -> Arc<rustls::ClientConfig> {
-    let roots = rustls::RootCertStore::from_iter(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
-    // rustls 0.23.48 deprecates ring for lacking post-quantum key exchange.
-    // ring stays the provider so the gateway matches reqwest without aws-lc-rs.
-    #[allow(deprecated)]
-    let provider = rustls::crypto::ring::default_provider();
-    let config = rustls::ClientConfig::builder_with_provider(Arc::new(provider))
-        .with_safe_default_protocol_versions()
-        .expect("ring supports the default TLS versions")
-        .with_root_certificates(roots)
-        .with_no_client_auth();
-    Arc::new(config)
-}
-
 /// The secrets-bearing request parts. Deliberately not `Debug`.
 struct Target {
     uri: Uri,
     cookie: HeaderValue,
     user_agent: HeaderValue,
-    connector: Connector,
+    network: Network,
 }
 
 impl Target {
-    fn new(session: &Session, config: &GatewayConfig, user_agent: &str) -> Self {
+    fn new(network: Network, session: &Session, config: &GatewayConfig, user_agent: &str) -> Self {
         let uri = gateway_url(&config.base, &session.token, &config.team_id)
             .expose_secret()
             .parse()
@@ -251,7 +242,7 @@ impl Target {
             uri,
             cookie,
             user_agent: HeaderValue::from_str(user_agent).expect("user agent is a valid header"),
-            connector: Connector::Rustls(tls_config()),
+            network,
         }
     }
 
@@ -265,14 +256,9 @@ impl Target {
         headers.insert(COOKIE, self.cookie.clone());
         headers.insert(USER_AGENT, self.user_agent.clone());
         headers.insert(ORIGIN, HeaderValue::from_static(ORIGIN_VALUE));
-        let handshake = tokio_tungstenite::connect_async_tls_with_config(
-            request,
-            None,
-            true,
-            Some(self.connector.clone()),
-        );
-        match tokio::time::timeout(HANDSHAKE_TIMEOUT, handshake).await {
-            Ok(Ok((socket, _))) => Ok(socket),
+        // Covers the proxy's steps too.
+        match tokio::time::timeout(HANDSHAKE_TIMEOUT, self.network.open_socket(request)).await {
+            Ok(Ok(socket)) => Ok(socket),
             Ok(Err(err)) => Err(Failure::from(err)),
             Err(_) => Err(Failure::Retry),
         }
@@ -291,28 +277,18 @@ fn gateway_url(base: &Url, token: &SecretString, team_id: &str) -> SecretString 
     SecretString::from(String::from(url))
 }
 
-type Socket = WebSocketStream<MaybeTlsStream<tokio::net::TcpStream>>;
-
-/// A failed connection reduced to what the loop needs. Carries nothing from
-/// the underlying error, which may hold the URL.
+/// A failed connection reduced to what the loop needs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Failure {
     Auth,
     Retry,
 }
 
-impl From<tungstenite::Error> for Failure {
-    fn from(err: tungstenite::Error) -> Self {
+impl From<SocketError> for Failure {
+    fn from(err: SocketError) -> Self {
         match err {
-            tungstenite::Error::Http(response)
-                if matches!(
-                    response.status(),
-                    StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN
-                ) =>
-            {
-                Self::Auth
-            }
-            _ => Self::Retry,
+            SocketError::Auth => Self::Auth,
+            SocketError::Proxy(_) | SocketError::Failed => Self::Retry,
         }
     }
 }

@@ -5,12 +5,8 @@ use crate::support;
 use rune::{Key, Mods, Runtime};
 use rusty_slack::ui::State;
 use slack_core::{Show, Status};
-use std::sync::{PoisonError, RwLock};
 use support::folds::{FRAME, HIDDEN, answered, biggest, ready};
 use support::{has_key, info, press, settle, step, wait};
-
-/// Reduce Motion is one global switch: the test that turns it on runs alone.
-static MOTION: RwLock<()> = RwLock::new(());
 
 /// Unread in Projects, not open.
 const ENG: &str = "CDEMOENG";
@@ -164,7 +160,6 @@ fn two_workspaces() -> Runtime<State> {
 
 #[test]
 fn a_read_row_stays_under_the_pointer_and_folds_when_it_leaves() {
-    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
     let mut rt = ready();
     unreads_only(&mut rt);
     read_eng(&mut rt, |rt| pointer_on(rt, PROJECTS_HEADER));
@@ -179,7 +174,6 @@ fn a_read_row_stays_under_the_pointer_and_folds_when_it_leaves() {
 /// leaves the whole sidebar column.
 #[test]
 fn a_read_row_stays_while_the_pointer_is_on_the_sidebar_header() {
-    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
     let mut rt = ready();
     unreads_only(&mut rt);
     read_eng(&mut rt, |rt| pointer_on(rt, PROJECTS_HEADER));
@@ -193,7 +187,6 @@ fn a_read_row_stays_while_the_pointer_is_on_the_sidebar_header() {
 
 #[test]
 fn a_read_row_folds_at_once_without_the_pointer() {
-    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
     let mut rt = ready();
     unreads_only(&mut rt);
     read_eng(&mut rt, pointer_away);
@@ -202,7 +195,6 @@ fn a_read_row_folds_at_once_without_the_pointer() {
 
 #[test]
 fn a_filter_choice_applies_at_once_with_the_pointer_there() {
-    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
     let mut rt = ready();
     unreads_only(&mut rt);
     read_eng(&mut rt, |rt| pointer_on(rt, PROJECTS_HEADER));
@@ -235,7 +227,6 @@ fn a_filter_choice_applies_at_once_with_the_pointer_there() {
 
 #[test]
 fn the_open_conversation_stays_and_leaves_after_moving_on() {
-    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
     let mut rt = ready();
     rt.click(DSN);
     answered(&mut rt, "open", |s| {
@@ -257,7 +248,6 @@ fn the_open_conversation_stays_and_leaves_after_moving_on() {
 
 #[test]
 fn active_only_folds_quiet_rows_away_and_keeps_the_open_one() {
-    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
     let mut rt = ready();
     pointer_away(&mut rt);
     show_all_sidebar(&mut rt, "manage-filter-active", Show::Active);
@@ -293,7 +283,6 @@ fn active_only_folds_quiet_rows_away_and_keeps_the_open_one() {
 
 #[test]
 fn a_section_set_to_active_only_says_so() {
-    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
     let mut rt = ready();
     right_click(&mut rt, "section-header-LDEMODMS");
     support::hover(&mut rt, "section-menu-filter");
@@ -310,7 +299,6 @@ fn a_section_set_to_active_only_says_so() {
 
 #[test]
 fn a_new_mention_folds_its_row_in() {
-    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
     let mut rt = ready();
     show_all_sidebar(&mut rt, "manage-filter-mentions", Show::Mentions);
     pointer_away(&mut rt);
@@ -326,7 +314,6 @@ fn a_new_mention_folds_its_row_in() {
 
 #[test]
 fn the_manage_menu_is_reachable_when_nothing_matches() {
-    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
     let mut rt = ready();
     show_all_sidebar(&mut rt, "manage-filter-mentions", Show::Mentions);
     let v = rt.state.view_state();
@@ -343,7 +330,6 @@ fn the_manage_menu_is_reachable_when_nothing_matches() {
 
 #[test]
 fn no_fold_on_first_load() {
-    let _motion = MOTION.write().unwrap_or_else(PoisonError::into_inner);
     let mut rt = ready();
     unreads_only(&mut rt);
     pointer_away(&mut rt);
@@ -386,7 +372,6 @@ fn no_fold_on_first_load() {
 
 #[test]
 fn menu_open_holds_the_row() {
-    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
     let mut rt = ready();
     unreads_only(&mut rt);
     right_click(&mut rt, ENG);
@@ -403,7 +388,6 @@ fn menu_open_holds_the_row() {
 /// Rows read while the Manage menu is open stay until it closes, as for a row's own menu.
 #[test]
 fn the_manage_menu_holds_the_row() {
-    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
     let mut rt = ready();
     unreads_only(&mut rt);
     rt.click("sidebar-manage");
@@ -419,7 +403,6 @@ fn the_manage_menu_holds_the_row() {
 
 #[test]
 fn a_closed_conversation_folds_out_and_back_in() {
-    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
     let mut rt = ready();
     let has_row = |s: &State| {
         let v = s.view_state();
@@ -453,7 +436,6 @@ fn a_closed_conversation_folds_out_and_back_in() {
 /// Its place counts the rows a filter hides above it.
 #[test]
 fn a_leaving_row_keeps_its_place_under_a_filter() {
-    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
     const LEAVING: &str = "CLEAVING";
     let mut rt = ready();
     unreads_only(&mut rt);

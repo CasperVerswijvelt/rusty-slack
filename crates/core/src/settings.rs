@@ -2,6 +2,7 @@
 //! pictures, pane widths, the active workspace, the download folder and the tray icon, in
 //! `<data dir>/settings.json`. No secrets.
 
+use crate::SavedWindow;
 use crate::arrange::{Newcomer, remembered};
 use crate::display::{Display, HourClock, NameForm};
 use crate::notify_sound::NotifyChoices;
@@ -117,6 +118,9 @@ pub struct Rgb(pub u8, pub u8, pub u8);
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Settings {
     pub zoom_percent: u16,
+    /// The main window as last seen; `None` until a real run has shown one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub window: Option<SavedWindow>,
     /// The theme of every workspace without its own. Read through [`Settings::theme_for`].
     #[serde(flatten)]
     pub shared_theme: ThemeChoice,
@@ -196,6 +200,7 @@ impl Default for Settings {
     fn default() -> Self {
         Settings {
             zoom_percent: 100,
+            window: None,
             shared_theme: ThemeChoice::default(),
             theme_per_workspace: false,
             workspace_themes: BTreeMap::new(),
@@ -255,6 +260,9 @@ impl Settings {
             (w >= 1.0 && w <= f64::from(u32::MAX)).then_some(w as u32)
         };
         let mut s = Settings {
+            window: field("window")
+                .and_then(|v| serde_json::from_value::<SavedWindow>(v).ok())
+                .and_then(SavedWindow::sane),
             zoom_percent: field("zoom_percent")
                 .and_then(|v| serde_json::from_value(v).ok())
                 .unwrap_or(d.zoom_percent),

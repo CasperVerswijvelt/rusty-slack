@@ -90,6 +90,13 @@ fn placed(
     })
 }
 
+/// A text field's own Copy or Cut, which the table does not list.
+pub(super) fn writes_clipboard(ev: &KeyEvent) -> bool {
+    chord(ev).is_some_and(|c| {
+        matches!(c.key, shortcuts::Key::Char('c' | 'x')) && (ev.mods.cmd || ev.mods.ctrl)
+    })
+}
+
 fn find(ev: &KeyEvent, scope: Scope) -> Option<Action> {
     shortcuts::find(Platform::here(), scope, chord(ev)?)
 }
@@ -170,9 +177,9 @@ impl State {
             }
             MessageAction::Next => match next {
                 Some(next) => self.focus_message(pane, &next, tx),
-                None => self.focus_composer(pane),
+                None => self.leave_for_box(pane, tx),
             },
-            MessageAction::Leave => self.focus_composer(pane),
+            MessageAction::Leave => self.leave_for_box(pane, tx),
             MessageAction::First
             | MessageAction::Last
             | MessageAction::PageUp
@@ -267,8 +274,9 @@ impl State {
     }
 
     /// Left on a message of the thread pane: the thread's message in the channel takes the
-    /// focus, or the channel's box while it is not loaded. A pane that covers the channel
-    /// closes; nothing happens while the thread's channel is not the one behind it.
+    /// focus, or the channel's box (or the bar in its place) while it is not loaded. A pane that
+    /// covers the channel closes; nothing happens while the thread's channel is not the one
+    /// behind it.
     fn leave_thread(&mut self, tx: &mut Tx) {
         let Some(thread) = &self.view.thread else {
             return;
@@ -284,7 +292,7 @@ impl State {
         if self.message_in(Pane::Channel, &root).is_some() {
             self.focus_message(Pane::Channel, &root, tx);
         } else {
-            self.focus_composer(Pane::Channel);
+            self.leave_for_box(Pane::Channel, tx);
         }
     }
 
@@ -531,6 +539,7 @@ fn zoom(s: &mut State, tx: &mut Tx, step: fn(&mut Settings)) -> bool {
 /// right sidebar") closes the thread or
 /// profile pane, as Esc does a profile.
 pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    s.note_copy_key(ev);
     if s.esc_stops_recording(ev, tx)
         || s.esc_closes_profile(ev)
         || s.view_key(ev, tx)

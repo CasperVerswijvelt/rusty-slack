@@ -149,7 +149,8 @@ async fn edge_refuses_other_hosts() {
     }
 
     // A client for a real team never sends the token to a loopback edge base.
-    let real = Client::new(
+    let real = Client::on(
+        &slack_api::Network::direct(),
         Session::new(TOKEN, COOKIE),
         Url::parse("https://example-team.slack.com/api/").unwrap(),
         "rusty-slack-test/1.0",

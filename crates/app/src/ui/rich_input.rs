@@ -7,7 +7,12 @@
 use super::{State, format_strip::Field, keys, richtext_edit::holds_block_pill};
 use rune::{Block, ClipboardContent, InputCause, KeyEvent, Mark, Tx};
 use slack_core::shortcuts::{Held, Key as K};
-use slack_core::{Style, fence_trigger, markdown_trigger, pasted_url, quote_trigger};
+use slack_core::{Style, fence_trigger, list_trigger, markdown_trigger, pasted_url, quote_trigger};
+
+/// The link address the clipboard holds, when that is all it holds.
+pub(super) fn pasted_link(c: &ClipboardContent) -> Option<String> {
+    pasted_url(c.text()).or_else(|| c.url().and_then(pasted_url))
+}
 
 impl State {
     /// A paste into a rich field: a link address over a selection links it, HTML keeps its
@@ -17,9 +22,9 @@ impl State {
         let Some(edit) = self.field_mut(field) else {
             return false;
         };
-        let url = pasted_url(c.text()).or_else(|| c.url().and_then(pasted_url));
+        let url = pasted_link(c).filter(|_| !edit.selected().is_empty());
         let taken = match (url, c.html()) {
-            (Some(url), _) if !edit.selected().is_empty() => {
+            (Some(url), _) => {
                 edit.set_link(Some(&url));
                 true
             }
@@ -68,10 +73,11 @@ impl State {
 
     /// The field was edited: when a typed marker closes a pair (`*b*`, `_i_`, `~s~`, `` `c` ``),
     /// the pair turns into the style. A typed `>` that starts a plain line makes it a quote, three
-    /// backticks there a code block.
+    /// backticks there a code block, `- `, `* ` or `1. ` a list item.
     /// Pasting, deleting, undo and typing inside code never convert.
-    pub(super) fn typed_markdown(&mut self, field: &Field, tx: &Tx) {
+    pub(super) fn typed_markdown(&mut self, field: &Field, tx: &mut Tx) {
         self.typed_emoticon(field, tx);
+        self.long_paste_edited(field, tx);
         if !matches!(
             tx.input_cause(),
             Some(InputCause::Typed | InputCause::ImeCommit)
@@ -95,6 +101,21 @@ impl State {
             edit.undo_group(|e| {
                 e.set_block(Block::Quote);
                 e.set_selection(a - 1, a);
+                e.insert("");
+            });
+            return;
+        }
+        if edit.active_block() == Block::Paragraph
+            && let Some((ordered, len)) = list_trigger(before)
+        {
+            let block = match ordered {
+                true => Block::Numbered(0),
+                false => Block::Bullet(0),
+            };
+            // One undo step, back to the typed marker.
+            edit.undo_group(|e| {
+                e.set_block(block);
+                e.set_selection(a - len, a);
                 e.insert("");
             });
             return;

@@ -214,6 +214,7 @@ const SCENES: &[(&str, Scene)] = &[
     ("theme-custom-yellow", |rt| custom_theme(rt, "#f2c744")),
     ("menu-submenu", menu_submenu),
     ("form-modal-error", form_modal_error),
+    ("long-paste-offer", snippet_dialog::offer),
     ("snippet-dialog-empty", snippet_dialog::empty),
     ("snippet-dialog-filled", snippet_dialog::filled),
     ("snippet-dialog-types", snippet_dialog::types),

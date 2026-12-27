@@ -107,6 +107,8 @@ impl State {
     pub(super) fn flash_list_mounted(&mut self, pane: Pane, tx: &mut Tx) {
         let p = &self.flash.panes[slot(pane)];
         if p.ts.is_none() || p.done {
+            // Nothing changed: without this Rune builds the view once more for the mount.
+            tx.live_only();
             return;
         }
         if self.flash_row(pane).is_none() {

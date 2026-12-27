@@ -267,12 +267,13 @@ pub(super) async fn send_delete<S: SlackSource + 'static>(
 }
 
 /// Adds or removes the signed-in user's reaction at once; stores it once Slack confirms,
-/// undoes it if not.
+/// undoes it if not. `only_add`: a reaction you have stays, with no request.
 pub(super) fn toggle_reaction<S: SlackSource + 'static>(
     ctx: &Arc<Ctx<S>>,
     channel: String,
     ts: String,
     name: String,
+    only_add: bool,
 ) {
     // `name` goes to Slack; `local` is how the message spells the same emoji.
     let (me, add, name, local) = {
@@ -288,8 +289,15 @@ pub(super) fn toggle_reaction<S: SlackSource + 'static>(
                 .any(|r| r.name == local && r.users.contains(&me));
             (!mine, local)
         }) else {
+            // `+:emoji:` in a jumped window: the latest message is not loaded.
+            if only_add {
+                add_unloaded(ctx, channel, ts, name);
+            }
             return;
         };
+        if only_add && !add {
+            return;
+        }
         m.update(&channel, &ts, |r| {
             toggle(&mut r.reactions, &local, &me, add)
         });
@@ -324,6 +332,24 @@ pub(super) fn toggle_reaction<S: SlackSource + 'static>(
                 drop(m);
                 ctx.fail(e.into());
             }
+        }
+    });
+}
+
+/// Adds reaction `name` to a message no row holds: nothing to draw, and one already there
+/// is what was asked for.
+fn add_unloaded<S: SlackSource + 'static>(
+    ctx: &Arc<Ctx<S>>,
+    channel: String,
+    ts: String,
+    name: String,
+) {
+    let ctx = ctx.clone();
+    tokio::spawn(async move {
+        match ctx.source.add_reaction(&channel, &ts, &name).await {
+            Ok(()) => {}
+            Err(slack_api::Error::Slack { code }) if code == "already_reacted" => {}
+            Err(e) => ctx.fail(e.into()),
         }
     });
 }

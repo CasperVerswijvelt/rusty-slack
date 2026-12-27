@@ -29,7 +29,7 @@ impl State {
         );
         let draft = matches!(cmd, Command::SaveDraft { .. } | Command::KeepEdit { .. });
         let typing = matches!(cmd, Command::Typing { .. });
-        let seen = matches!(cmd, Command::ConversationSeen(_));
+        let seen = matches!(cmd, Command::ConversationSeen(_) | Command::Notices(_));
         #[cfg(feature = "test-support")]
         if let Command::Files(files) = &cmd
             && let Some(team) = self.ws().map(|w| w.core.view().team_id.clone())
@@ -234,6 +234,10 @@ impl State {
             also_to_channel: self.thread_broadcast,
             command: slash,
         };
+        // `+:emoji:` alone, with nothing attached, is a reaction.
+        if gate.is_none() && recording.is_none() && self.plus_react(pane, &id, &doc, tx) {
+            return;
+        }
         let answered = (self.answered.take()).filter(|a| *id == *a.composer && a.doc == doc);
         if answered.is_none() && self.ask_broadcast(pane, &id, &channel, &doc, how) {
             return;
@@ -246,6 +250,7 @@ impl State {
         let focused = edit.focused;
         *edit = empty_edit();
         edit.focused = focused;
+        self.long_paste.clear();
         // A `/` command runs; its reply comes back as an ephemeral row. With files the text is
         // their comment; GIFs stay in the strip.
         if slash {
@@ -368,6 +373,9 @@ impl State {
     pub(super) fn thread_mounted(&mut self, tx: &mut Tx) {
         if self.thread_input_focus {
             tx.focus(format!("{}composer-input", Pane::Thread.prefix()), true);
+        } else {
+            // Spares the second view build Rune makes for a mount that changed something.
+            tx.live_only();
         }
     }
 
@@ -575,7 +583,7 @@ impl State {
         let id = p.id.clone();
         self.composer_mut(&id).focused = false;
         tx.blur();
-        (self.real_focus, self.focus_in_row) = (false, false);
+        (self.real_focus, self.focus_in_row, self.bar_ask) = (false, false, None);
         tx.scroll_center_unless_visible_in_instant(scope, key);
         if pane == Pane::Channel {
             self.last_message = Some((id.clone(), ts.to_string()));

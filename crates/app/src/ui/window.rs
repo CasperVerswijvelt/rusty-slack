@@ -2,8 +2,8 @@
 
 use super::*;
 use rune::ColorScheme;
-use slack_core::Appearance;
 use slack_core::record::ScreenFlags;
+use slack_core::{Appearance, SavedWindow};
 
 /// Whether a status change fades. One that lands within `Motion::MEDIUM` of the window's start
 /// (its logical clock, which is 0 until the first frame) comes in with the window instead.
@@ -35,6 +35,7 @@ pub fn on_visibility(s: &mut State, visible: bool, tx: &mut Tx) {
             ..ScreenFlags::default()
         };
         s.record_away(hidden, tx);
+        s.save_window();
     }
 }
 
@@ -48,7 +49,85 @@ pub fn on_placement(s: &mut State, p: rune::WindowPlacement, tx: &mut Tx) -> boo
     if s.min_screen != Some(screen) {
         sync_min_size(s, tx);
     }
+    s.window_placed(&p, tx);
     false
+}
+
+/// The saved window as Rune reopens it.
+pub fn placement_of(w: SavedWindow) -> rune::WindowPlacement {
+    rune::WindowPlacement {
+        position: (w.x, w.y),
+        content_size: (w.width, w.height),
+        scale: w.scale(),
+        maximized: w.maximized,
+        full_screen: w.full_screen,
+        ..Default::default()
+    }
+}
+
+impl State {
+    /// The real app keeps its window's place; `restored` is what this run opened with.
+    pub fn remember_window(&mut self, restored: Option<SavedWindow>) {
+        self.keeps_window = true;
+        self.fit_window = restored.is_some();
+    }
+
+    /// Notes where the window is. Written when it is hidden or closed, and at quit: a drag
+    /// reports many places. A window restored larger than its screen or off it is brought inside, once.
+    fn window_placed(&mut self, p: &rune::WindowPlacement, tx: &mut Tx) {
+        if !self.keeps_window {
+            return;
+        }
+        let now = SavedWindow {
+            x: p.position.0,
+            y: p.position.1,
+            width: p.content_size.0,
+            height: p.content_size.1,
+            scale_percent: (p.scale * 100.0).round() as u32,
+            maximized: p.maximized,
+            full_screen: p.full_screen,
+        };
+        self.settings.window = SavedWindow::remember(self.settings.window, now, p.minimized);
+        let fit = std::mem::take(&mut self.fit_window);
+        if fit && !p.full_screen && !p.maximized && !p.minimized {
+            self.fit_to_screen(p, tx);
+        }
+    }
+
+    /// Fits the size, then the place, to the screen holding most of the window, else the
+    /// primary one.
+    fn fit_to_screen(&mut self, p: &rune::WindowPlacement, tx: &mut Tx) {
+        let primary = || {
+            let d = rune::displays().into_iter().find(|d| d.primary)?;
+            let ((x, y), size) = d.work_area();
+            let at = (f64::from(x) / d.scale, f64::from(y) / d.scale);
+            Some((at, slack_core::screen_points(size, d.scale)))
+        };
+        let Some((corner, screen)) = p.logical_work_area().or_else(primary) else {
+            return;
+        };
+        let min = slack_core::min_window(self.zoom_factor(), Some(screen));
+        let mut size = p.logical_content_size();
+        if let Some(to) = slack_core::fitted_to_screen(size, screen, min) {
+            tx.resize_window_instant(to);
+            size = to;
+        }
+        let title = f64::from(p.content_position.1 - p.position.1) / p.scale;
+        let outer = (f64::from(size.0), f64::from(size.1) + title.max(0.0));
+        let area = (corner, (f64::from(screen.0), f64::from(screen.1)));
+        let to = slack_core::moved_onto_screen(p.logical_position(), outer, area);
+        if let (Some(to), Some(app)) = (to, &self.app) {
+            app.set_logical_position(to);
+        }
+    }
+
+    /// Writes the window's place when it moved since the last write.
+    pub fn save_window(&mut self) {
+        if self.keeps_window && self.settings.window != self.saved_window {
+            self.saved_window = self.settings.window;
+            self.change_settings(|_| {});
+        }
+    }
 }
 
 /// The visible area (width, height in points) of the screen the window is on; the primary
@@ -130,6 +209,7 @@ pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     s.keep_restored_new_message();
     s.keep_open_edit();
     let jumped = super::day_jump::poll(s, clock, tx);
+    s.poll_copy(tx);
     jumped || clip_moved || refit || record_moved || invited || drafted || opened
 }
 
@@ -325,6 +405,8 @@ fn main_window(
         // Whatever has focus, Cmd+. closes the right pane and the global keys work. A running
         // recording takes Esc before what Esc does otherwise.
         .on_key_preview(|s: &mut State, ev: &KeyEvent, tx: &mut Tx| {
+            // Only noted: the field still takes the key.
+            s.note_copy_key(ev);
             s.esc_stops_recording(ev, tx)
                 || s.esc_closes_profile(ev)
                 || hide_right_sidebar(s, ev)

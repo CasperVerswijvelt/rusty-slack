@@ -129,7 +129,8 @@ async fn get_media_rejects_foreign_host() {
 
     // A client for a real (https) workspace refuses plain http and loopback
     // before connecting.
-    let remote = Client::new(
+    let remote = Client::on(
+        &slack_api::Network::direct(),
         Session::new(TOKEN, COOKIE),
         Url::parse("https://example-team.slack.com/api/").unwrap(),
         UA,

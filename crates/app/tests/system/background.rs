@@ -21,6 +21,7 @@ fn demo() -> (State, RecordingBadge) {
 
 fn set_counts(s: &mut State, team: &str, unread: bool, mentions: u32) {
     s.edit_view_in(team, |v| {
+        v.later_due = 0;
         let mut first = true;
         for row in v.sections.iter_mut().flat_map(|s| &mut s.rows) {
             row.unread = unread && first;

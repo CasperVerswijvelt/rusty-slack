@@ -55,8 +55,9 @@ fn open_left_off(rt: &mut Runtime<State>, id: &str) -> String {
 
 fn seen(rt: &Runtime<State>) -> Vec<Option<&str>> {
     let sent = rt.state.sent_seen().iter();
-    sent.map(|c| match c {
-        Command::ConversationSeen(id) => id.as_deref(),
+    sent.filter_map(|c| match c {
+        Command::ConversationSeen(id) => Some(id.as_deref()),
+        Command::Notices(_) => None,
         c => panic!("{c:?}"),
     })
     .collect()

@@ -1,6 +1,7 @@
 //! The message box: typing, keys, autocomplete, attachments, commands, sending and scheduling.
 
 mod absent;
+mod assist;
 mod autocomplete;
 mod broadcast;
 mod composer;
@@ -15,6 +16,7 @@ mod enter;
 mod format_bar_motion;
 mod gif_picker;
 mod join_bar;
+mod join_bar_focus;
 mod list_focus;
 mod pending_edit;
 mod schedule;

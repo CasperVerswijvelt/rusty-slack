@@ -6,15 +6,11 @@ use crate::support;
 use rune::{Env, Runtime, Tx};
 use rusty_slack::ui::{self, State};
 use slack_core::{ChannelKind, MediaKey, SectionKind};
-use std::sync::{PoisonError, RwLock};
 use std::time::{Duration, Instant};
 use support::folds::{
     FRAME, HEADER, HIDDEN, NEXT, PROJECTS, biggest, click, click_section, in_a11y, ready, rect,
 };
 use support::{focused_key, has_key, info, settle, step, wait};
-
-/// Reduce Motion is one global switch: the test that turns it on runs alone.
-static MOTION: RwLock<()> = RwLock::new(());
 
 /// What of each Projects row shows: [top, bottom], cut by the fold around it. In drawing order,
 /// between its header and the next one.
@@ -60,7 +56,6 @@ fn frames(rt: &mut Runtime<State>, n: usize) -> Vec<f32> {
 
 #[test]
 fn folding_takes_medium_and_the_kept_rows_never_leave() {
-    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
     let mut rt = ready();
     let open = rect(&rt, NEXT)[1];
     let kept = ["CDEMOENG", "CDEMORND"];
@@ -92,7 +87,6 @@ fn folding_takes_medium_and_the_kept_rows_never_leave() {
 
 #[test]
 fn folding_and_turning_back_never_overlaps_or_jumps() {
-    let _motion = MOTION.write().unwrap_or_else(PoisonError::into_inner);
     let mut rt = ready();
     let open = rect(&rt, NEXT)[1];
     click(&mut rt);
@@ -124,7 +118,6 @@ fn folding_and_turning_back_never_overlaps_or_jumps() {
 /// the end, where folding shrinks it below the scroll position.
 #[test]
 fn folding_in_a_scrolled_sidebar_never_jumps() {
-    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
     const LIST: &str = "sidebar-rows";
     const AFTER: &str = "section-header-LDEMODMS";
     for part in [0.0, 0.5, 1.0] {
@@ -159,7 +152,6 @@ fn folding_in_a_scrolled_sidebar_never_jumps() {
 /// is unread; marking it read from its menu moves it into a fold while it holds the focus.
 #[test]
 fn a_focused_row_keeps_the_focus_when_it_is_read() {
-    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
     let mut rt = ready();
     rt.update(|_, tx| tx.focus("CDEMOENG", true));
     step(&mut rt, FRAME);
@@ -193,7 +185,6 @@ fn a_focused_row_keeps_the_focus_when_it_is_read() {
 
 #[test]
 fn a_shut_section_has_no_rows_once_it_closed_and_opening_still_eases() {
-    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
     let mut rt = ready();
     let open = rect(&rt, NEXT)[1];
     assert!(has_key(&rt, HIDDEN) && in_a11y(&rt, HIDDEN));
@@ -212,7 +203,6 @@ fn a_shut_section_has_no_rows_once_it_closed_and_opening_still_eases() {
 /// Collapsed before it was ever drawn, as at launch: nothing is built, no picture asked for.
 #[test]
 fn a_section_that_starts_shut_builds_no_rows_and_requests_no_images() {
-    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
     let mut rt = ready();
     rt.state.edit_view(|v| {
         let sec = v.sections.iter_mut();
@@ -244,7 +234,6 @@ fn a_section_that_starts_shut_builds_no_rows_and_requests_no_images() {
 
 #[test]
 fn switching_workspace_folds_nothing() {
-    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
     let mut state = State::demo(None, false, chrono_tz::Tz::UTC, None);
     state.record_commands();
     // Both on Slack's own sections, whose ids are the same in every workspace.
@@ -289,7 +278,6 @@ fn switching_workspace_folds_nothing() {
 /// A switch in the middle of a close: both workspaces land whole, and so does the way back.
 #[test]
 fn a_workspace_switch_in_the_middle_of_a_close_lands_whole() {
-    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
     let mut state = State::demo(None, false, chrono_tz::Tz::UTC, None);
     state.record_commands();
     let env = Env::new(true, 1.0);
@@ -317,7 +305,6 @@ fn a_workspace_switch_in_the_middle_of_a_close_lands_whole() {
 /// The window closes mid-fold: Rune discards the callbacks, and the fold is over.
 #[test]
 fn a_discarded_frame_ends_the_fold() {
-    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
     let mut rt = ready();
     click(&mut rt);
     step(&mut rt, FRAME);

@@ -43,6 +43,8 @@ struct Shared {
     /// `activity_mark` calls.
     marks: Mutex<Vec<(Vec<ActivityEntry>, bool)>>,
     fail_mark: AtomicBool,
+    /// The next `activity_mark` fails with this.
+    mark_error: Mutex<Option<slack_api::Error>>,
     /// Keys marked read: the next feed shows them read.
     read: Mutex<Vec<String>>,
     /// Newer items at the top of page 1, as Slack adds them.
@@ -353,6 +355,9 @@ impl SlackSource for Fake {
         let gate = self.s.mark_gate.lock().unwrap().clone();
         if let Some(gate) = gate {
             gate.acquire().await.unwrap().forget();
+        }
+        if let Some(e) = self.s.mark_error.lock().unwrap().take() {
+            return Err(e);
         }
         if self.s.fail_mark.load(Ordering::SeqCst) {
             return Err(slack_api::Error::Slack {

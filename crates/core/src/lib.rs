@@ -15,6 +15,7 @@ mod channels;
 pub mod clip;
 mod compose;
 mod composer_bar;
+mod copy_image;
 mod custom_emoji;
 mod date_token;
 mod day_chip;
@@ -59,6 +60,7 @@ mod model;
 mod mrkdwn;
 mod nav;
 mod nav_prefs;
+mod notices;
 mod notify;
 mod notify_prefs;
 mod notify_sound;
@@ -72,6 +74,7 @@ mod pins;
 mod presence;
 mod profile;
 mod quick_reactions;
+mod reminders;
 pub use quick_reactions::{OneClick, base as emoji_base};
 mod rail_tab;
 mod reactors;
@@ -101,6 +104,7 @@ mod slash;
 mod snippet;
 mod source;
 mod spelling;
+mod stand_in;
 pub mod status;
 mod status_dialog;
 mod sync;
@@ -128,15 +132,17 @@ pub use vip_section::RealSection;
 mod viewer;
 mod views;
 mod window;
+mod window_memory;
 mod words;
 mod workspaces;
 
 pub use a11y::rows::{failed_action_label, has_links};
 pub use a11y::{
     ListCount, ListNoun, OPENS_CONVERSATION, SEND_FAILED, TAB_IS_TEXT, bell_label, card_open_label,
-    details_label, feed_label, menu_value_label, option_label, person_label, picture_name,
-    rail_item_label, rail_self_label, rail_tile_label, row_actions, schedule_time_name, spans_text,
-    spoken_emoji, thread_line_label, top_item_label, upload_bar_label, upload_label,
+    details_label, feed_label, later_item_label, menu_value_label, more_item_label, option_label,
+    person_label, picture_name, rail_item_label, rail_self_label, rail_tile_label, row_actions,
+    schedule_time_name, spans_text, spoken_emoji, thread_line_label, top_item_label,
+    upload_bar_label, upload_label,
 };
 pub use absent::{
     Absent, AbsentInvite, AbsentPerson, AbsentWords, InviteState, Roster, mentioned_people,
@@ -164,6 +170,12 @@ pub use compose::{
     EmojiGroup, edit_changed, edit_doc, edit_text, emoji_groups, encode_outgoing, search_emoji,
 };
 pub use composer_bar::{ArchivedBar, ComposerBar};
+mod composer_assist;
+pub use composer_assist::{
+    LONG_PASTE_OFFER, PLUS_UNKNOWN, PlusTarget, find_part, inserted_range, is_long_paste,
+    plus_reaction, plus_reaction_said, plus_target,
+};
+pub use copy_image::{CopyImage, IMAGE_COPIED, IMAGE_COPY_FAILED, IMAGE_TOO_BIG, copy_image_items};
 pub use custom_emoji::{CustomEmoji, CustomTarget};
 pub use day_chip::{
     JumpPoint, JumpTarget, ListItem, day_chip_label, day_in, header_items, jump_point, list_items,
@@ -240,7 +252,7 @@ pub use nav_prefs::{
     NavRow, hidden_tabs, move_tab, move_workspace, nav_rows, ordered_workspaces, set_tab_shown,
     shown_tabs, step_tab,
 };
-pub use notify::{Notification, NotifyKind, batch_sounds};
+pub use notify::{NoticeTarget, Notification, NotifyKind, batch_sounds};
 pub use notify_prefs::{
     BellChoice, ChannelBell, ChannelPrefs, Choice, DayFrom, DayMode, DayRowView, DaySchedule, Days,
     DndMenu, DndSchedule, DndState, HoursView, Level, NotifyPane, NotifyPrefs, PauseFor,
@@ -263,10 +275,11 @@ pub use profile::full::{AboutGroup, Contact, FieldView, FullProfileView};
 pub use rail_tab::RailTab;
 pub use read_state::ts_before;
 pub use realtime::Realtime;
+pub use reminders::Reminder;
 pub use replies::{LastReply, Replier};
 pub use richtext::{
     Broadcast, Doc, DocBlock, Inline, MarkdownConversion, PillNames, Style, fence_trigger,
-    link_url, markdown_trigger, pasted_url, quote_trigger,
+    link_url, list_trigger, markdown_trigger, pasted_url, quote_trigger,
 };
 pub use rows::content::{
     AttachmentKind, AttachmentRow, BlockRow, ContextItem, ControlPress, ControlRow, ControlStyle,
@@ -325,8 +338,8 @@ pub use sync::SCHEDULING_AVAILABLE;
 pub use sync::team_media_dir;
 pub use sync::{
     Availability, BookmarkCommand, ChannelAdminCommand, Command, Core, EmojiAddCommand,
-    FilesCommand, ForwardTarget, PdfCommand, RailBadge, ScheduledCommand, ShareCommand,
-    SnippetCommand, Status, TextFilesCommand, Toast, ViewState, VipCommand,
+    FilesCommand, ForwardTarget, NoticeCommand, PdfCommand, RailBadge, ScheduledCommand,
+    ShareCommand, SnippetCommand, Status, TextFilesCommand, Toast, ViewState, VipCommand,
 };
 pub use text_files::{TextDoc, TextLine, TextLoad, TextPreview, TextView};
 pub use theme::{
@@ -365,6 +378,7 @@ pub use views::{
     UnreadSort, ViewBody, ViewData, ViewKind, ViewStatus, Visible, name_matches,
 };
 pub use window::{DayScroll, HighlightPane};
+pub use window_memory::{SavedWindow, fitted_to_screen, moved_onto_screen};
 pub use words::word_at;
 pub use workspaces::{
     RailKey, RailPolicy, active_after_remove, count_label, rail_policy, rail_target,

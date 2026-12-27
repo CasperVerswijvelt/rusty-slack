@@ -2,6 +2,7 @@
 //! fetch stays in memory, never in the cache (P5).
 
 use super::Command;
+use super::channel_admin::refusal;
 use super::serve::{Ctx, SyncError, open_recorded, open_thread_pane, user_message};
 use super::users::{authors, fetch_users, records};
 use super::writes::mark;
@@ -512,6 +513,7 @@ fn open_from_view<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: String, 
     let Some((latest, before)) = marked else {
         return;
     };
+    ctx.withdraw(|n| n.thread_read(&channel, &ts, Some(&latest)));
     let ctx = ctx.clone();
     tokio::spawn(async move {
         let r = ctx.source.thread_mark(&channel, &ts, &latest, true).await;
@@ -530,7 +532,9 @@ fn open_from_view<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: String, 
                 m.views.touch();
             }
         }
-        ctx.write_failed(e, Some("Couldn't mark the thread as read. Try again."));
+        let other = "Couldn't mark the thread as read. Try again.";
+        let text = refusal(&e, "mark this as read", other);
+        ctx.write_failed(e, Some(&text));
     });
 }
 

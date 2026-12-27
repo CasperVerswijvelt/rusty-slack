@@ -155,7 +155,7 @@ fn show_more_eases_the_row_turns_back_and_is_instant_when_reduced() {
         assert!((f[f.len() - 1][1] - h1).abs() < 1.0, "{what}: back: {f:?}");
     }
 
-    // Reduce Motion is one global switch: this runs last in the same test.
+    // With Reduce Motion.
     let (mut rt, ts, below, toggle) = runtime(1);
     rt.set_system_reduced_motion(true);
     rt.frame(1.0 / 60.0);

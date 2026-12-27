@@ -15,7 +15,7 @@ use support::{
 const BOOK_CLUB: &str = "CDEMOBOOK";
 
 /// Takes the core's views as the app does (`wake_refresh`) until `done`, then lets it settle.
-fn woken(rt: &mut Runtime<State>, what: &str, done: impl Fn(&State) -> bool) {
+pub(crate) fn woken(rt: &mut Runtime<State>, what: &str, done: impl Fn(&State) -> bool) {
     let deadline = Instant::now() + Duration::from_secs(20);
     while !done(&rt.state) {
         assert!(Instant::now() < deadline, "timed out waiting for {what}");
@@ -26,7 +26,7 @@ fn woken(rt: &mut Runtime<State>, what: &str, done: impl Fn(&State) -> bool) {
     settle(rt);
 }
 
-fn visit(mut rt: Runtime<State>) -> Runtime<State> {
+pub(crate) fn visit(mut rt: Runtime<State>) -> Runtime<State> {
     wait(&mut rt, "sections", |s| s.view_state().sections_editable);
     rt.state.open_channel(BOOK_CLUB);
     woken(&mut rt, "the visited channel", |s| {
@@ -38,7 +38,7 @@ fn visit(mut rt: Runtime<State>) -> Runtime<State> {
     rt
 }
 
-fn click(rt: &mut Runtime<State>, key: &str) {
+pub(crate) fn click(rt: &mut Runtime<State>, key: &str) {
     let r = info(rt, key)
         .unwrap_or_else(|| panic!("{key} not shown"))
         .rect;
@@ -186,7 +186,7 @@ fn a_join_seen_running_still_ends_in_the_box() {
 }
 
 /// Sets whether the unarchive or join of every bar in `view` runs.
-fn running(view: &ViewState, on: bool) -> ViewState {
+pub(crate) fn running(view: &ViewState, on: bool) -> ViewState {
     let mut view = view.clone();
     let thread = view.thread.as_mut().and_then(|t| t.composer_bar.as_mut());
     for bar in [view.composer_bar.as_mut(), thread].into_iter().flatten() {
@@ -199,7 +199,7 @@ fn running(view: &ViewState, on: bool) -> ViewState {
     view
 }
 
-fn take(rt: &mut Runtime<State>, view: ViewState) {
+pub(crate) fn take(rt: &mut Runtime<State>, view: ViewState) {
     rt.update(|s, tx: &mut Tx| s.wake_with(view, tx));
     settle(rt);
 }
@@ -414,7 +414,7 @@ fn a_jump_before_the_name_waits_in_the_card() {
 }
 
 /// The open conversation and the open thread as archived ones.
-fn archive(rt: &mut Runtime<State>) {
+pub(crate) fn archive(rt: &mut Runtime<State>) {
     rt.state.edit_view(|v| {
         let bar = ComposerBar::Archived(slack_core::ArchivedBar {
             channel: v.selected.clone().unwrap_or_default(),
@@ -573,5 +573,172 @@ fn a_closing_thread_keeps_its_reactions_as_they_were() {
         rt.frame(0.0);
         assert!(rt.state.view_state().thread.is_none());
         assert_eq!(info(&rt, &add).expect("still drawn").disabled, archived);
+    }
+}
+
+/// F6 until the keyboard is on a message: with a bar there is no box to start from.
+pub(crate) fn on_a_message(rt: &mut Runtime<State>) {
+    for _ in 0..8 {
+        if rt.state.focused_message().is_some() {
+            return;
+        }
+        key(rt, Key::Function(6), Mods::NONE);
+    }
+    panic!("F6 never reached a message");
+}
+
+pub(crate) fn key(rt: &mut Runtime<State>, key: Key, mods: Mods) {
+    press(rt, key, mods);
+    settle(rt);
+}
+
+/// The keys that go from a message to the box.
+const TO_THE_BOX: [(Key, Mods); 4] = [
+    (Key::Function(6), Mods::NONE),
+    (Key::Tab, Mods::SHIFT),
+    (Key::Escape, Mods::NONE),
+    (Key::Down, Mods::NONE),
+];
+
+#[test]
+fn keys_from_a_message_to_the_box_land_on_join() {
+    for (k, mods) in TO_THE_BOX {
+        let mut rt = visit(demo_runtime_keys());
+        on_a_message(&mut rt);
+        key(&mut rt, k.clone(), mods);
+        assert_eq!(focused_key(&rt).as_deref(), Some("join-button"), "{k:?}");
+        assert_eq!(rt.state.focused_message(), None, "{k:?}");
+        assert_eq!(joins(&rt), 0);
+    }
+}
+
+#[test]
+fn shift_f6_goes_back_from_join_to_the_message() {
+    let mut rt = visit(demo_runtime_keys());
+    on_a_message(&mut rt);
+    let held = rt.state.focused_message().map(str::to_string);
+    key(&mut rt, Key::Function(6), Mods::NONE);
+    key(&mut rt, Key::Function(6), Mods::SHIFT);
+    assert_eq!(rt.state.focused_message(), held.as_deref());
+}
+
+/// The demo with a thread open and the keyboard on its last reply, and the channel's id.
+pub(crate) fn on_a_reply() -> (Runtime<State>, String) {
+    reply_in(demo_runtime_keys())
+}
+
+pub(crate) fn reply_in(mut rt: Runtime<State>) -> (Runtime<State>, String) {
+    wait(&mut rt, "sections", |s| s.view_state().sections_editable);
+    let channel = rt.state.view_state().selected.clone().unwrap();
+    let mut rows = rt.state.view_state().messages.iter().rev();
+    let root = rows.find(|m| m.reply_count > 0).expect("a thread");
+    let root = root.ts.clone();
+    rt.state.notification_clicked(&channel, Some(&root));
+    woken(&mut rt, "the thread", |s| {
+        let t = s.view_state().thread.as_ref();
+        t.is_some_and(|t| t.rows.len() > 1)
+    });
+    rt.click("thread-composer-input");
+    settle(&mut rt);
+    key(&mut rt, Key::Up, Mods::SHIFT);
+    assert!(rt.state.focused_message().is_some());
+    (rt, channel)
+}
+
+pub(crate) fn join_here(channel: &str) -> Option<ComposerBar> {
+    Some(ComposerBar::Join(slack_core::JoinBar {
+        channel: channel.into(),
+        name: "here".into(),
+        private: false,
+        joining: false,
+        button_label: "Join #here".into(),
+    }))
+}
+
+/// Left goes to the thread's message in the channel. While that is not loaded, what stands
+/// where the channel's box was has the focus.
+#[test]
+fn left_from_a_thread_without_its_message_lands_on_join() {
+    let (mut rt, channel) = on_a_reply();
+    rt.state.edit_view(|v| {
+        let root = v.thread.as_ref().unwrap().root_ts.clone();
+        v.messages.retain(|m| m.ts != root);
+        v.composer_bar = join_here(&channel);
+    });
+    rt.invalidate();
+    settle(&mut rt);
+    key(&mut rt, Key::Left, Mods::NONE);
+    assert_eq!(focused_key(&rt).as_deref(), Some("join-button"));
+    assert_eq!(rt.state.focused_message(), None);
+}
+
+#[test]
+fn a_thread_message_leads_to_its_join() {
+    // F6 from a thread's message goes to the window's first stop, bar or box.
+    for (k, mods) in &TO_THE_BOX[1..] {
+        let (mut rt, channel) = on_a_reply();
+        rt.state
+            .edit_view(|v| v.thread.as_mut().unwrap().composer_bar = join_here(&channel));
+        rt.invalidate();
+        settle(&mut rt);
+        key(&mut rt, k.clone(), *mods);
+        let focused = focused_key(&rt);
+        assert_eq!(focused.as_deref(), Some("thread-join-button"), "{k:?}");
+    }
+}
+
+/// An archived channel: its first button that works, "Close channel" without "Unarchive".
+#[test]
+fn keys_from_a_message_land_on_the_archived_bar() {
+    for (can_unarchive, button) in [(true, "join-button"), (false, "archived-close")] {
+        for (k, mods) in TO_THE_BOX {
+            let mut rt = demo_runtime_keys();
+            wait(&mut rt, "sections", |s| s.view_state().sections_editable);
+            on_a_message(&mut rt);
+            rt.state.edit_view(|v| {
+                v.composer_bar = Some(ComposerBar::Archived(slack_core::ArchivedBar {
+                    channel: v.selected.clone().unwrap_or_default(),
+                    name: "here".into(),
+                    private: false,
+                    can_unarchive,
+                    unarchiving: false,
+                }))
+            });
+            rt.invalidate();
+            settle(&mut rt);
+            key(&mut rt, k.clone(), mods);
+            assert_eq!(focused_key(&rt).as_deref(), Some(button), "{k:?}");
+        }
+    }
+}
+
+/// With nothing on the bar to press, or its action running, the message keeps the keyboard.
+#[test]
+fn a_bar_without_a_working_button_leaves_the_focus_on_the_message() {
+    for (k, mods) in TO_THE_BOX {
+        let mut rt = visit(demo_runtime_keys());
+        on_a_message(&mut rt);
+        let held = rt.state.focused_message().map(str::to_string);
+        let joining = running(rt.state.view_state(), true);
+        take(&mut rt, joining);
+        key(&mut rt, k.clone(), mods);
+        assert_eq!(rt.state.focused_message(), held.as_deref(), "{k:?}");
+
+        archive(&mut rt);
+        let unarchiving = running(rt.state.view_state(), true);
+        take(&mut rt, unarchiving);
+        key(&mut rt, k.clone(), mods);
+        assert_eq!(rt.state.focused_message(), held.as_deref(), "{k:?}");
+    }
+}
+
+#[test]
+fn keys_from_a_message_still_reach_the_box() {
+    for (k, mods) in TO_THE_BOX {
+        let mut rt = demo_runtime_keys();
+        wait(&mut rt, "sections", |s| s.view_state().sections_editable);
+        on_a_message(&mut rt);
+        key(&mut rt, k.clone(), mods);
+        assert!(rt.state.composer_focused(), "{k:?}");
     }
 }

@@ -4,17 +4,13 @@ use crate::support;
 use rune::{Key, Mods, Runtime};
 use rusty_slack::ui::State;
 use slack_core::{ViewBody, ViewStatus};
-use std::sync::{Arc, PoisonError, RwLock};
+use std::sync::Arc;
 use support::folds::{FRAME, biggest, press, ready, rect};
 use support::{has_key, info, settle, step, wait};
-
-/// Reduce Motion is one global switch: the test that turns it on runs alone.
-static MOTION: RwLock<()> = RwLock::new(());
 
 /// The same for a group of the Unreads view, by its header.
 #[test]
 fn folding_an_unreads_group_eases_what_follows_beneath_its_header() {
-    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
     let mut rt = ready();
     rt.click("top-unreads");
     wait(&mut rt, "the unreads", |s| {
@@ -61,7 +57,6 @@ fn folding_an_unreads_group_eases_what_follows_beneath_its_header() {
 /// folded and opened again.
 #[test]
 fn the_unreads_list_at_rest_is_the_sum_of_its_rows() {
-    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
     let mut rt = ready();
     rt.click("top-unreads");
     wait(&mut rt, "the unreads", |s| {
@@ -181,7 +176,6 @@ fn tops(rt: &mut Runtime<State>, key: &str) -> Vec<Option<f32>> {
 /// Left on a group whose header is scrolled off brings the folded header back into view.
 #[test]
 fn folding_by_key_brings_the_header_into_view() {
-    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
     let head = "unread-header-CFOLD2";
     for rows in [14, 30] {
         for above in [60.0, 200.0, 400.0, 700.0] {
@@ -210,7 +204,6 @@ fn folding_by_key_brings_the_header_into_view() {
 /// and one block moves nothing by itself.
 #[test]
 fn folding_in_a_scrolled_unreads_list_never_jumps() {
-    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
     for (group, above) in [(2, -100.0), (4, -300.0)] {
         // Eight rows: the last header still shows with the list at its end.
         let mut rt = long_unreads(8);
@@ -245,7 +238,6 @@ fn folding_in_a_scrolled_unreads_list_never_jumps() {
 /// Two clicks before the first frame is shown leave an open group as it was.
 #[test]
 fn a_second_click_before_the_first_frame_is_shown_changes_nothing() {
-    let _motion = MOTION.read().unwrap_or_else(PoisonError::into_inner);
     let mut rt = long_unreads(3);
     let (head, next) = ("unread-header-CFOLD0", "unread-header-CFOLD1");
     let open = rect(&rt, next)[1];
@@ -262,7 +254,6 @@ fn a_second_click_before_the_first_frame_is_shown_changes_nothing() {
 
 #[test]
 fn reduce_motion_folds_an_unreads_group_at_once() {
-    let _motion = MOTION.write().unwrap_or_else(PoisonError::into_inner);
     let mut rt = long_unreads(3);
     rt.set_system_reduced_motion(true);
     rt.frame(FRAME);

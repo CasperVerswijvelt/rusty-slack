@@ -40,6 +40,7 @@ pub(super) fn view(s: &State, t: &Theme) -> El {
             s.close_thread();
             // New message stands over the composer `track_thread` focuses: its field takes it.
             s.focus_composer(Pane::Channel);
+            s.ask_uncovering_bar(Pane::Channel);
         },
         t,
     );
@@ -124,6 +125,7 @@ fn list(s: &State, root: &str, count: usize, t: &Theme) -> El {
         // back during its exit fade does not report again.
         .on_at_bottom_if(move |s: &mut State, at| {
             s.thread_bottoms.insert(bottom_root.clone(), at);
+            s.report_thread_seen();
             false
         })
         .child(

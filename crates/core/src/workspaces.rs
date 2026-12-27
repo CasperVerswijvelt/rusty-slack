@@ -179,6 +179,7 @@ mod tests {
         let b = RailBadge {
             unread: true,
             mentions: 4,
+            reminders: 1,
         };
         assert_eq!(tile_badge(b, true), RailBadge::default());
         assert_eq!(tile_badge(b, false), b);

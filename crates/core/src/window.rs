@@ -51,6 +51,9 @@ pub(crate) struct Window {
     pub active: bool,
     /// Slack has messages after the last shown one: live messages wait for the newer pages.
     pub newer: bool,
+    /// Slack sent the rows up to the newest message since the conversation opened: what
+    /// `+:emoji:` needs.
+    pub latest_known: bool,
     /// The window or a newer page is loading.
     pub loading: bool,
     /// The last newer page did not arrive.
@@ -298,6 +301,7 @@ async fn window_page<S: SlackSource + 'static>(
     };
     m.window.active = true;
     m.window.newer = newer;
+    m.window.latest_known = !newer;
     m.window.loading = false;
     m.window.jump = None;
     m.gap = None;
@@ -525,6 +529,7 @@ async fn newer_page<S: SlackSource + 'static>(
         insert_sorted(&mut m.messages, rec);
     }
     m.window.newer = newer;
+    m.window.latest_known = !newer;
     Ok(())
 }
 

@@ -79,6 +79,8 @@ pub(crate) struct Model {
     pub messages: Messages,
     /// The signed-in user (D28).
     pub self_id: Option<String>,
+    /// The reminders of saved messages already told.
+    pub reminders: crate::reminders::Told,
     /// The selected conversation's read cursor as it was when it opened (D10).
     pub divider_cursor: Option<String>,
     /// The unread bar was seen or read, until the conversation opens again.
@@ -392,6 +394,8 @@ pub(crate) struct Thread {
     pub channel: String,
     pub root_ts: String,
     pub messages: Messages,
+    /// The replies came from Slack, so the newest one is known.
+    pub complete: bool,
 }
 
 impl Thread {
@@ -424,6 +428,15 @@ fn editable(m: &MessageRecord) -> bool {
     written(m.subtype.as_deref())
         && m.blocks.is_empty()
         && !(m.text.trim().is_empty() && m.rich_text.is_empty())
+}
+
+/// The newest message among `msgs` (oldest first) that `+:emoji:` reacts to: one someone or
+/// an app wrote, not a join or topic line.
+fn newest_said(msgs: &[MessageRecord]) -> Option<String> {
+    let said = |m: &&MessageRecord| {
+        written(m.subtype.as_deref()) || m.subtype.as_deref() == Some("bot_message")
+    };
+    msgs.iter().rev().find(said).map(|m| m.ts.clone())
 }
 
 #[cfg(test)]

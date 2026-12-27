@@ -3,7 +3,7 @@ use std::time::{Duration, Instant};
 
 use futures_util::SinkExt;
 use serde_json::json;
-use slack_api::{ConversationKind, Event, GatewayConfig, GatewayEvent, Session, connect};
+use slack_api::{ConversationKind, Event, GatewayConfig, GatewayEvent, Session, connect_on};
 use tokio_tungstenite::tungstenite::Message as Frame;
 use url::Url;
 
@@ -470,7 +470,8 @@ async fn plain_ws_refused_except_loopback() {
         let mut config = GatewayConfig::new("T123");
         config.base = Url::parse(base).unwrap();
         let refused = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            connect(Session::new(TOKEN, COOKIE), config, AGENT)
+            let network = slack_api::Network::direct();
+            connect_on(network, Session::new(TOKEN, COOKIE), config, AGENT)
         }));
         let message = refused.expect_err(base);
         let text = message
@@ -489,7 +490,7 @@ async fn plain_ws_refused_except_loopback() {
 
 #[test]
 fn tls_connector_builds_with_ring() {
-    let config = slack_api::gateway_tls_config();
+    let config = slack_api::Network::direct().tls();
     #[allow(deprecated)] // rustls deprecates ring for lacking post-quantum key exchange.
     let ring = rustls::crypto::ring::default_provider();
     let suites = |p: &rustls::crypto::CryptoProvider| {

@@ -1,5 +1,7 @@
 use std::time::Duration;
 
+use crate::network::ProxyError;
+
 /// Result of a Slack API call.
 pub type Result<T, E = Error> = std::result::Result<T, E>;
 
@@ -20,7 +22,10 @@ pub enum Error {
     Slack { code: String },
     /// Transport failure or an unexpected HTTP status.
     #[error("HTTP error: {0}")]
-    Http(#[from] reqwest::Error),
+    Http(reqwest::Error),
+    /// The network's proxy did not let the connection through. Nothing was sent to Slack.
+    #[error(transparent)]
+    Proxy(#[from] ProxyError),
     /// The response body did not have the expected shape.
     #[error("could not decode Slack response: {0}")]
     Decode(#[from] serde_json::Error),
@@ -34,6 +39,15 @@ pub enum Error {
     /// on `files.slack.com`.
     #[error("not supported by this source")]
     Unsupported,
+}
+
+impl From<reqwest::Error> for Error {
+    fn from(e: reqwest::Error) -> Self {
+        match ProxyError::find(&e) {
+            Some(proxy) => Self::Proxy(proxy),
+            None => Self::Http(e),
+        }
+    }
 }
 
 impl Error {
@@ -50,6 +64,7 @@ impl Error {
             Self::InvalidAuth
             | Self::RateLimited { .. }
             | Self::Slack { .. }
+            | Self::Proxy(_)
             | Self::Unsupported => false,
         }
     }
@@ -93,6 +108,9 @@ pub enum MediaError {
     /// Transport failure. The URL is stripped.
     #[error("media request failed: {0}")]
     Http(reqwest::Error),
+    /// The network's proxy did not let the connection through.
+    #[error(transparent)]
+    Proxy(#[from] ProxyError),
     /// A web page (such as the sign-in page) instead of the file.
     #[error("media is a web page, not the file")]
     Html,
@@ -103,6 +121,9 @@ pub enum MediaError {
 
 impl From<reqwest::Error> for MediaError {
     fn from(e: reqwest::Error) -> Self {
-        Self::Http(e.without_url())
+        match ProxyError::find(&e) {
+            Some(proxy) => Self::Proxy(proxy),
+            None => Self::Http(e.without_url()),
+        }
     }
 }

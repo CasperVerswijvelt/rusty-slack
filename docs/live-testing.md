@@ -19,6 +19,9 @@ By hand in the app (`scripts/run`), writing only in a test channel or the self-D
 - Menu separators (0.5 pt) on a non-Retina display.
 - Install from the DMG, open it past Gatekeeper (docs/release.md) and sign in from the installed app.
 - Dock and Finder icon; notifications from the bundled app, and clicking one opens its conversation.
+- macOS, bundled app: a notification leaves Notification Center once its message is read here, on the phone (channel, DM, and a thread reply by reading the thread), is deleted, or you sign out. One left by an earlier run goes once read. Quit, read on the phone, start: it goes.
+- Windows and Linux: a toast leaves the list once its message is read on the phone. Linux takes back only this run's own.
+- Company network: with a real company proxy (and one that inspects TLS with its own certificate), messages load, live updates arrive, pictures and uploads work; leaving that network recovers without a restart. Also on Windows.
 - Update notice once a newer GitHub release is published.
 - Windows and Linux: build, sign in, store round-trip (docs/platforms.md).
 - Two real workspaces: switch with Cmd+1..9 and Ctrl+Tab, sign out, notifications from both.
@@ -42,6 +45,8 @@ By hand in the app (`scripts/run`), writing only in a test channel or the self-D
 - Profile popover and your own status; presence dots, typing, a muted channel.
 - Sections and sorting, compared with the phone and web client.
 - Unreads, Threads, Activity, Later (with reminders) and Files views.
+- A Later reminder falling due: whether `saved_due` arrives, and whether Slack or Slackbot also posts a direct message about it, from which user and with what link. One notification either way, and the Dock badge compared with Slack's own.
+- A due reminder completed or moved on the phone: its notification goes and the badge drops. One that falls due while this machine sleeps comes on wake.
 - New DM and group DM; Option+Up/Down, Cmd+[ and Cmd+], Cmd+J.
 - Search with modifiers, and jump to a result far back.
 - Zoom and theme survive a restart.
@@ -1498,6 +1503,18 @@ send `root` with a `thread_broadcast`, and how a reply sent to the channel after
 Message text: only a real account shows that Slack's `text` carries `>` and `>>>` as `&gt;` and
 that the underlined words of a sent message are found (a message with underline, a link and a
 quote).
+
+Window: only a real window shows that it opens where and as large as it was quit, also after the
+display it was on is gone, and after quitting in full screen.
+
+Copy image: only a real window shows that the picture pastes into another app, full size, also
+for a large one (a headless run has no GPU, which Rune's decode waits for).
+
+`+:emoji:`: only a real account shows that `reactions.add` takes the name the box gives, with a skin
+tone (`wave::skin-tone-3`) and for a custom emoji alias.
+
+Long text: only a real account shows what Slack does with a message over about 40000 characters
+(refused as `msg_too_long`, or cut).
 
 Join and leave lines: only a real account shows that they arrive with `channel_join`,
 `channel_leave`, `group_join` and `group_leave`, so that runs of them collapse.

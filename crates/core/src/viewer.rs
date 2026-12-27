@@ -2,7 +2,7 @@
 //! is drawn at, and its zoom and pan. The UI only draws the numbers this module gives.
 
 use crate::view::INLINE;
-use crate::{ClipKind, FileRow, MediaKey, Picture};
+use crate::{ClipKind, CopyImage, FileRow, MediaKey, Picture};
 use slack_store::FileRecord;
 
 /// The most an original may weigh to be decoded for the viewer when Slack gave no thumbnail.
@@ -22,6 +22,8 @@ pub struct FullImage {
     /// The original, when `key` is a smaller image and the original is small enough to decode
     /// ([`small_original`]): the viewer swaps it in when zoomed past `w` x `h`.
     pub original: Option<MediaKey>,
+    /// What "Copy image" puts on the clipboard.
+    pub copy: Option<CopyImage>,
 }
 
 /// The original of an inline mimetype, with its size in px, while it is small: a known size under
@@ -62,6 +64,7 @@ pub(crate) fn full(f: &FileRecord) -> Option<FullImage> {
         h,
         natural,
         original,
+        copy: CopyImage::for_file(f),
     })
 }
 
@@ -122,6 +125,8 @@ pub struct ImageViewer {
     pub date: String,
     /// A Slack file can be downloaded; a picture from a link or a block cannot.
     pub downloadable: bool,
+    /// What "Copy image" puts on the clipboard; only pictures have it.
+    pub copy: Option<CopyImage>,
     pub kind: ViewerKind,
     /// Its size in px is Slack's, not a stand-in for the player's to replace.
     sized: bool,
@@ -160,6 +165,7 @@ impl ImageViewer {
             permalink: f.permalink.clone(),
             date: String::new(),
             downloadable: true,
+            copy: full.copy.clone(),
             kind: ViewerKind::Picture,
             sized: true,
         })
@@ -204,6 +210,7 @@ impl ImageViewer {
             permalink: item.permalink.clone(),
             date: item.date_label.clone(),
             downloadable: !item.external,
+            copy: full.copy.clone().filter(|_| !item.external),
             kind: ViewerKind::Picture,
             sized: true,
         })
@@ -274,6 +281,7 @@ impl ImageViewer {
             permalink: None,
             date: String::new(),
             downloadable: true,
+            copy: None,
             kind: ViewerKind::Text,
             sized: true,
         }
@@ -323,6 +331,7 @@ impl ImageViewer {
             permalink: f.permalink.clone(),
             date: String::new(),
             downloadable: true,
+            copy: None,
             kind: ViewerKind::Video,
             sized: clip.natural.is_some(),
         })
@@ -367,6 +376,8 @@ impl ImageViewer {
             permalink: None,
             date: String::new(),
             downloadable: false,
+            // A link's or a block's picture is drawn from the image itself.
+            copy: Some(CopyImage::new(p.preview.key.clone(), Some(natural), None)),
             kind: ViewerKind::Picture,
             sized: true,
         })

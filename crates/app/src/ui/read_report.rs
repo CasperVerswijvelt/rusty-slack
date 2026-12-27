@@ -1,6 +1,7 @@
 //! Read reporting: what `Core` is told about what the window shows.
 
 use super::*;
+use slack_core::NoticeCommand;
 
 impl State {
     /// The list reached or left its bottom.
@@ -37,6 +38,7 @@ impl State {
     /// changes, and never "viewing" while the window is not focused (D9).
     pub(super) fn report_read(&mut self) {
         self.report_seen();
+        self.report_thread_seen();
         // A view covers the conversation: it is not seen.
         if self.taking_hidden || self.view_shown() {
             return;
@@ -66,6 +68,31 @@ impl State {
         } else {
             Command::ScrolledAway { channel }
         });
+    }
+
+    /// Tells `Core` how far the open thread is seen: up to its newest reply at its bottom, else
+    /// to the reply a jump flashed. Sent on a change, and again once focus returns.
+    pub(super) fn report_thread_seen(&mut self) {
+        if self.taking_hidden {
+            return;
+        }
+        let at_bottom = self.thread_at_bottom();
+        let seen = (self.view.thread.as_ref().filter(|_| self.window_focused)).and_then(|th| {
+            let ts = match at_bottom {
+                Some(true) => th.latest_ts.as_ref(),
+                Some(false) => self.view.thread_highlight.as_ref(),
+                None => (self.view.thread_highlight.as_ref()).or(th.latest_ts.as_ref()),
+            };
+            Some((th.channel.clone(), th.root_ts.clone(), ts?.clone()))
+        });
+        if self.thread_seen_sent == seen {
+            return;
+        }
+        self.thread_seen_sent = seen.clone();
+        if let Some((channel, root, ts)) = seen {
+            let seen = NoticeCommand::ThreadSeen { channel, root, ts };
+            self.command(Command::Notices(seen));
+        }
     }
 
     /// Tells `Core` which conversation is in the user's sight, wherever its list stands: none

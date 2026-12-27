@@ -94,6 +94,7 @@ fn everywhere(shown: Option<ViewKind>, side: Option<ViewKind>) -> Model {
         channel: CH.into(),
         root_ts: messages()[6].ts.clone(),
         messages: messages().split_off(6).into(),
+        complete: true,
     });
     insert_sorted(
         &mut m.thread.as_mut().unwrap().messages,

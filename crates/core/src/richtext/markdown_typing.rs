@@ -17,6 +17,18 @@ pub fn quote_trigger(before_caret: &str) -> bool {
     before_caret.rsplit('\n').next() == Some(">")
 }
 
+/// The last typed character is the space after `- `, `* ` or `1. ` at the start of a line,
+/// which holds nothing else before the caret: the line becomes a list item. Returns whether
+/// the list is numbered and the marker's length in bytes.
+pub fn list_trigger(before_caret: &str) -> Option<(bool, usize)> {
+    let line = before_caret.rsplit('\n').next()?;
+    match line {
+        "- " | "* " => Some((false, line.len())),
+        "1. " => Some((true, line.len())),
+        _ => None,
+    }
+}
+
 /// The last typed character is the third backtick of a line holding nothing else before the
 /// caret: the line becomes a code block.
 pub fn fence_trigger(before_caret: &str) -> bool {
@@ -53,4 +65,19 @@ pub fn markdown_trigger(before_caret: &str) -> Option<MarkdownConversion> {
         range: open..close + 1,
         style,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::list_trigger;
+
+    #[test]
+    fn list_markers_start_a_list_only_alone_on_their_line() {
+        assert_eq!(list_trigger("- "), Some((false, 2)));
+        assert_eq!(list_trigger("line\n* "), Some((false, 2)));
+        assert_eq!(list_trigger("1. "), Some((true, 3)));
+        for s in ["-", "a - ", "2. ", "1) ", "-  ", "- a ", ""] {
+            assert_eq!(list_trigger(s), None, "{s:?}");
+        }
+    }
 }

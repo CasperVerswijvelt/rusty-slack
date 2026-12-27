@@ -10,13 +10,14 @@ use super::{
     icons,
     inline::{NO_HITS, content},
     motion::Motion,
+    right_click::ClickedPicture,
     theme::*,
 };
 use rune::{
     Color, El, Span as Run, SurfaceFit, TextStyle, Tx, col, el, icon, rich as rich_text, row, text,
 };
 use slack_core::{
-    AttachmentKind, AttachmentRow, Command, FieldRow, IconLabel, ImagePreview, MediaKey,
+    AttachmentKind, AttachmentRow, Command, CopyImage, FieldRow, IconLabel, ImagePreview, MediaKey,
     MessageRow, Rgb, Span,
 };
 use std::time::Duration;
@@ -109,6 +110,7 @@ pub(super) fn preview(
 ) -> El {
     fitted(image_fill(s, el(), &p.key, IMAGE_RADIUS, t), p)
         .key(key)
+        .data(ClickedPicture(CopyImage::for_preview(p)))
         .role("img")
         .label(slack_core::picture_name(alt, None))
         .mt(z(3.2))

@@ -8,6 +8,7 @@ use super::{
     Pane, State, bounds,
     clickable::{DISABLED, clickable},
     form_modal, icons, keys,
+    long_paste::Pasted,
     menu::{Anchor, Item, Menu},
     modal::{self, Kind},
     motion::Motion,
@@ -63,6 +64,8 @@ struct Draft {
     content: TextEdit,
     /// The box's document and text when they were copied in.
     taken: Option<(Doc, String)>,
+    /// The long paste the content came from, instead of the whole box.
+    pasted: Option<Pasted>,
     /// Create was pressed and the core has not answered yet.
     asked: bool,
     error: Option<String>,
@@ -75,18 +78,35 @@ impl Draft {
             kind: &SNIPPET_TYPES[0],
             content: TextEdit::new(""),
             taken: None,
+            pasted: None,
             asked: false,
             error: None,
         }
     }
 
+    /// Puts a long paste in, unless something else was written here.
+    fn take_pasted(&mut self, pasted: Pasted) {
+        let own = &self.content.text;
+        let copied = self.taken.as_ref().is_some_and(|(_, text)| text == own)
+            || self.pasted.as_ref().is_some_and(|p| &p.text == own);
+        if !(copied || own.trim().is_empty()) {
+            return;
+        }
+        self.content = TextEdit::new(pasted.text.clone());
+        self.content.set_caret(self.content.text.len());
+        self.taken = None;
+        self.pasted = Some(pasted);
+    }
+
     /// Copies the text of `edit`, a message box, in, unless something else was written here.
     fn take(&mut self, edit: &TextEdit) {
         let own = &self.content.text;
-        let copied = self.taken.as_ref().is_some_and(|(_, text)| text == own);
+        let copied = self.taken.as_ref().is_some_and(|(_, text)| text == own)
+            || self.pasted.as_ref().is_some_and(|p| &p.text == own);
         if edit.text.trim().is_empty() || !(copied || own.trim().is_empty()) {
             return;
         }
+        self.pasted = None;
         self.taken = Some((doc_from_edit(edit), edit.text.clone()));
         self.content = TextEdit::new(edit.text.clone());
         self.content.set_caret(edit.text.len());
@@ -121,7 +141,7 @@ pub(super) fn shortcut(field: El, pane: Pane) -> El {
 
 impl State {
     /// The composer a snippet from `pane` goes to: one that takes files, not New message's.
-    fn snippet_key(&self, pane: Pane) -> Option<String> {
+    pub(super) fn snippet_key(&self, pane: Pane) -> Option<String> {
         self.upload_key(pane).filter(|key| key != NEW_MESSAGE_KEY)
     }
 
@@ -134,7 +154,16 @@ impl State {
         item.on(move |s: &mut State, tx: &mut Tx| s.open_snippet(pane, tx))
     }
 
+    /// The dialog with a long paste as its content, unless something was written in it.
+    pub(super) fn open_pasted_snippet(&mut self, pane: Pane, pasted: Pasted, tx: &mut Tx) {
+        self.open_snippet_with(pane, Some(pasted), tx);
+    }
+
     pub(super) fn open_snippet(&mut self, pane: Pane, tx: &mut Tx) {
+        self.open_snippet_with(pane, None, tx);
+    }
+
+    fn open_snippet_with(&mut self, pane: Pane, pasted: Option<Pasted>, tx: &mut Tx) {
         let Some(key) = self.snippet_key(pane) else {
             return;
         };
@@ -145,8 +174,14 @@ impl State {
         let locked = self.snippet_locked(&key);
         let drafts = &mut self.snippet.drafts;
         drafts.entry(key.clone()).or_insert_with(Draft::new);
-        if !locked {
-            self.snippet_prefill(&key);
+        match pasted {
+            _ if locked => {}
+            Some(pasted) => {
+                if let Some(d) = self.snippet.drafts.get_mut(&key) {
+                    d.take_pasted(pasted);
+                }
+            }
+            None => self.snippet_prefill(&key),
         }
         self.snippet.open = Some(Open { key, from: pane });
         tx.focus(CONTENT_KEY, true);
@@ -233,6 +268,7 @@ impl State {
             self.snippet.open = None;
             self.close_menu_keyed(MENU_KEY);
         }
+        self.long_paste_left(before);
         let sends = self.view.snippets.clone();
         for (key, send) in sends.iter() {
             let handled = self.snippet.handled.get(key).copied().unwrap_or(0);
@@ -253,12 +289,21 @@ impl State {
         let shown = self.snippet.open.as_ref().is_some_and(|o| o.key == key);
         if send.phase == SnippetPhase::Sent {
             let sent = self.snippet.drafts.remove(key);
-            if let Some(Draft { taken, content, .. }) = sent
-                && let Some((doc, text)) = taken
-                // Rewritten here, the box's text was posted nowhere: it stays in the box.
-                && content.text.contains(&text)
+            if let Some(Draft {
+                taken,
+                pasted,
+                content,
+                ..
+            }) = sent
             {
-                self.clear_unchanged(key, &doc);
+                // Rewritten here, the box's text was posted nowhere: it stays in the box.
+                if let Some(p) = pasted.filter(|p| content.text.contains(&p.text)) {
+                    self.remove_pasted(&p);
+                } else if let Some((doc, text)) = taken
+                    && content.text.contains(&text)
+                {
+                    self.clear_unchanged(key, &doc);
+                }
             }
             if shown {
                 self.close_snippet();

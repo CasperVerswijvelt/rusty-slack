@@ -89,6 +89,10 @@ pub struct ViewState {
     pub older: crate::PageState,
     /// The newest sent message of the signed-in user among `messages`.
     pub last_own_ts: Option<String>,
+    /// Slack sent the newest messages of the open conversation, and `messages` reach them.
+    pub latest_known: bool,
+    /// The newest message `+:emoji:` in the box reacts to; `None` while `latest_known` is not.
+    pub latest_ts: Option<String>,
     /// "Message #name" or "Message <name>"; empty when nothing is selected.
     pub composer_placeholder: String,
     /// What VoiceOver calls the message pane: the title, or "Messages" when nothing is open.
@@ -190,6 +194,8 @@ pub struct ViewState {
     pub top_items: Vec<crate::views::TopItem>,
     /// Unread Activity items, for the rail's Activity badge: from the newest page of All.
     pub activity_unread: u32,
+    /// Reminders of open saved items that are due or overdue: the Later item's red count.
+    pub later_due: u32,
     /// The open channel browser. The same `Arc` until what it shows changes.
     pub browser: Option<Arc<crate::channels::Browser>>,
     /// The create channel modal's error and busy state; `None` before a create.
@@ -338,8 +344,17 @@ pub struct ViewState {
 pub struct RailBadge {
     /// A conversation that is not muted has unread messages: the white dot.
     pub unread: bool,
-    /// Mentions over every conversation, muted ones included: the red count, which wins.
+    /// Mentions over every conversation, muted ones included.
     pub mentions: u32,
+    /// Due and overdue reminders.
+    pub reminders: u32,
+}
+
+impl RailBadge {
+    /// The red count, which wins over the dot.
+    pub fn count(self) -> u32 {
+        self.mentions.saturating_add(self.reminders)
+    }
 }
 
 impl ViewState {
@@ -366,6 +381,7 @@ impl ViewState {
             // A muted row is never drawn unread.
             unread: rows.clone().any(|r| r.unread),
             mentions: rows.map(|r| r.mentions).sum(),
+            reminders: self.later_due,
         }
     }
 

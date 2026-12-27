@@ -2,7 +2,7 @@
 //! `root`, the loaded parent or the cache.
 
 use crate::realtime_support::*;
-use slack_api::Root;
+use slack_api::{File, Root};
 use slack_store::{MessageRecord, Store};
 
 const ROOT: &str = "1700000100.000100";
@@ -138,6 +138,19 @@ async fn a_parent_only_the_cache_has_gives_the_line() {
     store.put_messages("C1", &[cached]).unwrap();
     let r = open_on(store, vec![broadcast(None)]).await;
     until_line(&r, Some("plan.pdf")).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_parent_of_files_only_names_them_on_one_line() {
+    let mut files = parent("");
+    let named = |name: &str| File {
+        id: "F1".into(),
+        name: Some(name.into()),
+        ..File::default()
+    };
+    files.files = Some(vec![named("road\nmap.pdf"), named(" ")]);
+    let r = open(vec![files, broadcast(None)]).await;
+    until_line(&r, Some("road map.pdf")).await;
 }
 
 #[tokio::test(start_paused = true)]

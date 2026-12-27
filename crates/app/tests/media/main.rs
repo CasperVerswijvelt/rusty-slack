@@ -8,6 +8,7 @@ mod clips;
 mod clips_large;
 mod clips_position;
 mod content;
+mod copy_image;
 mod download_all;
 mod file_actions;
 mod file_delete;

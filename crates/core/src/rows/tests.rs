@@ -240,6 +240,7 @@ fn step(rng: &mut Rng, m: &mut Model, removed: &mut Vec<MessageRecord>) {
                         channel: CH.into(),
                         root_ts: root,
                         messages: vec![parent].into(),
+                        complete: true,
                     });
                 }
                 (Some(root), _) => {

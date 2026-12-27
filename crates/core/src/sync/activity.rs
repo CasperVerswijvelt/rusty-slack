@@ -2,6 +2,8 @@
 //! mark read and unread, clear, and opening an item. Nothing here is cached.
 
 use super::Command;
+use super::channel_admin::refusal;
+use super::ctx::try_again;
 use super::serve::{Ctx, SyncError, open_recorded, open_thread_pane, user_message};
 use super::users::{authors, fetch_users, records};
 use super::views::{after, jump_to};
@@ -380,12 +382,10 @@ fn send<S: SlackSource + 'static>(
             m.views.touch();
         }
         let Err(e) = r else { return };
-        let text = if read {
-            "Couldn't mark as read. Try again."
-        } else {
-            "Couldn't mark as unread. Try again."
-        };
-        ctx.write_failed(e, Some(text));
+        let state = if read { "read" } else { "unread" };
+        let other = try_again(&e, &format!("Couldn't mark as {state}."));
+        let text = refusal(&e, &format!("mark this as {state}"), &other);
+        ctx.write_failed(e, Some(&text));
     });
 }
 
