@@ -5,6 +5,7 @@ mod channels;
 mod details;
 mod full_profile;
 mod list_fades;
+mod load_more;
 mod new_message;
 mod people;
 mod pins;

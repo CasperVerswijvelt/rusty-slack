@@ -852,10 +852,11 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 ## Large sidebar
 
 - The sidebar builds the rows in view plus one viewport (400 px at least) above and below · alt: less above and below · cost: more rebuilds while scrolling.
-- A row beyond that changes without a fold, also while a section folds · alt: build every row on the move · cost: a slow fold in a long section.
+- Rows beyond that fold as one empty gap, so they are not drawn while they move · alt: build every row on the move · cost: a slow fold in a long section.
+- A jump we cause (Home, End, a typed name) draws its rows in the first frame. An arrow key from a focused row that was scrolled far out of view can still draw one blank frame · alt: take the arrows too.
 - Typing a name in the sidebar is matched in `slack-core`, so it finds rows that are not built; with Alt or Ctrl held only the built rows are searched.
 - A sidebar row now tells a screen reader its place and the size of its section · alt: nothing, as before.
-- The channel browser still stops at 3,000 channels you are not in, without "Load more": the fetch is in core sync · alt: add the button later.
+- The channel browser reads 3,000 channels you are not in, then "Load more" reads as many again. The Channels tab of search results keeps the note without the button.
 
 ## Nothing sent twice, nothing lost
 

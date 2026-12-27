@@ -41,6 +41,7 @@ pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) 
         Command::BrowseSortBy(sort) => choose(ctx, |c| c.sort = sort),
         Command::BrowseKindOf(kind) => choose(ctx, |c| c.kind = kind),
         Command::BrowseHideMine(hide) => choose(ctx, |c| c.hide_mine = hide),
+        Command::BrowseMore => load_more(ctx),
         Command::CloseBrowser => {
             ctx.model.lock().unwrap().channels.query = None;
             ctx.publish();
@@ -138,10 +139,89 @@ fn start_load<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, archived: bool) {
     tokio::spawn(load_list(ctx.clone(), archived));
 }
 
-/// Up to [`BROWSE_PAGES`] pages ([`ARCHIVED_PAGES`] with the archived ones, as the live
-/// channels come along), until the cursor is empty or repeats; a channel listed twice keeps its
-/// first place. A failed page keeps the pages before it.
+/// The open or archived list's load: a failed page keeps the pages before it.
 async fn load_list<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, archived: bool) {
+    let since = ctx.model.lock().unwrap().changes.now();
+    let mut seen = HashSet::new();
+    let read = read_pages(&ctx, archived, None, &mut seen).await;
+    {
+        let mut m = ctx.model.lock().unwrap();
+        let c = m.channels.load_mut(archived);
+        c.loading = false;
+        match read.failed {
+            Some(e) if read.channels.is_empty() => c.error = Some(user_message(&e.into())),
+            // A page failed, or more remain after the cap.
+            _ => {
+                (c.next, c.seen) = (read.next, seen);
+                let all = settled(&mut m, archived, read.channels, since);
+                m.channels.load_mut(archived).list = Some(all);
+                m.relist(since);
+            }
+        }
+    }
+    ctx.publish();
+}
+
+/// Reads on from where a list stopped, unless it is whole or being read.
+fn load_more<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
+    let (archived, from, seen) = {
+        let mut m = ctx.model.lock().unwrap();
+        let c = &mut m.channels;
+        let archived = c.choices.kind == BrowseKind::Archived;
+        let list = if archived { &c.archived } else { &c.open };
+        if list.loading_more || !list.partial() {
+            return;
+        }
+        let list = c.load_mut(archived);
+        (list.loading_more, list.more_error) = (true, None);
+        (archived, list.next.clone(), list.seen.clone())
+    };
+    ctx.publish();
+    tokio::spawn(append_list(ctx.clone(), archived, from, seen));
+}
+
+/// Appends the next pages, each channel once. A failed page keeps those before it, and where
+/// to read on from.
+async fn append_list<S: SlackSource + 'static>(
+    ctx: Arc<Ctx<S>>,
+    archived: bool,
+    from: Option<String>,
+    mut seen: HashSet<String>,
+) {
+    let since = ctx.model.lock().unwrap().changes.now();
+    let read = read_pages(&ctx, archived, from, &mut seen).await;
+    {
+        let mut m = ctx.model.lock().unwrap();
+        let new = settled(&mut m, archived, read.channels, since);
+        let c = m.channels.load_mut(archived);
+        (c.next, c.seen, c.loading_more) = (read.next, seen, false);
+        c.more_error = read.failed.map(|e| user_message(&e.into()));
+        if let Some(list) = &mut c.list {
+            let have: HashSet<String> = list.iter().map(|c| c.id.clone()).collect();
+            list.extend(new.into_iter().filter(|c| !have.contains(&c.id)));
+        }
+        m.relist(since);
+    }
+    ctx.publish();
+}
+
+/// What a run of pages read.
+struct Read {
+    channels: Vec<ChannelInfo>,
+    /// Where to read on from; `None` at the end of the list.
+    next: Option<String>,
+    failed: Option<slack_api::Error>,
+}
+
+/// Up to [`BROWSE_PAGES`] pages from `cursor` ([`ARCHIVED_PAGES`] with the archived ones, as
+/// the live channels come along), until the cursor is empty or repeats; a channel listed twice
+/// keeps its first place.
+async fn read_pages<S: SlackSource + 'static>(
+    ctx: &Ctx<S>,
+    archived: bool,
+    mut cursor: Option<String>,
+    seen: &mut HashSet<String>,
+) -> Read {
     let listing = ChannelListing {
         private: true,
         archived,
@@ -151,11 +231,8 @@ async fn load_list<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, archived: bool) {
     } else {
         BROWSE_PAGES
     };
-    let since = ctx.model.lock().unwrap().changes.now();
     let mut all: Vec<ChannelInfo> = Vec::new();
     let mut ids = HashSet::new();
-    let mut cursors = HashSet::new();
-    let mut cursor: Option<String> = None;
     let mut failed = None;
     for _ in 0..pages {
         match ctx
@@ -169,7 +246,7 @@ async fn load_list<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, archived: bool) {
                         .into_iter()
                         .filter(|c| ids.insert(c.id.clone())),
                 );
-                cursor = page.next_cursor.filter(|c| cursors.insert(c.clone()));
+                cursor = page.next_cursor.filter(|c| seen.insert(c.clone()));
                 if cursor.is_none() {
                     break;
                 }
@@ -180,25 +257,26 @@ async fn load_list<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, archived: bool) {
             }
         }
     }
-    {
-        let mut m = ctx.model.lock().unwrap();
-        let c = m.channels.load_mut(archived);
-        c.loading = false;
-        match failed {
-            Some(e) if all.is_empty() => c.error = Some(user_message(&e.into())),
-            failed => {
-                // A page failed, or more remain after the cap.
-                c.partial = failed.is_some() || cursor.is_some();
-                for c in &all {
-                    m.settle_read(&c.id, c.is_archived, c.is_private, since);
-                }
-                all.retain(|c| c.is_archived == archived);
-                m.channels.load_mut(archived).list = Some(all);
-                m.relist(since);
-            }
-        }
+    Read {
+        channels: all,
+        next: cursor,
+        failed,
     }
-    ctx.publish();
+}
+
+/// The channels of `read` that belong in the `archived` or open list, after what they say of
+/// changes older than `since`.
+fn settled(
+    m: &mut Model,
+    archived: bool,
+    mut read: Vec<ChannelInfo>,
+    since: u64,
+) -> Vec<ChannelInfo> {
+    for c in &read {
+        m.settle_read(&c.id, c.is_archived, c.is_private, since);
+    }
+    read.retain(|c| c.is_archived == archived);
+    read
 }
 
 /// `#name` of a channel the browser or sidebar knows, else "the channel".

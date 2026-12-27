@@ -256,3 +256,87 @@ async fn private_and_archived_rows_stay_in_the_browser() {
     let ids: Vec<&str> = rows.iter().map(|r| &*r.id).collect();
     assert_eq!(ids, ["C9"]);
 }
+
+/// Page `i` of a long list: one channel, and the cursor to the next.
+fn long_page(i: usize, name: &str) -> Option<ChannelsPage> {
+    Some(ChannelsPage {
+        channels: vec![info(&format!("C{i:02}"), name, None, None)],
+        next_cursor: Some(format!("p{i}")),
+    })
+}
+
+/// The fifteen pages one load reads, the list going on after them.
+fn capped() -> Vec<Option<ChannelsPage>> {
+    (10..25)
+        .map(|i| long_page(i, &format!("team-{i}")))
+        .collect()
+}
+
+async fn more(r: &Run, done: impl Fn(&Browser) -> bool) -> Arc<ViewState> {
+    r.send(Command::BrowseMore);
+    browser(r, |b| !b.loading_more && done(b)).await
+}
+
+#[tokio::test(start_paused = true)]
+async fn load_more_appends_the_next_pages_once_and_the_last_one_ends_it() {
+    let mut pages = capped();
+    // Page 16 lists one channel again, page 17 is the last.
+    pages.push(Some(ChannelsPage {
+        channels: vec![
+            info("C10", "team-10", None, None),
+            info("C40", "team-zz", None, None),
+        ],
+        next_cursor: Some("p40".into()),
+    }));
+    pages.push(page(vec![
+        info("C41", "team-aa", None, None),
+        info("C42", "other", None, None),
+    ]));
+    let r = start_with(listed(pages)).await;
+    r.browse("team").await;
+    let before = sorted(&r, BrowseSort::NameDesc).await;
+    assert_eq!(before.len(), 15);
+    assert!(r.core.view().browser.as_ref().unwrap().partial);
+    let v = more(&r, |b| !b.partial).await;
+    let after = names(&v);
+    assert_eq!(after.len(), 17, "each once, the filtered one left out");
+    assert_eq!(after[..2], ["team-zz", "team-aa"], "sorted with the rest");
+    assert_eq!(after[2..], before[..]);
+    let calls = r.s.list_calls.lock().unwrap().clone();
+    assert_eq!(calls.len(), 17);
+    assert_eq!(calls[15].as_deref(), Some("p24"), "from where it stopped");
+    // Nothing left to read.
+    r.send(Command::BrowseMore);
+    r.settle().await;
+    assert_eq!(r.s.list_calls.lock().unwrap().len(), 17);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_failed_load_more_keeps_the_rows_and_tries_from_the_same_place() {
+    let mut pages = capped();
+    pages.push(None);
+    pages.push(long_page(30, "team-30"));
+    pages.push(None);
+    pages.push(page(vec![info("C31", "team-31", None, None)]));
+    let r = start_with(listed(pages)).await;
+    r.browse("").await;
+    let v = more(&r, |b| b.more_error.is_some()).await;
+    let b = v.browser.as_ref().unwrap();
+    assert_eq!(
+        b.more_error.as_deref(),
+        Some("Slack is busy. Try again in a minute.")
+    );
+    assert_eq!(
+        (b.rows.len(), b.partial, b.error.as_deref()),
+        (15, true, None)
+    );
+    // A page, then a failure: the page is kept and the next try starts after it.
+    let v = more(&r, |b| b.rows.len() == 16 && b.more_error.is_some()).await;
+    assert!(v.browser.as_ref().unwrap().partial);
+    let v = more(&r, |b| !b.partial).await;
+    assert_eq!(v.browser.as_ref().unwrap().more_error, None);
+    assert_eq!(names(&v).len(), 17);
+    let calls = r.s.list_calls.lock().unwrap().clone();
+    let from: Vec<_> = calls[15..].iter().map(|c| c.as_deref().unwrap()).collect();
+    assert_eq!(from, ["p24", "p24", "p30", "p30"]);
+}

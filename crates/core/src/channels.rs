@@ -12,6 +12,7 @@ use crate::status::StatusChip;
 use slack_api::{ChannelInfo, Presence};
 use slack_store::{ConversationKind, ConversationRecord, UserRecord};
 use std::collections::HashMap;
+use std::collections::HashSet;
 use std::sync::Arc;
 
 /// The longest channel name Slack takes, in characters.
@@ -37,7 +38,12 @@ pub struct Browser {
     /// Plain words when the list could not load at all.
     pub error: Option<String>,
     /// Only part of the team's channels loaded: a page failed or the page cap was hit.
+    /// [`crate::Command::BrowseMore`] reads on.
     pub partial: bool,
+    /// The next pages are being read.
+    pub loading_more: bool,
+    /// Plain words when they could not all be read.
+    pub more_error: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -281,7 +287,19 @@ pub(crate) struct ChannelList {
     pub list: Option<Vec<ChannelInfo>>,
     pub loading: bool,
     pub error: Option<String>,
-    pub partial: bool,
+    /// Where the next pages start, while part of the list is missing.
+    pub next: Option<String>,
+    /// The cursors seen: one that comes again ends the list.
+    pub seen: HashSet<String>,
+    pub loading_more: bool,
+    pub more_error: Option<String>,
+}
+
+impl ChannelList {
+    /// Only part of the list loaded.
+    pub fn partial(&self) -> bool {
+        self.next.is_some()
+    }
 }
 
 /// What the cached rows were built for.
@@ -430,7 +448,9 @@ impl Channels {
                 && b.choices == choices
                 && b.loading == from.loading
                 && b.error == from.error
-                && b.partial == from.partial
+                && b.partial == from.partial()
+                && b.loading_more == from.loading_more
+                && b.more_error == from.more_error
         };
         let keep = match &self.browser {
             Some(b) => same_rest(b) && (!fresh || b.rows == *rows),
@@ -450,7 +470,9 @@ impl Channels {
                 empty: choices.empty_line(query),
                 loading: from.loading,
                 error: from.error.clone(),
-                partial: from.partial,
+                partial: from.partial(),
+                loading_more: from.loading_more,
+                more_error: from.more_error.clone(),
             }));
         }
         self.browser.clone()

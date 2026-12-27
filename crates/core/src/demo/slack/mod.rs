@@ -231,13 +231,17 @@ impl SlackSource for DemoSource {
     }
     async fn conversations_list(
         &self,
-        _: Option<&str>,
-        _: u32,
+        cursor: Option<&str>,
+        limit: u32,
         listing: slack_api::ChannelListing,
     ) -> slack_api::Result<slack_api::ChannelsPage> {
+        // Paged as Slack's: the cursor is where the next page starts.
+        let all = self.channel_list_demo(listing)?;
+        let from = cursor.and_then(|c| c.parse().ok()).unwrap_or(0);
+        let to = from + limit as usize;
         Ok(slack_api::ChannelsPage {
-            channels: self.channel_list_demo(listing)?,
-            next_cursor: None,
+            next_cursor: (to < all.len()).then(|| to.to_string()),
+            channels: all.into_iter().skip(from).take(limit as usize).collect(),
         })
     }
     async fn join(&self, channel: &str) -> slack_api::Result<slack_api::ChannelInfo> {

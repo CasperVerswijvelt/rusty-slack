@@ -1,6 +1,5 @@
 //! Taking the views `Core` publishes: focus, wake-ups, images and notifications.
 
-use super::folds::row_fold;
 use super::motion::Motion;
 use super::saved_toggle::{saved_line_change, saved_toggled};
 use super::side_pane::right_pane_open;
@@ -483,6 +482,7 @@ impl State {
         self.announce_messages(tx);
         self.say_step(tx);
         self.announce_taken_back(&before_view, tx);
+        self.browser_more_taken(&before_view, tx);
         self.announce_ac_counts(tx);
         self.say_list_count(tx);
         let placed = self.dialog_focus(tx);
@@ -576,54 +576,6 @@ impl State {
             || texts_moved
         {
             tx.animated();
-        }
-    }
-
-    /// A row that goes out of or comes into sight folds, unless the data is only now loading; a
-    /// section collapsed or expanded folds those it hides or shows, and turns its caret with
-    /// them. `held` is the hold before this view.
-    fn fold_sections(&mut self, before: &ViewState, held: &HashMap<String, String>, tx: &mut Tx) {
-        let after = self.view.clone();
-        self.drop_gone();
-        if std::ptr::eq(before, &*after) || before.team_id != after.team_id || Motion::reduced() {
-            return;
-        }
-        let loaded = before.status != Status::Loading && after.status != Status::Loading;
-        let near = (
-            self.rows_near(before, |r| !r.out_of_sight || held.contains_key(&r.id)),
-            self.rows_near(&after, |r| self.row_drawn(r)),
-        );
-        for b in &before.sections {
-            let id = self.drawn_as(&b.id).to_string();
-            let mut sections = after.sections.iter();
-            let Some(a) = sections.find(|a| self.drawn_as(&a.id) == id) else {
-                continue;
-            };
-            let turned = a.collapsed != b.collapsed;
-            if turned {
-                self.fold_flips(&id, tx);
-            }
-            if turned || loaded {
-                let was: HashMap<&str, bool> = b
-                    .rows
-                    .iter()
-                    .map(|r| {
-                        let drawn = !r.out_of_sight || held.contains_key(&r.id);
-                        (r.id.as_str(), drawn)
-                    })
-                    .collect();
-                for r in &a.rows {
-                    let now = self.row_drawn(r);
-                    // A row far from what shows has nothing to ease.
-                    let seen = near.0.contains(r.id.as_str()) || near.1.contains(r.id.as_str());
-                    if seen && was.get(r.id.as_str()).is_some_and(|d| *d != now) {
-                        self.fold_flips(&row_fold(&id, &r.id), tx);
-                    }
-                }
-            }
-        }
-        if loaded {
-            self.fold_gone_or_new(before, held, tx);
         }
     }
 

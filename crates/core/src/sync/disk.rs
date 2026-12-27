@@ -20,7 +20,7 @@ const REBUILT: &str =
     "The local cache was damaged. Drafts and choices that could be read are back.";
 
 /// Said at the start that could not read all that only the cache has.
-const UNREAD: &str = "Some drafts or choices could not be read from the local cache.";
+const UNREAD: &str = "Couldn't read some drafts or choices from the local cache.";
 
 /// How the cache file opened.
 #[derive(Clone, Copy, PartialEq, Eq)]

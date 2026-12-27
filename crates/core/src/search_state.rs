@@ -731,12 +731,12 @@ impl SearchState {
             None => TabState {
                 status: SearchStatus::Done,
                 // Part of the team's channels: how many match is not known.
-                total: (!c.open.partial).then_some(rows as u32),
+                total: (!c.open.partial()).then_some(rows as u32),
                 has_more: false,
                 page: 1,
                 answered: 0,
                 settled: 0,
-                partial: c.open.partial,
+                partial: c.open.partial(),
             },
         }
     }

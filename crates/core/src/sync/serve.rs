@@ -198,6 +198,7 @@ pub(super) async fn serve<S: SlackSource + 'static>(
             | Command::BrowseSortBy(_)
             | Command::BrowseKindOf(_)
             | Command::BrowseHideMine(_)
+            | Command::BrowseMore
             | Command::CloseBrowser
             | Command::Join { .. }
             | Command::JoinShown { .. }

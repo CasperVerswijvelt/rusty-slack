@@ -448,19 +448,19 @@ pub enum Command {
     BrowseChannels {
         query: String,
     },
-    /// The browser's order, kind of channel and "Hide my channels". The first
-    /// [`BrowseKind::Archived`](crate::BrowseKind) loads the archived channels.
+    /// The browser's order, kind and "Hide my channels". `Archived` first loads those channels.
     BrowseSortBy(crate::BrowseSort),
     BrowseKindOf(crate::BrowseKind),
     BrowseHideMine(bool),
+    /// The next pages of a list shown in part.
+    BrowseMore,
     CloseBrowser,
     /// Joins `channel` and opens it, closing the browser; from the search results (no browser
     /// open) it only joins, and the row shows as joined. A refusal shows a toast.
     Join {
         channel: String,
     },
-    /// Joins the channel the join bar names ([`crate::JoinBar`]) where it is: nothing reopens
-    /// or reloads. Ignored while that join runs. A refusal shows a toast.
+    /// Joins the [`crate::JoinBar`]'s channel in place, once. A refusal shows a toast.
     JoinShown {
         channel: String,
     },

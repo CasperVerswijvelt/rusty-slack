@@ -33,7 +33,12 @@ fn literals(src: &str) -> Vec<(usize, String)> {
                 while let Some(c) = chars.next() {
                     match c {
                         '"' => break,
-                        '\\' => text.extend(chars.next()),
+                        '\\' => {
+                            let escaped = chars.next();
+                            // A continued string ends its line here.
+                            line += usize::from(escaped == Some('\n'));
+                            text.extend(escaped);
+                        }
                         c => text.push(c),
                     }
                     line += usize::from(c == '\n');

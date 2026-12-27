@@ -2,27 +2,31 @@
 //! spacer of its height, so the scroll bar, folds, drags and offsets stay as with every row.
 //! Headers, the top items and each section's first and last row are always there, as are the rows
 //! the keyboard, a menu or a drag stands on: the toolkit's arrows, Home and End need them.
+//! Rows beyond those that a fold or a filter shows or hides ease together, as one gap in a fold.
 
 use super::{
     State, arrange_drag,
     channel_browser::ADD_CHANNELS_KEY,
     folds::row_fold,
     geometry::*,
+    motion::Motion,
     sidebar::{add_channels_row, channel_row, top_look, whole_fold},
     theme::Theme,
 };
-use rune::{El, Key, KeyEvent, ScrollPos, Transition, Tx, el};
-use slack_core::{ChannelRow, SectionKind, SidebarSection, TypeSelect, ViewState, composer_key};
+use rune::{El, Key, KeyEvent, Mods, ScrollPos, Transition, Tx, el};
+use slack_core::{
+    ChannelRow, SectionKind, SidebarSection, Status, TypeSelect, ViewState, composer_key,
+};
 use std::cell::Cell;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 /// The least room built above and below the viewport.
 const LEAST_OVERSCAN: f32 = 400.0;
 
 #[derive(Default)]
 pub(super) struct SidebarWindow {
-    /// The list's scroll offset and height, as last reported.
-    offset: f32,
+    /// The list's scroll offset and height, as last reported or as about to be.
+    offset: Cell<f32>,
     viewport: Option<f32>,
     /// The window's height, assumed for the list's until that is reported.
     pub(super) window_h: Cell<f32>,
@@ -31,6 +35,8 @@ pub(super) struct SidebarWindow {
     /// The row the keyboard or pointer focused last.
     pub(super) focus: Option<String>,
     typed: TypeSelect,
+    /// The rows that move with their section's far rows, by their own fold: that fold's id.
+    pub(super) riding: HashMap<String, String>,
 }
 
 impl SidebarWindow {
@@ -45,12 +51,25 @@ impl SidebarWindow {
     /// The stretch of the list's content to build rows for, noted as built.
     pub(super) fn band(&self) -> Band {
         let over = self.overscan();
+        let offset = self.offset.get();
         let band = Band {
-            from: self.offset - over,
-            to: self.offset + self.height() + over,
+            from: offset - over,
+            to: offset + self.height() + over,
         };
         self.built.set([band.from, band.to]);
         band
+    }
+
+    /// The list left the tree: it comes back at its top.
+    pub(super) fn unmounted(&self) {
+        self.offset.set(0.0);
+    }
+
+    /// The list is about to scroll the item at `y` into view: build for there.
+    fn reveal(&self, y: f32) {
+        let (at, h) = (self.offset.get(), self.height());
+        self.offset
+            .set(at.clamp((y + SIDEBAR_ROW_H - h).min(y), y).max(0.0));
     }
 }
 
@@ -62,13 +81,13 @@ pub(super) struct Band {
 
 impl Band {
     /// Whether a row with its top at `y` is in the band.
-    pub(super) fn holds(&self, y: f32) -> bool {
+    fn holds(&self, y: f32) -> bool {
         y + SIDEBAR_ROW_H > self.from && y < self.to
     }
 }
 
 /// The room `rows` rows that are not built take.
-pub(super) fn gap(key: String, rows: usize) -> El {
+fn gap(key: String, rows: usize) -> El {
     el().key(key)
         .w_full()
         .h(rows as f32 * SIDEBAR_ROW_H)
@@ -76,7 +95,7 @@ pub(super) fn gap(key: String, rows: usize) -> El {
 }
 
 /// The height of the top items and the rule under them.
-pub(super) fn top_height(v: &ViewState) -> f32 {
+fn top_height(v: &ViewState) -> f32 {
     match v.top_items.len() {
         0 => 0.0,
         n => n as f32 * SIDEBAR_ROW_H + SIDEBAR_RULE_GAP_ABOVE + SIDEBAR_RULE_GAP_BELOW + HAIRLINE,
@@ -91,32 +110,97 @@ impl State {
         drawn: impl Fn(&ChannelRow) -> bool,
     ) -> HashSet<&'a str> {
         let [from, to] = self.sidebar_window.built.get();
-        let band = Band { from, to };
+        let mut at = Cursor::new(v, Band { from, to });
         let mut near = HashSet::new();
-        let mut y = top_height(v);
         for sec in &v.sections {
-            y += SECTION_HEADER_GAP + SECTION_HEADER_H;
+            at.header();
             for r in sec.rows.iter().filter(|r| drawn(r)) {
-                if band.holds(y) {
+                if at.row(false) {
                     near.insert(r.id.as_str());
                 }
-                y += SIDEBAR_ROW_H;
             }
-            if sec.kind == SectionKind::Channels && !sec.collapsed {
-                y += SIDEBAR_ROW_H;
-            }
+            at.add_row(sec, false);
         }
         near
     }
 
+    /// A row that goes out of or comes into sight folds, unless the data is only now loading; a
+    /// section collapsed or expanded folds those it hides or shows, and turns its caret with
+    /// them. `held` is the hold before this view.
+    pub(super) fn fold_sections(
+        &mut self,
+        before: &ViewState,
+        held: &HashMap<String, String>,
+        tx: &mut Tx,
+    ) {
+        let after = self.view.clone();
+        self.drop_gone();
+        if std::ptr::eq(before, &*after) || before.team_id != after.team_id || Motion::reduced() {
+            return;
+        }
+        let loaded = before.status != Status::Loading && after.status != Status::Loading;
+        let mut riding = std::mem::take(&mut self.sidebar_window.riding);
+        riding.retain(|_, far| self.fold_moving(far));
+        self.sidebar_window.riding = riding;
+        let near = (
+            self.rows_near(before, |r| !r.out_of_sight || held.contains_key(&r.id)),
+            self.rows_near(&after, |r| self.row_drawn(r)),
+        );
+        for b in &before.sections {
+            let id = self.drawn_as(&b.id).to_string();
+            let mut sections = after.sections.iter();
+            let Some(a) = sections.find(|a| self.drawn_as(&a.id) == id) else {
+                continue;
+            };
+            let turned = a.collapsed != b.collapsed;
+            if turned {
+                self.fold_flips(&id, tx);
+            }
+            if turned || loaded {
+                let was: HashMap<&str, bool> = b
+                    .rows
+                    .iter()
+                    .map(|r| {
+                        let drawn = !r.out_of_sight || held.contains_key(&r.id);
+                        (r.id.as_str(), drawn)
+                    })
+                    .collect();
+                let mut far = false;
+                for r in &a.rows {
+                    let now = self.row_drawn(r);
+                    if was.get(r.id.as_str()).is_none_or(|d| *d == now) {
+                        continue;
+                    }
+                    let fold = row_fold(&id, &r.id);
+                    // Rows far from what shows ease as one.
+                    if near.0.contains(r.id.as_str()) || near.1.contains(r.id.as_str()) {
+                        self.sidebar_window.riding.remove(&fold);
+                        self.fold_flips(&fold, tx);
+                    } else {
+                        self.sidebar_window.riding.insert(fold, far_fold(&id));
+                        far = true;
+                    }
+                }
+                if far {
+                    self.fold_flips(&far_fold(&id), tx);
+                }
+            }
+        }
+        if loaded {
+            self.fold_gone_or_new(before, held, tx);
+        }
+    }
+
     pub(super) fn sidebar_scrolled(&mut self, at: ScrollPos, tx: &mut Tx) {
         let w = &mut self.sidebar_window;
-        (w.offset, w.viewport) = (at.offset[1], Some(at.viewport[1]));
+        w.offset.set(at.offset[1]);
+        w.viewport = Some(at.viewport[1]);
         // Rebuilt only when what shows gets within half the overscan of an end of what is built.
         let margin = w.overscan() / 2.0;
         let [from, to] = w.built.get();
-        let above = from <= 0.0 || w.offset - margin >= from;
-        if above && w.offset + w.height() + margin <= to {
+        let offset = w.offset.get();
+        let above = from <= 0.0 || offset - margin >= from;
+        if above && offset + w.height() + margin <= to {
             tx.live_only();
         }
     }
@@ -129,26 +213,47 @@ impl State {
         }
     }
 
-    /// Typing goes to the next item that starts with it, built or not.
+    /// Typing goes to the next item that starts with it, and Home and End to the ends: built or
+    /// not, with the rows there drawn in the same frame.
     pub(super) fn sidebar_typed(&mut self, ev: &KeyEvent, tx: &mut Tx) -> bool {
+        let command = Mods {
+            shift: false,
+            ..ev.mods
+        } != Mods::NONE;
         let text = match &ev.key {
-            Key::Text(t) if !(t.trim().is_empty() || ev.mods.alt || ev.mods.ctrl) => t,
-            _ => {
+            Key::Text(t) if !(t.trim().is_empty() || command) => t,
+            key => {
                 self.sidebar_window.typed.reset();
-                return false;
+                let mut items = items(self);
+                let to = match key {
+                    Key::Home if !command => (!items.is_empty()).then(|| items.remove(0)),
+                    Key::End if !command => items.pop(),
+                    _ => None,
+                };
+                return to.map(|to| self.jump(to, tx)).is_some();
             }
         };
-        let (keys, labels): (Vec<String>, Vec<String>) = items(self).into_iter().unzip();
+        let mut items = items(self);
+        let labels: Vec<&str> = items.iter().map(|i| i.label.as_str()).collect();
         let from = tx
             .focused()
-            .and_then(|at| keys.iter().position(|k| k == at));
+            .and_then(|at| items.iter().position(|i| i.key == at));
         let now = tx.clock();
-        let Some(to) = self.sidebar_window.typed.typed(text, now, from, &labels) else {
-            return false;
-        };
-        self.sidebar_window.focus = Some(keys[to].clone());
-        tx.focus(keys[to].clone(), true);
+        if let Some(to) = self.sidebar_window.typed.typed(text, now, from, &labels) {
+            self.jump(items.swap_remove(to), tx);
+        }
+        // Also with no match: the toolkit's own type-select has not seen the letters before.
         true
+    }
+
+    /// Focuses `to` and scrolls to it, the window set there first: the list reports its new
+    /// offset only after painting.
+    fn jump(&mut self, to: Item, tx: &mut Tx) {
+        self.sidebar_window.reveal(to.y);
+        self.sidebar_window.focus = Some(to.key.clone());
+        tx.instant();
+        tx.scroll_into_view(to.key.clone());
+        tx.focus(to.key, true);
     }
 }
 
@@ -167,17 +272,56 @@ pub(super) fn shown_sections(s: &State) -> Vec<(&SidebarSection, bool)> {
     out
 }
 
-/// Where the next row starts: with the rows on the move left out, and with them whole.
+/// Where the next item starts: with the rows on the move left out, and with them whole. The one
+/// place the list's heights add up.
 pub(super) struct Cursor {
-    pub(super) without: f32,
-    pub(super) with: f32,
-    pub(super) band: Band,
+    without: f32,
+    with: f32,
+    band: Band,
 }
 
 impl Cursor {
+    /// At the first section of `v`.
+    pub(super) fn new(v: &ViewState, band: Band) -> Self {
+        let top = top_height(v);
+        Cursor {
+            without: top,
+            with: top,
+            band,
+        }
+    }
+
     fn pass(&mut self, height: f32) {
         self.without += height;
         self.with += height;
+    }
+
+    /// Passes a section's header; its top.
+    fn header(&mut self) -> f32 {
+        let y = self.with + SECTION_HEADER_GAP;
+        self.pass(SECTION_HEADER_GAP + SECTION_HEADER_H);
+        y
+    }
+
+    /// Passes a row; whether it is in the band.
+    fn row(&mut self, moving: bool) -> bool {
+        let shown = self.band.holds(self.with) || (!moving && self.band.holds(self.without));
+        self.with += SIDEBAR_ROW_H;
+        if !moving {
+            self.without += SIDEBAR_ROW_H;
+        }
+        shown
+    }
+
+    /// Passes the "Add channels" row that ends the Channels section, if `sec` has it: open or
+    /// `moving`. Its top.
+    fn add_row(&mut self, sec: &SidebarSection, moving: bool) -> Option<f32> {
+        let there = sec.kind == SectionKind::Channels && (!sec.collapsed || moving);
+        there.then(|| {
+            let y = self.with;
+            self.pass(SIDEBAR_ROW_H);
+            y
+        })
     }
 }
 
@@ -187,6 +331,10 @@ struct Place<'a> {
     row: &'a ChannelRow,
     drawn: bool,
     moving: bool,
+    /// Its fold is still as it was, before it turns.
+    waits: bool,
+    /// It moves with the section's far rows.
+    rides: bool,
     /// The row left the list and folds away.
     gone: bool,
 }
@@ -198,15 +346,36 @@ impl Place<'_> {
     }
 }
 
+/// The fold of the rows of `section` far from what shows.
+pub(super) fn far_fold(section: &str) -> String {
+    format!("far:{section}")
+}
+
+/// The fold row `row` of `section` moves in, and whether that is the far rows' one.
+fn fold_of(s: &State, section: &str, row: &str) -> (String, bool) {
+    let own = row_fold(section, row);
+    match s.sidebar_window.riding.get(&own) {
+        Some(far) if s.fold_moving(far) => (far.clone(), true),
+        _ => (own, false),
+    }
+}
+
 /// The section's rows that are drawn or on the move, in order. `section` as drawn.
 fn places<'a>(s: &'a State, section: &str, sec: &'a SidebarSection) -> Vec<Place<'a>> {
     let folding = !s.folding.is_empty();
     let place = |r: &'a ChannelRow, drawn: bool, gone: bool| {
-        let moving = folding && s.fold_moving(&row_fold(section, &r.id));
+        let (mut moving, mut waits, mut rides) = (false, false, false);
+        if folding {
+            let fold;
+            (fold, rides) = fold_of(s, section, &r.id);
+            (moving, waits) = (s.fold_moving(&fold), s.fold_waits(&fold));
+        }
         (drawn || moving).then_some(Place {
             row: r,
             drawn,
             moving,
+            waits,
+            rides,
             gone,
         })
     };
@@ -255,41 +424,32 @@ pub(super) fn section_rows(
     t: &Theme,
 ) -> Vec<El> {
     let id = s.drawn_as(&sec.id);
-    at.pass(SECTION_HEADER_GAP + SECTION_HEADER_H);
+    at.header();
     let places = places(s, id, sec);
     let kept = kept(s, &places, selected);
     let count = places.iter().filter(|p| p.stays()).count();
-    let (mut out, mut skipped, mut position) = (Vec::new(), 0, 0);
+    let waits = s.fold_waits(&far_fold(id));
+    let (mut out, mut skipped, mut position) = (Vec::new(), Skipped::default(), 0);
     for (i, p) in places.iter().enumerate() {
         position += usize::from(p.stays());
-        let shown = at.band.holds(at.with) || (!p.moving && at.band.holds(at.without));
-        let open = if p.moving {
-            p.drawn != s.fold_waits(&row_fold(id, &p.row.id))
-        } else {
-            true
-        };
-        at.with += SIDEBAR_ROW_H;
-        if !p.moving {
-            at.without += SIDEBAR_ROW_H;
-        }
+        let shown = at.row(p.moving);
         if !shown && !kept.contains(&i) {
-            skipped += usize::from(open);
+            match (p.rides, p.drawn) {
+                (true, true) => skipped.arriving += 1,
+                (true, false) => skipped.leaving += 1,
+                // One on the move counts while its fold is open.
+                _ => skipped.still += usize::from(!p.moving || p.drawn != p.waits),
+            }
             continue;
         }
-        if skipped > 0 {
-            out.push(gap(format!("gap-{id}-{}", p.row.id), skipped));
-            skipped = 0;
-        }
+        std::mem::take(&mut skipped).push(&mut out, id, &p.row.id, waits);
         let selected = !p.gone && selected == Some(p.row.id.as_str());
-        let row = sidebar_row(s, id, p.row, p.drawn, selected, position, count, t);
+        let row = sidebar_row(s, id, p, selected, position, count, t);
         out.push(if p.gone { row.inert() } else { row });
     }
-    if skipped > 0 {
-        out.push(gap(format!("gap-{id}-end"), skipped));
-    }
+    skipped.push(&mut out, id, "end", waits);
     // Slack ends the Channels section with its "Add channels" row, which folds too.
-    if sec.kind == SectionKind::Channels && (!sec.collapsed || s.fold_moving(id)) {
-        at.pass(SIDEBAR_ROW_H);
+    if at.add_row(sec, s.fold_moving(id)).is_some() {
         out.push(super::switcher::fold(
             format!("fold-{id}-add"),
             sec.collapsed == s.fold_waits(id),
@@ -299,19 +459,43 @@ pub(super) fn section_rows(
     out
 }
 
+/// The rows not built between two that are.
+#[derive(Default)]
+struct Skipped {
+    still: usize,
+    /// Far rows on their way in, and out.
+    arriving: usize,
+    leaving: usize,
+}
+
+impl Skipped {
+    /// Their room in `out`, before row `next` of section `id`. `waits` as the far fold.
+    fn push(self, out: &mut Vec<El>, id: &str, next: &str, waits: bool) {
+        if self.still > 0 {
+            out.push(gap(format!("gap-{id}-{next}"), self.still));
+        }
+        for (way, rows, open) in [("in", self.arriving, !waits), ("out", self.leaving, waits)] {
+            if rows > 0 {
+                let gap = gap(format!("far-gap-{way}-{id}-{next}"), rows);
+                let key = format!("far-{way}-{id}-{next}");
+                out.push(super::switcher::fold(key, open, gap));
+            }
+        }
+    }
+}
+
 /// Row `r`, the `position`th of `count`, in its fold. `section` as drawn.
 #[allow(clippy::too_many_arguments)]
 fn sidebar_row(
     s: &State,
     section: &str,
-    r: &ChannelRow,
-    drawn: bool,
+    p: &Place,
     selected: bool,
     position: usize,
     count: usize,
     t: &Theme,
 ) -> El {
-    let fold = row_fold(section, &r.id);
+    let (r, drawn) = (p.row, p.drawn);
     let id = r.id.clone();
     let mut row = channel_row(s, r, selected, t)
         .on_focus_change(move |s: &mut State, f, tx| s.sidebar_row_focused(&id, f, tx));
@@ -320,31 +504,48 @@ fn sidebar_row(
     }
     super::switcher::fold(
         format!("fold-row-{section}-{}", r.id),
-        drawn != s.fold_waits(&fold),
+        drawn != p.waits,
         arrange_drag::row_source(s, r, row),
     )
 }
 
-/// Every item of the list as `(key, what it reads as)`, in order, built or not.
-pub(super) fn items(s: &State) -> Vec<(String, String)> {
+struct Item {
+    key: String,
+    /// What it reads as.
+    label: String,
+    y: f32,
+}
+
+/// Every item of the list in order, built or not.
+fn items(s: &State) -> Vec<Item> {
     let v = s.view_state();
-    let mut out: Vec<(String, String)> = (v.top_items.iter())
-        .map(|i| (format!("top-{}", top_look(i.kind).0), i.title.clone()))
+    let item = |key: String, label: String, y: f32| Item { key, label, y };
+    let mut out: Vec<Item> = (v.top_items.iter().enumerate())
+        .map(|(n, i)| {
+            let key = format!("top-{}", top_look(i.kind).0);
+            item(key, i.title.clone(), n as f32 * SIDEBAR_ROW_H)
+        })
         .collect();
+    // Only places are read: no band.
+    let mut at = Cursor::new(v, Band { from: 0.0, to: 0.0 });
     for (sec, there) in shown_sections(s) {
         if !there {
             continue;
         }
+        let y = at.header();
         if sec.kind != SectionKind::Vip {
-            out.push((format!("section-header-{}", sec.id), sec.title.clone()));
+            let key = format!("section-header-{}", sec.id);
+            out.push(item(key, sec.title.clone(), y));
         }
         let places = places(s, s.drawn_as(&sec.id), sec);
-        out.extend(places.iter().filter(|p| p.stays()).map(|p| {
+        for p in places.iter().filter(|p| p.stays()) {
             let recording = s.recording_unsent(&composer_key(&p.row.id, None));
-            (p.row.id.clone(), p.row.spoken_label(recording))
-        }));
-        if sec.kind == SectionKind::Channels && !sec.collapsed {
-            out.push((ADD_CHANNELS_KEY.to_string(), "Add channels".to_string()));
+            let label = p.row.spoken_label(recording);
+            out.push(item(p.row.id.clone(), label, at.with));
+            at.row(false);
+        }
+        if let Some(y) = at.add_row(sec, false) {
+            out.push(item(ADD_CHANNELS_KEY.into(), "Add channels".into(), y));
         }
     }
     out

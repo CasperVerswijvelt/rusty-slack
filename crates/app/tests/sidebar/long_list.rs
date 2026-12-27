@@ -3,9 +3,9 @@
 use crate::support;
 use rune::{Env, Key, Mods, Runtime};
 use rusty_slack::ui::{self, State};
-use slack_core::{Command, SectionKind};
-use std::collections::HashMap;
-use support::folds::{FRAME, rect};
+use slack_core::{Command, SectionKind, Show};
+use std::time::{Duration, Instant};
+use support::folds::{FRAME, answered, click_section, rect};
 use support::{
     demo_state, focused_key, has_key, info, press, settle, settle_frames, step, wait, wait_synced,
 };
@@ -37,6 +37,23 @@ fn long(rt: &Runtime<State>) -> (String, Vec<String>) {
     let sec = sections.iter().max_by_key(|s| s.rows.len()).expect("one");
     let rows = sec.rows.iter().filter(|r| !r.out_of_sight);
     (sec.id.clone(), rows.map(|r| r.id.clone()).collect())
+}
+
+/// Every row of `section`, also those a filter hides.
+fn long_all(rt: &Runtime<State>, section: &str) -> (String, Vec<String>) {
+    let sections = &rt.state.view_state().sections;
+    let sec = sections.iter().find(|s| s.id == section).expect("there");
+    (
+        sec.id.clone(),
+        sec.rows.iter().map(|r| r.id.clone()).collect(),
+    )
+}
+
+fn name_of(rt: &Runtime<State>, section: &str, row: &str) -> String {
+    let sections = &rt.state.view_state().sections;
+    let sec = sections.iter().find(|s| s.id == section).expect("there");
+    let row = sec.rows.iter().find(|r| r.id == row).expect("a row");
+    row.name.to_lowercase()
 }
 
 /// The built rows as `(key, top)`, in order.
@@ -114,7 +131,7 @@ fn only_rows_near_the_viewport_are_built_at_the_place_they_would_have() {
 fn a_taller_window_builds_more_and_the_first_frame_is_whole() {
     large();
     let state = demo_state();
-    state.settle_cores(std::time::Duration::from_secs(60));
+    state.settle_cores(Duration::from_secs(60));
     let mut rt = Runtime::new(state, ui::view, (1200.0, 800.0), Env::new(true, 1.0));
     rt.frame(0.0);
     assert_filled(&rt);
@@ -133,7 +150,7 @@ fn coming_back_from_a_side_list_shows_rows_where_the_list_stands() {
     // Not `settle`: the long DM list asks for pictures for longer than it allows.
     for (tile, side) in [("rail-tile-DMs", true), ("rail-tile-Home", false)] {
         rt.click(tile);
-        rt.state.settle_cores(std::time::Duration::from_secs(20));
+        rt.state.settle_cores(Duration::from_secs(20));
         rt.update(|s, tx| s.take_news(tx));
         settle_frames(&mut rt);
         assert_eq!(rt.state.view_state().side.is_some(), side);
@@ -241,15 +258,9 @@ fn the_open_conversation_is_always_there_to_come_to() {
 fn a_typed_name_jumps_to_a_row_that_is_not_built() {
     let mut rt = ready();
     let (section, rows) = long(&rt);
-    let sections = &rt.state.view_state().sections;
-    let sec = sections.iter().find(|s| s.id == section).unwrap();
-    let names: HashMap<String, String> = (sec.rows.iter())
-        .map(|r| (r.id.clone(), r.name.to_lowercase()))
-        .collect();
-    let name = |id: &str| names[id].clone();
     // A far row, and as much of its name as no earlier item starts with.
     let far = rows[rows.len() - 30].clone();
-    let typed = name(&far);
+    let typed = name_of(&rt, &section, &far);
     assert!(!has_key(&rt, &far));
     rt.update(|_, tx| tx.focus(rows[0].clone(), true));
     settle(&mut rt);
@@ -258,7 +269,10 @@ fn a_typed_name_jumps_to_a_row_that_is_not_built() {
     }
     settle(&mut rt);
     let at = focused_key(&rt).expect("a row");
-    assert!(name(&at).starts_with(&typed), "{at} {typed}");
+    assert!(
+        name_of(&rt, &section, &at).starts_with(&typed),
+        "{at} {typed}"
+    );
     assert_eq!(rt.state.composer_text(), "", "the box hears nothing");
 }
 
@@ -293,7 +307,7 @@ fn a_long_section_folds_and_unfolds_its_rows_in_sight() {
     let height = |rt: &Runtime<State>| info(rt, &fold).map_or(0.0, |e| e.rect[3]);
     for shut in [true, false] {
         rt.click(&header);
-        rt.state.settle_cores(std::time::Duration::from_secs(20));
+        rt.state.settle_cores(Duration::from_secs(20));
         rt.update(|s, tx| s.take_news(tx));
         let mut between = false;
         for _ in 0..30 {
@@ -332,4 +346,183 @@ fn a_drag_autoscrolls_past_the_built_rows() {
     assert_filled(&rt);
     rt.pointer_up(edge.0, edge.1);
     settle(&mut rt);
+}
+
+/// The header of the section after `section`.
+fn next_header(rt: &Runtime<State>, section: &str) -> String {
+    let sections = &rt.state.view_state().sections;
+    let at = sections
+        .iter()
+        .position(|s| s.id == section)
+        .expect("there");
+    format!("section-header-{}", sections[at + 1].id)
+}
+
+/// The rows of `section` with any height in sight above `next`, in order.
+fn showing(rt: &Runtime<State>, section: &str, rows: &[String], next: &str) -> Vec<String> {
+    let end = view(rt).1.min(rect(rt, next)[1]) - 0.5;
+    let open =
+        |k: &str| info(rt, &format!("fold-row-{section}-{k}")).is_some_and(|e| e.rect[3] > 0.5);
+    (built(rt).into_iter())
+        .filter(|(k, y)| *y < end && rows.contains(k) && open(k))
+        .map(|(k, _)| k)
+        .collect()
+}
+
+/// From the frame the rows come in, unturned, to half way: the first rows open beneath the
+/// header, `already` there until then, and the next section glides.
+fn assert_opens(rt: &mut Runtime<State>, section: &str, y0: f32, already: &[String]) {
+    let (_, rows) = long(rt);
+    let next = next_header(rt, section);
+    let first = rect(rt, &next)[1];
+    assert!((first - y0).abs() < 1.0, "nothing moved yet: {y0} {first}");
+    assert_eq!(showing(rt, section, &rows, &next), already);
+    let mut y = first;
+    for _ in 0..30 {
+        step(rt, FRAME);
+        y = rect(rt, &next)[1];
+        if y > y0 + 4.0 * ROW_H {
+            break;
+        }
+    }
+    let shown = showing(rt, section, &rows, &next);
+    // The ones there before keep their places; what comes in are the first rows, in order.
+    let new: Vec<_> = shown.iter().filter(|r| !already.contains(r)).collect();
+    let first: Vec<_> = rows
+        .iter()
+        .filter(|r| !already.contains(r))
+        .take(new.len())
+        .collect();
+    assert!(new.len() > 3, "{shown:?}");
+    assert_eq!(new, first);
+    settle(rt);
+    let whole = rows.len() as f32 * ROW_H;
+    assert!(!has_key(rt, &next) || rect(rt, &next)[1] > y + ROW_H);
+    let header = rect(rt, &format!("section-header-{section}"));
+    assert!(header[1] + whole > view(rt).1, "longer than the list");
+}
+
+#[test]
+fn opening_a_long_section_shows_its_first_rows_and_the_next_section_glides() {
+    let mut rt = ready();
+    let (section, rows) = long(&rt);
+    let next = next_header(&rt, &section);
+    click_section(&mut rt, &section);
+    settle(&mut rt);
+    let y0 = rect(&rt, &next)[1];
+    let already = showing(&rt, &section, &rows, &next);
+    click_section(&mut rt, &section);
+    assert_opens(&mut rt, &section, y0, &already);
+}
+
+fn filter(rt: &mut Runtime<State>, key: &str, want: Show) {
+    rt.click("sidebar-manage");
+    settle(rt);
+    support::hover(rt, "manage-filter");
+    settle(rt);
+    rt.click(key);
+    rt.frame(FRAME);
+    answered(rt, key, |s| s.view_state().show == want);
+}
+
+#[test]
+fn switching_the_filter_to_all_opens_beneath_the_header() {
+    let mut rt = ready();
+    let (section, _) = long(&rt);
+    let next = next_header(&rt, &section);
+    filter(&mut rt, "manage-filter-unreads", Show::Unreads);
+    // The pointer away, so nothing is held.
+    rt.pointer_move(700.0, 400.0);
+    settle(&mut rt);
+    let (_, rows) = long_all(&rt, &section);
+    let y0 = rect(&rt, &next)[1];
+    let already = showing(&rt, &section, &rows, &next);
+    assert!(!already.is_empty(), "some unread");
+    filter(&mut rt, "manage-filter-all", Show::All);
+    assert_opens(&mut rt, &section, y0, &already);
+}
+
+#[test]
+fn a_jump_draws_its_rows_in_the_first_frame() {
+    let mut rt = ready();
+    let (_, rows) = long(&rt);
+    rt.update(|_, tx| tx.focus(rows[2].clone(), true));
+    settle(&mut rt);
+    for key in [Key::End, Key::Home, Key::End] {
+        press(&mut rt, key.clone(), Mods::NONE);
+        assert_filled(&rt);
+        step(&mut rt, FRAME);
+        assert_filled(&rt);
+        settle(&mut rt);
+    }
+}
+
+#[test]
+fn a_typed_jump_draws_its_rows_in_the_first_frame() {
+    let mut rt = ready();
+    let (section, rows) = long(&rt);
+    let far = rows[rows.len() - 30].clone();
+    let typed = name_of(&rt, &section, &far);
+    rt.update(|_, tx| tx.focus(rows[0].clone(), true));
+    settle(&mut rt);
+    for c in typed.chars().filter(|c| *c != ' ') {
+        press(&mut rt, Key::Text(c.to_string()), Mods::NONE);
+        assert_filled(&rt);
+        step(&mut rt, FRAME);
+        assert_filled(&rt);
+    }
+    // The row jumped to is in sight.
+    let at = focused_key(&rt).expect("a row");
+    let (top, bottom) = view(&rt);
+    let y = rect(&rt, &at)[1];
+    assert!(y >= top - 0.5 && y < bottom, "revealed: {at} {y}");
+}
+
+#[test]
+fn coming_back_from_a_side_list_draws_its_rows_in_the_first_frame() {
+    let mut rt = ready();
+    scroll(&mut rt, 6000.0);
+    rt.click("rail-tile-DMs");
+    rt.frame(FRAME);
+    answered(&mut rt, "DMs", |s| s.view_state().side.is_some());
+    rt.click("rail-tile-Home");
+    let deadline = Instant::now() + Duration::from_secs(20);
+    // The first frame with the sidebar back.
+    while !has_key(&rt, "sidebar-rows") {
+        assert!(Instant::now() < deadline, "core never answered");
+        std::thread::sleep(Duration::from_millis(5));
+        rt.update(|s, tx| {
+            tx.instant();
+            s.wake_refresh(tx, false)
+        });
+        rt.frame(0.0);
+    }
+    assert_filled(&rt);
+}
+
+#[test]
+fn a_typed_miss_keeps_the_focus_where_the_match_put_it() {
+    let mut rt = ready();
+    let (section, rows) = long(&rt);
+    let text = |c: &str| Key::Text(c.to_string());
+    rt.update(|_, tx| tx.focus(rows[0].clone(), true));
+    settle(&mut rt);
+    // A first key that nothing starts with.
+    press(&mut rt, text("§"), Mods::NONE);
+    settle(&mut rt);
+    assert_eq!(focused_key(&rt), Some(rows[0].clone()));
+    assert_eq!(rt.state.composer_text(), "");
+    // After a pause, a match, then a letter that only on its own would match another row.
+    for _ in 0..30 {
+        step(&mut rt, 0.05);
+    }
+    let far = rows[rows.len() - 30].clone();
+    for c in name_of(&rt, &section, &far).chars().filter(|c| *c != ' ') {
+        press(&mut rt, text(&c.to_string()), Mods::NONE);
+    }
+    // No frames beyond the presses: the letters stay one prefix.
+    let at = focused_key(&rt).expect("a row");
+    let other = name_of(&rt, &section, &rows[0]);
+    press(&mut rt, text(&other[..1]), Mods::NONE);
+    assert_eq!(focused_key(&rt), Some(at));
 }

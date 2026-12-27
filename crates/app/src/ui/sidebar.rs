@@ -7,7 +7,7 @@ use super::{
     clickable::clickable,
     fit, icons, profile,
     sidebar_hold::section_fold,
-    sidebar_window::{Cursor, section_rows, shown_sections, top_height},
+    sidebar_window::{Cursor, section_rows, shown_sections},
     theme::*,
 };
 use rune::{
@@ -35,6 +35,7 @@ const SECTION_FILTER_SIZE: f32 = z(13.0);
 
 pub(super) fn view(s: &State, t: &Theme) -> El {
     if let Some(side) = super::views::side_column(s, t) {
+        s.sidebar_window.unmounted();
         return side;
     }
     let content = col()
@@ -189,12 +190,7 @@ pub(super) fn whole_fold(s: &State, sec: &SidebarSection) -> String {
 
 fn sections(s: &State, t: &Theme) -> Vec<El> {
     let selected = s.selected_row();
-    let top = top_height(s.view_state());
-    let mut at = Cursor {
-        without: top,
-        with: top,
-        band: s.sidebar_window.band(),
-    };
+    let mut at = Cursor::new(s.view_state(), s.sidebar_window.band());
     (shown_sections(s).into_iter())
         .map(|(sec, there)| {
             let selected = selected.filter(|_| there);

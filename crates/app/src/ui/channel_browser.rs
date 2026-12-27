@@ -14,7 +14,7 @@ use super::details::Confirm;
 use super::edit_flow::Return;
 use super::{
     State,
-    clickable::clickable,
+    clickable::{clickable, waiting},
     empty, filter_chips,
     form_modal::{self, Spec},
     icons, list_counts,
@@ -26,11 +26,11 @@ use super::{
     theme::*,
 };
 use rune::{
-    Color, El, GrowthSpec, Key, KeyEvent, Mods, ScrollSpec, Spring, TextEdit, TextStyle, Tx, col,
-    edit_access_opt, el, icon, row, spacer, text, text_input,
+    Color, El, GrowthSpec, Key, KeyEvent, LiveRegion, Mods, ScrollSpec, Spring, TextEdit,
+    TextStyle, Tx, col, edit_access_opt, el, icon, row, spacer, text, text_input,
 };
 use rune_kit::Placement;
-use slack_core::{Browser, BrowserRow, CHANNEL_NAME_MAX, Command, live_channel_name};
+use slack_core::{Browser, BrowserRow, CHANNEL_NAME_MAX, Command, ViewState, live_channel_name};
 use std::borrow::Cow;
 use std::sync::Arc;
 use std::time::Duration;
@@ -126,6 +126,28 @@ impl State {
             let from = b.from;
             self.browser = None;
             self.restore_focus(from);
+        }
+    }
+
+    /// Says how reading on went. When the notice goes with the whole list read, its button
+    /// hands the focus to the search field. `before` is the view before this one.
+    pub(super) fn browser_more_taken(&mut self, before: &ViewState, tx: &mut Tx) {
+        let (Some(was), Some(now)) = (before.browser.as_deref(), self.view.browser.as_deref())
+        else {
+            return;
+        };
+        let same = was.query == now.query && was.choices == now.choices;
+        if !same || !was.partial {
+            return;
+        }
+        let failed = now.more_error.is_some() && was.more_error != now.more_error;
+        if !(failed || !now.partial || was.loading_more && !now.loading_more) {
+            return;
+        }
+        let said = now.more_error.as_ref().unwrap_or(&now.count);
+        tx.announce(said.clone(), LiveRegion::Polite);
+        if !now.partial {
+            tx.focus(INPUT_KEY, false);
         }
     }
 
@@ -421,19 +443,10 @@ pub(super) fn view(s: &State, t: &Theme, window_h: f32) -> Option<El> {
         )
         .child(hairline(t.divider).w_full())
         .child(list);
-    if browser.is_some_and(|v| v.partial && !v.loading && v.error.is_none()) {
-        surface = surface.child(hairline(t.divider).w_full()).child(
-            row()
-                .key("browser-partial")
-                .w_full()
-                .px(MODAL_PAD_X)
-                .py(z(10.0))
-                .child(
-                    text(PARTIAL_NOTE)
-                        .font(TextStyle::new(META_FONT, 400.0))
-                        .color(t.text_tertiary),
-                ),
-        );
+    if let Some(v) = browser.filter(|v| v.partial && !v.loading && v.error.is_none()) {
+        surface = surface
+            .child(hairline(t.divider).w_full())
+            .child(partial_notice(v, t));
     }
     Some(modal::layer(
         "channel-browser-scrim",
@@ -443,6 +456,45 @@ pub(super) fn view(s: &State, t: &Theme, window_h: f32) -> Option<El> {
         surface,
         |s| s.close_browser(),
     ))
+}
+
+/// Under a list shown in part: what is missing, or why it could not be read, and the button
+/// that reads on. While it reads, the button keeps its place and the focus.
+fn partial_notice(v: &Browser, t: &Theme) -> El {
+    let words = v.more_error.clone().unwrap_or_else(|| PARTIAL_NOTE.into());
+    let label = match &v.more_error {
+        _ if v.loading_more => "Loading\u{2026}",
+        Some(_) => "Try again",
+        None => "Load more",
+    };
+    let more = |s: &mut State, _: &mut Tx| s.command(Command::BrowseMore);
+    let button = modal::button_opt(
+        "browser-more",
+        label,
+        Kind::Outline,
+        modal::SMALL,
+        t,
+        (!v.loading_more).then_some(more),
+    );
+    let button = match v.loading_more {
+        true => waiting(button.disabled(false)),
+        false => button,
+    };
+    row()
+        .key("browser-partial")
+        .w_full()
+        .px(MODAL_PAD_X)
+        .py(z(10.0))
+        .gap(MODAL_BUTTON_GAP)
+        .center_y()
+        .child(
+            col().grow(1.0).min_w(0.0).child(
+                text(words)
+                    .font(TextStyle::new(META_FONT, 400.0))
+                    .color(t.text_tertiary),
+            ),
+        )
+        .child(button)
 }
 
 /// What the browser (and the Channels tab of a search) says when only part of the list loaded.
