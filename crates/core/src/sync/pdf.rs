@@ -3,7 +3,7 @@
 
 use super::serve::Ctx;
 use super::text_files::lookup;
-use crate::idle::{Busy, counted};
+use crate::idle::{Busy, counted, counted_blocking};
 use crate::media::{DiskCache, PartGuard, Pinned, next_seq};
 use crate::pdf::{PAGE_PX, PDF_MAX, PdfDraw, PdfPicture, PdfView, offered};
 use crate::source::SlackSource;
@@ -88,9 +88,11 @@ impl Pdfs {
         view.page = page;
         view.loading = true;
         view.error = None;
-        if let Some(turn) = &self.turn {
-            let _ = turn.send(page);
-            self.drawing = Some(Busy::new());
+        match self.turn.as_ref().map(|turn| turn.send(page)) {
+            Some(Ok(())) => self.drawing = Some(Busy::new()),
+            // The drawing thread is gone: no page will come.
+            Some(Err(_)) => _ = self.fail(self.seq, false),
+            None => {}
         }
         true
     }
@@ -262,10 +264,7 @@ async fn fetch<S: SlackSource>(
 ) -> Result<Option<PathBuf>, NotLoaded> {
     let name = format!("{}.pdf", hex::encode(Sha256::digest(file.id.as_bytes())));
     let (d, n) = (disk.clone(), name.clone());
-    let cached = counted(tokio::task::spawn_blocking(move || {
-        d.cached(Pinned::Pdf, seq, &n)
-    }))
-    .await;
+    let cached = counted_blocking(move || d.cached(Pinned::Pdf, seq, &n)).await;
     if let Ok(Some(path)) = cached {
         return Ok(Some(path));
     }
@@ -306,4 +305,24 @@ fn is_pdf(path: &Path) -> bool {
     let mut head = Vec::new();
     let read = std::fs::File::open(path).and_then(|f| f.take(1024).read_to_end(&mut head));
     read.is_ok() && head.windows(4).any(|w| w == b"%PDF")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_page_turn_without_the_drawing_thread_fails() {
+        let mut view = PdfView::new("F1".into());
+        view.pages = 2;
+        let mut pdfs = Pdfs {
+            view: Some(view),
+            turn: Some(mpsc::channel().0),
+            ..Default::default()
+        };
+        assert!(pdfs.turn(1));
+        let view = pdfs.view().unwrap();
+        assert!(!view.loading);
+        assert_eq!(view.error.as_deref(), Some(FAILED));
+    }
 }

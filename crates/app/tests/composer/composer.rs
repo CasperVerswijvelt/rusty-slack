@@ -57,12 +57,13 @@ fn whole_rows(rt: &Runtime<State>) -> Vec<String> {
         .find(|e| e.key.as_deref() == Some("message-list"))
         .expect("the message list")
         .visible;
+    // Once: each call walks the whole tree.
+    let shown = rt.elements();
     let rows = rt.state.view_state().messages.clone();
     rows.iter()
         .filter_map(|m| {
-            let r = rt
-                .elements()
-                .into_iter()
+            let r = shown
+                .iter()
                 .find(|e| e.key.as_deref() == Some(m.ts.as_str()) && !e.exiting)?
                 .rect;
             (r[1] >= list[1] - 0.5 && r[1] + r[3] <= list[1] + list[3] + 0.5).then(|| m.ts.clone())

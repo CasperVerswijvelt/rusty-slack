@@ -3,7 +3,7 @@
 pub(super) use super::ctx::user_message;
 pub(crate) use super::ctx::{Ctx, SyncError};
 use super::full::sync;
-use super::history::{load_older, open_channel, open_thread, refresh_channel, show_cached};
+use super::history::{load_older, open_channel, open_thread};
 use super::writes::{delete, edit, mark, mark_after_delay, toggle_reaction};
 use super::{Command, FlushTicket, NoticeCommand, display};
 use super::{
@@ -469,11 +469,7 @@ pub(super) fn open_recorded_now<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id:
         return false;
     }
     ctx.model.lock().unwrap().show_messages();
-    // A closed search needs no publish of its own: showing the rows publishes.
-    uncover_unpublished(ctx, &id);
-    if show_cached(ctx, &id) {
-        ctx.spawn_pending(refresh_channel(ctx.clone(), id));
-    }
+    back::open(ctx, id);
     true
 }
 
@@ -520,7 +516,7 @@ pub(super) fn uncover<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: &str) {
 }
 
 /// [`uncover`] without the publish; true when a search closed.
-fn uncover_unpublished<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: &str) -> bool {
+pub(super) fn uncover_unpublished<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: &str) -> bool {
     let search = {
         let mut m = ctx.model.lock().unwrap();
         views::close(&mut m);

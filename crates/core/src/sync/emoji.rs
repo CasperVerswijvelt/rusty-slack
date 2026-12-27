@@ -54,7 +54,7 @@ fn choose<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, PickedFile(path): PickedF
     };
     let ctx = ctx.clone();
     ctx.clone().spawn_pending(async move {
-        let read = crate::idle::counted(tokio::task::spawn_blocking(move || {
+        let read = crate::idle::counted_blocking(move || {
             let meta = std::fs::metadata(&path).map_err(|_| PictureProblem::Unreadable)?;
             // A pipe would never end.
             if !meta.is_file() {
@@ -65,7 +65,7 @@ fn choose<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, PickedFile(path): PickedF
             }
             let bytes = std::fs::read(&path).map_err(|_| PictureProblem::Unreadable)?;
             check_picture(&bytes)
-        }))
+        })
         .await
         .unwrap_or(Err(PictureProblem::Unreadable));
         if ctx.model.lock().unwrap().emoji_add.chosen(pick, read) {

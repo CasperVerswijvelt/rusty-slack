@@ -11,7 +11,7 @@
 use super::launch::Forget;
 use super::{Shared, Status, reread, sidebar_filter};
 use crate::drafts::{Drafts, Unsaved};
-use crate::idle::counted;
+use crate::idle::counted_blocking;
 use crate::media::MediaCache;
 use crate::model::Model;
 use crate::notify::Notification;
@@ -305,7 +305,7 @@ impl<S> Ctx<S> {
         let forget = self.forget.lock().unwrap().take();
         if let Some(forget) = forget {
             // Keychain and file calls block.
-            let _ = counted(tokio::task::spawn_blocking(forget)).await;
+            let _ = counted_blocking(forget).await;
         }
         self.forgotten.store(true, Ordering::SeqCst);
         {

@@ -260,13 +260,13 @@ pub(crate) async fn local_media<S: SlackSource + 'static>(
     };
     match source {
         Source::Bytes(b) => (b.len() as u64 <= PREVIEW_MAX).then_some(b),
-        Source::Path(p) => crate::idle::counted(tokio::task::spawn_blocking(move || {
+        Source::Path(p) => crate::idle::counted_blocking(move || {
             let len = std::fs::metadata(&p).ok()?.len();
             (len <= PREVIEW_MAX)
                 .then(|| std::fs::read(&p).ok())
                 .flatten()
                 .map(Arc::from)
-        }))
+        })
         .await
         .ok()
         .flatten(),

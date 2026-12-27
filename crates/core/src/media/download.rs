@@ -1,7 +1,7 @@
 //! Saving a message's file to the downloads folder (ruling 6).
 
 use super::{DownloadFolder, OpenAction};
-use crate::idle::{counted, spawn_blocking_counted};
+use crate::idle::{counted_blocking, spawn_blocking_counted};
 use crate::model::Model;
 use crate::source::SlackSource;
 use crate::sync::Ctx;
@@ -232,7 +232,7 @@ async fn save_one<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, file: FileRecord)
             // Done can be stale: the file is looked for, off this thread.
             (Some(DownloadState::Done), Some(path)) => {
                 let look = path.clone();
-                let there = counted(tokio::task::spawn_blocking(move || is_file(&look))).await;
+                let there = counted_blocking(move || is_file(&look)).await;
                 if there.unwrap_or(false) {
                     return Saved::Before;
                 }
@@ -286,9 +286,7 @@ async fn fetch<S: SlackSource + 'static>(
     url: String,
     folder: DownloadFolder,
 ) -> Option<(PathBuf, Option<String>)> {
-    let to = counted(tokio::task::spawn_blocking(move || folder.resolve()))
-        .await
-        .ok()?;
+    let to = counted_blocking(move || folder.resolve()).await.ok()?;
     let notice = to.notice();
     let dir = to.dir?;
     let name = clean_name(file.name.as_deref().or(file.title.as_deref()).unwrap_or(""));
@@ -306,11 +304,11 @@ async fn fetch<S: SlackSource + 'static>(
         guard.claim();
         return None;
     }
-    let saved = counted(tokio::task::spawn_blocking(move || {
+    let saved = counted_blocking(move || {
         let saved = finish(&guard.path, &dir, &name).ok();
         guard.claim();
         saved
-    }))
+    })
     .await
     .ok()??;
     Some((saved, notice))

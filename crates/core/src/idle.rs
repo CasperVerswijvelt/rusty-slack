@@ -47,6 +47,13 @@ pub(crate) async fn counted<T>(work: impl Future<Output = T>) -> T {
     work.await
 }
 
+/// [`counted`] `spawn_blocking`.
+pub(crate) fn counted_blocking<T: Send + 'static>(
+    work: impl FnOnce() -> T + Send + 'static,
+) -> impl Future<Output = Result<T, tokio::task::JoinError>> {
+    counted(tokio::task::spawn_blocking(work))
+}
+
 /// `spawn_blocking` for work nobody awaits.
 pub(crate) fn spawn_blocking_counted(work: impl FnOnce() + Send + 'static) {
     let job = tokio::task::spawn_blocking(work);
@@ -205,7 +212,7 @@ mod tests {
                 tokio::spawn(async move {
                     // Long enough for the thread to park before it.
                     let read = || std::thread::sleep(Duration::from_millis(200));
-                    let _ = counted(tokio::task::spawn_blocking(read)).await;
+                    let _ = counted_blocking(read).await;
                     done.store(true, Ordering::SeqCst);
                 });
                 assert!(Inbox::new(rx).next().await.is_none());

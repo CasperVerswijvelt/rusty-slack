@@ -2,7 +2,7 @@
 
 use super::history::{refresh_channel, show_cached};
 use super::link_open;
-use super::serve::{Ctx, uncover};
+use super::serve::{Ctx, uncover_unpublished};
 use super::views;
 use crate::model::Model;
 use crate::nav::{NavTarget, Place};
@@ -46,8 +46,9 @@ pub(super) fn abandon(m: &mut Model) {
 
 /// Opens `id` with its cached rows selected before the next command, so a repeated Back
 /// compares with what this one shows.
-fn open<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: String) {
-    uncover(ctx, &id);
+pub(super) fn open<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: String) {
+    // A closed search needs no publish of its own: showing the rows publishes.
+    uncover_unpublished(ctx, &id);
     if show_cached(ctx, &id) {
         ctx.spawn_pending(refresh_channel(ctx.clone(), id));
     }
