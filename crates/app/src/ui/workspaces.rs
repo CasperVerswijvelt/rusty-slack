@@ -224,6 +224,7 @@ impl State {
     pub(super) fn remove_workspace(&mut self, i: usize) {
         self.forget_clips(&self.workspaces[i].view.team_id.clone());
         let gone = self.workspaces.remove(i);
+        self.withdraw_notifications(&gone.core);
         self.release_sends(&gone.view.team_id);
         self.rail_menu = None;
         self.recent_open = false;
@@ -285,6 +286,8 @@ impl State {
             self.wake(),
         );
         let i = self.add_or_replace_core(core, team);
+        // A session Slack ended took its core's record of what is delivered with it.
+        self.notifier.adopt_delivered();
         if i == self.active {
             self.sync_focus();
             self.report_read();

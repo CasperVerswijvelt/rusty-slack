@@ -7,8 +7,11 @@ use slack_api::{SavedFilter, SavedItem, SavedPage, SavedUpdate};
 use slack_store::{ConversationKind, MessageRecord, Store};
 use std::sync::Mutex;
 
-#[derive(Default)]
+/// In a live demo one reminder falls due this many seconds after the list is first asked for.
+const DUE_SOON: i64 = 45;
+
 pub(crate) struct DemoSaved {
+    live: bool,
     /// The saved list once first asked for.
     items: Mutex<Option<Vec<SavedItem>>>,
 }
@@ -53,9 +56,16 @@ fn tomorrow_nine(tz: Tz) -> i64 {
 }
 
 impl DemoSaved {
+    pub fn new(live: bool) -> Self {
+        DemoSaved {
+            live,
+            items: Mutex::default(),
+        }
+    }
+
     /// Runs `f` on the list, made on first use: the newest three messages by others, one
     /// overdue by 2 hours, one due tomorrow at 9:00, one without a reminder; then one
-    /// completed and one archived.
+    /// completed and one archived. A live demo adds one due in [`DUE_SOON`].
     fn with<T>(
         &self,
         store: &Store,
@@ -67,9 +77,10 @@ impl DemoSaved {
         if items.is_none() {
             let t = now();
             let dues = [Some(t - 2 * 3600), Some(tomorrow_nine(tz)), None];
+            let soon = self.live.then_some(Some(t + DUE_SOON));
             let mut list: Vec<_> = channel_messages(store, me)?
                 .iter()
-                .zip(dues.into_iter().chain([None, None]))
+                .zip(dues.into_iter().chain([None, None]).chain(soon))
                 .enumerate()
                 .map(|(n, (m, due))| item(&m.channel, &m.ts, t - 86_400 * (n as i64 + 1), due))
                 .collect();

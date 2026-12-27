@@ -407,8 +407,8 @@ mod tests {
         for want in [
             "icon Mentions",
             "title 3",
-            "label Rusty Slack: 3 unread mentions and direct messages",
-            "tooltip Rusty Slack: 3 unread mentions and direct messages",
+            "label Rusty Slack: 3 mentions, direct messages and reminders",
+            "tooltip Rusty Slack: 3 mentions, direct messages and reminders",
             "menu",
         ] {
             assert!(got.iter().any(|g| g == want), "{want} in {got:?}");

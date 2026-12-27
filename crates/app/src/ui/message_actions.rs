@@ -22,7 +22,10 @@ use super::{
 };
 use rune::{Color, El, Icon, Transition, Tx, icon, row};
 use rune_kit::Placement;
-use slack_core::{Block, Command, ComposerBar, MessageLayout, MessageRow, VSpan, emoji_base};
+use slack_core::{
+    Block, Command, ComposerBar, CopyImage, MessageLayout, MessageRow, VSpan, copy_image_items,
+    emoji_base,
+};
 use std::time::Duration;
 
 /// Key of the More button of message `ts`.
@@ -441,14 +444,22 @@ pub(super) fn reader_actions(s: &State, m: &MessageRow, pane: Pane, mut line: El
 
 /// "Copy": the text selected when the menu opened.
 fn copy_item(text: String) -> Item {
-    Item::new("menu-copy", "Copy").on(move |_: &mut State, tx: &mut Tx| tx.copy(text.clone()))
+    Item::new("menu-copy", "Copy")
+        .on(move |s: &mut State, tx: &mut Tx| s.copy_text(text.clone(), tx))
 }
 
 /// The More menu of message `ts`: Remind me about this and Save for later (Remove from Later when
 /// saved), then Edit message and Delete message for your own. From More it is anchored to the
 /// toolbar, so their right edges line up (the gap is the old one from the More button less the
 /// toolbar padding); from a right-click it opens at the pointer.
-fn more_menu(s: &State, pane: Pane, ts: &str, anchor: Anchor, copy: Option<String>) -> Menu {
+fn more_menu(
+    s: &State,
+    pane: Pane,
+    ts: &str,
+    anchor: Anchor,
+    copy: Option<String>,
+    picture: Option<CopyImage>,
+) -> Menu {
     let channel = s.pane_channel(pane).unwrap_or_default().to_string();
     let reminder = s.message_in(pane, ts).is_some_and(|m| m.reminder);
     let live = s.messages_change(pane);
@@ -456,6 +467,19 @@ fn more_menu(s: &State, pane: Pane, ts: &str, anchor: Anchor, copy: Option<Strin
         .message_in(pane, ts)
         .and_then(|m| files::download_all(s, m, pane));
     let mut items: Vec<Item> = copy.map(copy_item).into_iter().collect();
+    // The clicked picture, else (from More and the keys) every picture of the message.
+    let pictures = match picture {
+        Some(image) => vec![("Copy image".to_string(), image)],
+        None => (s.message_in(pane, ts))
+            .map_or_else(Vec::new, |m| copy_image_items(m, s.settings.link_previews)),
+    };
+    items.extend(pictures.into_iter().enumerate().map(|(i, (label, image))| {
+        let key = match i {
+            0 => "menu-copy-image".to_string(),
+            i => format!("menu-copy-image-{i}"),
+        };
+        Item::new(key, label).on(move |s: &mut State, tx: &mut Tx| s.copy_image(image.clone(), tx))
+    }));
     items.extend([
         Item::new("menu-remind", "Remind me about this")
             .submenu(remind_items(s, &channel, ts, reminder)),
@@ -569,8 +593,20 @@ impl State {
         anchor: Anchor,
         copy: Option<String>,
     ) {
+        self.open_message_menu_on(pane, ts, anchor, copy, None);
+    }
+
+    /// [`State::open_message_menu`] after a click on a picture, which offers "Copy image".
+    pub(super) fn open_message_menu_on(
+        &mut self,
+        pane: Pane,
+        ts: &str,
+        anchor: Anchor,
+        copy: Option<String>,
+        picture: Option<CopyImage>,
+    ) {
         self.msg_focus = None;
-        let menu = more_menu(self, pane, ts, anchor, copy);
+        let menu = more_menu(self, pane, ts, anchor, copy, picture);
         self.open_menu(menu);
     }
 
@@ -595,7 +631,7 @@ impl State {
             Item::new("menu-link-open", "Open link")
                 .on(move |s: &mut State, tx: &mut Tx| s.follow_link(&open, tx)),
             Item::new("menu-link-copy", "Copy link")
-                .on(move |_: &mut State, tx: &mut Tx| tx.copy(copy.clone())),
+                .on(move |s: &mut State, tx: &mut Tx| s.copy_text(copy.clone(), tx)),
         ]);
         self.open_menu(Menu::new("link-menu", anchor, items).owned_by(pane, ts));
     }
@@ -617,7 +653,7 @@ impl State {
 
     /// `text` on the clipboard, and a toast saying so.
     pub(super) fn copy_confirmed(&mut self, text: String, toast: &str, tx: &mut Tx) {
-        tx.copy(text);
+        self.copy_text(text, tx);
         self.command(Command::ShowToast { text: toast.into() });
     }
 }

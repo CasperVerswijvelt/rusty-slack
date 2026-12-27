@@ -159,8 +159,8 @@ fn build(
     } else {
         field
             // Files or an image on the clipboard attach; text pastes as ever.
-            .on_input_paste(move |s: &mut State, c: &ClipboardContent, _: &mut Tx| {
-                s.paste_files(pane, c) || s.paste_rich(&Field::Composer(paste_key.clone()), c)
+            .on_input_paste(move |s: &mut State, c: &ClipboardContent, tx: &mut Tx| {
+                s.box_paste(pane, &Field::Composer(paste_key.clone()), c, tx)
             })
             // Up (or Cmd+Up) in an empty composer edits your newest message and Shift+Up focuses the
             // newest one; a setting gives the bare Up to that. Esc keeps the focus; in an empty composer it marks the conversation read.
@@ -273,12 +273,14 @@ fn around(s: &State, t: &Theme, pane: Pane, new: bool, boxed: El) -> El {
                 t,
             ))
             .children((!new).then(|| super::dm_notice::slot(s, t)))
+            .child(super::long_paste::slot(s, t, pane))
             .child(boxed)
             .child(typing_row(pre, line, TYPING_ROW_H + COMPOSER_MARGIN, t)),
         Pane::Thread => col()
             .w_full()
             .px(COMPOSER_MARGIN)
             .pt(THREAD_COMPOSER_MARGIN_TOP)
+            .child(super::long_paste::slot(s, t, pane))
             .child(boxed)
             .child(typing_row(pre, line, TYPING_ROW_H + COMPOSER_MARGIN, t)),
     };

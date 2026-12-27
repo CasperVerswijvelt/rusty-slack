@@ -125,6 +125,7 @@ fn list(s: &State, root: &str, count: usize, t: &Theme) -> El {
         // back during its exit fade does not report again.
         .on_at_bottom_if(move |s: &mut State, at| {
             s.thread_bottoms.insert(bottom_root.clone(), at);
+            s.report_thread_seen();
             false
         })
         .child(

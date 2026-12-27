@@ -84,6 +84,8 @@ pub struct FileItem {
     pub can_delete: bool,
     /// What the large view can show of it; `None` opens it as a plain file.
     pub large: Option<LargeView>,
+    /// What "Copy image" takes: pictures only.
+    pub copy: Option<crate::CopyImage>,
 }
 
 /// What the large view can show of a listed file.
@@ -285,7 +287,10 @@ pub(crate) fn file_item(
         })
         .or_else(|| text.then_some(LargeView::Text))
         .or_else(|| row.pdf.then_some(LargeView::Pdf));
+    // A picture without a thumbnail the large view opens still copies.
+    let copy = crate::CopyImage::for_file(&e.file).filter(|_| !e.external);
     FileItem {
+        copy,
         permalink: row.permalink,
         can_jump,
         external: e.external,

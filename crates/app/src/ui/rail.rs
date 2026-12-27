@@ -17,8 +17,8 @@ use rune::{
 };
 use rune_kit::Placement;
 use slack_core::{
-    Presence, RailTab, ViewKind, ViewState, count_label, hidden_tabs, initial, rail_item_label,
-    rail_self_label, shown_tabs, tile_badge,
+    Presence, RailTab, ViewKind, ViewState, count_label, hidden_tabs, initial, later_item_label,
+    more_item_label, rail_item_label, rail_self_label, shown_tabs, tile_badge,
 };
 use std::time::Duration;
 
@@ -46,7 +46,7 @@ pub(super) struct TileData {
     /// The white dot: an unread conversation that is not muted.
     pub unread: bool,
     /// The red count, which wins over the dot.
-    pub mentions: u32,
+    pub count: u32,
     /// Slack ended this workspace's session: the tile is dimmed.
     pub signed_out: bool,
 }
@@ -57,15 +57,10 @@ impl TileData {
         TileData {
             team_id: v.team_id.clone(),
             name: v.workspace_name.clone(),
-            label: slack_core::rail_tile_label(
-                &v.workspace_name,
-                badge.unread,
-                badge.mentions,
-                v.status.session_ended(),
-            ),
+            label: slack_core::rail_tile_label(&v.workspace_name, badge, v.status.session_ended()),
             icon,
             unread: badge.unread,
-            mentions: badge.mentions,
+            count: badge.count(),
             signed_out: v.status.session_ended(),
         }
     }
@@ -92,6 +87,7 @@ pub(super) struct Nav {
     pub pane: Option<ViewKind>,
     pub side: Option<ViewKind>,
     pub activity_unread: u32,
+    pub later_due: u32,
     pub more_open: bool,
     pub shown: Vec<RailTab>,
     pub hidden: Vec<RailTab>,
@@ -103,6 +99,7 @@ impl Nav {
             pane: s.view_kind(),
             side: s.side_kind(),
             activity_unread: s.view_state().activity_unread,
+            later_due: s.view_state().later_due,
             more_open: s.more_menu_open(),
             shown: shown_tabs(&s.settings),
             hidden: hidden_tabs(&s.settings),
@@ -122,10 +119,11 @@ impl Nav {
         }
     }
 
-    /// Activity's count, on the tab; on More while the tab is hidden.
+    /// Activity's and Later's count, on the tab; on More while the tab is hidden.
     fn count(&self, tab: RailTab) -> u32 {
         match tab {
             RailTab::Activity => self.activity_unread,
+            RailTab::Later => self.later_due,
             _ => 0,
         }
     }
@@ -221,6 +219,7 @@ pub(super) fn view(
         RailPress::More,
     )
     .badge(nav.hidden.iter().map(|&tab| nav.count(tab)).sum())
+    .due((nav.hidden.contains(&RailTab::Later)).then(|| nav.count(RailTab::Later)))
     .opens_menu()
     .current(hidden_on);
     more.pressable = !nav.more_open;
@@ -251,14 +250,13 @@ impl State {
     /// from the rail, then the views that have no item of their own.
     pub(super) fn open_more_menu(&mut self) {
         let open = |kind: ViewKind| move |s: &mut State, _: &mut Tx| s.open_view(kind);
-        let unread = self.view_state().activity_unread;
+        let nav = Nav::new(self);
         let mut items: Vec<Item> = hidden_tabs(&self.settings)
             .into_iter()
             .map(|tab| {
-                let count = if tab == RailTab::Activity { unread } else { 0 };
                 Item::new(format!("more-{}", tab.id()), tab.label())
                     .icon(glyph(tab).outline)
-                    .count(count)
+                    .count(nav.count(tab))
                     .on(open(tab.view()))
             })
             .collect();
@@ -464,10 +462,10 @@ pub(super) fn workspace_tile(tile: &TileData, active: bool, t: &Theme) -> El {
                 .border(RAIL_RING_W, t.frame_text.alpha(0.6)),
         );
     }
-    if tile.mentions > 0 {
+    if tile.count > 0 {
         outer = outer.child(count_badge(
             format!("rail-badge-{}", tile.team_id),
-            tile.mentions,
+            tile.count,
             -RAIL_BADGE_OUT,
             t,
         ));
@@ -557,6 +555,8 @@ struct RailItem {
     press: RailPress,
     /// A red count at the icon's top right; 0 draws none.
     badge: u32,
+    /// How much of More's count is reminders due.
+    due: u32,
     /// A press opens a menu.
     opens_menu: bool,
 }
@@ -577,12 +577,18 @@ impl RailItem {
             pressable: !selected,
             press,
             badge: 0,
+            due: 0,
             opens_menu: false,
         }
     }
 
     fn badge(mut self, count: u32) -> Self {
         self.badge = count;
+        self
+    }
+
+    fn due(mut self, due: Option<u32>) -> Self {
+        self.due = due.unwrap_or(0);
         self
     }
 
@@ -605,6 +611,7 @@ impl RailItem {
             pressable,
             press,
             badge,
+            due,
             opens_menu,
         } = self;
         let action = move |s: &mut State, tx: &mut Tx| match press {
@@ -615,10 +622,15 @@ impl RailItem {
                 s.open_more_menu();
             }
         };
+        let name = match press {
+            RailPress::Tab(RailTab::Later) => later_item_label(label, badge),
+            RailPress::More => more_item_label(badge, due),
+            _ => rail_item_label(label, badge),
+        };
         let mut tile = el()
             .key(format!("rail-tile-{label}"))
             .role("button")
-            .label(rail_item_label(label, badge))
+            .label(name)
             .a11y_selected(current)
             // A click leaves the focus where a click on the rail does.
             .keyboard_focus_only()
@@ -699,7 +711,7 @@ mod tests {
                 label: format!("Team {i}"),
                 icon: None,
                 unread: false,
-                mentions: 0,
+                count: 0,
                 signed_out: false,
             })
             .collect()
@@ -721,6 +733,7 @@ mod tests {
                         pane: None,
                         side: None,
                         activity_unread: 0,
+                        later_due: 0,
                         more_open: false,
                         shown: shown_tabs(&Settings::default()),
                         hidden: Vec::new(),

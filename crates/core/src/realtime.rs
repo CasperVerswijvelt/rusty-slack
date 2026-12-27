@@ -282,6 +282,7 @@ fn handle_other<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, e: Event) -> Result
                 gone || lifted || sent || back
             };
             crate::kept_edits::forget(ctx, &channel, &ts);
+            ctx.withdraw(|n| n.deleted(&channel, &ts));
             ctx.store
                 .lock()
                 .unwrap()
@@ -406,6 +407,7 @@ fn handle_other<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, e: Event) -> Result
         } => {
             // Its Activity item is read or unread now too (#32).
             refresh_activity_badge(ctx);
+            ctx.withdraw(|n| n.thread_read(&channel, &thread_ts, last_read.as_deref()));
             Ok(ctx.model.lock().unwrap().views.thread_marked(
                 &channel,
                 &thread_ts,

@@ -205,6 +205,7 @@ fn notification(
         m.notified.pop_front();
     }
     m.notified.push_back((rec.channel.clone(), rec.ts.clone()));
+    let now = crate::saved::now_secs();
     let me = m.self_id.as_deref()?;
     let names = Names::new(&m.users, &m.convs, &m.groups, &m.emoji, Some(me), m.display);
     let looking = AnnounceCtx {
@@ -226,7 +227,6 @@ fn notification(
         }
     };
     let team_id = m.team_key();
-    let now = crate::saved::now_secs();
     let ctx = NotifyCtx {
         me,
         team_id: &team_id,
@@ -255,7 +255,8 @@ fn notification(
         }
         m.demo_notified = Some(now);
     }
-    Some(note)
+    // Last: only a message that does notify stands in for our reminder.
+    (!m.slack_reminds(rec, now)).then_some(note)
 }
 
 /// A stand-in for a conversation the sidebar does not list yet, from its id prefix: `D` is a
@@ -350,6 +351,9 @@ pub(super) fn on_changed<S: SlackSource + 'static>(
     let rich = has_blocks.then_some(new.rich_text.as_slice());
     m.pending_edits
         .received(channel, &new.ts, &new.text, new.edited, rich);
+    if new.subtype.as_deref() == Some("tombstone") {
+        ctx.withdraw(|n| n.deleted(channel, &new.ts));
+    }
     let apply = |r: &mut MessageRecord| {
         // An unfurl arriving after the post changes attachments or blocks, not the text: not
         // an edit, and an earlier "edited" stays.

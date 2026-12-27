@@ -49,9 +49,18 @@ impl SyncError {
 
 /// The status line text for an error: plain words, no URL or raw error.
 pub(super) fn user_message(e: &SyncError) -> String {
-    use slack_api::Error as Api;
+    use slack_api::{Error as Api, ProxyError};
     match e {
         SyncError::Api(Api::Http(_)) => "Can't reach Slack.".into(),
+        SyncError::Api(Api::Proxy(ProxyError::AuthRequired)) => {
+            "Your network's proxy asks for a sign-in this app can't give.".into()
+        }
+        SyncError::Api(Api::Proxy(ProxyError::Refused)) => {
+            "Your network's proxy doesn't let the app reach Slack.".into()
+        }
+        SyncError::Api(Api::Proxy(ProxyError::Unreachable)) => {
+            "Can't reach your network's proxy.".into()
+        }
         SyncError::Api(Api::RateLimited { .. }) => {
             "Slack is rate limiting requests. Try again in a minute.".into()
         }
@@ -131,6 +140,8 @@ pub(crate) struct Ctx<S> {
     pub user_refresh: UserRefresh,
     /// A user changed: the status timer ([`super::status::watch_expiry`]) looks again.
     pub(super) status_wake: tokio::sync::Notify,
+    /// The saved items changed: the reminder timer ([`super::reminders::watch`]) looks again.
+    pub(super) reminders_wake: tokio::sync::Notify,
     /// A download ended: a "Download all" waiting for it looks again.
     pub(crate) downloads_settled: tokio::sync::Notify,
     /// The model changed: files waiting for their box ([`super::kept_files`]) look again.
@@ -232,6 +243,7 @@ impl<S> Ctx<S> {
             gateway: Mutex::default(),
             user_refresh: UserRefresh::default(),
             status_wake: tokio::sync::Notify::new(),
+            reminders_wake: tokio::sync::Notify::new(),
             downloads_settled: tokio::sync::Notify::new(),
             published: tokio::sync::Notify::new(),
         });
@@ -260,6 +272,14 @@ impl<S> Ctx<S> {
             // Stored under the model lock: else another thread's newer view can be stored
             // first and this older one stays.
             crate::thread_line::fill(&mut m, &self.store);
+            let mut notices = self.shared.notices.lock().unwrap();
+            if !notices.is_empty() {
+                notices.read(|channel| {
+                    let conv = m.convs.iter().find(|c| c.id == channel);
+                    conv.and_then(|c| c.last_read.as_deref())
+                });
+            }
+            drop(notices);
             self.shared.store_view(m.view(self.tz));
         }
         self.published.notify_one();
@@ -315,8 +335,17 @@ impl<S> Ctx<S> {
 
     /// Queues `n` for the app and wakes it.
     pub fn notify(&self, n: Notification) {
-        self.shared.notifications.lock().unwrap().push(n);
+        self.shared.notices.lock().unwrap().push(n);
         self.wake();
+    }
+
+    /// Takes back notifications for what `change` finds gone, outside the channels' read
+    /// marks, which [`Ctx::publish`] sees.
+    pub(crate) fn withdraw(&self, change: impl FnOnce(&mut crate::notices::Notices) -> bool) {
+        let gone = change(&mut self.shared.notices.lock().unwrap());
+        if gone {
+            self.wake();
+        }
     }
 
     /// Queues `text` for the app to say: the next wake takes it.
@@ -350,7 +379,9 @@ impl<S> Ctx<S> {
                     Status::SignedOut { by_user: false }
                 }
                 SyncError::Api(
-                    slack_api::Error::Http(_) | slack_api::Error::RateLimited { .. },
+                    slack_api::Error::Http(_)
+                    | slack_api::Error::Proxy(_)
+                    | slack_api::Error::RateLimited { .. },
                 ) if !m.convs.is_empty() => Status::Offline,
                 e => Status::Error(user_message(&e)),
             };
@@ -443,6 +474,11 @@ mod tests {
         assert_eq!(
             user_message(&odd),
             "Slack returned an error: badhttpsxexamplea1"
+        );
+        let proxy = SyncError::Api(slack_api::ProxyError::AuthRequired.into());
+        assert_eq!(
+            user_message(&proxy),
+            "Your network's proxy asks for a sign-in this app can't give."
         );
         let cache = SyncError::Store(slack_store::Error::Corrupt("row"));
         assert_eq!(

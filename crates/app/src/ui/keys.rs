@@ -90,6 +90,13 @@ fn placed(
     })
 }
 
+/// A text field's own Copy or Cut, which the table does not list.
+pub(super) fn writes_clipboard(ev: &KeyEvent) -> bool {
+    chord(ev).is_some_and(|c| {
+        matches!(c.key, shortcuts::Key::Char('c' | 'x')) && (ev.mods.cmd || ev.mods.ctrl)
+    })
+}
+
 fn find(ev: &KeyEvent, scope: Scope) -> Option<Action> {
     shortcuts::find(Platform::here(), scope, chord(ev)?)
 }
@@ -532,6 +539,7 @@ fn zoom(s: &mut State, tx: &mut Tx, step: fn(&mut Settings)) -> bool {
 /// right sidebar") closes the thread or
 /// profile pane, as Esc does a profile.
 pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    s.note_copy_key(ev);
     if s.esc_stops_recording(ev, tx)
         || s.esc_closes_profile(ev)
         || s.view_key(ev, tx)

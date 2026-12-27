@@ -364,13 +364,19 @@ fn more_menu(s: &State, v: &ImageViewer, placement: Placement) -> Menu {
     let mut copy = Item::new("viewer-menu-copy", "Copy link to file");
     if let Some(link) = v.permalink.clone().filter(|_| !s.viewer_deleted(v)) {
         copy = copy.on(move |s: &mut State, tx: &mut Tx| {
-            tx.copy(link.clone());
+            s.copy_text(link.clone(), tx);
             s.command(Command::ShowToast {
                 text: "Link copied".into(),
             });
         });
     }
     items.push(copy);
+    if let Some(image) = v.copy.clone().filter(|_| !s.viewer_deleted(v)) {
+        items.push(
+            Item::new("viewer-menu-copy-image", "Copy image")
+                .on(move |s: &mut State, tx: &mut Tx| s.copy_image(image.clone(), tx)),
+        );
+    }
     if let Some(name) = s.view_state().own_file_name(&v.file_id) {
         items.push(Item::separator());
         items.push(file_delete::item(

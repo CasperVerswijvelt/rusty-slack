@@ -129,6 +129,7 @@ pub struct WsUi {
     /// What the list under the focused field last said (`list_counts`).
     pub(super) list_count: slack_core::ListCount,
     pub(super) dm_told: super::dm_notice::Told,
+    pub(super) long_paste: super::long_paste::LongPaste,
     #[cfg(feature = "test-support")]
     pub(super) list_said: Option<String>,
     /// An app's open dialog.
@@ -175,6 +176,8 @@ pub struct WsUi {
     pub(super) reported: Option<(String, Option<String>)>,
     /// The conversation core was last told is in sight.
     pub(super) seen_sent: Option<String>,
+    /// The thread, and how far in it, last told as seen.
+    pub(super) thread_seen_sent: Option<(String, String, String)>,
     /// The message list is within one screen of its top.
     pub(super) near_top: bool,
     /// Scroll reports of the channel list near its top, or away from it.
@@ -312,6 +315,7 @@ impl WsUi {
             menu: None,
             form: None,
             snippet: Default::default(),
+            long_paste: Default::default(),
             viewer: None,
             viewer_pane: Pane::Channel,
             viewer_return: None,
@@ -364,6 +368,7 @@ impl WsUi {
             thread_bottoms: HashMap::new(),
             reported: None,
             seen_sent: None,
+            thread_seen_sent: None,
             near_top: false,
             top_reports: 0,
             top_recheck: None,

@@ -513,6 +513,7 @@ fn open_from_view<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: String, 
     let Some((latest, before)) = marked else {
         return;
     };
+    ctx.withdraw(|n| n.thread_read(&channel, &ts, Some(&latest)));
     let ctx = ctx.clone();
     tokio::spawn(async move {
         let r = ctx.source.thread_mark(&channel, &ts, &latest, true).await;

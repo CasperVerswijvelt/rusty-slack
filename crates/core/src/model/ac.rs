@@ -398,6 +398,7 @@ mod tests {
             channel: "C1".into(),
             root_ts: "1.000100".into(),
             messages: Default::default(),
+            complete: true,
         });
         let first = m.ac_data();
         let thread = m.thread.as_mut().unwrap();

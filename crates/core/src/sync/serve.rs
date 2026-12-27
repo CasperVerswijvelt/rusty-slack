@@ -5,14 +5,14 @@ pub(crate) use super::ctx::{Ctx, SyncError};
 use super::full::sync;
 use super::history::{load_older, open_channel, open_thread};
 use super::writes::{delete, edit, mark, mark_after_delay, toggle_reaction};
-use super::{Command, FlushTicket, display};
+use super::{Command, FlushTicket, NoticeCommand, display};
 use super::{
     absent, ac, activity, attach, availability, back, bookmarks, channel_admin, channel_files,
     channels, closed_dms, details, dialogs, dnd, emoji, files, gifs, groups, interact, kept_files,
     later, link_open, notify, options, outgoing, pdf, people, pins, profile, profile_full,
-    read_marks, recording, scheduled, section_layout, section_writes, sections, sent, share,
-    side_choices, sidebar_filter, slash, snippet, status, take_back, text_files, unfurl, views,
-    vip,
+    read_marks, recording, reminders, scheduled, section_layout, section_writes, sections, sent,
+    share, side_choices, sidebar_filter, slash, snippet, status, take_back, text_files, unfurl,
+    views, vip,
 };
 use crate::compose::Outgoing;
 use crate::demo;
@@ -51,6 +51,7 @@ pub(super) async fn serve<S: SlackSource + 'static>(
     }
     tokio::spawn(user_refresh::run(ctx.clone()));
     tokio::spawn(later::minute_ticks(ctx.clone()));
+    tokio::spawn(reminders::watch(ctx.clone()));
     tokio::spawn(media::retry_ticks(ctx.clone()));
     tokio::spawn(media::remove_old_parts(ctx.clone()));
     media::restore_downloads(&ctx);
@@ -259,7 +260,10 @@ pub(super) async fn serve<S: SlackSource + 'static>(
                 attachment_id,
             } => unfurl::hide(&ctx, channel, ts, attachment_id),
             Command::ToggleReaction { channel, ts, name } => {
-                toggle_reaction(&ctx, channel, ts, name)
+                toggle_reaction(&ctx, channel, ts, name, false)
+            }
+            Command::AddReaction(channel, ts, name) => {
+                toggle_reaction(&ctx, channel, ts, name, true)
             }
             Command::NameReactors { channel, ts, name } => {
                 name_reactors(&ctx, &channel, &ts, &name)
@@ -269,6 +273,9 @@ pub(super) async fn serve<S: SlackSource + 'static>(
                 if ctx.model.lock().unwrap().dismiss_bar(&channel) {
                     ctx.publish();
                 }
+            }
+            Command::Notices(NoticeCommand::ThreadSeen { channel, root, ts }) => {
+                ctx.withdraw(|n| n.thread_read(&channel, &root, Some(&ts)));
             }
             Command::RowsShown { ask, shown } => {
                 if ctx.model.lock().unwrap().rows_shown(ask, &shown) {
@@ -304,6 +311,12 @@ pub(super) async fn serve<S: SlackSource + 'static>(
                 crate::unsent::write_waiting(&ctx);
                 attach::delete_orphans(&ctx, super::FLUSH_WAIT / 2).await;
                 ctx.shared.flushed(ticket);
+            }
+            Command::Notices(NoticeCommand::Adopt(ids)) => {
+                let team = ctx.model.lock().unwrap().team_key();
+                ctx.shared.notices.lock().unwrap().adopt(&team, &ids);
+                reminders::changed(&ctx);
+                ctx.publish();
             }
             Command::WindowFocus(focused) => {
                 let started = {

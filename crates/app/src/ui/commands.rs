@@ -29,7 +29,7 @@ impl State {
         );
         let draft = matches!(cmd, Command::SaveDraft { .. } | Command::KeepEdit { .. });
         let typing = matches!(cmd, Command::Typing { .. });
-        let seen = matches!(cmd, Command::ConversationSeen(_));
+        let seen = matches!(cmd, Command::ConversationSeen(_) | Command::Notices(_));
         #[cfg(feature = "test-support")]
         if let Command::Files(files) = &cmd
             && let Some(team) = self.ws().map(|w| w.core.view().team_id.clone())
@@ -234,6 +234,10 @@ impl State {
             also_to_channel: self.thread_broadcast,
             command: slash,
         };
+        // `+:emoji:` alone, with nothing attached, is a reaction.
+        if gate.is_none() && recording.is_none() && self.plus_react(pane, &id, &doc, tx) {
+            return;
+        }
         let answered = (self.answered.take()).filter(|a| *id == *a.composer && a.doc == doc);
         if answered.is_none() && self.ask_broadcast(pane, &id, &channel, &doc, how) {
             return;
@@ -246,6 +250,7 @@ impl State {
         let focused = edit.focused;
         *edit = empty_edit();
         edit.focused = focused;
+        self.long_paste.clear();
         // A `/` command runs; its reply comes back as an ephemeral row. With files the text is
         // their comment; GIFs stay in the strip.
         if slash {

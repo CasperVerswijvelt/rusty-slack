@@ -69,15 +69,22 @@ fn sidebar_row_a11y_label_reads_unread_and_mentions() {
 
 #[test]
 fn rail_tile_a11y_label_reads_unread() {
-    assert_eq!(rail_tile_label("Acme", false, 0, false), "Acme");
-    assert_eq!(
-        rail_tile_label("Acme", true, 0, false),
-        "Acme, has unread messages"
-    );
+    let label = |unread, mentions, reminders, signed_out| {
+        let badge = RailBadge {
+            unread,
+            mentions,
+            reminders,
+        };
+        rail_tile_label("Acme", badge, signed_out)
+    };
+    assert_eq!(label(false, 0, 0, false), "Acme");
+    assert_eq!(label(true, 0, 0, false), "Acme, has unread messages");
     // A count wins over the dot.
-    assert_eq!(rail_tile_label("Acme", true, 2, false), "Acme, 2 mentions");
-    assert_eq!(rail_tile_label("Acme", false, 1, false), "Acme, 1 mention");
-    assert_eq!(rail_tile_label("Acme", false, 0, true), "Acme, signed out");
+    assert_eq!(label(true, 2, 0, false), "Acme, 2 mentions");
+    assert_eq!(label(false, 1, 0, false), "Acme, 1 mention");
+    assert_eq!(label(true, 0, 1, false), "Acme, 1 reminder due");
+    assert_eq!(label(true, 1, 2, false), "Acme, 1 mention, 2 reminders due");
+    assert_eq!(label(false, 0, 0, true), "Acme, signed out");
 }
 
 fn row_of(m: &MessageRecord) -> MessageRow {

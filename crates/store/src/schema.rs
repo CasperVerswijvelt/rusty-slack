@@ -123,7 +123,7 @@ CREATE TABLE IF NOT EXISTS sidebar_local (
 ";
 
 /// Choices made here and never sent to Slack: the sidebar filters and hide muted, the filters of
-/// DMs and Activity, the VIP switch, the closed DMs. Slack's own values in it (`channel_sort`,
+/// DMs and Activity, the VIP switch, the closed DMs, the reminders told. Slack's own values in it (`channel_sort`,
 /// `vip_users`, `sidebar_behavior`) are only for the start: a sync writes over them. A sort or
 /// VIP list that Slack's answer leaves out stays as it was, as after any restart.
 const PREFS_TABLE: &str = "prefs";
