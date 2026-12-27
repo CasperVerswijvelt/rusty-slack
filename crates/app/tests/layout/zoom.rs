@@ -58,7 +58,10 @@ fn a_failed_save_shows_a_toast() {
     let mut rt = support::launch(state, false);
 
     key(&mut rt, Key::Command('='), Mods::CMD);
-    support::wait(&mut rt, "the toast", |s| s.view_state().toast.is_some());
+    // Not `wait`: a slow core lets the toast time out while it settles.
+    support::wait_state(&mut rt.state, "the toast", |s| {
+        s.view_state().toast.is_some()
+    });
     let toast = rt.state.view_state().toast.as_ref().unwrap();
     assert_eq!(toast.text, "Couldn't save your settings. Try again.");
     assert_eq!(

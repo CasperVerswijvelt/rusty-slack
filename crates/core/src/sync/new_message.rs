@@ -5,7 +5,7 @@ use super::Ctx;
 use super::attach::too_many_files;
 use super::outgoing::send_local;
 use super::recording::NO_CONVERSATION;
-use super::serve::open_recorded;
+use super::serve::open_recorded_now;
 use super::uploads::advance;
 use crate::compose::Outgoing;
 use crate::drafts::{self, composer_key};
@@ -75,8 +75,10 @@ pub(super) fn deliver<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: String, o
     }
     unsent::keep_gifs(ctx, NEW_MESSAGE_KEY);
     unsent::keep_gifs(ctx, &key);
-    open_recorded(ctx, id.clone());
-    ctx.publish();
+    // The view that ends the Send has the conversation selected.
+    if !open_recorded_now(ctx, id.clone()) {
+        ctx.publish();
+    }
     // The stored copy goes in the write that puts the text in the outbox or the draft; this
     // takes the rest of it, when there was no text.
     match delivery {

@@ -98,7 +98,10 @@ fn settle_waits_for_the_pause_of_a_dm() {
     let mut rt = Runtime::new(state, ui::view, (1200.0, 800.0), Env::new(true, 1.0));
     let start = Instant::now();
     while !rt.state.shell_settled() {
-        assert!(start.elapsed() < Duration::from_secs(10), "never settled");
+        assert!(
+            start.elapsed() < crate::support::scaled(Duration::from_secs(10)),
+            "never settled"
+        );
         std::thread::sleep(Duration::from_millis(2));
         rt.state.refresh();
         rt.invalidate();

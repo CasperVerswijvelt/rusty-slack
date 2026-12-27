@@ -14,6 +14,11 @@ use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 pub(super) struct Shared {
     pub(super) view: Mutex<Arc<ViewState>>,
     pub(super) on_change: Box<dyn Fn() + Send + Sync>,
+    /// Calls of `on_change`, and commands sent, for tests.
+    #[cfg(feature = "test-support")]
+    pub(super) wakes: Arc<AtomicU64>,
+    #[cfg(feature = "test-support")]
+    pub(super) sent: AtomicU64,
     pub(super) media: MediaCache,
     /// The last [`Command::FlushDrafts`] ticket issued, and the last one done.
     pub(super) flush_ticket: AtomicU64,
@@ -108,9 +113,23 @@ impl Core {
         first.can_download = media.downloads.available();
         first.can_view_pdf = media.pdf.available;
         let (tx, rx) = unbounded_channel();
+        #[cfg(feature = "test-support")]
+        let wakes = Arc::new(AtomicU64::new(0));
+        #[cfg(feature = "test-support")]
+        let on_change = {
+            let wakes = wakes.clone();
+            move || {
+                wakes.fetch_add(1, Ordering::SeqCst);
+                on_change();
+            }
+        };
         let shared = Arc::new(Shared {
             view: Mutex::new(Arc::new(first)),
             on_change: Box::new(on_change),
+            #[cfg(feature = "test-support")]
+            wakes,
+            #[cfg(feature = "test-support")]
+            sent: AtomicU64::new(0),
             media: MediaCache::new(media),
             flush_ticket: AtomicU64::new(0),
             flushed: (Mutex::new(0), Condvar::new()),
@@ -166,6 +185,33 @@ impl Core {
     #[doc(hidden)]
     pub fn expire_media_failures(&self) {
         self.shared.media.expire_failures();
+    }
+
+    /// Waits until the core thread handled every command sent before this, and all it started
+    /// ended or waits for a timer or a socket. A core without a session, or ended, is idle.
+    /// Panics after `limit`. Only for a core on a thread of its own, not `start_in_runtime`.
+    #[cfg(feature = "test-support")]
+    #[doc(hidden)]
+    pub fn settle_for_test(&self, limit: Duration) {
+        let (ticket, idle) = crate::idle::IdleTicket::new();
+        // Not sent: the ticket is dropped, which answers it.
+        let _ = self.tx.send(Command::Idle(ticket));
+        let late = idle.recv_timeout(limit) == Err(std::sync::mpsc::RecvTimeoutError::Timeout);
+        assert!(!late, "the core was still busy after {limit:?}");
+    }
+
+    /// How often the UI was woken so far. For tests.
+    #[cfg(feature = "test-support")]
+    #[doc(hidden)]
+    pub fn wakes(&self) -> u64 {
+        self.shared.wakes.load(Ordering::SeqCst)
+    }
+
+    /// How many commands were sent so far, tickets left out. For tests.
+    #[cfg(feature = "test-support")]
+    #[doc(hidden)]
+    pub fn sent_count(&self) -> u64 {
+        self.shared.sent.load(Ordering::SeqCst)
     }
 
     /// Bumped each time an image finishes loading or fails.
@@ -246,6 +292,8 @@ impl Core {
         {
             return;
         }
+        #[cfg(feature = "test-support")]
+        self.shared.sent.fetch_add(1, Ordering::SeqCst);
         // Fails only once the sync thread is gone: only a recording still wants an answer.
         if let Err(unsent) = self.tx.send(cmd) {
             recording::refuse_signed_out(&self.shared, unsent.0);

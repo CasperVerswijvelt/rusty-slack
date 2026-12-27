@@ -46,6 +46,7 @@ mod grid;
 mod groups;
 mod header;
 mod hidden_files;
+mod idle;
 mod image_fold;
 pub mod interact;
 mod join_bar;
@@ -224,6 +225,8 @@ pub use header::{
     APP_NAME, ChannelHeader, HEADER_FACES, HeaderFace, HeaderPeople, TitleRoom, fit_leading,
     title_room,
 };
+#[cfg(feature = "test-support")]
+pub use idle::{core_delay, set_command_hold, set_core_delay};
 pub use image_fold::{FILES_FOLD_ID, FoldAll, ImageFold, image_fold};
 pub use join_bar::JoinBar;
 pub use jump::{

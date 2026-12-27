@@ -4,6 +4,7 @@
 use super::disk::{DiskCache, Pinned};
 use super::download::{PartGuard, find_file};
 use crate::clip::{ClipKind, clip_kind, clip_url};
+use crate::idle::counted_blocking;
 use crate::source::SlackSource;
 use crate::sync::Ctx;
 use sha2::{Digest, Sha256};
@@ -176,7 +177,7 @@ async fn fetch<S: SlackSource + 'static>(
 ) -> ClipLoadState {
     let Job { url, name, .. } = job;
     let (d, n) = (disk.clone(), name.clone());
-    let cached = tokio::task::spawn_blocking(move || d.cached(Pinned::Clip, seq, &n)).await;
+    let cached = counted_blocking(move || d.cached(Pinned::Clip, seq, &n)).await;
     if let Ok(Some(path)) = cached {
         return ClipLoadState::Ready(path);
     }
@@ -198,8 +199,7 @@ async fn fetch<S: SlackSource + 'static>(
         Err(_) => return ClipLoadState::Failed,
     }
     let d = disk.clone();
-    let kept =
-        tokio::task::spawn_blocking(move || d.keep(Pinned::Clip, seq, guard.path(), &name)).await;
+    let kept = counted_blocking(move || d.keep(Pinned::Clip, seq, guard.path(), &name)).await;
     match kept {
         Ok(Some(path)) => ClipLoadState::Ready(path),
         _ => ClipLoadState::Failed,

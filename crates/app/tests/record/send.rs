@@ -5,7 +5,7 @@ use super::clip_rig::{self, player};
 use super::kept::{NoSessions, toasts, two_workspaces};
 use super::*;
 use rune::{ClipboardContent, ClipboardImage};
-use slack_core::{Doc, MessageRow, Status};
+use slack_core::{Doc, MessageRow, Status, set_command_hold};
 use std::sync::Arc;
 
 const SEND: &str = "composer-send";
@@ -47,14 +47,18 @@ fn sent(rt: &Runtime<State>) -> Vec<(String, String, PathBuf, String, bool)> {
     .collect()
 }
 
-/// Core has answered, later than the answer numbered `after`; the app then takes it. The new
-/// answer's number.
+/// The commands a test held go. Core has answered, later than the answer numbered `after`; the
+/// app then takes it. The new answer's number.
 fn answered(rt: &mut Runtime<State>, after: u64) -> u64 {
-    wait(rt, "the outcome", |s| {
+    set_command_hold(false);
+    support::wait_state(&mut rt.state, "the outcome", |s| {
         let all = s.view_state().recordings_sent.iter();
         all.into_iter().any(|o| o.seq > after)
     });
-    rt.state.view_state().recordings_sent.last().unwrap().seq
+    let seq = rt.state.view_state().recordings_sent.last().unwrap().seq;
+    rt.invalidate();
+    settle(rt);
+    seq
 }
 
 /// The file cannot be sent from now on. Returns what it held.
@@ -81,6 +85,7 @@ fn enter_sends_a_recording_without_text() {
     record(&mut rt);
     assert!(!disabled(&rt, SEND), "nothing typed");
     click(&mut rt, INPUT);
+    set_command_hold(true);
     enter(&mut rt);
     let all = sent(&rt);
     assert_eq!(all.len(), 1);
@@ -95,6 +100,7 @@ fn enter_sends_a_recording_without_text() {
     assert_eq!(focused_key(&rt).as_deref(), Some(INPUT));
     enter(&mut rt);
     assert_eq!(sent(&rt).len(), 1, "once");
+    set_command_hold(false);
 
     // Text goes along and leaves the box. A command goes as text.
     let (_tmp, mut rt, _) = fake(FakeMicrophone::default());
@@ -125,6 +131,7 @@ fn success_reports_sent_then_the_files_are_deleted() {
     record(&mut rt);
     click(&mut rt, PLAY);
     said(&mut rt);
+    set_command_hold(true);
     click(&mut rt, SEND);
     assert!(player(&players, 0).borrow().dropped, "stops on Send");
     assert_eq!(files(&dir, "wav").len(), 1, "until Slack has it");
@@ -149,6 +156,7 @@ fn a_failed_send_shows_retry_and_keeps_the_file() {
     write(&mut rt, INPUT, "notes");
     let (wav, data) = spoil(&dir);
     said(&mut rt);
+    set_command_hold(true);
     enter(&mut rt);
     // Typed while it goes: kept.
     write(&mut rt, INPUT, "newer");
@@ -163,6 +171,7 @@ fn a_failed_send_shows_retry_and_keeps_the_file() {
     assert!(wav.exists());
     // Retry is the same recording again.
     fs::write(&wav, data).unwrap();
+    set_command_hold(true);
     click(&mut rt, RETRY);
     let all = sent(&rt);
     assert_eq!((all.len(), &all[1].0), (2, &all[0].0));
@@ -176,6 +185,7 @@ fn a_failed_send_shows_retry_and_keeps_the_file() {
     let (_tmp, mut rt, dir) = fake(FakeMicrophone::default());
     record(&mut rt);
     spoil(&dir);
+    set_command_hold(true);
     click(&mut rt, SEND);
     answered(&mut rt, 0);
     let id = sent(&rt)[0].0.clone();
@@ -197,6 +207,7 @@ fn a_reply_goes_with_also_send_to_channel() {
     click(&mut rt, "thread-record-stop");
     click(&mut rt, "thread-broadcast");
     let (wav, data) = spoil(&dir);
+    set_command_hold(true);
     click(&mut rt, "thread-composer-send");
     let root = rt
         .state
@@ -235,8 +246,10 @@ fn the_outcome_lands_on_its_recording_after_a_switch() {
     record(&mut rt);
     write(&mut rt, INPUT, "notes");
     spoil(&dir);
+    set_command_hold(true);
     enter(&mut rt);
     click(&mut rt, other);
+    set_command_hold(false);
     support::wait_state(&mut rt.state, "the other channel", |s| {
         s.view_state().selected.as_deref() == Some(other)
             && !s.view_state().recordings_sent.is_empty()
@@ -260,13 +273,11 @@ fn the_outcome_lands_on_its_recording_after_a_switch() {
     // Another workspace: the files go all the same.
     let mut rt = rig_on(two_workspaces(), Box::new(FakeDevices::default()), &dir);
     record(&mut rt);
+    set_command_hold(true);
     click(&mut rt, SEND);
     press(&mut rt, Key::Command('2'), Mods::CMD);
+    set_command_hold(false);
     ready(&mut rt);
-    wait(&mut rt, "the outcome", |s| {
-        s.view_in("TDEMO")
-            .is_some_and(|v| !v.recordings_sent.is_empty())
-    });
     assert!(files(&dir, "wav").is_empty());
 }
 
@@ -274,12 +285,13 @@ fn the_outcome_lands_on_its_recording_after_a_switch() {
 fn quit_during_send_restores_the_preview() {
     let (_tmp, mut rt, dir) = fake(FakeMicrophone::default());
     record(&mut rt);
+    set_command_hold(true);
     click(&mut rt, SEND);
     assert!(has_text(&rt, SENDING));
-    // `on_quit` would take the demo's answer, which is there or not by chance: the window closes
-    // and the app ends without one.
+    // The window closes and the app ends without an answer.
     rt.update(ui::on_close);
     drop(rt);
+    set_command_hold(false);
     let mut rt = rig_on(demo_state(), Box::new(FakeDevices::default()), &dir);
     settle(&mut rt);
     assert!(has_key(&rt, PREVIEW) && !disabled(&rt, PLAY));
@@ -291,7 +303,9 @@ fn quit_during_send_restores_the_preview() {
 fn quit_takes_a_send_that_is_done() {
     let (_tmp, mut rt, dir) = fake(FakeMicrophone::default());
     record(&mut rt);
+    set_command_hold(true);
     click(&mut rt, SEND);
+    set_command_hold(false);
     support::wait_state(&mut rt.state, "the outcome", |s| {
         !s.view_state().recordings_sent.is_empty()
     });
@@ -308,6 +322,7 @@ fn a_replaced_core_returns_sending_to_preview() {
     press(&mut rt, Key::Command('2'), Mods::CMD);
     ready(&mut rt);
     record(&mut rt);
+    set_command_hold(true);
     click(&mut rt, SEND);
     assert!(has_text(&rt, SENDING));
     // The session ends.
@@ -323,6 +338,7 @@ fn a_replaced_core_returns_sending_to_preview() {
     assert!(has_text(&rt, SENDING));
     let tz = chrono_tz::Tz::UTC;
     rt.state.add_session("TDEMO2", at, NoSessions, tz);
+    set_command_hold(false);
     wait(&mut rt, "the workspace gone", |s| {
         s.workspace_teams().0 == ["TDEMO"]
     });

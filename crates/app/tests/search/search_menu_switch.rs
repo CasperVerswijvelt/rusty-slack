@@ -84,7 +84,7 @@ fn sign_out_of(rt: &mut Runtime<State>, team: &str, left: &'static str) {
     rt.click("workspace-menu-signout");
     settle(rt);
     rt.click("sign-out-confirm-signout");
-    settle(rt);
+    support::settle_frames(rt);
     press(rt, Key::Command('k'), Mods::CMD);
     type_text(rt, "engi");
     assert!(has_key(rt, "search-menu"));

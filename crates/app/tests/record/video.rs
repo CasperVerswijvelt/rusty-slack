@@ -23,7 +23,11 @@ fn open_channel(rt: &Runtime<State>) -> String {
 
 fn film(rt: &mut Runtime<State>) {
     let channel = open_channel(rt);
-    rt.update(|s, tx| s.start_video(&channel, tx));
+    film_in(rt, &channel);
+}
+
+fn film_in(rt: &mut Runtime<State>, channel: &str) {
+    rt.update(|s, tx| s.start_video(channel, tx));
     settle(rt);
 }
 
@@ -502,6 +506,7 @@ fn a_cancelled_video_is_deleted_when_it_closes_late() {
     for (what, cancel) in ways {
         let (_tmp, mut rt, dir, camera) = filming();
         let video = files(&dir, "mov").remove(0);
+        let channel = open_channel(&rt);
         cancel(&mut rt);
         assert!(camera.holds_a_file(), "{what}");
         assert!(files(&dir, "json").is_empty(), "{what}");
@@ -509,7 +514,7 @@ fn a_cancelled_video_is_deleted_when_it_closes_late() {
         if has_key(&rt, MIC) {
             assert!(disabled(&rt, MIC), "{what}");
         }
-        film(&mut rt);
+        film_in(&mut rt, &channel);
         assert_eq!(camera.built(), 1, "{what}");
         // The device still writes.
         fs::write(&video, b"late").unwrap();

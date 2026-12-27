@@ -43,6 +43,58 @@ async fn files_without_and_with_text_go_to_the_opened_conversation() {
     }
 }
 
+/// The app closes the pane on the view that says where it went. An earlier one with the old
+/// conversation still selected would let a page opened in between be dropped by the next.
+fn ends_with_its_conversation(run: &Run, case: &str) {
+    let ends = run.ends.lock().unwrap();
+    let ends: Vec<_> = ends.iter().filter(|(to, _)| to.is_some()).collect();
+    assert!(!ends.is_empty(), "{case}");
+    for (to, selected) in ends {
+        assert_eq!(selected, to, "{case}");
+    }
+}
+
+#[tokio::test]
+async fn the_view_that_ends_the_pane_has_its_conversation_selected() {
+    for case in ["text", "group", "files", "handed", "open", "msg"] {
+        let run = Run::start(Fake::default()).await;
+        let _there = match case {
+            "handed" => Some(attached(&run, "D9", &["old.txt"]).await),
+            _ => None,
+        };
+        let _here = match case {
+            "files" | "handed" => Some(attached(&run, NEW, &["new.txt"]).await),
+            _ => None,
+        };
+        if case == "open" {
+            run.core.send(Command::OpenDm {
+                users: vec!["U1".into()],
+            });
+            run.until(|v| v.selected.as_deref() == Some("D9")).await;
+        }
+        match case {
+            "group" => send_new(&run, &["U1", "U2"], "hello"),
+            "msg" => run.core.send(Command::RunPaneSlash(msg_u1())),
+            _ => send_new(&run, &["U1"], "hello"),
+        }
+        run.until(|v| v.selected.as_deref() == Some("D9")).await;
+        run.settle().await;
+        ends_with_its_conversation(&run, case);
+    }
+}
+
+/// `/msg @U1 hi`.
+fn msg_u1() -> Doc {
+    let word = |t: &str| Inline::Text {
+        text: t.into(),
+        style: Default::default(),
+    };
+    let to = Inline::User("U1".into(), Default::default());
+    Doc {
+        blocks: vec![DocBlock::Paragraph(vec![word("/msg "), to, word(" hi")])],
+    }
+}
+
 #[tokio::test]
 async fn an_upload_still_running_finishes_in_the_opened_conversation() {
     let (_tmp, at) = scratch();
@@ -569,14 +621,7 @@ async fn a_command_that_leaves_the_pane_waits_for_room_for_its_files() {
     let names: Vec<&str> = names.iter().map(String::as_str).collect();
     let _there = attached(&run, "D9", &names).await;
     let _here = attached(&run, NEW, &["new.txt"]).await;
-    let word = |t: &str| Inline::Text {
-        text: t.into(),
-        style: Default::default(),
-    };
-    let to = Inline::User("U1".into(), Default::default());
-    let doc = Doc {
-        blocks: vec![DocBlock::Paragraph(vec![word("/msg "), to, word(" hi")])],
-    };
+    let doc = msg_u1();
     run.core.send(Command::RunPaneSlash(doc.clone()));
     run.until(|v| !v.composer_restores.is_empty()).await;
     run.settle().await;

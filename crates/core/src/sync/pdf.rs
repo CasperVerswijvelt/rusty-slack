@@ -3,6 +3,7 @@
 
 use super::serve::Ctx;
 use super::text_files::lookup;
+use crate::idle::{Busy, counted, counted_blocking};
 use crate::media::{DiskCache, PartGuard, Pinned, next_seq};
 use crate::pdf::{PAGE_PX, PDF_MAX, PdfDraw, PdfPicture, PdfView, offered};
 use crate::source::SlackSource;
@@ -41,6 +42,8 @@ pub(crate) struct Pdfs {
     /// The pages to draw; dropping it ends the drawing thread.
     turn: Option<mpsc::Sender<u32>>,
     task: Option<AbortHandle>,
+    /// The drawing thread works on a page the view waits for.
+    drawing: Option<Busy>,
 }
 
 /// What the drawing thread answers.
@@ -60,6 +63,7 @@ impl Pdfs {
             task.abort();
         }
         self.turn = None;
+        self.drawing = None;
         self.seq = next_seq();
         self.view = view;
         self.seq
@@ -84,8 +88,11 @@ impl Pdfs {
         view.page = page;
         view.loading = true;
         view.error = None;
-        if let Some(turn) = &self.turn {
-            let _ = turn.send(page);
+        match self.turn.as_ref().map(|turn| turn.send(page)) {
+            Some(Ok(())) => self.drawing = Some(Busy::new()),
+            // The drawing thread is gone: no page will come.
+            Some(Err(_)) => _ = self.fail(self.seq, false),
+            None => {}
         }
         true
     }
@@ -94,6 +101,7 @@ impl Pdfs {
     fn fail(&mut self, seq: u64, not_loaded: bool) -> bool {
         let view = self.view.as_mut().filter(|_| self.seq == seq);
         view.map(|v| {
+            self.drawing = None;
             v.picture = None;
             v.loading = false;
             v.error = Some(if not_loaded { NOT_LOADED } else { FAILED }.into());
@@ -120,6 +128,7 @@ impl Pdfs {
                 });
                 view.loading = false;
                 view.error = None;
+                self.drawing = None;
             }
             Drawn::Page(_, Err(_)) => return self.fail(seq, false),
         }
@@ -203,6 +212,12 @@ async fn draw_pages<S: SlackSource + 'static>(
     path: PathBuf,
     pages: mpsc::Receiver<u32>,
 ) {
+    {
+        let mut m = ctx.model.lock().unwrap();
+        if m.pdf.seq == seq {
+            m.pdf.drawing = Some(Busy::new());
+        }
+    }
     // One answer at a time: no pictures queue up.
     let (out, mut drawn) = tokio::sync::mpsc::channel(1);
     let spawned = std::thread::Builder::new()
@@ -249,7 +264,7 @@ async fn fetch<S: SlackSource>(
 ) -> Result<Option<PathBuf>, NotLoaded> {
     let name = format!("{}.pdf", hex::encode(Sha256::digest(file.id.as_bytes())));
     let (d, n) = (disk.clone(), name.clone());
-    let cached = tokio::task::spawn_blocking(move || d.cached(Pinned::Pdf, seq, &n)).await;
+    let cached = counted_blocking(move || d.cached(Pinned::Pdf, seq, &n)).await;
     if let Ok(Some(path)) = cached {
         return Ok(Some(path));
     }
@@ -282,7 +297,7 @@ async fn fetch<S: SlackSource>(
             .then(|| d.keep(Pinned::Pdf, seq, guard.path(), &name))
             .flatten()
     });
-    Ok(kept.await.ok().flatten())
+    Ok(counted(kept).await.ok().flatten())
 }
 
 /// `%PDF` within the first 1024 bytes, as readers ask.
@@ -290,4 +305,24 @@ fn is_pdf(path: &Path) -> bool {
     let mut head = Vec::new();
     let read = std::fs::File::open(path).and_then(|f| f.take(1024).read_to_end(&mut head));
     read.is_ok() && head.windows(4).any(|w| w == b"%PDF")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_page_turn_without_the_drawing_thread_fails() {
+        let mut view = PdfView::new("F1".into());
+        view.pages = 2;
+        let mut pdfs = Pdfs {
+            view: Some(view),
+            turn: Some(mpsc::channel().0),
+            ..Default::default()
+        };
+        assert!(pdfs.turn(1));
+        let view = pdfs.view().unwrap();
+        assert!(!view.loading);
+        assert_eq!(view.error.as_deref(), Some(FAILED));
+    }
 }

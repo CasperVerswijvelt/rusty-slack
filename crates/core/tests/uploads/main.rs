@@ -11,7 +11,7 @@ use slack_store::{Store, WorkspaceRecord};
 use std::collections::{HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::Duration;
 use tokio::io::AsyncReadExt;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
@@ -614,12 +614,28 @@ fn write(dir: &Path, name: &str, bytes: &[u8]) -> PathBuf {
     p
 }
 
+/// A view's end of a New message page, and its selection.
+type Ends = (Option<String>, Option<String>);
+
 struct Run {
-    core: Core,
+    core: Arc<Core>,
     n: Arc<Notify>,
+    /// Of every view published: the conversation it ends a New message page for, and the one
+    /// it has selected.
+    ends: Arc<Mutex<Vec<Ends>>>,
 }
 
 impl Run {
+    /// Of a core the test started itself: `ends` stays empty.
+    fn of(core: Core, n: Arc<Notify>) -> Run {
+        let ends = Default::default();
+        Run {
+            core: Arc::new(core),
+            n,
+            ends,
+        }
+    }
+
     async fn start(f: Fake) -> Run {
         Run::start_with(f, MediaOptions::default()).await
     }
@@ -635,10 +651,27 @@ impl Run {
     async fn start_as(store: Store, f: Fake, media: MediaOptions, prefs: Prefs) -> Run {
         let n = Arc::new(Notify::new());
         let notify = n.clone();
-        let core = Core::start_in_runtime_with(store, f, chrono_tz::UTC, media, prefs, move || {
+        let ends = Arc::new(Mutex::new(Vec::new()));
+        let (seen, this) = (ends.clone(), Arc::new(OnceLock::<Weak<Core>>::new()));
+        let core = this.clone();
+        let publish = move || {
+            if let Some(core) = core.get().and_then(Weak::upgrade) {
+                let v = core.view();
+                let sent = v.new_message.as_ref().and_then(|o| o.opened.clone());
+                let left = v.slash_open.as_ref().and_then(|o| match &o.open {
+                    SlashOpen::LeavePane(to) => Some(to.clone()),
+                    _ => None,
+                });
+                seen.lock()
+                    .unwrap()
+                    .push((sent.or(left), v.selected.clone()));
+            }
             notify.notify_one()
-        });
-        let run = Run { core, n };
+        };
+        let core = Core::start_in_runtime_with(store, f, chrono_tz::UTC, media, prefs, publish);
+        let core = Arc::new(core);
+        this.set(Arc::downgrade(&core)).unwrap();
+        let run = Run { core, n, ends };
         run.until(|v| v.status == Status::Ready).await;
         run.core.send(Command::OpenChannel("C1".into()));
         run.until(|v| !v.messages.is_empty()).await;

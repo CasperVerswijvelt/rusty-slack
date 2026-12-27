@@ -54,7 +54,7 @@ fn choose<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, PickedFile(path): PickedF
     };
     let ctx = ctx.clone();
     ctx.clone().spawn_pending(async move {
-        let read = tokio::task::spawn_blocking(move || {
+        let read = crate::idle::counted_blocking(move || {
             let meta = std::fs::metadata(&path).map_err(|_| PictureProblem::Unreadable)?;
             // A pipe would never end.
             if !meta.is_file() {

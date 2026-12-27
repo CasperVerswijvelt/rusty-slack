@@ -190,7 +190,7 @@ fn a_preview_from_over_the_new_message_pane_keeps_the_browser_focused() {
     settle(&mut rt);
     only_book_club(&mut rt);
     press(&mut rt, Key::Enter, Mods::NONE);
-    settle(&mut rt);
+    support::settle_frames(&mut rt);
     assert_eq!(focused_key(&rt).as_deref(), Some("browser-input"));
 }
 

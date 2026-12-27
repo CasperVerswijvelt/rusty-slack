@@ -151,18 +151,20 @@ fn hidden_workspace_selected_conversation_still_notifies() {
     s.set_notifier(Arc::new(notes.clone()));
     // The second workspace is hidden and has a DM open; the window is focused.
     s.open_channel_in("TDEMO2", "DNWL1");
-    let deadline = Instant::now() + Duration::from_secs(10);
-    while !notes.posted().iter().any(|n| n.channel == "DNWL1") {
-        assert!(Instant::now() < deadline, "no notification for the open DM");
+    // One tick at a time: a slow core would only queue them up against a time limit.
+    for _ in 0..200 {
+        if notes.posted().iter().any(|n| n.channel == "DNWL1") {
+            break;
+        }
         s.demo_tick_in("TDEMO2");
-        std::thread::sleep(Duration::from_millis(20));
+        s.settle_cores(support::scaled(Duration::from_secs(10)));
         s.refresh();
     }
     let n = notes
         .posted()
         .into_iter()
         .find(|n| n.channel == "DNWL1")
-        .unwrap();
+        .expect("no notification for the open DM");
     assert!(
         n.subtitle.is_some(),
         "two workspaces: the notification names its workspace"

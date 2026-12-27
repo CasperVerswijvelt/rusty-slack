@@ -11,6 +11,7 @@
 use super::launch::Forget;
 use super::{Shared, Status, reread, sidebar_filter};
 use crate::drafts::{Drafts, Unsaved};
+use crate::idle::counted_blocking;
 use crate::media::MediaCache;
 use crate::model::Model;
 use crate::notify::Notification;
@@ -261,6 +262,7 @@ impl<S> Ctx<S> {
     }
 
     pub fn publish(&self) {
+        crate::idle::slow();
         {
             let mut m = self.model.lock().unwrap();
             // A task still in flight at sign-out must not bring the workspace back.
@@ -303,7 +305,7 @@ impl<S> Ctx<S> {
         let forget = self.forget.lock().unwrap().take();
         if let Some(forget) = forget {
             // Keychain and file calls block.
-            let _ = tokio::task::spawn_blocking(forget).await;
+            let _ = counted_blocking(forget).await;
         }
         self.forgotten.store(true, Ordering::SeqCst);
         {

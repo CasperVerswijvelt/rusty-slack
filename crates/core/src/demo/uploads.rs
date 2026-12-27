@@ -106,9 +106,13 @@ impl DemoSource {
             .iter()
             .any(|f| f.id == slot.file_id);
         let mut bytes = Vec::new();
-        tokio::io::AsyncReadExt::read_to_end(&mut Box::pin(reader), &mut bytes)
-            .await
-            .map_err(|_| demo_error())?;
+        // A file: tokio reads it on another thread.
+        crate::idle::counted(tokio::io::AsyncReadExt::read_to_end(
+            &mut Box::pin(reader),
+            &mut bytes,
+        ))
+        .await
+        .map_err(|_| demo_error())?;
         // Snaps of a send that fails set it; only the demo gets here.
         let fails = std::env::var_os("RUSTY_SLACK_DEMO_CAMERA").is_some_and(|v| v == "send-fails");
         if fails || !known || bytes.len() as u64 != length {

@@ -204,7 +204,8 @@ fn highlight_holds_then_fades_then_clears() {
     search_for(&mut rt, "the");
     let r = oldest_top(&mut rt);
     click_result(&mut rt, &r);
-    wait(&mut rt, "the jumped window", jumped(&r));
+    support::wait_state(&mut rt.state, "the jumped window", jumped(&r));
+    rt.invalidate();
     let opacity = |rt: &Runtime<State>| {
         rt.elements()
             .into_iter()
@@ -212,8 +213,8 @@ fn highlight_holds_then_fades_then_clears() {
             .map(|e| e.opacity)
     };
     let cleared = |rt: &Runtime<State>| sent(rt, |c| matches!(c, Command::HighlightSeen { .. }));
-    // `wait` ran about 0.3 s of frames: still whole well into the hold.
-    frames(&mut rt, 1.0);
+    // Still whole well into the hold.
+    frames(&mut rt, 1.3);
     assert_eq!(opacity(&rt), Some(1.0), "held");
     assert_eq!(cleared(&rt), 0);
     frames(&mut rt, 1.5);
