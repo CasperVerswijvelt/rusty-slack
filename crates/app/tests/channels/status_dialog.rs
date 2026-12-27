@@ -109,7 +109,7 @@ fn a_past_end_disables_save() {
     }
     // Today at 0:00 has passed.
     click(&mut rt, "status-time");
-    click(&mut rt, "status-time-menu-0");
+    reveal_click(&mut rt, "status-time-menu-0");
     assert!(has_key(&rt, "status-error"));
     click(&mut rt, "status-save");
     press(&mut rt, Key::Enter, Mods::NONE);
