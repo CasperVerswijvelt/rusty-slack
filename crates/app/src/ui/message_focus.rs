@@ -97,7 +97,7 @@ impl State {
         }
         // A run of join lines holds nothing to Tab into.
         if self.message_in(pane, ts).is_some_and(|m| m.run.is_some()) {
-            self.focus_composer(pane);
+            self.leave_for_box(pane, tx);
             return true;
         }
         let toolbar = self

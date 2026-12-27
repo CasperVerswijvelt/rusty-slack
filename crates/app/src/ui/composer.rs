@@ -69,7 +69,7 @@ fn build(
                 let below = also_send.map(|(l, to)| also_send_row(s.thread_broadcast, l, to, t));
                 join_bar::blank(s, pane, t, below)
             }
-            _ => join_bar::card(bar, pane, t),
+            _ => join_bar::card(s, bar, pane, t),
         };
         return framed(
             s,

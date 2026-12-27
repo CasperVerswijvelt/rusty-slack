@@ -15,7 +15,7 @@ use support::{
 const BOOK_CLUB: &str = "CDEMOBOOK";
 
 /// Takes the core's views as the app does (`wake_refresh`) until `done`, then lets it settle.
-fn woken(rt: &mut Runtime<State>, what: &str, done: impl Fn(&State) -> bool) {
+pub(crate) fn woken(rt: &mut Runtime<State>, what: &str, done: impl Fn(&State) -> bool) {
     let deadline = Instant::now() + Duration::from_secs(20);
     while !done(&rt.state) {
         assert!(Instant::now() < deadline, "timed out waiting for {what}");
@@ -26,7 +26,7 @@ fn woken(rt: &mut Runtime<State>, what: &str, done: impl Fn(&State) -> bool) {
     settle(rt);
 }
 
-fn visit(mut rt: Runtime<State>) -> Runtime<State> {
+pub(crate) fn visit(mut rt: Runtime<State>) -> Runtime<State> {
     wait(&mut rt, "sections", |s| s.view_state().sections_editable);
     rt.state.open_channel(BOOK_CLUB);
     woken(&mut rt, "the visited channel", |s| {
@@ -38,7 +38,7 @@ fn visit(mut rt: Runtime<State>) -> Runtime<State> {
     rt
 }
 
-fn click(rt: &mut Runtime<State>, key: &str) {
+pub(crate) fn click(rt: &mut Runtime<State>, key: &str) {
     let r = info(rt, key)
         .unwrap_or_else(|| panic!("{key} not shown"))
         .rect;
@@ -199,7 +199,7 @@ fn running(view: &ViewState, on: bool) -> ViewState {
     view
 }
 
-fn take(rt: &mut Runtime<State>, view: ViewState) {
+pub(crate) fn take(rt: &mut Runtime<State>, view: ViewState) {
     rt.update(|s, tx: &mut Tx| s.wake_with(view, tx));
     settle(rt);
 }
@@ -414,7 +414,7 @@ fn a_jump_before_the_name_waits_in_the_card() {
 }
 
 /// The open conversation and the open thread as archived ones.
-fn archive(rt: &mut Runtime<State>) {
+pub(crate) fn archive(rt: &mut Runtime<State>) {
     rt.state.edit_view(|v| {
         let bar = ComposerBar::Archived(slack_core::ArchivedBar {
             channel: v.selected.clone().unwrap_or_default(),
@@ -577,7 +577,7 @@ fn a_closing_thread_keeps_its_reactions_as_they_were() {
 }
 
 /// F6 until the keyboard is on a message: with a bar there is no box to start from.
-fn on_a_message(rt: &mut Runtime<State>) {
+pub(crate) fn on_a_message(rt: &mut Runtime<State>) {
     for _ in 0..8 {
         if rt.state.focused_message().is_some() {
             return;
@@ -587,7 +587,7 @@ fn on_a_message(rt: &mut Runtime<State>) {
     panic!("F6 never reached a message");
 }
 
-fn key(rt: &mut Runtime<State>, key: Key, mods: Mods) {
+pub(crate) fn key(rt: &mut Runtime<State>, key: Key, mods: Mods) {
     press(rt, key, mods);
     settle(rt);
 }
@@ -623,8 +623,11 @@ fn shift_f6_goes_back_from_join_to_the_message() {
 }
 
 /// The demo with a thread open and the keyboard on its last reply, and the channel's id.
-fn on_a_reply() -> (Runtime<State>, String) {
-    let mut rt = demo_runtime_keys();
+pub(crate) fn on_a_reply() -> (Runtime<State>, String) {
+    reply_in(demo_runtime_keys())
+}
+
+pub(crate) fn reply_in(mut rt: Runtime<State>) -> (Runtime<State>, String) {
     wait(&mut rt, "sections", |s| s.view_state().sections_editable);
     let channel = rt.state.view_state().selected.clone().unwrap();
     let mut rows = rt.state.view_state().messages.iter().rev();
@@ -642,7 +645,7 @@ fn on_a_reply() -> (Runtime<State>, String) {
     (rt, channel)
 }
 
-fn join_here(channel: &str) -> Option<ComposerBar> {
+pub(crate) fn join_here(channel: &str) -> Option<ComposerBar> {
     Some(ComposerBar::Join(slack_core::JoinBar {
         channel: channel.into(),
         name: "here".into(),

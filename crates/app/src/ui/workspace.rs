@@ -55,6 +55,9 @@ pub struct WsUi {
     pub(super) last_message: Option<(String, String)>,
     /// The pane and channel of a join or unarchive that took the focus from its button.
     pub(super) bar_wait: Option<(Pane, String)>,
+    /// The pane and channel of a bar asked to take the focus, and the count of asks.
+    pub(super) bar_ask: Option<(Pane, String)>,
+    pub(super) bar_asks: u64,
     /// The last message row the pointer entered: only it builds its hover toolbar, which the
     /// row's hover group shows and hides (`message_actions::toolbar`).
     pub(super) hover_msg: Option<(Pane, String)>,
@@ -295,6 +298,8 @@ impl WsUi {
             msg_focus: None,
             last_message: None,
             bar_wait: None,
+            bar_ask: None,
+            bar_asks: 0,
             hover_msg: None,
             hover_prev: None,
             toolbar_room: Default::default(),
