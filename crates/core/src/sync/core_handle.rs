@@ -214,6 +214,12 @@ impl Core {
         self.shared.sent.load(Ordering::SeqCst)
     }
 
+    /// The media fetches waiting for a slot (tests).
+    #[cfg(feature = "test-support")]
+    pub fn media_waiting(&self) -> usize {
+        self.shared.media.fetches_waiting()
+    }
+
     /// Bumped each time an image finishes loading or fails.
     pub fn media_generation(&self) -> u64 {
         self.shared.media.generation()

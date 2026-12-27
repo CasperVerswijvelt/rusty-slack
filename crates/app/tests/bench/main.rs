@@ -10,5 +10,7 @@ mod picture_bench;
 #[cfg(target_os = "macos")]
 mod picture_scene;
 mod scroll_bench;
+#[cfg(target_os = "macos")]
+mod slow_source;
 #[path = "../support/mod.rs"]
 mod support;

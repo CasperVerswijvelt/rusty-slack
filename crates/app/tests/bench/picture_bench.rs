@@ -17,6 +17,7 @@ use std::time::{Duration, Instant};
 use crate::action_bench::{pct, proc_cpu, sleep_until, ui_cpu};
 use crate::memory_bench::{gauges, live};
 use crate::picture_scene::{HOME, Kind, MESSAGES, PICTURES, Scene};
+use crate::slow_source::SlowSource;
 
 const DT: f64 = 1.0 / 60.0;
 const SIZE: (f32, f32) = (1200.0, 800.0);
@@ -58,8 +59,8 @@ fn count_allocations() {
     unsafe { malloc_logger = Some(count) };
 }
 
-struct Bench {
-    rt: Runtime<State>,
+pub(crate) struct Bench {
+    pub(crate) rt: Runtime<State>,
     handle: rune::AppHandle<State>,
     scale: f32,
     /// When the next frame is due.
@@ -72,6 +73,11 @@ struct Bench {
 /// The app on `scene`, on the home channel. Without `decode` it has no image cache yet, so every
 /// picture stays a placeholder until [`Bench::decode`].
 fn start(scene: &Scene, scale: f32, decode: bool) -> Bench {
+    start_on(scene, scale, decode, None)
+}
+
+/// [`start`], with `slow` as the network and no disk cache: every picture is fetched.
+pub(crate) fn start_on(scene: &Scene, scale: f32, decode: bool, slow: Option<SlowSource>) -> Bench {
     let core_threads = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
         .enable_all()
@@ -97,21 +103,20 @@ fn start(scene: &Scene, scale: f32, decode: bool) -> Bench {
             "bench",
         );
         let media = MediaOptions {
-            cache_dir: Some(scene.media_dir()),
+            cache_dir: slow.is_none().then(|| scene.media_dir()),
             clip_dir: Some(scene.dir().join("clips")),
             cache_cap_bytes: 1 << 32,
             ..MediaOptions::default()
         };
         let wake = handle.clone();
-        Core::start_in_runtime(
-            scene.store(),
-            client,
-            chrono_tz::Tz::UTC,
-            media,
-            move || {
-                wake.update(|s: &mut State, tx| s.wake_refresh(tx, false));
-            },
-        )
+        let wake = move || {
+            wake.update(|s: &mut State, tx| s.wake_refresh(tx, false));
+        };
+        let (store, tz) = (scene.store(), chrono_tz::Tz::UTC);
+        match slow {
+            Some(slow) => Core::start_in_runtime(store, slow, tz, media, wake),
+            None => Core::start_in_runtime(store, client, tz, media, wake),
+        }
     };
     let ui_handle = handle.clone();
     let rt = app
@@ -137,7 +142,7 @@ fn start(scene: &Scene, scale: f32, decode: bool) -> Bench {
 
 impl Bench {
     /// One host frame: what woke the app, then the frame. Its UI thread CPU in ms.
-    fn frame(&mut self) -> f64 {
+    pub(crate) fn frame(&mut self) -> f64 {
         sleep_until(self.due);
         self.due = Instant::now() + Duration::from_secs_f64(DT);
         let t = ui_cpu();
@@ -179,11 +184,11 @@ impl Bench {
         }
     }
 
-    fn settle(&mut self) {
+    pub(crate) fn settle(&mut self) {
         self.settle_with(true);
     }
 
-    fn open(&mut self, id: &str) {
+    pub(crate) fn open(&mut self, id: &str) {
         self.rt.state.open_channel(id);
         // The open is a command: wait for core's view.
         let deadline = Instant::now() + Duration::from_secs(10);
@@ -196,7 +201,7 @@ impl Bench {
     }
 
     /// The message rows in the tree that reach into the window: (ts, height in points).
-    fn rows(&self) -> Vec<(String, f32)> {
+    pub(crate) fn rows(&self) -> Vec<(String, f32)> {
         let keys: HashSet<&str> = (self.rt.state.view_state().messages.iter())
             .map(|m| m.key())
             .collect();
@@ -212,11 +217,11 @@ impl Bench {
             .collect()
     }
 
-    fn in_view(&self, ts: &str) -> bool {
+    pub(crate) fn in_view(&self, ts: &str) -> bool {
         self.rows().iter().any(|(k, _)| k == ts)
     }
 
-    fn oldest_loaded(&self) -> String {
+    pub(crate) fn oldest_loaded(&self) -> String {
         let messages = &self.rt.state.view_state().messages;
         messages.first().map(|m| m.ts.clone()).unwrap_or_default()
     }
@@ -232,7 +237,7 @@ impl Bench {
         self.rt.state.view_state().messages.len() == MESSAGES && self.in_view(&oldest)
     }
 
-    fn wheel(&mut self, dy: f32) {
+    pub(crate) fn wheel(&mut self, dy: f32) {
         self.rt.wheel(800.0, 400.0, dy);
     }
 
@@ -297,7 +302,7 @@ impl Bench {
     }
 }
 
-fn scene() -> Scene {
+pub(crate) fn scene() -> Scene {
     let t = Instant::now();
     let scene = Scene::generate();
     let mut kinds: HashMap<Kind, (usize, u32)> = HashMap::new();

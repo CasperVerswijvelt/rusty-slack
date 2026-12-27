@@ -6,6 +6,7 @@ mod disk;
 mod download;
 mod folder;
 mod open;
+mod queue;
 
 pub use clips::{ClipKey, ClipLoad, ClipLoadState};
 pub(crate) use clips::{Clips, cancel as cancel_clip, load as load_clip, next_seq};
@@ -31,7 +32,6 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use tokio::sync::Semaphore;
 use tokio::time::Instant;
 
 /// Disk cache size before the oldest files go.
@@ -129,7 +129,9 @@ struct Slots {
 pub(crate) struct MediaCache {
     slots: Mutex<Slots>,
     generation: AtomicU64,
-    fetches: Arc<Semaphore>,
+    fetches: Arc<queue::FetchQueue>,
+    /// Numbers the asks: the newest waiting one fetches next.
+    asks: AtomicU64,
     memory_cap: usize,
     disk: Option<Arc<DiskCache>>,
     /// `disk`, or a folder for clips and PDFs alone.
@@ -146,7 +148,8 @@ impl MediaCache {
         MediaCache {
             slots: Mutex::default(),
             generation: AtomicU64::new(0),
-            fetches: Arc::new(Semaphore::new(FETCHES)),
+            fetches: queue::FetchQueue::new(FETCHES),
+            asks: AtomicU64::new(0),
             memory_cap: opts.memory_cap_bytes,
             clips: disk.clone().or_else(|| opts.clip_dir.map(open)),
             disk,
@@ -199,6 +202,12 @@ impl MediaCache {
             s.map.insert(key.clone(), Slot::Loading);
         }
         idle
+    }
+
+    /// The fetches waiting for a slot (tests).
+    #[cfg(feature = "test-support")]
+    pub fn fetches_waiting(&self) -> usize {
+        self.fetches.waiting()
     }
 
     /// Records that the UI could not decode the bytes held for `key`: it fails like a fetch.
@@ -344,17 +353,22 @@ pub(crate) async fn retry_ticks<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>) {
 /// Loads `key`, already marked loading by [`MediaCache::begin`] when it was sent. Once done,
 /// bumps the media generation and wakes the UI; the view is not republished.
 pub(crate) fn request<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, key: MediaKey) {
+    let ask = ctx.media().asks.fetch_add(1, Ordering::Relaxed);
     let ctx = ctx.clone();
     tokio::spawn(async move {
-        let bytes = load(&ctx, &key).await;
+        let bytes = load(&ctx, &key, ask).await;
         ctx.media().finish(&key, bytes);
         ctx.wake();
     });
 }
 
-/// From disk, else from the source (stored on disk then). `None` when it failed or is not
-/// an image.
-async fn load<S: SlackSource + 'static>(ctx: &Ctx<S>, key: &MediaKey) -> Option<Arc<[u8]>> {
+/// From disk, else from the source (stored on disk then), waiting for a fetch slot as the ask
+/// numbered `ask`. `None` when it failed or is not an image.
+async fn load<S: SlackSource + 'static>(
+    ctx: &Ctx<S>,
+    key: &MediaKey,
+    ask: u64,
+) -> Option<Arc<[u8]>> {
     // A pending file's preview: its own bytes, never the network or the disk cache.
     if crate::uploads::is_local(key) {
         return crate::sync::local_media(ctx, key).await;
@@ -367,7 +381,7 @@ async fn load<S: SlackSource + 'static>(ctx: &Ctx<S>, key: &MediaKey) -> Option<
         }
     }
     let fetched = {
-        let _permit = media.fetches.clone().acquire_owned().await.ok()?;
+        let _turn = media.fetches.turn(ask).await?;
         ctx.source.get_media(&key.0, MEDIA_MAX).await.ok()?
     };
     if fetched.bytes.is_empty() || is_html(fetched.content_type.as_deref()) {

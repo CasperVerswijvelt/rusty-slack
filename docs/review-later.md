@@ -787,3 +787,7 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - The rail's gap above Home shrinks when there is no room, so as many workspace tiles show as before · alt: one tile less.
 - The sidebar search placeholder is our own text under the field, so it can end in an ellipsis · alt: a shorter placeholder.
 - At 200% the Add channels menu, the VIP row menu and the bookmark folder menu are not snapped: their sidebar or bookmark bar is not shown there.
+
+## Pictures
+
+- A free fetch slot goes to the newest ask waiting, and a picture keeps its place when scrolled back to · alt: move it to the front when it is drawn again · cost: core has to be told what is in view.
