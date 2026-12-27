@@ -6,7 +6,7 @@ use tokio::sync::mpsc::UnboundedSender;
 /// You.
 const ME: &str = "U0";
 const TS: &str = "1700000500.000000";
-const REFUSED: &str = "Couldn't delete the file.";
+const REFUSED: &str = "Couldn't delete the file. Slack returned an error (cant_delete_file).";
 
 fn file(id: &str, user: Option<&str>) -> File {
     File {

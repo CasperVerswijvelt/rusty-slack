@@ -56,7 +56,7 @@ async fn toast_clears_after_timeout() {
         .await;
     assert_eq!(
         v.toast.as_ref().unwrap().text,
-        "Couldn't star #design. Try again."
+        "Couldn't star #design. Slack had a problem. Please try again."
     );
     tokio::time::sleep(Duration::from_millis(2500)).await;
     assert!(r.core.view().toast.is_some(), "the older timer leaves it");

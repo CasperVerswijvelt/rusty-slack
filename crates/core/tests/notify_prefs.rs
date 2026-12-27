@@ -421,7 +421,9 @@ async fn refused_level_reverts_optimistic_state() {
     let v = r.until(|v| v.notify_pane.global == Level::Mentions).await;
     assert_eq!(
         v.toast.as_ref().map(|t| t.text.as_str()),
-        Some("Couldn't change your notification preferences.")
+        Some(
+            "Couldn't change your notification preferences. Slack returned an error (invalid_prefs)."
+        )
     );
     assert_eq!(
         r.s.writes(),

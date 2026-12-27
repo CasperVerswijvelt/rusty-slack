@@ -62,7 +62,7 @@ async fn toggle_pin_is_optimistic_and_reverts() {
     assert_eq!(row(&v, T1).pinned_by, None);
     assert_eq!(
         v.toast.as_ref().unwrap().text,
-        "Couldn't pin the message. Try again."
+        "Couldn't pin the message. Slack had a problem. Please try again."
     );
 }
 

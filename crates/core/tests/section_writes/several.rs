@@ -36,7 +36,7 @@ async fn several_move_in_one_write_and_a_failure_puts_all_back() {
     assert_eq!(places(&v, &all), ["LPR", "LCH"]);
     assert_eq!(
         v.toast.as_ref().unwrap().text,
-        "Couldn't move 2 conversations. Try again."
+        "Couldn't move 2 conversations. Slack had a problem. Please try again."
     );
     assert_eq!(
         r.calls(),
@@ -80,7 +80,10 @@ async fn a_refused_unstar_puts_that_one_back_and_moves_the_rest() {
     let v = r.until(|v| v.toast.is_some()).await;
     assert_eq!(places(&v, &["C1", "C3"]), ["LST", "LPR"]);
     let toast = v.toast.clone().unwrap();
-    assert_eq!(toast.text, "Couldn't move #general. Try again.");
+    assert_eq!(
+        toast.text,
+        "Couldn't move #general. Slack had a problem. Please try again."
+    );
     r.settle().await;
     assert_eq!(r.core.view().toast.as_ref().unwrap().seq, toast.seq);
 }
@@ -163,7 +166,10 @@ async fn one_failed_star_of_several_goes_back_alone() {
     let v = r.until(|v| v.toast.is_some()).await;
     assert_eq!(places(&v, &["C2", "C3"]), ["LPR", "LST"]);
     let toast = v.toast.clone().unwrap();
-    assert_eq!(toast.text, "Couldn't star #random. Try again.");
+    assert_eq!(
+        toast.text,
+        "Couldn't star #random. Slack had a problem. Please try again."
+    );
     r.settle().await;
     assert_eq!(r.core.view().toast.as_ref().unwrap().seq, toast.seq);
     let star = |c: &str| Call::Star(c.into(), true);

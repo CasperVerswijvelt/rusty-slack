@@ -80,6 +80,8 @@ pub enum Command {
         in_thread: bool,
         doc: Option<Doc>,
     },
+    /// Forgets the kept text of a refused form: the form that took it.
+    DropRefusedForm(crate::FormKey),
     /// Forgets what was typed in a refused edit of message `ts` ([`ViewState::failed_edits`]).
     DropFailedEdit {
         channel: String,
@@ -351,8 +353,7 @@ pub enum Command {
     },
     /// Activity view: loads the shown filter's next page, while [`crate::ActivityList::has_more`].
     LoadMoreActivity,
-    /// Activity: marks item `key` read or unread at once, then on Slack; a failure puts it
-    /// back and shows a toast.
+    /// Activity: marks item `key` read or unread at once; a failure puts it back with a toast.
     ActivityMarkRead {
         key: String,
         read: bool,
@@ -488,8 +489,7 @@ pub enum Command {
     SetMemberQuery {
         query: String,
     },
-    /// Sets the topic: shown at once (header and details), put back with a toast when Slack
-    /// refuses.
+    /// Sets the topic: shown at once, put back with a toast when Slack refuses.
     SetTopic {
         conversation: String,
         topic: String,

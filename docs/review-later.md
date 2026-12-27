@@ -736,10 +736,18 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - 4000 characters or more in one paste. The offer goes when its pasted part is edited or deleted, on send, on dismissing and on leaving the conversation or thread. No offer in New message or the edit box.
 - No offer for a link pasted over selected words, or when the box holds other text than the clipboard's plain text (some formatted pastes) · alt: offer the inserted text.
 - The snippet takes the clipboard's text. A dialog holding text written in it keeps that text instead.
-- A message over Slack's limit (`msg_too_long`) stays as a "not sent" row with its text; no own wording for it.
+- A message over Slack's limit (`msg_too_long`) stays as a "not sent" row with its text, and the row says why.
 
 ## Company networks
 
 - Automatic proxy scripts (PAC) are ignored: such a network connects directly or not at all · alt: ask the system per address · cost: separate code for macOS and Windows.
 - With channels already cached, a proxy that asks for a sign-in shows as offline; the reason shows only with nothing cached · alt: say it in the banner.
 - A SOCKS proxy is used too, with the host name resolved by the proxy.
+
+## Refused writes
+
+- A refused form keeps its text until that form opens again: closing the form then forgets it. It never opens by itself.
+- Refused keywords are forgotten when Preferences closes on Notifications after showing them. Preferences does not send them again by itself.
+- When Slack itself fails, the sentence is "Slack had a problem. Please try again."
+- A temporary mute says it worked only after Slack answered.
+- A failed message's reason is kept in memory only: after a restart it says "Not sent".

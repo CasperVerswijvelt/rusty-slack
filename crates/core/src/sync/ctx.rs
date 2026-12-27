@@ -49,51 +49,31 @@ impl SyncError {
 
 /// The status line text for an error: plain words, no URL or raw error.
 pub(super) fn user_message(e: &SyncError) -> String {
-    use slack_api::{Error as Api, ProxyError};
     match e {
-        SyncError::Api(Api::Http(_)) => "Can't reach Slack.".into(),
-        SyncError::Api(Api::Proxy(ProxyError::AuthRequired)) => {
-            "Your network's proxy asks for a sign-in this app can't give.".into()
-        }
-        SyncError::Api(Api::Proxy(ProxyError::Refused)) => {
-            "Your network's proxy doesn't let the app reach Slack.".into()
-        }
-        SyncError::Api(Api::Proxy(ProxyError::Unreachable)) => {
-            "Can't reach your network's proxy.".into()
-        }
-        SyncError::Api(Api::RateLimited { .. }) => {
-            "Slack is rate limiting requests. Try again in a minute.".into()
-        }
-        SyncError::Api(Api::Slack { code }) => {
-            let code: String = code
-                .chars()
-                .filter(|c| c.is_ascii_alphanumeric() || *c == '_')
-                .take(60)
-                .collect();
-            format!("Slack returned an error: {code}")
-        }
-        SyncError::Api(Api::Decode(_)) => "Slack sent a reply this app cannot read.".into(),
-        SyncError::Api(Api::InvalidAuth) => "Your session has ended. Sign in again.".into(),
-        SyncError::Api(Api::Unsupported) => "This is not available here.".into(),
-        SyncError::Api(Api::Status(_) | Api::Stalled) => "The upload did not go through.".into(),
+        SyncError::Api(e) => api_message(e),
         SyncError::Store(_) => "Couldn't read or write the local cache.".into(),
         SyncError::Unreadable => "Slack sent a conversation list this app cannot read.".into(),
     }
 }
 
-/// `why` a write failed, with "Try again." unless Slack refused it: a retry cannot succeed then.
-pub(super) fn try_again(e: &slack_api::Error, why: &str) -> String {
-    use slack_api::Error as Api;
-    const SERVER: [&str; 4] = [
-        "internal_error",
-        "fatal_error",
-        "service_unavailable",
-        "request_timeout",
-    ];
+/// [`user_message`] of an error from Slack.
+pub(super) fn api_message(e: &slack_api::Error) -> String {
+    use slack_api::{Error as Api, ProxyError};
     match e {
-        Api::Slack { code } if !SERVER.contains(&code.as_str()) => why.into(),
-        Api::Unsupported => why.into(),
-        _ => format!("{why} Try again."),
+        Api::Http(_) => "Can't reach Slack.".into(),
+        Api::Proxy(ProxyError::AuthRequired) => {
+            "Your network's proxy asks for a sign-in this app can't give.".into()
+        }
+        Api::Proxy(ProxyError::Refused) => {
+            "Your network's proxy doesn't let the app reach Slack.".into()
+        }
+        Api::Proxy(ProxyError::Unreachable) => "Can't reach your network's proxy.".into(),
+        Api::RateLimited { .. } => "Slack is rate limiting requests. Try again in a minute.".into(),
+        Api::Slack { code } => crate::refusal::of(code, "do this", &[]),
+        Api::Decode(_) => "Slack sent a reply this app cannot read.".into(),
+        Api::InvalidAuth => "Your session has ended. Sign in again.".into(),
+        Api::Unsupported => "This is not available here.".into(),
+        Api::Status(_) | Api::Stalled => "The upload did not go through.".into(),
     }
 }
 
@@ -293,6 +273,7 @@ impl<S> Ctx<S> {
         {
             let mut m = self.model.lock().unwrap();
             m.clips.stop();
+            m.refused_forms.clear();
             m.pdf.close();
             for id in m.texts.clear() {
                 super::text_files::redraw(&mut m, &id);
@@ -446,20 +427,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_refusal_gets_no_try_again() {
-        use slack_api::Error as Api;
-        let said = |e: Api| try_again(&e, "No.");
-        let slack = |code: &str| Api::Slack { code: code.into() };
-        for code in ["no_permission", "message_not_found"] {
-            assert_eq!(said(slack(code)), "No.");
-        }
-        assert_eq!(said(slack("internal_error")), "No. Try again.");
-        assert_eq!(said(Api::Status(503)), "No. Try again.");
-        let retry_after = std::time::Duration::from_secs(5);
-        assert_eq!(said(Api::RateLimited { retry_after }), "No. Try again.");
-    }
-
-    #[test]
     fn error_messages_are_plain_words() {
         let rate = SyncError::Api(slack_api::Error::RateLimited {
             retry_after: std::time::Duration::from_secs(5),
@@ -473,7 +440,7 @@ mod tests {
         });
         assert_eq!(
             user_message(&odd),
-            "Slack returned an error: badhttpsxexamplea1"
+            "Slack returned an error (badhttpsxexamplea1)."
         );
         let proxy = SyncError::Api(slack_api::ProxyError::AuthRequired.into());
         assert_eq!(

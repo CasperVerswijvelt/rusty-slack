@@ -242,6 +242,10 @@ pub struct ViewState {
     pub kept_edits: Arc<Vec<crate::KeptEdit>>,
     /// The edits Slack refused, with what was typed: an edit of such a message starts from it.
     pub failed_edits: Arc<Vec<crate::failed_edits::FailedEdit>>,
+    /// Why Slack refused the failed messages that have a reason, by local id.
+    pub send_errors: Arc<std::collections::HashMap<u64, String>>,
+    /// What was typed in forms Slack did not take: a form opens with it.
+    pub refused_forms: Arc<std::collections::HashMap<crate::FormKey, crate::FormText>>,
     /// (channel, ts) of the messages with an edit Slack has not answered: their rows may
     /// say what it has not taken.
     pub unconfirmed_edits: Arc<Vec<(String, String)>>,
@@ -364,6 +368,18 @@ impl ViewState {
     }
 
     /// What was typed in the refused edit of message `ts`, if one is kept.
+    pub fn refused_form(&self, key: &crate::FormKey) -> Option<&crate::FormText> {
+        self.refused_forms.get(key)
+    }
+
+    /// A failed message's screen reader label with why it was not sent.
+    pub fn send_label(&self, label: String, local_id: Option<u64>) -> String {
+        match local_id.and_then(|id| self.send_errors.get(&id)) {
+            Some(why) => format!("{}. {why}", label.trim_end_matches('.')),
+            None => label,
+        }
+    }
+
     pub fn failed_edit(&self, channel: &str, ts: &str) -> Option<&crate::failed_edits::FailedEdit> {
         let mut kept = self.failed_edits.iter();
         kept.find(|f| f.channel == channel && f.ts == ts)

@@ -177,7 +177,7 @@ fn a_refused_delete_leaves_the_message_and_gives_no_text() {
     r.send_posted("stays", 3);
     r.errors.lock().unwrap().insert("delete");
     r.core.send(take_back("C1"));
-    let v = r.until(|v| matches!(v.status, Status::Error(_)) && v.messages.len() == 3);
+    let v = r.until(|v| v.toast.is_some() && v.messages.len() == 3);
     assert_eq!(texts(&v)[2], "stays");
     settle(&r.core, &r.rx);
     let v = r.core.view();
@@ -285,7 +285,10 @@ fn asked_with(errors: &[&'static str], store: Store) -> Run {
     r.send_posted("maybe", 3);
     r.errors.lock().unwrap().extend(errors);
     r.core.send(take_back("C1"));
-    r.until(|v| matches!(v.status, Status::Error(_) | Status::Offline));
+    r.until(|v| {
+        let said = |t: &slack_core::Toast| t.text.starts_with("Couldn't delete the message.");
+        v.toast.as_ref().is_some_and(said) || matches!(v.status, Status::Offline)
+    });
     r
 }
 

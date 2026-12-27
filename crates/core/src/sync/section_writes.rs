@@ -10,6 +10,7 @@ use super::section_queue::{hold, hold_name, name_sent, section_gone, settle, set
 use super::sections::persist;
 use super::{Command, Ctx, section_layout, sidebar_filter};
 use crate::model::Model;
+use crate::refused_forms::{FormKey, FormText};
 use crate::source::SlackSource;
 use crate::view::title;
 use crate::view_sidebar::channel_row;
@@ -345,6 +346,7 @@ fn create<S: SlackSource + 'static>(
     if name.is_empty() {
         return;
     }
+    let attempt = (ctx.model.lock().unwrap().refused_forms).sending(&FormKey::NewSection);
     let pending = format!("{PENDING}{}", NEXT_PENDING.fetch_add(1, Ordering::Relaxed));
     let (mut moved, turn) = {
         let mut m = ctx.model.lock().unwrap();
@@ -374,6 +376,11 @@ fn create<S: SlackSource + 'static>(
                     sidebar_filter::save_sections(&ctx);
                 }
                 return failed(&ctx, e, text, |m| {
+                    let typed = FormText::Section {
+                        name: name.clone(),
+                        emoji: emoji.clone(),
+                    };
+                    (m.refused_forms).refused(&FormKey::NewSection, attempt, typed);
                     m.section_writes.created();
                     moved.iter().for_each(|x| settle(m, &x.channel));
                     if let Some(list) = m.layout.sections.as_mut() {
@@ -440,6 +447,8 @@ fn rename<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: String, name: &str, e
         (s.name, s.emoji) = new.clone();
         turn(ctx)
     };
+    let key = FormKey::Section(id.clone());
+    let attempt = ctx.model.lock().unwrap().refused_forms.sending(&key);
     persist(ctx);
     ctx.publish();
     let task = ctx.clone();
@@ -452,6 +461,8 @@ fn rename<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: String, name: &str, e
             return ctx.publish();
         };
         failed(&ctx, e, "Couldn't rename the section. Try again.", |m| {
+            let (name, emoji) = new.clone();
+            (m.refused_forms).refused(&key, attempt, FormText::Section { name, emoji });
             settle_name(m, &id, false)
         });
     });

@@ -185,7 +185,7 @@ fn edit_updates_row_and_reverts_on_error() {
     gate.add_permits(1);
     let v = wait_for(&core, &rx, |v| texts(v)[1] == "fixed & done");
     assert!(v.messages[1].edited);
-    assert!(matches!(v.status, Status::Error(_)), "{:?}", v.status);
+    assert_eq!(v.status, Status::Ready);
 }
 
 #[test]
@@ -205,7 +205,7 @@ fn delete_removes_row_and_restores_on_error() {
     let v = wait_for(&core, &rx, |v| v.messages.len() == 2);
     assert_eq!(texts(&v), ["hello", "mine"]);
     assert_eq!(v.messages[0].reactions.len(), 1);
-    assert!(matches!(v.status, Status::Error(_)), "{:?}", v.status);
+    assert_eq!(v.status, Status::Ready);
 }
 
 #[test]
@@ -651,7 +651,8 @@ fn toggle_reaction_reverts_on_error() {
         pills(v) == [("+1".to_string(), 1, false), ("tada".to_string(), 1, true)]
     });
     gate.add_permits(2);
-    let v = wait_for(&core, &rx, |v| matches!(v.status, Status::Error(_)));
+    let v = wait_for(&core, &rx, |v| v.toast.is_some() && pills(v)[0].1 == 2);
+    assert_eq!(v.status, Status::Ready);
     assert_eq!(
         pills(&v),
         [("+1".to_string(), 2, true), ("tada".to_string(), 1, true)]
@@ -676,7 +677,10 @@ fn mark_read_error_toasts() {
     gate.add_permits(1);
     // Shown as marked until the next server value; the failure is a toast.
     let v = wait_for(&core, &rx, |v| v.toast.is_some());
-    assert_eq!(v.toast.as_ref().unwrap().text, "Couldn't mark as read.");
+    assert_eq!(
+        v.toast.as_ref().unwrap().text,
+        "Couldn't mark as read. Slack returned an error (cant_do_that)."
+    );
     assert!(!c2_row(&v).unread);
     assert!(!matches!(v.status, Status::Error(_)), "{:?}", v.status);
 }

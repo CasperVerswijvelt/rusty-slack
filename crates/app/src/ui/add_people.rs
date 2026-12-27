@@ -10,7 +10,9 @@ use rune::{
     text_input,
 };
 use slack_core::person_label;
-use slack_core::{ADD_PEOPLE_LIMIT, AddPersonRow, Command, MediaKey, PersonRow, initial};
+use slack_core::{
+    ADD_PEOPLE_LIMIT, AddPersonRow, Command, FormKey, FormText, MediaKey, PersonRow, initial,
+};
 
 /// Key of the field: focused on open.
 pub(super) const FIELD_KEY: &str = "add-people-field";
@@ -56,11 +58,22 @@ impl State {
         if self.begin_stacked_modal().is_none() {
             return;
         }
+        let chips = match self.take_refused(FormKey::People(conversation.clone())) {
+            Some(FormText::People(people)) => people
+                .into_iter()
+                .map(|p| Chip {
+                    id: p.id,
+                    name: p.name,
+                    avatar: p.avatar,
+                })
+                .collect(),
+            _ => Vec::new(),
+        };
         self.add_people = Some(AddPeople {
             conversation,
             title,
             query: TextEdit::default(),
-            chips: Vec::new(),
+            chips,
             selected: 0,
         });
         tx.focus(FIELD_KEY, true);

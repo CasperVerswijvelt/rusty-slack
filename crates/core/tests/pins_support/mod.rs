@@ -461,7 +461,7 @@ impl SlackSource for Fake {
         }
     }
     async fn update_message(&self, _: &str, _: &str, _: &str) -> slack_api::Result<()> {
-        Ok(())
+        self.written()
     }
     async fn delete_message(&self, _: &str, _: &str) -> slack_api::Result<()> {
         let gate = self.s.delete_gates.lock().unwrap().pop_front();
@@ -470,13 +470,13 @@ impl SlackSource for Fake {
         {
             return Err(refused());
         }
-        Ok(())
+        self.written()
     }
     async fn mark(&self, _: &str, _: &str) -> slack_api::Result<()> {
         Ok(())
     }
     async fn add_reaction(&self, _: &str, _: &str, _: &str) -> slack_api::Result<()> {
-        Ok(())
+        self.written()
     }
     async fn remove_reaction(&self, _: &str, _: &str, _: &str) -> slack_api::Result<()> {
         Ok(())
@@ -629,18 +629,19 @@ impl SlackSource for Fake {
         sync: bool,
     ) -> slack_api::Result<()> {
         let slack_api::NotifyTarget::Channel(id) = target else {
-            panic!("a global write");
+            self.log(format!("pref {name} global {value}"));
+            return self.written();
         };
         self.log(format!("pref {name} {id} {value} sync={sync}"));
-        Ok(())
+        self.written()
     }
     async fn conversation_invite(&self, channel: &str, users: &[String]) -> slack_api::Result<()> {
         self.log(format!("invite {channel} {}", users.join(",")));
-        Ok(())
+        self.written()
     }
     async fn set_topic(&self, channel: &str, topic: &str) -> slack_api::Result<()> {
         self.log(format!("topic {channel} {topic}"));
-        Ok(())
+        self.written()
     }
     async fn users_profile_set_status(
         &self,
@@ -695,6 +696,13 @@ impl Fake {
         }
         self.pressed().await?;
         Ok(suggested(query))
+    }
+
+    fn written(&self) -> slack_api::Result<()> {
+        match *self.s.write_code.lock().unwrap() {
+            Some(code) => Err(slack_api::Error::Slack { code: code.into() }),
+            None => Ok(()),
+        }
     }
 
     fn post_refused(&self) -> slack_api::Error {

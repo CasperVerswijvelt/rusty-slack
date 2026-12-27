@@ -377,7 +377,7 @@ async fn complete<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, post: Post) {
         Ok(done) => done,
         Err(e) if is_archived(&e) => return ctx.answered_archived(&post.channel),
         Err(e) => {
-            let words = refusal(&e, "send files here", "Couldn't send the files");
+            let words = refusal(&e, "send files here", "Couldn't send the files. Try again.");
             return ctx.write_failed(e, Some(&words));
         }
     };

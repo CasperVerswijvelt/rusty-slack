@@ -336,9 +336,9 @@ async fn hide_unfurl_removes_optimistically_and_reverts_on_error() {
     r.hide(2);
     let v = r
         .until(|v| {
-            v.toast
-                .as_ref()
-                .is_some_and(|t| t.text == "Couldn't remove the preview. Try again.")
+            v.toast.as_ref().is_some_and(|t| {
+                t.text == "Couldn't remove the preview. Slack had a problem. Please try again."
+            })
         })
         .await;
     assert_eq!(

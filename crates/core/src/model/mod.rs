@@ -254,6 +254,10 @@ pub(crate) struct Model {
     pub texts: crate::text_files::TextFiles,
     pub pdf: crate::sync::Pdfs,
     pub hidden_files: crate::hidden_files::HiddenFiles,
+    /// Why each failed send was refused, by local id; a restart forgets it.
+    pub send_errors: std::collections::HashMap<u64, String>,
+    /// Text of a form Slack did not take.
+    pub refused_forms: crate::refused_forms::RefusedForms,
     /// Edits Slack refused.
     pub failed_edits: crate::failed_edits::FailedEdits,
     /// [`crate::ViewState::failed_load`].

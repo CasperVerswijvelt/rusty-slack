@@ -1,6 +1,7 @@
 //! Commands that write: post, edit, delete, reactions and read marks.
 
 use super::VIEWED_DELAY;
+use super::ctx::api_message;
 use super::recording::unclear;
 use super::serve::Ctx;
 use super::users::records;
@@ -20,6 +21,15 @@ use std::sync::Arc;
 pub(crate) fn now_ts() -> String {
     let now = chrono::Utc::now();
     format!("{}.{:06}", now.timestamp(), now.timestamp_subsec_micros())
+}
+
+/// Why a message was not sent, for its row.
+fn send_refused(e: &slack_api::Error) -> String {
+    match e {
+        slack_api::Error::Slack { code } => crate::refusal::of(code, "send this message", &[]),
+        slack_api::Error::InvalidAuth => "Your session has ended.".into(),
+        e => api_message(e),
+    }
 }
 
 /// Whether Slack answered that the conversation is archived.
@@ -95,6 +105,8 @@ pub(super) async fn post<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, id: u64) {
             } else if let Some(l) = m.local_mut(id) {
                 l.failed = true;
                 l.echo = None;
+                let why = send_refused(&e);
+                m.send_errors.insert(id, why);
                 ctx.announce_send_failure();
             }
             drop(m);
@@ -245,9 +257,9 @@ pub(super) fn edit<S: SlackSource + 'static>(
             m.failed_edits.failed(&channel, &ts, id, typed);
         }
         drop(m);
-        // The error goes out with the reverted row, not after it.
+        // The toast goes out with the reverted row, not after it.
         if let Err(e) = r {
-            ctx.fail(e.into());
+            ctx.write_failed(e, Some("Couldn't save the edit. Try again."));
         }
         ctx.store_message(rec);
     });
@@ -275,7 +287,7 @@ pub(super) fn hide(m: &mut Model, channel: &str, ts: &str) -> Hidden {
 
 /// The delete of a message that [`hide`] took, published either way.
 pub(super) async fn send_delete<S: SlackSource + 'static>(
-    ctx: &Ctx<S>,
+    ctx: &Arc<Ctx<S>>,
     channel: &str,
     ts: &str,
     mut hidden: Hidden,
@@ -305,7 +317,7 @@ pub(super) async fn send_delete<S: SlackSource + 'static>(
                 true => Answer::Lost,
                 false => Answer::Refused,
             };
-            ctx.fail(e.into());
+            ctx.write_failed(e, Some("Couldn't delete the message. Try again."));
             ctx.store_message(stored);
             answer
         }
@@ -376,10 +388,17 @@ pub(super) fn toggle_reaction<S: SlackSource + 'static>(
                     }
                 });
                 drop(m);
-                ctx.fail(e.into());
+                ctx.write_failed(e, Some(reaction_failed(add)));
             }
         }
     });
+}
+
+fn reaction_failed(add: bool) -> &'static str {
+    match add {
+        true => "Couldn't add the reaction. Try again.",
+        false => "Couldn't remove the reaction. Try again.",
+    }
 }
 
 /// Adds reaction `name` to a message no row holds: nothing to draw, and one already there
@@ -395,7 +414,7 @@ fn add_unloaded<S: SlackSource + 'static>(
         match ctx.source.add_reaction(&channel, &ts, &name).await {
             Ok(()) => {}
             Err(slack_api::Error::Slack { code }) if code == "already_reacted" => {}
-            Err(e) => ctx.fail(e.into()),
+            Err(e) => ctx.write_failed(e, Some(reaction_failed(true))),
         }
     });
 }

@@ -244,6 +244,10 @@ pub(super) async fn serve<S: SlackSource + 'static>(
                 ts,
                 doc,
             } => edit(&ctx, conversation, ts, Outgoing::Doc(doc)),
+            Command::DropRefusedForm(key) => {
+                ctx.model.lock().unwrap().refused_forms.drop_kept(&key);
+                ctx.publish();
+            }
             Command::DropFailedEdit { channel, ts } => {
                 ctx.model
                     .lock()

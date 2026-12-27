@@ -104,6 +104,8 @@ pub struct Shared {
     /// Each `chat.command`, and what it answers: an error code, else the response text.
     pub command_calls: Mutex<Vec<CommandCall>>,
     pub command_error: Mutex<Option<&'static str>>,
+    /// The code an edit, delete, reaction, topic, invite or global pref write is refused with.
+    pub write_code: Mutex<Option<&'static str>>,
     /// `users.profile.set` of a status fails.
     pub status_fail: AtomicBool,
     /// Each `blocks.actions`.

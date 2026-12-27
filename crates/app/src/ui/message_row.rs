@@ -169,7 +169,8 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
             (Pane::Thread, Some(th)) => format!("Thread in {}", th.title),
             _ => s.view_state().channel_title.clone(),
         };
-        text_col = text_col.child(failed_line(id, &place, t));
+        let why = s.view_state().send_errors.get(&id).map(String::as_str);
+        text_col = text_col.child(failed_line(id, why, &place, t));
     }
     let (top, bottom) = if editing.is_some() {
         (EDIT_BAND_PAD, EDIT_BAND_PAD)
@@ -274,6 +275,7 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
         } else {
             m.a11y_label(s.today)
         };
+        let label = s.view_state().send_label(label, m.local_id);
         line = line.role("article").label(label);
     }
     if m.pinned_by.is_some() {

@@ -421,12 +421,13 @@ pub(super) fn leave<S: SlackSource + 'static>(
         }
         persist(&ctx);
         let name = format!("#{}", rec.name);
-        let text = match &e {
-            slack_api::Error::Slack { code } if code == "cant_leave_general" => {
-                format!("You can't leave {name}.")
-            }
-            _ => format!("Couldn't leave {name}. Try again."),
-        };
+        let general = format!("You can't leave {name}.");
+        let text = crate::refusal::why(
+            &e,
+            &format!("leave {name}"),
+            &[("cant_leave_general", &general)],
+            &format!("Couldn't leave {name}. Try again."),
+        );
         ctx.write_failed(e, Some(&text));
         // A sync during the call dropped the row it read: the one put back is the old one.
         tokio::spawn(sync_fresh(ctx));
@@ -436,16 +437,15 @@ pub(super) fn leave<S: SlackSource + 'static>(
 
 /// The create modal's error for a refused `conversations.create`.
 fn create_error(e: slack_api::Error) -> String {
-    match &e {
-        slack_api::Error::Slack { code } => match code.as_str() {
-            "name_taken" => NAME_TAKEN.into(),
-            "invalid_name_maxlength" => NameError::TooLong.message().into(),
-            "invalid_name_required" => NameError::Empty.message().into(),
-            c if c.starts_with("invalid_name") => NameError::Invalid.message().into(),
-            "restricted_action" => "You don't have permission to create channels.".into(),
-            _ => user_message(&SyncError::Api(e)),
-        },
-        _ => user_message(&SyncError::Api(e)),
+    let slack_api::Error::Slack { code } = &e else {
+        return user_message(&SyncError::Api(e));
+    };
+    match code.as_str() {
+        "name_taken" => NAME_TAKEN.into(),
+        "invalid_name_maxlength" => NameError::TooLong.message().into(),
+        "invalid_name_required" => NameError::Empty.message().into(),
+        c if c.starts_with("invalid_name") => NameError::Invalid.message().into(),
+        c => crate::refusal::of(c, "create channels", &[]),
     }
 }
 

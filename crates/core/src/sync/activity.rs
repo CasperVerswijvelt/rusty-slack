@@ -3,7 +3,6 @@
 
 use super::Command;
 use super::channel_admin::refusal;
-use super::ctx::try_again;
 use super::serve::{Ctx, SyncError, open_recorded, open_thread_pane, user_message};
 use super::users::{authors, fetch_users, records};
 use super::views::{after, jump_to};
@@ -383,7 +382,7 @@ fn send<S: SlackSource + 'static>(
         }
         let Err(e) = r else { return };
         let state = if read { "read" } else { "unread" };
-        let other = try_again(&e, &format!("Couldn't mark as {state}."));
+        let other = format!("Couldn't mark as {state}. Try again.");
         let text = refusal(&e, &format!("mark this as {state}"), &other);
         ctx.write_failed(e, Some(&text));
     });

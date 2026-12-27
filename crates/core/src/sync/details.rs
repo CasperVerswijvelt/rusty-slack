@@ -6,11 +6,13 @@ use super::Command;
 use super::channel_admin::{self, ask_rights, keep_rights, load_posting, read_rights, refusal};
 use super::serve::{Ctx, SyncError};
 use super::users::{fetch_users, user_record};
+use crate::channels::person_row;
 use crate::details::{
     DetailsTab, Loadable, app_row, normalize_rename_name, rename_error, validate_rename_name,
 };
 use crate::emoji_names::text_names;
 use crate::model::Model;
+use crate::refused_forms::{FormKey, FormText};
 use crate::source::SlackSource;
 use slack_api::ConversationInfo;
 use slack_api::EdgeFilter;
@@ -458,6 +460,12 @@ pub(super) fn set_note<S: SlackSource + 'static>(
     if !ctx.has_conversation(&conversation) {
         return None;
     }
+    let key = match purpose {
+        true => FormKey::Description(conversation.clone()),
+        false => FormKey::Topic(conversation.clone()),
+    };
+    let typed = text.clone();
+    let attempt = ctx.model.lock().unwrap().refused_forms.sending(&key);
     let text = text_names(&text, &ctx.model.lock().unwrap().emoji);
     let prev = {
         let mut m = ctx.model.lock().unwrap();
@@ -480,6 +488,7 @@ pub(super) fn set_note<S: SlackSource + 'static>(
         let Err(e) = r else { return true };
         {
             let mut m = ctx.model.lock().unwrap();
+            (m.refused_forms).refused(&key, attempt, FormText::Text(typed));
             if let Some(f) = m.details.facts.get_mut(&conversation) {
                 let slot = if purpose {
                     &mut f.purpose
@@ -610,22 +619,30 @@ pub(super) fn add_people<S: SlackSource + 'static>(
 }
 
 /// Why an invite was refused.
-pub(super) fn invite_words(e: &slack_api::Error) -> &'static str {
-    let slack_api::Error::Slack { code } = e else {
-        return "Couldn't add people. Try again.";
-    };
-    match code.as_str() {
-        "already_in_channel" => "They are already in this channel.",
-        "restricted_action" | "no_permission" => {
-            "You don't have permission to add people to this channel."
-        }
-        "cant_invite" | "org_user_not_in_team" => "They can't be added to this channel.",
-        "user_is_restricted" => "Guest accounts can't do this.",
-        "not_in_channel" => "You are not in this channel.",
-        "is_archived" => "This channel is archived.",
-        "ura_max_channels" => "A guest in this list can't join more channels.",
-        _ => "Couldn't add people. Try again.",
-    }
+pub(super) fn invite_words(e: &slack_api::Error) -> String {
+    let over = [
+        ("already_in_channel", "They are already in this channel."),
+        ("cant_invite", "They can't be added to this channel."),
+        (
+            "org_user_not_in_team",
+            "They can't be added to this channel.",
+        ),
+        ("user_is_restricted", "Guest accounts can't do this."),
+        (
+            "ura_max_channels",
+            "A guest in this list can't join more channels.",
+        ),
+    ];
+    let other = "Couldn't add people. Try again.";
+    crate::refusal::why(e, "add people to this channel", &over, other)
+}
+
+/// Keeps the people "Add people" held, as its pills draw them.
+fn keep_people(m: &mut Model, key: &FormKey, attempt: u64, users: &[String]) {
+    let names = m.display.names;
+    let people = users.iter().filter_map(|id| m.users.get(id));
+    let people = people.map(|u| person_row(u, None, names, None)).collect();
+    (m.refused_forms).refused(key, attempt, FormText::People(people));
 }
 
 /// [`Command::Invite`]: the people join the list once Slack accepts.
@@ -633,13 +650,16 @@ fn invite<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, conversation: String, use
     if users.is_empty() || !ctx.has_conversation(&conversation) {
         return;
     }
+    let key = FormKey::People(conversation.clone());
+    let attempt = ctx.model.lock().unwrap().refused_forms.sending(&key);
     let ctx = ctx.clone();
     tokio::spawn(async move {
         match invite_people(&ctx, &conversation, &users).await {
             Ok(()) => name_people(&ctx, users).await,
             Err(e) => {
+                keep_people(&mut ctx.model.lock().unwrap(), &key, attempt, &users);
                 let words = invite_words(&e);
-                ctx.write_failed(e, Some(words));
+                ctx.write_failed(e, Some(&words));
             }
         }
     });
@@ -671,21 +691,16 @@ pub(super) fn remove<S: SlackSource + 'static>(
                 .details
                 .add_members(&conversation, std::slice::from_ref(&user));
         }
-        let words = match &e {
-            slack_api::Error::Slack { code }
-                if code == "restricted_action" || code == "not_authorized" =>
-            {
-                "You don't have permission to remove people from this channel."
-            }
-            slack_api::Error::Slack { code } if code == "cant_kick_from_general" => {
-                "You can't remove people from #general."
-            }
-            slack_api::Error::Slack { code } if code == "not_in_channel" => {
-                "They are not in this channel."
-            }
-            _ => "Couldn't remove them. Try again.",
-        };
-        ctx.write_failed(e, Some(words));
+        let over = [
+            (
+                "cant_kick_from_general",
+                "You can't remove people from #general.",
+            ),
+            ("not_in_channel", "They are not in this channel."),
+        ];
+        let what = "remove people from this channel";
+        let words = crate::refusal::why(&e, what, &over, "Couldn't remove them. Try again.");
+        ctx.write_failed(e, Some(&words));
         false
     }))
 }

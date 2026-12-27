@@ -129,9 +129,9 @@ async fn save_failure_rolls_back() {
     });
     let v = r
         .until(|v| {
-            v.toast
-                .as_ref()
-                .is_some_and(|t| t.text == "Couldn't save the message. Try again.")
+            v.toast.as_ref().is_some_and(|t| {
+                t.text == "Couldn't save the message. Slack had a problem. Please try again."
+            })
         })
         .await;
     assert_eq!(row_saved(&v, T1), Some(false));

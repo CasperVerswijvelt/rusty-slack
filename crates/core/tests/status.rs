@@ -437,7 +437,7 @@ async fn set_status_is_optimistic_and_reverts_on_error() {
         .await;
     assert_eq!(
         v.toast.as_ref().unwrap().text,
-        "Couldn't set the status. Try again."
+        "Couldn't set the status. Slack had a problem. Please try again."
     );
 }
 
