@@ -49,6 +49,8 @@ pub(super) fn system_row(s: &State, m: &MessageRow, run: &JoinRun, t: &Theme, pa
         col().w(AVATAR).child(time)
     };
     let words = text(run.text.clone())
+        .key("join-words")
+        .wrap()
         .font(TextStyle::new(SECONDARY_FONT, 400.0))
         .color(t.text_secondary)
         .a11y_hidden();
