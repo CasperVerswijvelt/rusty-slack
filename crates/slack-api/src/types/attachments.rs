@@ -6,7 +6,7 @@ use std::cell::Cell;
 use serde_json::Value;
 
 use super::File;
-use super::blocks::{Block, parse_blocks};
+use super::blocks::{Block, every_block, parse_blocks};
 use super::elements::Element;
 use super::value::{bool_at, int_at, items, items_at, list_at, list_of, num_at, str_at, time_at};
 use crate::decode::Read;
@@ -57,7 +57,7 @@ pub struct Attachment {
     pub is_reply_unfurl: bool,
     pub channel_id: Option<String>,
     pub channel_name: Option<String>,
-    /// The blocks of the first `message_blocks` entry: the source message's content.
+    /// The blocks of every `message_blocks` entry: the source message's content.
     pub message_blocks: Vec<Block>,
     pub files: Vec<File>,
     /// The bot and the app that posted the attachment, when Slack names them.
@@ -78,18 +78,20 @@ pub(crate) fn parse_attachments(value: &Value) -> Option<Vec<Attachment>> {
     }))
 }
 
-/// The blocks in `v`, none when it has no list of them.
-fn blocks_at(v: Option<&Value>) -> Vec<Block> {
-    let list = v.map(|v| list_at(v, "blocks"));
-    parse_blocks(&list.unwrap_or_default())
-}
+/// What Slack writes as the `fallback` of an attachment that has none.
+const NO_FALLBACK: &str = "[no preview available]";
 
 impl Attachment {
     /// `position` stands in for a missing `id`.
     fn from_value(v: &Value, position: i64) -> Self {
         let text = |key: &str| str_at(v, key);
         let size = |key: &str| num_at(v, key);
-        let mut blocks = blocks_at(Some(v));
+        // A text beside only `rich_text` says the same, and names its channels.
+        let read = |blocks: &[&Value]| match str_at(v, "text") {
+            Some(_) => parse_blocks(blocks),
+            None => every_block(blocks),
+        };
+        let mut blocks = read(&list_at(v, "blocks"));
         let actions = list_at(v, "actions");
         if !actions.is_empty() {
             blocks.push(Block::Actions {
@@ -102,9 +104,13 @@ impl Attachment {
                     .collect(),
             });
         }
+        let mut source = Vec::new();
+        for entry in list_at(v, "message_blocks") {
+            source.extend(list_at(entry.get("message").unwrap_or(entry), "blocks"));
+        }
         Self {
             id: int_at(v, "id"),
-            fallback: text("fallback"),
+            fallback: text("fallback").filter(|f| f != NO_FALLBACK),
             pretext: text("pretext"),
             title: text("title"),
             title_link: text("title_link"),
@@ -139,11 +145,7 @@ impl Attachment {
             is_reply_unfurl: bool_at(v, "is_reply_unfurl"),
             channel_id: text("channel_id"),
             channel_name: text("channel_name"),
-            message_blocks: blocks_at(
-                list_at(v, "message_blocks")
-                    .first()
-                    .and_then(|m| m.get("message")),
-            ),
+            message_blocks: read(&source),
             files: items_at(v, "files", File::read),
             bot_id: text("bot_id"),
             app_id: text("app_id"),

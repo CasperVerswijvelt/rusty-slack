@@ -43,6 +43,7 @@ fn files_survive_store_roundtrip() {
     let mut m = parent("100.000001", "see attached");
     m.files = vec![
         FileRecord {
+            access: Some("visible".into()),
             user: Some("U1".into()),
             id: "F1".into(),
             alt: Some("A shot of the app".into()),

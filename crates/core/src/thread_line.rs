@@ -21,9 +21,7 @@ pub(crate) fn preview(root: &RootRecord, names: &impl NameLookup) -> Option<Stri
             named.join(", ")
         };
     }
-    if let Some((end, _)) = line.char_indices().nth(PREVIEW_MAX) {
-        line.truncate(end);
-    }
+    line.truncate(crate::cut::cut(&line, PREVIEW_MAX).len());
     (!line.is_empty()).then_some(line)
 }
 

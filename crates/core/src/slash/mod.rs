@@ -292,6 +292,8 @@ impl EphemeralRow {
 pub(crate) struct Ephemeral {
     pub id: u64,
     pub rec: MessageRecord,
+    /// The name the message gives its sender besides a `username`, for one nobody knows.
+    called: Option<String>,
     /// What a press of each control in the attachments' `actions` blocks sends, in order, with
     /// the id of its attachment. `None` for one we cannot press, and for all without a bot to
     /// press through. Controls in the message's own blocks are left out: what a press of those
@@ -344,13 +346,14 @@ impl Ephemeral {
             })
             .collect();
         let mut rec = crate::sync::records(conversation, vec![m]).pop()?;
-        // `records` names a nameless bot by its id; the view asks `bots` instead.
-        if !named {
-            rec.author_name = None;
-        }
+        let called = match named {
+            true => None,
+            false => rec.author_name.take(),
+        };
         Some(Self {
             id: 0,
             rec,
+            called,
             presses,
             rev: 0,
             busy: false,
@@ -374,6 +377,7 @@ impl Ephemeral {
             rec.author_name = rec
                 .author_name
                 .or_else(|| bot?.name.clone())
+                .or_else(|| self.called.clone())
                 .or_else(|| Some(SLACKBOT.into()));
         }
         if let Some(own) = &mut rec.bot {

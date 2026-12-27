@@ -41,7 +41,7 @@ fn message(author: &str, text: &str) -> Arc<MessageRow> {
         avatar_emoji: None,
         app: false,
         files: Vec::new(),
-        deleted_note: None,
+        notes: Vec::new(),
         is_own: false,
         edit_text: None,
         edit_doc: None,

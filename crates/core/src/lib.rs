@@ -17,6 +17,7 @@ mod compose;
 mod composer_bar;
 mod copy_image;
 mod custom_emoji;
+mod cut;
 mod date_token;
 mod day_chip;
 mod demo;
@@ -85,6 +86,7 @@ pub mod record;
 mod replies;
 mod richtext;
 mod rows;
+mod said;
 mod saved;
 mod schedule;
 mod scheduled;
@@ -276,7 +278,7 @@ pub use reminders::Reminder;
 pub use replies::{LastReply, Replier};
 pub use richtext::{
     Broadcast, Doc, DocBlock, Inline, MarkdownConversion, PillNames, Style, fence_trigger,
-    link_url, list_trigger, markdown_trigger, pasted_url, quote_trigger,
+    link_url, list_trigger, markdown_trigger, pasted_url, quote_trigger, unknown_label,
 };
 pub use rows::content::{
     AttachmentKind, AttachmentRow, BlockRow, ContextItem, ControlPress, ControlRow, ControlStyle,

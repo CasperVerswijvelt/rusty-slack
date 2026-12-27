@@ -422,7 +422,11 @@ pub(crate) fn channel_row(c: &ConversationRecord, names: &impl NameLookup) -> Ch
             search_name: c
                 .dm_peer
                 .as_deref()
-                .and_then(|p| names.search_name(p))
+                // Nobody known: a search takes the id.
+                .and_then(|p| match names.user(p) {
+                    Some(_) => names.search_name(p),
+                    None => Some(p.into()),
+                })
                 .unwrap_or_default(),
             second_name: c
                 .dm_peer

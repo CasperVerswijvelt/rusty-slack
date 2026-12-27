@@ -33,6 +33,7 @@ mod sections;
 mod upload;
 mod value;
 mod views;
+mod words;
 
 pub(crate) use apps::suggested;
 pub use apps::{

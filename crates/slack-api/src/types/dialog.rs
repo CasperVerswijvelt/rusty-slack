@@ -193,7 +193,7 @@ fn view_block(v: &Value) -> ViewBlock {
             RichTextBlock::read(v).map_or(ViewBlock::Block(Block::Other), ViewBlock::RichText)
         }
         Some("input") => ViewBlock::Input(input_block(v)),
-        _ => ViewBlock::Block(parse_block(v).unwrap_or(Block::Other)),
+        _ => ViewBlock::Block(parse_block(v)),
     }
 }
 

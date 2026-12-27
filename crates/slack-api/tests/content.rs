@@ -665,6 +665,8 @@ fn a_broadcast_root_parses_leniently() {
         Some(slack_api::Root {
             ts: "1.0".into(),
             text: "ready?".into(),
+            blocks: Vec::new(),
+            rich_text: Vec::new(),
             files: vec!["a.pdf".into(), String::new()],
         })
     );

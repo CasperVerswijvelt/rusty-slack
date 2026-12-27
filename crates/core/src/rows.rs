@@ -1,7 +1,9 @@
 //! Loaded messages with their rows kept between publishes: a publish builds only the rows
 //! whose message, previous message (grouping, day separator) or "New" divider changed.
 
+mod attached;
 pub(crate) mod content;
+pub(crate) mod notes;
 pub(crate) mod runs;
 
 use crate::mrkdwn::{NameLookup, UserMark};

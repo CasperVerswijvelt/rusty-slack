@@ -226,9 +226,10 @@ fn marked(ts: &str, mode: &str) -> Message {
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_message_left_with_nothing_says_so() {
-    let note = |v: &ViewState, at: usize| v.messages[at].deleted_note;
-    let said = Some("This file was deleted.");
+async fn a_message_says_what_became_of_its_files() {
+    let note = |v: &ViewState, at: usize| v.messages[at].notes.join(" ");
+    let said = "This file was deleted.";
+    let limit = "This file is hidden by the workspace's storage limit.";
     let messages = vec![
         with_files("1700000400.000000", "", vec![file("F1", Some(ME))]),
         with_files(TS, "a caption", vec![file("F2", Some("U1"))]),
@@ -238,7 +239,7 @@ async fn a_message_left_with_nothing_says_so() {
     ];
     let (r, gw) = on(messages).await;
     let v = r.core.view();
-    assert_eq!([0, 1, 2, 3].map(|i| note(&v, i)), [None, None, said, None]);
+    assert_eq!([0, 1, 2, 3].map(|i| note(&v, i)), ["", "", said, limit]);
     let gate = r.s.gate("delete F1");
     r.delete("F1");
     r.until(|v| note(v, 0) == said).await;
@@ -250,7 +251,7 @@ async fn a_message_left_with_nothing_says_so() {
     gw.send(GatewayEvent::Event(e)).unwrap();
     let v = r.until(|v| v.deleted_files.len() == 2).await;
     assert_eq!(in_rows(&v), [[""; 0]; 4]);
-    assert_eq!([0, 1, 2, 3].map(|i| note(&v, i)), [said, None, said, None]);
+    assert_eq!([0, 1, 2, 3].map(|i| note(&v, i)), [said, said, said, limit]);
     assert!(
         v.messages[0]
             .a11y_label(Default::default())

@@ -651,12 +651,12 @@ async fn groups_and_skin_tone_load_and_name_the_pill() {
             .as_deref(),
         Some("@design")
     );
-    // A group that does not exist keeps showing its id.
+    // A group that does not exist shows no id.
     assert_eq!(
         v.pill_names
             .label(&Inline::Group("S9".into(), Default::default()))
             .as_deref(),
-        Some("@S9")
+        Some("@group")
     );
 }
 

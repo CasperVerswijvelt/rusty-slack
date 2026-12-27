@@ -112,7 +112,14 @@ fn sent() -> Message {
 }
 
 const PAGE: Row = (
-    read::<HistoryPage>,
+    |v| {
+        let mut page = HistoryPage::read(v)?;
+        // `rich_text` has these too: a field lost there is lost once.
+        let own = |b: &Block| !matches!(b, Block::RichText(_));
+        let blocks = page.messages.iter_mut().filter_map(|m| m.blocks.as_mut());
+        blocks.for_each(|b| b.retain(own));
+        show(page)
+    },
     &[
         "messages",
         "messages.ts",

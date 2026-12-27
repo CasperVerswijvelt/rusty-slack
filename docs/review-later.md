@@ -111,7 +111,7 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - Edit opens from cached blocks, else from mrkdwn; an edit event without blocks clears the old ones · alt: keep them.
 - A custom emoji is sent without its tone; a mention, emoji or unknown element counts as one character.
 - Received rich text drops Slack's read-only style flags and keeps unknown elements whole.
-- A standard emoji is a glyph pill, a custom one a `:name:` pill; unsupported elements show as `[unsupported]` pills and survive an edit · alt: insert text; drop them.
+- A standard emoji is a glyph pill, a custom one a `:name:` pill; unsupported elements show as pills of their own words in brackets, else `[unsupported]`, and survive an edit · alt: insert text; drop them.
 - Enter in a list or quote is a new line; Shift+Enter starts a paragraph; list keys are Rune's · alt: send from lists.
 - Cmd+Shift+F reads only plain runs as markdown · alt: the whole field, losing marks and pills.
 - The link dialog adds `https://`, locks its text over a pill; typing after a link leaves the link · alt: save as typed.
@@ -610,7 +610,7 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - With no download folder a search row beside the deleted one takes no press, so the focus is not moved to it · alt: make every search row focusable · cost: a focus stop that does nothing.
 - With no row beside a deleted file, or none mounted, the focus goes to the Files view's filter field, the search's Files tab or the channel's "Files and links" tab · alt: the search field itself · cost: focusing it opens its suggestions.
 - On a failed picture tile Retry sits half way down, so the pencil and ALT keep their places · alt: move the pencil · cost: it jumps when an upload fails.
-- A message left with nothing to show keeps a row, "This file was deleted.", until Slack removes it · alt: drop the row at once · cost: a row that may come back.
+- A deleted file leaves the line "This file was deleted.", also beside a text; a message left with nothing else keeps its row until Slack removes it · alt: drop the row at once · cost: a row that may come back.
 
 ## Sidebar "Active only"
 
@@ -673,7 +673,7 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - Copying a quote gives its words without "> ", as copying a code block gives no backticks.
 - Underline shows on words and links, not on mentions or emoji.
 - Dates say "yesterday", "today" and "tomorrow" in lower case. "ago" counts from when the row was built: it and the day words move on only when the rows are next rebuilt (a change, or the first update of a new day) · alt: a minute timer.
-- A rich text date in the edit box stays "[unsupported]" and is kept as sent.
+- A rich text date in the edit box shows its own text in brackets, "[unsupported]" without one, and is kept as sent.
 
 ## Runs of join and leave lines
 
@@ -743,3 +743,19 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - Automatic proxy scripts (PAC) are ignored: such a network connects directly or not at all · alt: ask the system per address · cost: separate code for macOS and Windows.
 - With channels already cached, a proxy that asks for a sign-in shows as offline; the reason shows only with nothing cached · alt: say it in the banner.
 - A SOCKS proxy is used too, with the host name resolved by the proxy.
+
+## Messages in the wild
+
+- A message with nothing to show says "This message can't be shown here.", without a link: no action opens a message in Slack yet · alt: "This message has no text the app can show."
+- An app's message of only rich text shows that text, not the `text` sent for notifications, also in notifications and previews.
+- A `markdown` block shows as written, marks included · alt: read it as markdown · cost: a second parser for message text.
+- A table is a line per row, cells between " | " · alt: a real table · cost: new layout.
+- A video block is its title as a link and its description, without a picture.
+- Beside a block nothing is known of, the lines of the message's `text` show whose words are mostly not in the other blocks.
+- Files inside an attachment or a forward are a line each, a link to the file's page, without a picture · alt: file cards · cost: a second place for viewer, download and gallery.
+- An attachment's `fallback` shows only when it draws nothing else, not for one with only buttons.
+- Several files of one message gone for one reason share a line. A deleted one counts as one: Slack's mark is not counted.
+- A bot is called by its `username`, then `bot_profile`, then "App". `bots.info` is asked only for messages only you see, as before · alt: ask for each · cost: a call per bot.
+- A person of another company is named by the message's own `user_profile` until known; its picture is not used.
+- An unknown person is "Unknown user", also in the box, a channel "unknown channel", a conversation "Unknown conversation".
+- At most 500 underlined pieces of one message are marked.
