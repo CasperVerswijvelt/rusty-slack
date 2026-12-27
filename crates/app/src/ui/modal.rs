@@ -3,7 +3,7 @@
 //! (its panel also scales up a little) and out again over `Motion::SHORT`.
 
 use super::{
-    State,
+    State, bounds,
     clickable::clickable,
     icons,
     motion::Motion,
@@ -11,6 +11,11 @@ use super::{
     theme::*,
 };
 use rune::{Color, El, ScrollSpec, TextStyle, Tx, col, row, spacer, text};
+
+/// The room a scrolled body keeps for its fields' focus rings.
+const RING: f32 = z(2.0);
+/// How far a scrolled body's edges fade where more is scrolled out.
+const EDGE_FADE: f32 = 24.0;
 
 /// Key of the Delete button: focused on open, so Enter confirms.
 pub(super) const DELETE_KEY: &str = "delete-confirm-delete";
@@ -312,10 +317,11 @@ fn dialog_over(
         shadow: false,
     };
     let scrim_key = frame.scrim_key.clone();
-    let surface = framed(frame, t)
-        .described_by(about.clone())
-        .scroll(ScrollSpec::default())
-        .children([title, d.body.key(about), col().h(z(11.2)), footer]);
+    let body = [d.body.key(about.clone()), col().h(z(11.2))];
+    let surface =
+        framed(frame, t)
+            .described_by(about)
+            .children(footed(z(8.0), title, body, footer));
     layer_tx(&scrim_key, None, true, t, surface, cancel)
 }
 
@@ -363,9 +369,34 @@ pub(super) fn scrim_pinned(
     children: impl IntoIterator<Item = El>,
     close: impl Fn(&mut State) + 'static,
 ) -> El {
+    scrim_pinned_tx(f, t, children, move |s, _| close(s))
+}
+
+/// As [`scrim_pinned`], for a `close` that needs the transaction.
+pub(super) fn scrim_pinned_tx(
+    f: Frame,
+    t: &Theme,
+    children: impl IntoIterator<Item = El>,
+    close: impl Fn(&mut State, &mut Tx) + 'static,
+) -> El {
     let scrim_key = f.scrim_key.clone();
     let surface = framed(f, t).children(children);
-    layer(&scrim_key, None, true, t, surface, close)
+    layer_tx(&scrim_key, None, true, t, surface, close)
+}
+
+/// The children of a dialog whose title and buttons stay in a low window: the `body` between
+/// them scrolls. `gap` is the frame's.
+pub(super) fn footed(
+    gap: f32,
+    title: El,
+    body: impl IntoIterator<Item = El>,
+    footer: El,
+) -> [El; 3] {
+    // Room for the fields' focus rings, taken back outside.
+    let body = col().w_full().gap(gap).px(RING).py(RING).children(body);
+    let body = bounds::scrolling(body).scroll_edge_fade(z(EDGE_FADE));
+    let body = row().shrink().min_h(0.0).mx(-RING).my(-RING).child(body);
+    [title, body, footer]
 }
 
 /// As [`scrim_pinned`], for a surface whose size eases when its content swaps.
