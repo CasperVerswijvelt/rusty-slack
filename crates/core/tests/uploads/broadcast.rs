@@ -213,7 +213,8 @@ async fn discarding_deletes_refused_share_files_once() {
     assert_eq!(*deleted.lock().unwrap(), ["F1"]);
 }
 
-#[tokio::test]
+// Paused time: the sleep ends once every task that can run has run.
+#[tokio::test(start_paused = true)]
 async fn removing_file_after_lost_share_reply_deletes_nothing() {
     let f = Fake {
         share_lost: AtomicUsize::new(1),
@@ -229,7 +230,8 @@ async fn removing_file_after_lost_share_reply_deletes_nothing() {
     );
 }
 
-#[tokio::test]
+// Paused time: the sleep ends once every task that can run has run.
+#[tokio::test(start_paused = true)]
 async fn removal_after_ambiguous_then_refused_share_deletes_nothing() {
     // The reply to the first share is lost; Slack refuses the retry (already shared).
     let f = Fake {
@@ -247,7 +249,8 @@ async fn removal_after_ambiguous_then_refused_share_deletes_nothing() {
     );
 }
 
-#[tokio::test]
+// Paused time: the sleep ends once every task that can run has run.
+#[tokio::test(start_paused = true)]
 async fn removing_uncompleted_file_deletes_nothing() {
     let f = Fake::default();
     let deleted = f.deleted.clone();

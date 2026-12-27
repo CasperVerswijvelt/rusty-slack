@@ -90,7 +90,7 @@ pub fn settle(rt: &mut Runtime<State>) {
         let sent = rt.state.commands_sent();
         if rt.state.has_news() {
             rt.update(|s, tx| s.take_news(tx));
-            step(rt, 1.0 / 60.0);
+            step_until_quiet(rt);
         }
         if rt.state.commands_sent() != sent {
             continue;
@@ -105,6 +105,18 @@ pub fn settle(rt: &mut Runtime<State>) {
     let media = rt.state.media_requests();
     let media = &media[media.len().saturating_sub(5)..];
     panic!("the app keeps asking core for more, last: {last:?}, media: {media:?}");
+}
+
+/// Frames until one asks core for nothing more: a list that mounts a few rows each frame asks
+/// for their pictures over several, which is one round of [`settle`], not one per frame.
+fn step_until_quiet(rt: &mut Runtime<State>) {
+    for _ in 0..20 {
+        let sent = rt.state.commands_sent();
+        step(rt, 1.0 / 60.0);
+        if rt.state.commands_sent() == sent {
+            return;
+        }
+    }
 }
 
 /// One second of frames, with nothing new from core: animations and fades end.

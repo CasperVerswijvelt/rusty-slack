@@ -68,6 +68,17 @@ Fixed for CI, both timing assumptions the Windows runner broke:
 
 The trigger is push to main, pull requests and `workflow_dispatch` (`gh workflow run ci.yml --ref <branch>`).
 
+### Slow run
+
+`scripts/gate slow [ms]` runs the tests with a core that waits `ms` (300 by default) before each command and each publish, so a test that only passes on a fast machine fails. It is not part of the gate. Run it after changes to test support or to how core schedules work, on CI with the `slow_ms` input of a manual run. In a test:
+
+- `settle`: wait until every core is idle and the window drew its view. The default.
+- `settle_frames`: frames only, nothing new from core. For a state in between.
+- `set_command_hold`: core handles no command until it is off. To act while an answer is out.
+- `set_demo_hold`: demo calls wait out their latency until it is off. To look at a loading state.
+
+A fixed sleep is not a wait. `crates/app/tests/rules/steady.rs` counts them in the app and core tests, and the blocking work and threads of core that `settle` cannot see. The counts are exact: lower a list when you remove one.
+
 ## Build from source on Linux
 
 Tested on Ubuntu 26.04. Install these first (the same as in `.github/workflows/ci.yml`):

@@ -11,7 +11,7 @@ use crate::richtext::CONTROL_SCHEMES;
 use crate::rows::attached::{file_lines, forward_spans, joined};
 use crate::settings::Rgb;
 use crate::view::{FileRow, ImagePreview, PREVIEW_MAX};
-use chrono::{Datelike, TimeZone};
+use chrono::TimeZone;
 use slack_store::{
     AttachmentRecord, BlockImageRecord, BlockRecord, BlockTextRecord, ContextElementRecord,
     ElementRecord, MessageRecord,
@@ -463,12 +463,17 @@ fn color(c: &str) -> Option<Rgb> {
 }
 
 fn date_label(ts: &str, tz: chrono_tz::Tz) -> Option<String> {
+    date_label_at(ts, tz, chrono::Utc::now())
+}
+
+pub(super) fn date_label_at(
+    ts: &str,
+    tz: chrono_tz::Tz,
+    now: chrono::DateTime<chrono::Utc>,
+) -> Option<String> {
     let secs: i64 = ts.split('.').next()?.parse().ok()?;
     let t = tz.timestamp_opt(secs, 0).single()?;
-    Some(crate::search_state::day_label(
-        &t,
-        Some(chrono::Utc::now().year()),
-    ))
+    Some(crate::interact::time::date_text_at(t.date_naive(), tz, now))
 }
 
 fn forward_card(a: &AttachmentRecord, names: &impl NameLookup, tz: chrono_tz::Tz) -> ForwardCard {

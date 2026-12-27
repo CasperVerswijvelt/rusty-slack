@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Usage: scripts/gate fast|full. Agents wrap the whole command in heavy-slot.
+# Usage: scripts/gate fast|full|slow [ms]. Agents wrap the whole command in heavy-slot.
+# slow: the tests with a core that waits `ms` (300) before each command and each publish.
 # Runs on macOS, Linux and Git Bash on Windows.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -118,5 +119,14 @@ case "${1:-}" in
         "$snaps/msg-hover-dark.png" "$snaps/msg-last-dark.png" "$snaps/msg-focused-dark.png"
     fi
     ;;
-  *) echo "usage: scripts/gate fast|full" >&2; exit 2 ;;
+  slow)
+    need_nextest
+    slow_ms="${2:-300}"
+    case "$slow_ms" in
+      *[!0-9]*) echo "scripts/gate: slow takes milliseconds in digits, not '$slow_ms'" >&2; exit 2 ;;
+    esac
+    export RUSTY_SLACK_TEST_SLOW_MS="$slow_ms"
+    run_tests
+    ;;
+  *) echo "usage: scripts/gate fast|full|slow [ms]" >&2; exit 2 ;;
 esac

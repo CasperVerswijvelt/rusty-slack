@@ -4,6 +4,7 @@
 use crate::support;
 use rune::Runtime;
 use rusty_slack::ui::State;
+use std::time::Duration;
 
 /// The view runs of the one frame that takes what `act` did, once `done` is true of the state.
 fn runs_to_show(
@@ -12,6 +13,9 @@ fn runs_to_show(
     done: impl Fn(&State) -> bool,
 ) -> u64 {
     act(rt);
+    // Idle first, so the frame takes the final view however long core took.
+    rt.state
+        .settle_cores(support::scaled(Duration::from_secs(20)));
     support::wait_state(&mut rt.state, "the view", done);
     let before = rt.stats.rebuilds;
     rt.invalidate();
@@ -62,6 +66,9 @@ fn a_thread_opens_without_a_view_run_for_its_mounts() {
 #[test]
 fn a_channel_opens_without_a_view_run_for_its_list() {
     let mut rt = ready();
+    // A slow core marked #firehose read before `ready` left it: then nothing marks it again.
+    let rows = rt.state.view_state().sections.iter().flat_map(|x| &x.rows);
+    let unread = { rows }.any(|r| r.id == "CDEMOFIRE" && r.unread);
     let runs = runs_to_show(
         &mut rt,
         |rt| rt.state.open_channel("CDEMOFIRE"),
@@ -70,6 +77,7 @@ fn a_channel_opens_without_a_view_run_for_its_list() {
             v.selected.as_deref() == Some("CDEMOFIRE") && !v.messages.is_empty()
         },
     );
-    // The new view and the list at its end, without one more for the list's mount.
-    assert_eq!(runs, 2);
+    // The new view, and the list at its end when there is something new, without one more for
+    // the list's mount.
+    assert_eq!(runs, if unread { 2 } else { 1 });
 }

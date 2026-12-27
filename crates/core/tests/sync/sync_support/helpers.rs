@@ -354,19 +354,20 @@ pub fn writes_of(f: &Fake) -> Arc<Mutex<Vec<String>>> {
     f.writes.clone()
 }
 
-/// Like [`settle`] without opening a channel, which would close a search: waits until the core
-/// has been quiet for a moment.
-pub fn settle_quiet(core: &Core, rx: &Receiver<()>) {
+/// Like [`settle`] without opening a channel, which would close a search.
+pub fn settle_quiet(core: &Core, _rx: &Receiver<()>) {
     core.send(Command::CloseThread);
-    while rx.recv_timeout(Duration::from_millis(100)).is_ok() {}
+    core.settle_for_test(IDLE_LIMIT);
 }
 
-/// Waits until every queued command ran: commands run in order, so once C2 shows the ones
-/// before it were handled (their spawned work may still run).
+/// Opens C2 and waits until the core is idle: every queued command ran, and what it started.
 pub fn settle(core: &Core, rx: &Receiver<()>) {
     core.send(Command::OpenChannel("C2".into()));
     wait_for(core, rx, |v| v.selected.as_deref() == Some("C2"));
+    core.settle_for_test(IDLE_LIMIT);
 }
+
+pub const IDLE_LIMIT: Duration = Duration::from_secs(20);
 
 pub fn blank_info() -> slack_api::ConversationInfo {
     let note = || slack_api::ConversationNote {
