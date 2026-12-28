@@ -93,22 +93,28 @@ fn said(v: &Value, depth: usize) -> String {
         "broadcast" => at("range").map(|r| format!("<!{r}>")),
         "emoji" => at("name").map(|n| format!(":{n}:")),
         "link" => at("url").map(|u| linked(Some(u), escape(&at("text").unwrap_or_default()))),
-        "raw_number" => v
-            .get("value")
-            .filter(|n| n.is_number())
-            .map(Value::to_string),
+        "raw_number" => at("text").or_else(|| {
+            let value = v.get("value").filter(|n| n.is_number());
+            value.map(Value::to_string)
+        }),
         "rich_text_section" | "rich_text_quote" | "rich_text_preformatted" => {
             let inline = list_at(v, "elements");
             Some(inline.into_iter().map(|e| said(e, depth - 1)).collect())
         }
-        "table" => {
+        "action_cell" => {
+            let shown = v.get("fallback").or_else(|| v.pointer("/element/text"));
+            shown.map(|s| said(s, depth - 1))
+        }
+        "table" | "data_table" => {
             let cells = |row: &Value| {
                 let cells = list_of(row).unwrap_or_default().into_iter();
                 let cells: Vec<String> =
                     (cells.map(|c| said(c, depth - 1).replace('\n', " "))).collect();
                 cells.join(" | ")
             };
-            Some(lines(list_at(v, "rows").into_iter().map(cells)))
+            let caption = v.get("caption").map(|c| said(c, depth - 1));
+            let rows = list_at(v, "rows").into_iter().map(cells);
+            Some(lines(caption.into_iter().chain(rows)))
         }
         _ => None,
     };

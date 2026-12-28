@@ -356,3 +356,7 @@ PICTURES_VMMAP=1 cargo nextest run --release -p rusty-slack --test bench picture
 ```
 
 The pressure relief probe is not kept. To repeat it, call the function after `rest()` in `picture_bench::pictures_memory` and report again.
+
+## A large table
+
+2026-12-28, Apple M2 Pro, 32 GB, release, demo data, headless, one run: a 200 x 20 table fully expanded takes 6.4 ms a scroll frame (p50; p95 6.8, max 7.8), and the last "Show 50 more rows" 65 ms (`table_bench::`).

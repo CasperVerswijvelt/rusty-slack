@@ -10,6 +10,7 @@ use crate::mrkdwn::{NameLookup, Span, parse_literal, parse_mrkdwn, parse_plain};
 use crate::richtext::CONTROL_SCHEMES;
 use crate::rows::attached::{file_lines, forward_blocks, forward_spans, joined};
 use crate::rows::card_pictures::{card_image, card_thumb};
+use crate::rows::table::{TableView, table_view};
 use crate::settings::Rgb;
 use crate::view::{FileRow, ImagePreview, PREVIEW_MAX};
 use chrono::TimeZone;
@@ -17,6 +18,7 @@ use slack_store::{
     AttachmentRecord, BlockImageRecord, BlockRecord, BlockTextRecord, ContextElementRecord,
     ElementRecord, MessageRecord,
 };
+use std::sync::Arc;
 
 /// The box of an image with no reported size, in the same design units as [`PREVIEW_MAX`]
 /// (360 x 200 px at 100% zoom).
@@ -191,6 +193,7 @@ pub enum BlockRow {
     Header(Vec<Span>),
     Context(Vec<ContextItem>),
     Divider,
+    Table(Arc<TableView>),
     Image {
         preview: ImagePreview,
         natural: Option<(u32, u32)>,
@@ -397,6 +400,7 @@ pub(crate) fn block_rows(
                 (!items.is_empty()).then_some(BlockRow::Context(items))
             }
             BlockRecord::Divider => Some(BlockRow::Divider),
+            BlockRecord::Table(t) => Some(BlockRow::Table(Arc::new(table_view(t, names)))),
             BlockRecord::Image {
                 url,
                 alt,
@@ -462,7 +466,7 @@ fn named(mut rows: Vec<BlockRow>) -> Vec<BlockRow> {
             }
             BlockRow::Header(spans) => above = plain(spans),
             BlockRow::Actions(list) => list.iter_mut().for_each(|c| name(c, &above)),
-            BlockRow::Divider | BlockRow::Image { .. } => above.clear(),
+            BlockRow::Divider | BlockRow::Image { .. } | BlockRow::Table(_) => above.clear(),
             BlockRow::Context(_) => {}
         }
     }
@@ -635,7 +639,7 @@ fn has_content(row: &AttachmentRow) -> bool {
 fn has_text(b: &BlockRow) -> bool {
     match b {
         BlockRow::Section { spans, fields, .. } => !spans.is_empty() || !fields.is_empty(),
-        BlockRow::Header(_) => true,
+        BlockRow::Header(_) | BlockRow::Table(_) => true,
         BlockRow::Context(items) => items.iter().any(|i| matches!(i, ContextItem::Text(_))),
         BlockRow::Image { title, .. } => title.is_some(),
         BlockRow::Actions(_) | BlockRow::Divider => false,

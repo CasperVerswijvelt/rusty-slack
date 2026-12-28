@@ -488,6 +488,7 @@ pub(crate) fn api_blocks(list: Vec<BlockRecord>) -> Vec<Block> {
                     .collect(),
             },
             BlockRecord::Divider => Block::Divider,
+            BlockRecord::Table(t) => Block::Table(Box::new(super::tables::api_table(*t))),
             BlockRecord::Image {
                 url,
                 alt,

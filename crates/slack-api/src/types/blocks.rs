@@ -6,6 +6,7 @@ use serde_json::Value;
 
 use super::elements::Element;
 use super::rich_text::RichTextBlock;
+use super::table::{Table, table};
 use super::value::{flag_at, list_at, num_at, str_at};
 use super::words::words;
 use crate::decode::Read;
@@ -75,6 +76,7 @@ pub enum Block {
         width: Option<u32>,
         height: Option<u32>,
     },
+    Table(Box<Table>),
     /// Beside other blocks, or where no text says the same.
     RichText(RichTextBlock),
     /// Unknown or unreadable, and without a word to show.
@@ -143,6 +145,9 @@ pub(super) fn parse_block(v: &Value) -> Block {
             },
             None => worded(v),
         },
+        Some("table" | "data_table") => {
+            table(v).map_or_else(|| worded(v), |t| Block::Table(Box::new(t)))
+        }
         _ => worded(v),
     }
 }

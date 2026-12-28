@@ -116,6 +116,10 @@ pub(super) fn blocks(
                 && matches!(b, BlockRow::Context(_))
                 && matches!(list[i - 1], BlockRow::Actions(_));
             let key = block_key(owner.pane, scope, i);
+            if let BlockRow::Table(table) = b {
+                // Not held to a card's width: it scrolls within the message.
+                return super::table::table(s, table, key, owner, t);
+            }
             let e = match b.picture() {
                 Some(p) => {
                     let id = ids.id(&p.preview.key.0);
@@ -277,6 +281,7 @@ fn block(s: &State, b: &BlockRow, key: String, owner: Owner, t: &Theme) -> El {
         )),
         BlockRow::Divider => el().key(key).w_full().h(1.0).my(z(4.8)).fill(t.divider),
         BlockRow::Image { .. } => unreachable!("`blocks` draws images: it names their fold"),
+        BlockRow::Table(table) => super::table::table(s, table, key, owner, t),
         BlockRow::Context(items) => {
             let key_ = key.clone();
             let mut r = row().key(key).gap(z(6.4)).center_y().w_full().min_w(0.0);

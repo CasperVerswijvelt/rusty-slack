@@ -6,6 +6,7 @@ pub(crate) mod card_pictures;
 pub(crate) mod content;
 pub(crate) mod notes;
 pub(crate) mod runs;
+pub(crate) mod table;
 
 use crate::mrkdwn::{NameLookup, UserMark};
 use crate::view::{MessageRow, RowContext, SendState, build_row, divider_index, ts_num};
