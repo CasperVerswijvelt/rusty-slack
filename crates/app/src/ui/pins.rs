@@ -115,7 +115,7 @@ pub(super) fn pinned_label(
 }
 
 /// The popover under the pin button, while it is open.
-pub(super) fn popover(s: &State, pane: Pane, t: &Theme) -> Option<El> {
+pub(super) fn popover(s: &State, t: &Theme, pane: Pane) -> Option<El> {
     let channel = s.conv_ui(pane).pins_open.as_deref()?;
     if s.conv(pane).selected.as_deref() != Some(channel) {
         return None;

@@ -487,7 +487,7 @@ fn main_window(
             .chain(reaction_tip::view(s, t))
             .chain(emoji_picker::popover(s, t, false))
             .chain(autocomplete::popover(s, t))
-            .chain(pins::popover(s, Pane::Channel, t))
+            .chain(pins::popover(s, t, Pane::Channel))
             .chain(profile::popover(s, t, window_h))
             .chain(modal::delete_confirm(s, t))
             .chain(super::file_delete::confirm(s, t))
