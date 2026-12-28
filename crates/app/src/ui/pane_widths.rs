@@ -55,17 +55,17 @@ impl State {
     /// Gives each pane the width it has in this window, unless the user is moving it. True when
     /// one changed.
     pub(super) fn fit_panes(&mut self) -> bool {
-        let before = [self.sidebar.width(), self.thread_pane.width()];
+        let before = [self.sidebar.width(), self.open.thread_pane.width()];
         // The sidebar first: the thread's room follows from its width.
         if !self.pane_moved[SIDEBAR] && !self.sidebar.is_resizing() {
             let w = self.pane_targets()[SIDEBAR];
             self.sidebar.set_width(w);
         }
-        if !self.pane_moved[THREAD] && !self.thread_pane.is_resizing() {
+        if !self.pane_moved[THREAD] && !self.open.thread_pane.is_resizing() {
             let w = self.pane_targets()[THREAD];
-            self.thread_pane.set_width(w);
+            self.open.thread_pane.set_width(w);
         }
-        before != [self.sidebar.width(), self.thread_pane.width()]
+        before != [self.sidebar.width(), self.open.thread_pane.width()]
     }
 
     /// The sidebar's edge moved by a user resize.
@@ -77,13 +77,13 @@ impl State {
     /// The edge of the thread pane moved by a user resize. A drag within `THREAD_SNAP` of the
     /// default width snaps to it (Slack's `BaseResizer`); arrow keys and double click do not.
     pub(super) fn thread_width_changed(&mut self, width: f32) {
-        let default = self.thread_pane.default_width();
-        if self.thread_pane.is_resizing() && (width - default).abs() <= theme::THREAD_SNAP {
-            self.thread_pane.set_width(default);
+        let default = self.open.thread_pane.default_width();
+        if self.open.thread_pane.is_resizing() && (width - default).abs() <= theme::THREAD_SNAP {
+            self.open.thread_pane.set_width(default);
         }
         self.pane_moved[THREAD] = true;
         // A key or a double click, which the split may have cut short.
-        self.save_widths(!self.thread_pane.is_resizing());
+        self.save_widths(!self.open.thread_pane.is_resizing());
     }
 
     /// Saves what the user resized and has let go of: at once for a key or a double click, at the
@@ -95,7 +95,7 @@ impl State {
         let mut picks = [None; 2];
         let mut ended = false;
         // Copies: the flags are cleared along the way.
-        let panes = [self.sidebar, self.thread_pane];
+        let panes = [self.sidebar, self.open.thread_pane];
         for (i, pane) in panes.into_iter().enumerate() {
             if !self.pane_moved[i] || pane.is_resizing() {
                 continue;

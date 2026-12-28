@@ -1,7 +1,7 @@
 //! The hover toolbar of a message row and its More menu (slack-ui.md "Message hover toolbar",
 //! order per D20: three quick reactions, Add reaction, Reply in thread, Forward, Save, More).
-//! The toolbar is built only for the row last hovered (`State::hover_msg`), the one hovered
-//! before it (`State::hover_prev`, so it fades out), the focused row and a
+//! The toolbar is built only for the row last hovered (`ConvUi::hover_msg`), the one hovered
+//! before it (`ConvUi::hover_prev`, so it fades out), the focused row and a
 //! row whose menu or picker is open, and shown by the row's hover group. It appears at once and
 //! fades out over `Motion::SHORT`.
 
@@ -76,7 +76,7 @@ pub(super) fn toolbar_top(s: &State, m: &MessageRow, pane: Pane) -> Option<f32> 
     if !s.may_meet_chip(pane) {
         return Some(top);
     }
-    let room = &s.toolbar_room;
+    let room = &s.open.toolbar_room;
     let list = room.lists[pane as usize];
     let known = room.row(pane, &m.ts).zip(room.chips[pane as usize]);
     let Some(((row, chip), list)) = known.zip(list) else {
@@ -126,7 +126,10 @@ pub(super) fn toolbar_top(s: &State, m: &MessageRow, pane: Pane) -> Option<f32> 
 /// The strip under a row whose toolbar dropped away from it: the row's, so that the pointer
 /// gets across to the toolbar.
 pub(super) fn bridge(s: &State, m: &MessageRow, pane: Pane) -> Option<El> {
-    let (rise, row) = (toolbar_top(s, m, pane)?, s.toolbar_room.row(pane, &m.ts)?);
+    let (rise, row) = (
+        toolbar_top(s, m, pane)?,
+        s.open.toolbar_room.row(pane, &m.ts)?,
+    );
     let gap = slack_core::bridge(rise, row.y, COMPACT_FOLLOW_PAD_Y)?;
     let [left, right] = bar_x(s, pane, row.x[1]);
     let from = row.y.bottom - row.y.top - COMPACT_FOLLOW_PAD_Y;
@@ -157,8 +160,8 @@ fn layout_top(s: &State, m: &MessageRow, pane: Pane) -> Option<f32> {
             TOOLBAR_TOP_CONTINUATION
         });
     }
-    let list = s.toolbar_room.lists[pane as usize];
-    let row = s.toolbar_room.row(pane, &m.ts);
+    let list = s.open.toolbar_room.lists[pane as usize];
+    let row = s.open.toolbar_room.row(pane, &m.ts);
     let Some((row, list)) = row.zip(list) else {
         return Some(TOOLBAR_RISE);
     };
@@ -178,7 +181,7 @@ impl State {
     /// Whether `pane` is so narrow that a toolbar and the stuck day chip can overlap across. A
     /// row spans its list.
     fn may_meet_chip(&self, pane: Pane) -> bool {
-        self.toolbar_room.lists[pane as usize].is_some_and(|l| {
+        self.open.toolbar_room.lists[pane as usize].is_some_and(|l| {
             slack_core::may_meet_chip(bar_x(self, pane, l.x[1]), l.x, day_chip::MAX_PILL_W)
         })
     }
@@ -194,6 +197,7 @@ impl State {
     /// the row is, read here for the first frame and then told by the row.
     pub(super) fn hover_row(&mut self, pane: Pane, ts: String, tx: &mut Tx) {
         if self
+            .open
             .hover_msg
             .as_ref()
             .is_some_and(|(p, t)| (*p, t) == (pane, &ts))
@@ -226,14 +230,14 @@ impl State {
     }
 
     fn take_hover(&mut self, pane: Pane, ts: String) {
-        self.hover_prev = self.hover_msg.replace((pane, ts));
+        self.open.hover_prev = self.open.hover_msg.replace((pane, ts));
     }
 
     /// Whether the row of message `ts` builds its toolbar: hovered now or just before, focused,
     /// or with its menu or picker open. Every row building a hidden one costs about 40% of a
     /// scroll frame.
     pub(super) fn has_toolbar(&self, pane: Pane, ts: &str) -> bool {
-        let hovered = [&self.hover_msg, &self.hover_prev]
+        let hovered = [&self.open.hover_msg, &self.open.hover_prev]
             .into_iter()
             .flatten()
             .any(|(p, t)| *p == pane && t == ts);
@@ -244,10 +248,10 @@ impl State {
     }
 
     fn put_row(&mut self, pane: Pane, ts: &str, row: Block) {
-        let mut rows = std::mem::take(&mut self.toolbar_room.rows);
+        let mut rows = std::mem::take(&mut self.open.toolbar_room.rows);
         rows.retain(|(p, t, _)| (*p, t.as_str()) != (pane, ts) && self.has_toolbar(*p, t));
         rows.push((pane, ts.to_string(), row));
-        self.toolbar_room.rows = rows;
+        self.open.toolbar_room.rows = rows;
     }
 
     /// The row of message `ts`, one that builds a toolbar, is at `rect`: a scroll, a new message
@@ -265,7 +269,7 @@ impl State {
 
     /// The message list of `pane` is at `rect`.
     pub(super) fn list_moved(&mut self, pane: Pane, rect: [f32; 4]) {
-        self.toolbar_room.lists[pane as usize] = Some(block(rect));
+        self.open.toolbar_room.lists[pane as usize] = Some(block(rect));
     }
 
     /// A day chip's pill of `pane` is at `rect`. Only one at the list's top, stuck or being
@@ -275,16 +279,16 @@ impl State {
             Pane::Channel => self.unread_bar_cover(),
             Pane::Thread => 0.0,
         };
-        let list = self.toolbar_room.lists[pane as usize];
+        let list = self.open.toolbar_room.lists[pane as usize];
         if list.is_none_or(|l| rect[1] > l.y.top + cover + day_chip::STUCK_PILL_TOP + 0.5) {
             return tx.live_only();
         }
         let tops = |s: &State| -> Vec<_> {
-            let rows = s.toolbar_room.rows.iter().filter(|r| r.0 == pane);
+            let rows = s.open.toolbar_room.rows.iter().filter(|r| r.0 == pane);
             rows.map(|r| s.toolbar_place_of(pane, &r.1)).collect()
         };
         let before = tops(self);
-        self.toolbar_room.chips[pane as usize] = Some(block(rect));
+        self.open.toolbar_room.chips[pane as usize] = Some(block(rect));
         if tops(self) == before {
             tx.live_only();
         }
@@ -296,7 +300,7 @@ impl State {
         let rise = self
             .message_in(pane, ts)
             .and_then(|m| toolbar_top(self, m, pane))?;
-        let row = self.toolbar_room.row(pane, ts);
+        let row = self.open.toolbar_room.row(pane, ts);
         let height = row.filter(|_| rise < 0.0).map(|r| r.y.bottom - r.y.top);
         Some((rise, height.unwrap_or_default()))
     }
@@ -664,7 +668,7 @@ impl State {
         copy: Option<String>,
         picture: Option<CopyImage>,
     ) {
-        self.msg_focus = None;
+        self.open.msg_focus = None;
         let menu = more_menu(self, pane, ts, anchor, copy, picture);
         self.open_menu(menu);
     }

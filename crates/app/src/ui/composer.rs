@@ -68,7 +68,8 @@ fn build(
     if let Some(bar) = s.composer_bar(pane).filter(|_| !new) {
         let card = match bar {
             ComposerBar::Pending => {
-                let below = also_send.map(|(l, to)| also_send_row(s.thread_broadcast, l, to, t));
+                let below =
+                    also_send.map(|(l, to)| also_send_row(s.open.thread_broadcast, l, to, t));
                 join_bar::blank(s, pane, t, below)
             }
             _ => join_bar::card(s, bar, pane, t),
@@ -237,7 +238,8 @@ fn build(
         .child(record::panel(s, t, pane, &key_of_strip))
         .child(pending_files::strip(s, t, pane, &key_of_strip, fit.files_h))
         .children(
-            also_send.map(|(label, target)| also_send_row(s.thread_broadcast, label, target, t)),
+            also_send
+                .map(|(label, target)| also_send_row(s.open.thread_broadcast, label, target, t)),
         )
         .child(bottom_row(
             (s, t),

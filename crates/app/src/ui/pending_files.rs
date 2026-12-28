@@ -57,7 +57,7 @@ impl State {
     /// The pane a file command applies to: the one whose message or composer has the focus, the
     /// channel's otherwise.
     fn upload_pane(&self) -> Pane {
-        if let Some((pane, ..)) = &self.msg_focus {
+        if let Some((pane, ..)) = &self.open.msg_focus {
             return *pane;
         }
         let thread = super::pane_info(&self.view, Pane::Thread)
@@ -172,7 +172,7 @@ impl State {
 
     /// Files dropped on `pane`.
     pub(super) fn files_dropped(&mut self, pane: Pane, paths: &[PathBuf]) {
-        self.drop_hover = None;
+        self.open.drop_hover = None;
         if let Some(key) = self.upload_key(pane) {
             self.attach_paths(key, paths.to_vec());
         }
@@ -181,9 +181,9 @@ impl State {
     /// A file drag entered or left `pane`.
     pub(super) fn drop_hovered(&mut self, pane: Pane, on: bool) {
         if on {
-            self.drop_hover = self.upload_key(pane).map(|_| pane);
-        } else if self.drop_hover == Some(pane) {
-            self.drop_hover = None;
+            self.open.drop_hover = self.upload_key(pane).map(|_| pane);
+        } else if self.open.drop_hover == Some(pane) {
+            self.open.drop_hover = None;
         }
     }
 
@@ -637,7 +637,7 @@ fn overlay(s: &State, t: &Theme, pane: Pane) -> El {
         Pane::Channel => format!("Upload to {}", s.view_state().channel_title),
         Pane::Thread => "Upload to thread".to_string(),
     };
-    let on = s.drop_hover == Some(pane);
+    let on = s.open.drop_hover == Some(pane);
     el().key(format!("{}drop-overlay", pane.prefix()))
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
         .inert()

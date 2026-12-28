@@ -125,8 +125,8 @@ impl State {
         }
         if let Some(channel) = self.view.selected.clone() {
             let state = (channel.clone(), None);
-            if self.reported.as_ref() != Some(&state) {
-                self.reported = Some(state);
+            if self.open.reported.as_ref() != Some(&state) {
+                self.open.reported = Some(state);
                 self.command(Command::ScrolledAway { channel });
             }
         }
@@ -167,7 +167,7 @@ impl State {
         self.tell_held();
         // Its panes mount as the window is now: nothing to swap.
         self.fit_panes();
-        self.layout_full = self.pane_full();
+        self.open.layout_full = self.pane_full();
         self.report_read();
         self.workspace_shown();
         self.save_active_team();
@@ -202,7 +202,7 @@ impl State {
             return;
         };
         if i == self.active {
-            self.msg_focus = None;
+            self.open.msg_focus = None;
             self.rail_menu = Some(WhichMenu::Workspace);
         } else {
             self.switch_to(i, tx);

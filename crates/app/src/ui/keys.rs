@@ -229,7 +229,7 @@ impl State {
                 }
             }
             MessageAction::Remind => {
-                self.msg_focus = None;
+                self.open.msg_focus = None;
                 let menu = saving::remind_menu(self, pane, &channel, &ts);
                 self.open_menu(menu);
             }
@@ -251,8 +251,8 @@ impl State {
     /// Home, End and the page and day keys: the focus goes further than a neighbour.
     fn focus_far(&mut self, action: MessageAction, pane: Pane, ts: &str, tx: &mut Tx) {
         let shown = match pane {
-            Pane::Channel => &self.shown_rows,
-            Pane::Thread => &self.shown_replies,
+            Pane::Channel => &self.open.shown_rows,
+            Pane::Thread => &self.open.shown_replies,
         };
         let Some(rows) = pane_info(&self.view, pane).map(|p| p.rows) else {
             return;
@@ -336,8 +336,8 @@ impl State {
     ) -> Option<String> {
         let shown = match pane {
             Pane::Channel if !self.conversation_drawn() => return None,
-            Pane::Channel => &self.shown_rows,
-            Pane::Thread => &self.shown_replies,
+            Pane::Channel => &self.open.shown_rows,
+            Pane::Thread => &self.open.shown_replies,
         };
         // The row being edited has no toolbar to hang the picker from.
         let edited =
@@ -359,7 +359,7 @@ impl State {
         let focused = self.focused().map(|(pane, ts)| (pane, ts.to_string()));
         let found = focused.or_else(|| {
             let in_thread = self.thread_full()
-                || self.composer_within == Some(Pane::Thread)
+                || self.open.composer_within == Some(Pane::Thread)
                 || match back {
                     Some(Return::Composer(pane)) => pane == Pane::Thread,
                     Some(Return::Edit) => self
@@ -400,7 +400,7 @@ impl State {
             if self.shows_signin() || self.overlay_open() {
                 return false;
             }
-            self.msg_focus = None;
+            self.open.msg_focus = None;
             if self.search_menu_open() {
                 self.close_menu(tx);
             }

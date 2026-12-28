@@ -1,4 +1,4 @@
-//! Bookmarks (D14): the bar under the channel header. It draws `ViewState::bookmarks` and exists
+//! Bookmarks (D14): the bar under the channel header. It draws `ConvView::bookmarks` and exists
 //! only while the channel has some; it appears and disappears as a size change over
 //! `Motion::MEDIUM`. A chip opens its link in the browser, a folder's chip its menu, and a chip
 //! without a link its own menu. A right click, Shift+F10 or the menu key open a chip's own menu
@@ -93,7 +93,7 @@ pub(super) fn bar(s: &State, t: &Theme) -> El {
 
 fn content(s: &State, t: &Theme) -> El {
     let rows = &s.view_state().bookmarks;
-    let shown = s.bookmark_bar.visible(rows);
+    let shown = s.open.bookmark_bar.visible(rows);
     // The chips sit out of flow in a clipped box: their width never widens the pane.
     let chips = row()
         .absolute(0.0, 0.0)
@@ -111,7 +111,7 @@ fn content(s: &State, t: &Theme) -> El {
         .min_w(0.0)
         .h(BOOKMARKS_BAR_H)
         .clip_soft(0.0)
-        .on_layout(|s: &mut State, r: [f32; 4]| s.bookmark_bar.bar_w = r[2])
+        .on_layout(|s: &mut State, r: [f32; 4]| s.open.bookmark_bar.bar_w = r[2])
         .on_focus_within_change(|s: &mut State, within, _: &mut Tx| s.focus_left_header(within))
         .child(chips)
         .child(el().key(DIVIDER_KEY).h(BAR_DIVIDER).fill(t.divider).pin(
@@ -188,7 +188,8 @@ fn chip(s: &State, b: &BookmarkRow, t: &Theme) -> El {
     let mut e = face(s, b, t)
         .key(chip_key(&b.id))
         .on_layout(move |s: &mut State, r: [f32; 4]| {
-            s.bookmark_bar
+            s.open
+                .bookmark_bar
                 .chips
                 .insert(id.clone(), (title.clone(), r[2]));
         })
@@ -252,7 +253,7 @@ fn more_chip(t: &Theme) -> El {
             .label("More bookmarks")
             .help("More bookmarks")
             .has_popup(rune::HasPopup::Menu)
-            .on_layout(|s: &mut State, r: [f32; 4]| s.bookmark_bar.more_w = r[2])
+            .on_layout(|s: &mut State, r: [f32; 4]| s.open.bookmark_bar.more_w = r[2])
             .h(CHIP_H)
             .px(8.0)
             .gap(6.0)
@@ -274,7 +275,7 @@ fn add_chip(s: &State, t: &Theme) -> El {
     clickable(
         row()
             .key(ADD_KEY)
-            .on_layout(|s: &mut State, r: [f32; 4]| s.bookmark_bar.add_w = r[2])
+            .on_layout(|s: &mut State, r: [f32; 4]| s.open.bookmark_bar.add_w = r[2])
             .role("button")
             .label("Add a bookmark")
             .help("Add a bookmark")

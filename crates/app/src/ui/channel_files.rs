@@ -1,5 +1,5 @@
 //! The "Files and links" tab of the open conversation: in place of its messages and message box
-//! (`ViewState::channel_files`). Also what the UI does when the tab comes and goes. A row does
+//! (`ConvView::channel_files`). Also what the UI does when the tab comes and goes. A row does
 //! what `file_actions` says.
 
 use super::{
@@ -37,7 +37,7 @@ impl State {
 
     /// A header tab, Cmd+J, or a press on the open conversation.
     pub(super) fn show_channel_tab(&mut self, tab: ChannelTab) {
-        self.pins_open = None;
+        self.open.pins_open = None;
         if self.view.channel_tab != tab {
             self.command(Command::SetChannelTab(tab));
         }
@@ -56,19 +56,19 @@ impl State {
     /// The tab of the open conversation came or went since `before`.
     pub(super) fn channel_tab_taken(&mut self, before: &ViewState) {
         if before.selected != self.view.selected {
-            self.channel_ui = ChannelUi::default();
+            self.open.channel_ui = ChannelUi::default();
             return;
         }
         if before.channel_tab == self.view.channel_tab {
             if let Some(f) = &self.view.channel_files {
-                let [files, links] = self.channel_ui.lines;
-                self.channel_ui.lines = [f.files_error.or(files), f.links_error.or(links)];
+                let [files, links] = self.open.channel_ui.lines;
+                self.open.channel_ui.lines = [f.files_error.or(files), f.links_error.or(links)];
             }
             return;
         }
         if self.files_tab() {
-            self.channel_ui = ChannelUi::default();
-            self.msg_focus = None;
+            self.open.channel_ui = ChannelUi::default();
+            self.open.msg_focus = None;
             self.ac.clear();
             // Hidden fields take no keys.
             if let Some(id) = pane_info(&self.view, Pane::Channel).map(|p| p.id)
@@ -81,7 +81,7 @@ impl State {
             }
         } else {
             // Seen again: reported afresh.
-            self.reported = None;
+            self.open.reported = None;
             let elsewhere = self.composers.values().any(|c| c.focused)
                 || self.edit_focused()
                 || self.search.field.focused
@@ -115,14 +115,14 @@ impl State {
         if files.status != ViewStatus::Ready || !files.more || files.loading_more {
             return;
         }
-        if self.channel_ui.seen_end + NEAR_END >= files.rows.len() {
+        if self.open.channel_ui.seen_end + NEAR_END >= files.rows.len() {
             self.command(Command::LoadMoreChannelFiles);
         }
     }
 
     pub(super) fn channel_tab_poll(&mut self, tx: &mut Tx) {
-        if self.channel_ui.to_divider && !self.files_tab() {
-            self.channel_ui.to_divider = false;
+        if self.open.channel_ui.to_divider && !self.files_tab() {
+            self.open.channel_ui.to_divider = false;
             self.scroll_shown_to_divider(tx);
         }
     }
@@ -138,7 +138,7 @@ pub(super) fn pane(s: &State, t: &Theme) -> El {
     let failed = |i: usize, now: Option<&'static str>, slug: &str, retry| {
         let again = (!files.loading_more).then_some(Command::RetryChannelFiles);
         let line = now
-            .or(s.channel_ui.lines[i])
+            .or(s.open.channel_ui.lines[i])
             .map(|msg| more_error(msg, "tab-lost-line", retry, again, t).py(SEARCH_RETRY_PAD_Y));
         let line = col().w_full().children(line);
         switcher::fold(format!("tab-{slug}-error"), now.is_some(), line)
@@ -230,7 +230,7 @@ fn body(files: &ChannelFilesView, t: &Theme) -> (&'static str, El) {
             },
         )
         .on_visible_rows(|s: &mut State, range| {
-            s.channel_ui.seen_end = range.end;
+            s.open.channel_ui.seen_end = range.end;
             s.channel_files_page_if_needed();
             false
         });

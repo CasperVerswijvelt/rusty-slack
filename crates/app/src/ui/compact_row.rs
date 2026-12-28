@@ -70,7 +70,7 @@ pub(super) fn follow_up(
         || s.is_message_focused(pane, &m.ts);
     // Built for the hovered row only, as the toolbar is.
     let hovered = || {
-        [&s.hover_msg, &s.hover_prev]
+        [&s.open.hover_msg, &s.open.hover_prev]
             .into_iter()
             .flatten()
             .any(|(p, ts)| *p == pane && *ts == m.ts)
@@ -159,7 +159,7 @@ impl State {
         tx.read_elements(move |s: &mut State, elements, tx| {
             let mut held = Vec::new();
             let keyed = |key: String| move |e: &ElementInfo| e.key.as_deref() == Some(&key);
-            if s.at_bottom == Some(false) {
+            if s.open.at_bottom == Some(false) {
                 let list = keyed(messages::LIST_KEY.into());
                 held.extend(top_row(elements, list, Pane::Channel));
             }

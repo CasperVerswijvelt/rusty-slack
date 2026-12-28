@@ -116,7 +116,7 @@ impl State {
 
     /// Or the box or bar a dialog's close chose would take the focus again.
     fn blur_boxes(&mut self) {
-        self.bar_ask = None;
+        self.open.bar_ask = None;
         for c in self.composers.values_mut() {
             c.focused = false;
         }

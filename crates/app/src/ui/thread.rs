@@ -129,7 +129,7 @@ fn list(s: &State, root: &str, count: usize, t: &Theme) -> El {
         // Reports on a change only, and never rebuilds the view. Kept by root: a list that comes
         // back during its exit fade does not report again.
         .on_at_bottom_if(move |s: &mut State, at| {
-            s.thread_bottoms.insert(bottom_root.clone(), at);
+            s.open.thread_bottoms.insert(bottom_root.clone(), at);
             s.report_thread_seen();
             false
         })
@@ -184,7 +184,7 @@ fn list(s: &State, root: &str, count: usize, t: &Theme) -> El {
                                             .child(row)
                                             .child(separator(th.rows.len() as u32 - 1, &t));
                                         // The list eases its own rows, not one inside them.
-                                        if s.saved_glide.contains(&th.rows[r].ts) {
+                                        if s.open.saved_glide.contains(&th.rows[r].ts) {
                                             c.fold_glide(Motion::row_growth())
                                         } else {
                                             c
@@ -200,7 +200,7 @@ fn list(s: &State, root: &str, count: usize, t: &Theme) -> El {
                 .virtual_sticky_headers(headers)
                 .on_visible_rows(move |s: &mut State, range| {
                     let rows = s.thread_shown().map(|th| th.rows.as_slice());
-                    s.shown_replies = messages::shown_rows(&items, rows.unwrap_or(&[]), range);
+                    s.open.shown_replies = messages::shown_rows(&items, rows.unwrap_or(&[]), range);
                     false
                 }),
         )

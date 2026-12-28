@@ -95,7 +95,7 @@ pub(super) fn also_send_row(checked: bool, label: &str, target: Option<&str>, t:
         t.hover_pane,
         // The focus goes back to the reply field, so Enter still sends. Files go along (#54).
         Some(|s: &mut State| {
-            s.thread_broadcast = !s.thread_broadcast;
+            s.open.thread_broadcast = !s.open.thread_broadcast;
             s.focus_composer(Pane::Thread);
         }),
     );

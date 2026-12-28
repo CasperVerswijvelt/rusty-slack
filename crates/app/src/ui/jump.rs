@@ -1,7 +1,7 @@
 //! Jumping to a message from a search result: scrolling the message to the middle of what shows of
 //! its list, the tint that holds and fades, and loading newer messages at the end of a jumped
 //! window. What is highlighted, and whether newer messages exist, is `slack_core`
-//! (`ViewState::highlight`, `thread_highlight`, `has_newer`); this scrolls, draws and reports the
+//! (`ConvView::highlight`, `thread_highlight`, `has_newer`); this scrolls, draws and reports the
 //! flash's end.
 
 use super::{
@@ -34,7 +34,7 @@ const TOKEN_THREAD: u64 = 2;
 struct PaneFlash {
     /// The highlighted message, as the view last said.
     ts: Option<String>,
-    /// The jump it belongs to (`ViewState::highlight_seq`): a new jump flashes again.
+    /// The jump it belongs to (`ConvView::highlight_seq`): a new jump flashes again.
     seq: u64,
     /// The list mounted and the row was centred.
     centred: bool,
@@ -71,7 +71,7 @@ impl State {
                 .clone()
                 .filter(|_| next.thread.is_some()),
         ];
-        for (p, id) in self.flash.panes.iter_mut().zip(ids) {
+        for (p, id) in self.open.flash.panes.iter_mut().zip(ids) {
             if p.ts != id || p.seq != next.highlight_seq {
                 *p = PaneFlash {
                     ts: id,
@@ -81,13 +81,13 @@ impl State {
             }
         }
         if next.selected != self.view.selected {
-            self.flash.newer_asked = None;
+            self.open.flash.newer_asked = None;
         }
     }
 
     /// The key of the row showing the highlighted message of `pane`, when it is in the list.
     fn flash_row(&self, pane: Pane) -> Option<&str> {
-        let ts = self.flash.panes[slot(pane)].ts.as_deref()?;
+        let ts = self.open.flash.panes[slot(pane)].ts.as_deref()?;
         let rows = match pane {
             Pane::Channel => &self.view.messages,
             Pane::Thread => &self.view.thread.as_ref()?.rows,
@@ -98,14 +98,14 @@ impl State {
     /// The channel list is being placed: its rows are not where the user left them, so the near
     /// top report waits (it would load older rows for a list that is about to be scrolled).
     pub(super) fn flash_centring(&self) -> bool {
-        self.flash_row(Pane::Channel).is_some() && !self.flash.panes[0].centred
+        self.flash_row(Pane::Channel).is_some() && !self.open.flash.panes[0].centred
     }
 
     /// `pane`'s list mounted: scrolls the highlighted row to the middle, once per flash. A list
     /// that mounts again after that has lost its tint: the flash is over. A row that is not in the
     /// list yet (a thread still loading) is centred when it arrives.
     pub(super) fn flash_list_mounted(&mut self, pane: Pane, tx: &mut Tx) {
-        let p = &self.flash.panes[slot(pane)];
+        let p = &self.open.flash.panes[slot(pane)];
         if p.ts.is_none() || p.done {
             // Nothing changed: without this Rune builds the view once more for the mount.
             tx.live_only();
@@ -136,7 +136,7 @@ impl State {
         let channel = self.view.selected.as_deref().unwrap_or_default();
         let (scope, anchor) = centre_target(pane, channel, &ts);
         let (_, row) = row_target(pane, channel, &ts);
-        self.flash.panes[slot(pane)].centred = true;
+        self.open.flash.panes[slot(pane)].centred = true;
         // A list that sticks to its end would take the row back down.
         tx.release_stick_bottom(row);
         tx.scroll_center_in_instant(scope, anchor);
@@ -144,7 +144,7 @@ impl State {
 
     /// The tint of `pane` ended its fade: core drops that pane's highlight.
     fn flash_finished(&mut self, pane: Pane) {
-        self.flash.panes[slot(pane)].done = true;
+        self.open.flash.panes[slot(pane)].done = true;
         self.command(Command::HighlightSeen {
             pane: match pane {
                 Pane::Channel => HighlightPane::Channel,
@@ -157,16 +157,16 @@ impl State {
     /// page loads, once per page (a failed one asks again after the list left its end).
     pub(super) fn list_at_end(&mut self, end: bool) {
         if !end {
-            self.flash.newer_asked = None;
+            self.open.flash.newer_asked = None;
         } else if !self.flash_centring() {
             self.load_newer_if_needed();
         }
     }
 
     fn load_newer_if_needed(&mut self) {
-        let asked = self.flash.newer_asked.as_deref();
+        let asked = self.open.flash.newer_asked.as_deref();
         if let Some((channel, last)) = self.view.wants_newer(true, asked) {
-            self.flash.newer_asked = Some(last);
+            self.open.flash.newer_asked = Some(last);
             self.command(Command::LoadNewer { channel });
         }
     }
@@ -193,10 +193,10 @@ impl State {
 /// composer counts as hidden. Only the rows a scroll may ask for have it: the highlighted one,
 /// the one under the "New" divider and the focused one. Nothing is drawn.
 pub(super) fn anchor(s: &State, pane: Pane, m: &MessageRow) -> Option<El> {
-    let p = &s.flash.panes[slot(pane)];
+    let p = &s.open.flash.panes[slot(pane)];
     let flashed = p.ts.as_deref().is_some_and(|ts| m.holds(ts)) && !p.done;
     let divider = pane == Pane::Channel && m.new_divider;
-    let focused = (s.msg_focus.as_ref()).is_some_and(|(at, _, ts)| *at == pane && *ts == m.ts);
+    let focused = (s.open.msg_focus.as_ref()).is_some_and(|(at, _, ts)| *at == pane && *ts == m.ts);
     (flashed || divider || focused).then(|| {
         let channel = s.view.selected.as_deref().unwrap_or_default();
         el().key(centre_target(pane, channel, m.key()).1).pin(
@@ -211,7 +211,7 @@ pub(super) fn anchor(s: &State, pane: Pane, m: &MessageRow) -> Option<El> {
 /// The tint under message `ts` of `pane` while it is the highlighted one: Slack's yellow, drawn
 /// whole from the start and faded out after `Motion::HIGHLIGHT_HOLD`.
 pub(super) fn tint(s: &State, pane: Pane, m: &MessageRow, t: &Theme) -> Option<El> {
-    let p = &s.flash.panes[slot(pane)];
+    let p = &s.open.flash.panes[slot(pane)];
     if !p.ts.as_deref().is_some_and(|ts| m.holds(ts)) || p.done {
         return None;
     }
@@ -228,7 +228,7 @@ pub(super) fn tint(s: &State, pane: Pane, m: &MessageRow, t: &Theme) -> Option<E
             // The fade starts once the whole tint was seen: a change committed while it mounts,
             // or inside a pane still opening, would skip the transition (and its delay).
             .on_mount(move |s: &mut State, tx: &mut Tx| {
-                if let Some(ts) = s.flash.panes[slot(pane)].ts.clone() {
+                if let Some(ts) = s.open.flash.panes[slot(pane)].ts.clone() {
                     arm(tx, pane, ts, tx.clock());
                 }
             })
@@ -246,8 +246,8 @@ fn arm(tx: &mut Tx, pane: Pane, ts: String, since: f64) {
     tx.after_presented(move |s: &mut State, _, tx: &mut Tx| {
         if tx.clock() - since < Motion::ENTRANCE.as_secs_f64() {
             arm(tx, pane, ts, since);
-        } else if s.flash.panes[slot(pane)].ts.as_deref() == Some(ts.as_str()) {
-            s.flash.panes[slot(pane)].fading = true;
+        } else if s.open.flash.panes[slot(pane)].ts.as_deref() == Some(ts.as_str()) {
+            s.open.flash.panes[slot(pane)].fading = true;
         }
     });
 }
@@ -256,7 +256,7 @@ fn arm(tx: &mut Tx, pane: Pane, ts: String, since: f64) {
 /// centres it. Ends with the flash: core clears the highlight when the row cannot come.
 fn await_row(tx: &mut Tx, pane: Pane) {
     tx.after_presented(move |s: &mut State, _, tx: &mut Tx| {
-        let p = &s.flash.panes[slot(pane)];
+        let p = &s.open.flash.panes[slot(pane)];
         if p.ts.is_none() || p.centred || p.done {
             return;
         }

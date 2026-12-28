@@ -269,7 +269,7 @@ impl State {
         // The input still holds Rune's focus.
         tx.animated();
         tx.blur();
-        self.msg_focus = None;
+        self.open.msg_focus = None;
         self.command(Command::Search {
             query,
             tab,

@@ -83,7 +83,7 @@ impl State {
     /// a message focus is dropped, so none comes back when the composer blurs again.
     pub(super) fn composer_edit(&mut self, id: &str) -> &mut TextEdit {
         if self.composers.get(id).is_some_and(|c| c.focused) {
-            self.msg_focus = None;
+            self.open.msg_focus = None;
             self.composer_pane_focused(id);
         }
         self.composer_mut(id)
@@ -234,7 +234,7 @@ impl State {
             || !has_files && recording.is_none() && slack_core::is_slash_command(&doc);
         let how = Sending {
             thread: pane == Pane::Thread,
-            also_to_channel: self.thread_broadcast,
+            also_to_channel: self.open.thread_broadcast,
             command: slash,
         };
         // `+:emoji:` alone, with nothing attached, is a reaction.
@@ -266,7 +266,7 @@ impl State {
             return;
         }
         // A reply with files may go to the channel too: core shares them (#54).
-        let broadcast = pane == Pane::Thread && std::mem::take(&mut self.thread_broadcast);
+        let broadcast = pane == Pane::Thread && std::mem::take(&mut self.open.thread_broadcast);
         if let Some(recording) = recording {
             self.send_recording((pane, id.to_string(), recording), doc, broadcast, tx);
         } else {
@@ -282,7 +282,10 @@ impl State {
 
     /// The open thread, or the one that is closing.
     pub(super) fn thread_shown(&self) -> Option<&ThreadView> {
-        self.view.thread.as_ref().or(self.thread_closing.as_ref())
+        self.view
+            .thread
+            .as_ref()
+            .or(self.open.thread_closing.as_ref())
     }
 
     /// [`State::pane_full`] with a thread in the pane.
@@ -300,12 +303,12 @@ impl State {
             0.0
         };
         right_pane_open(&self.view)
-            && !self.thread_dismissed
+            && !self.open.thread_dismissed
             && self.card_w > 0.0
             // Dragged past what fits, it stays beside until the release: its grip would go with
             // it, and the drag would never end.
-            && !self.thread_pane.is_resizing()
-            && self.card_w - sidebar - self.thread_pane.width() < theme::CHANNEL_MIN_W
+            && !self.open.thread_pane.is_resizing()
+            && self.card_w - sidebar - self.open.thread_pane.width() < theme::CHANNEL_MIN_W
     }
 
     /// The open conversation's pane is on screen: no pane view (Unreads, Threads) and no covering
@@ -324,15 +327,15 @@ impl State {
     /// the message area closes, so the pane shows.
     pub(super) fn uncover_thread(&mut self) {
         if self.pane_full() {
-            self.thread_dismissed = true;
+            self.open.thread_dismissed = true;
             self.close_right_pane();
         }
     }
 
     /// The reply composer's field gained or lost the focus, in frame `frame`.
     pub(super) fn thread_input_focus_changed(&mut self, focused: bool, frame: u64) {
-        self.thread_blurred = (!focused && self.thread_input_focus).then_some(frame);
-        self.thread_input_focus = focused;
+        self.open.thread_blurred = (!focused && self.open.thread_input_focus).then_some(frame);
+        self.open.thread_input_focus = focused;
     }
 
     /// The thread unmounts in frame `frame`. A layout swap (`layout_swapped` saw it, the thread
@@ -344,16 +347,17 @@ impl State {
         if self.view.team_id != team {
             return;
         }
-        let swap = std::mem::take(&mut self.layout_swap)
+        let swap = std::mem::take(&mut self.open.layout_swap)
             && self.view.thread.is_some()
-            && (self.thread_input_focus || self.thread_blurred.is_some_and(|b| frame - b <= 1));
-        self.thread_input_focus = swap;
+            && (self.open.thread_input_focus
+                || self.open.thread_blurred.is_some_and(|b| frame - b <= 1));
+        self.open.thread_input_focus = swap;
         // The field's own memory of the focus brings it back on the next mount: only a swap keeps it.
         if !swap && let Some(p) = pane_info(&self.view, Pane::Thread) {
             let id = p.id;
             self.composer_mut(&id).focused = false;
         }
-        self.thread_blurred = None;
+        self.open.thread_blurred = None;
     }
 
     /// `thread_full` may have changed, whatever the cause (a resize, the sidebar, a pane edge, a
@@ -362,11 +366,11 @@ impl State {
     pub(super) fn layout_swapped(&mut self) -> bool {
         let fitted = self.fit_panes();
         let full = self.pane_full();
-        if full == self.layout_full {
+        if full == self.open.layout_full {
             return fitted;
         }
-        self.layout_full = full;
-        self.layout_swap = true;
+        self.open.layout_full = full;
+        self.open.layout_swap = true;
         self.report_read();
         true
     }
@@ -374,7 +378,7 @@ impl State {
     /// The thread mounted: after a swap its reply composer gets the focus back if it had it. It
     /// never takes the focus from anything else, as the memory is only of the reply composer.
     pub(super) fn thread_mounted(&mut self, tx: &mut Tx) {
-        if self.thread_input_focus {
+        if self.open.thread_input_focus {
             tx.focus(format!("{}composer-input", Pane::Thread.prefix()), true);
         } else {
             // Spares the second view build Rune makes for a mount that changed something.
@@ -452,7 +456,7 @@ impl State {
             self.confirm_absent.is_some(),
             self.confirm_mark_all.is_some(),
             self.confirm_sign_out.is_some(),
-            self.bookmark_bar.confirm.is_some(),
+            self.open.bookmark_bar.confirm.is_some(),
             self.form.is_some(),
             self.link_dialog.is_some(),
             self.viewer.is_some(),
@@ -551,7 +555,7 @@ impl State {
     /// no composer and not the search field holds the focus and the list is shown (no
     /// search results over it).
     pub(super) fn focused(&self) -> Option<(Pane, &str)> {
-        let (pane, id, ts) = self.msg_focus.as_ref()?;
+        let (pane, id, ts) = self.open.msg_focus.as_ref()?;
         let p = pane_info(&self.view, *pane)?;
         let list_shown = self.view.search.is_none() && !self.search.field.focused;
         let typing = self.composers.values().any(|c| c.focused);
@@ -587,12 +591,12 @@ impl State {
         let id = p.id.clone();
         self.composer_mut(&id).focused = false;
         tx.blur();
-        (self.real_focus, self.focus_in_row, self.bar_ask) = (false, false, None);
+        (self.real_focus, self.focus_in_row, self.open.bar_ask) = (false, false, None);
         tx.scroll_center_unless_visible_in_instant(scope, key);
         if pane == Pane::Channel {
-            self.last_message = Some((id.clone(), ts.to_string()));
+            self.open.last_message = Some((id.clone(), ts.to_string()));
         }
-        self.msg_focus = Some((pane, id, ts.to_string()));
+        self.open.msg_focus = Some((pane, id, ts.to_string()));
     }
 
     /// Up in an empty composer: focuses the newest message of `pane`. False when there is none.

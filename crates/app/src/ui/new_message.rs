@@ -150,7 +150,7 @@ impl State {
             self.stop_channel_clip();
             self.menu = None;
             self.picker = None;
-            self.msg_focus = None;
+            self.open.msg_focus = None;
             for c in self.composers.values_mut() {
                 c.focused = false;
             }

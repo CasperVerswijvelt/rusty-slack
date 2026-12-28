@@ -1,0 +1,148 @@
+//! What the UI keeps for the shown conversation and its thread.
+
+use super::*;
+
+/// The shown conversation's part of [`WsUi`].
+pub(super) struct ConvUi {
+    /// An edit box just got the focus unasked (a refused edit reopened, a dialog closed): its row
+    /// is to be brought into view.
+    pub(super) edit_reveal: Option<(Pane, String)>,
+    /// The row whose edit box just closed: it eases its height back (the open one always does).
+    pub(super) edit_glide: Option<String>,
+    /// The message with keyboard focus: `(pane, composer id of the pane's conversation, ts)`.
+    /// See [`State::focused_message`].
+    pub(super) msg_focus: Option<(Pane, String, String)>,
+    /// The conversation and ts of the channel message focused last: where F6 goes back to.
+    pub(super) last_message: Option<(String, String)>,
+    /// The pane and channel of a join or unarchive that took the focus from its button.
+    pub(super) bar_wait: Option<(Pane, String)>,
+    /// The pane and channel of a bar asked to take the focus, and the count of asks.
+    pub(super) bar_ask: Option<(Pane, String)>,
+    pub(super) bar_asks: u64,
+    /// The last message row the pointer entered: only it builds its hover toolbar, which the
+    /// row's hover group shows and hides (`message_actions::toolbar`).
+    pub(super) hover_msg: Option<(Pane, String)>,
+    /// The row hovered before `hover_msg`: its toolbar stays built to fade out.
+    pub(super) hover_prev: Option<(Pane, String)>,
+    /// Where those two rows and the message lists are on screen: what places a compact toolbar.
+    pub(super) toolbar_room: message_actions::Room,
+    /// The composer the focus is inside of (its box, any control in it), kept by the box's
+    /// focus-within change: a click on one of its controls moves the focus off the text field
+    /// for a moment, but not out of the box.
+    pub(super) composer_within: Option<Pane>,
+    /// The edit box the focus is inside of, as `composer_within` for the composer.
+    pub(super) edit_within: Option<super::format_strip::Field>,
+    pub(super) dm_told: super::dm_notice::Told,
+    /// The thread pane: right of the channel, opens with the thread and closes with it.
+    pub(super) thread_pane: PaneState,
+    /// The rows whose saved toggle or fold is easing their height. Only they glide: rows that
+    /// arrive or load land whole.
+    pub(super) saved_glide: HashSet<String>,
+    /// The messages in sight in the message list and in the thread's, top to bottom, as the lists
+    /// last reported them.
+    pub(super) shown_rows: Vec<String>,
+    pub(super) shown_replies: Vec<String>,
+    /// The last `ConvView::rows_asked` taken.
+    pub(super) rows_asked: Option<u64>,
+    /// A pane opened over the covering thread and its close is on the way: the thread no longer
+    /// covers, so the pane shows (and takes the focus) in this very frame.
+    pub(super) thread_dismissed: bool,
+    /// Whether the reply composer's field has the focus (reported by the field itself), or lost it
+    /// to the thread's unmount.
+    pub(super) thread_input_focus: bool,
+    /// The frame in which the reply composer lost the focus.
+    pub(super) thread_blurred: Option<u64>,
+    /// `thread_full` changed and the thread has not unmounted since.
+    pub(super) layout_swap: bool,
+    /// What `thread_full` was when the layout last reported (`layout_swapped`).
+    pub(super) layout_full: bool,
+    /// The thread that just closed, drawn while the pane closes.
+    pub(super) thread_closing: Option<ThreadView>,
+    /// The "Also send" checkbox of the reply composer.
+    pub(super) thread_broadcast: bool,
+    /// Whether the message list shows its bottom, as the list last reported it.
+    pub(super) at_bottom: Option<bool>,
+    /// The same for each thread's reply list, by root (`State::thread_at_bottom`).
+    pub(super) thread_bottoms: HashMap<String, bool>,
+    /// What the open conversation was last told: `Some(ts)` for viewing the latest, `None` for
+    /// away from it. Each is sent on a change only.
+    pub(super) reported: Option<(String, Option<String>)>,
+    /// The conversation core was last told is in sight.
+    pub(super) seen_sent: Option<String>,
+    /// The thread, and how far in it, last told as seen.
+    pub(super) thread_seen_sent: Option<(String, String, String)>,
+    /// The message list is within one screen of its top.
+    pub(super) near_top: bool,
+    /// Scroll reports of the channel list near its top, or away from it.
+    pub(super) top_reports: u64,
+    /// Set while an older page waits to be drawn: [`ConvUi::top_reports`] as it landed.
+    pub(super) top_recheck: Option<u64>,
+    /// How far the message list is from its end, as it last reported it.
+    pub(super) list_from_end: f64,
+    /// The oldest loaded ts an older page was last asked for: one request per page.
+    pub(super) older_asked: Option<String>,
+    /// The jump to a message: its flash and the newer page asked.
+    pub(super) flash: jump::Flash,
+    /// The scroll after a day jump (the day chip's menu).
+    pub(super) day_jump: day_jump::DayJump,
+    pub(super) channel_ui: super::channel_files::ChannelUi,
+    /// The pane a file drag hovers: its "Upload to" tint shows.
+    pub(super) drop_hover: Option<Pane>,
+    /// The channel whose pinned list popover is open.
+    pub(super) pins_open: Option<String>,
+    /// Measured chip widths of the bookmarks bar, for its "More" split.
+    pub(super) bookmark_bar: bookmarks::Measured,
+}
+
+impl ConvUi {
+    pub(super) fn new() -> ConvUi {
+        ConvUi {
+            edit_reveal: None,
+            edit_glide: None,
+            msg_focus: None,
+            last_message: None,
+            bar_wait: None,
+            bar_ask: None,
+            bar_asks: 0,
+            hover_msg: None,
+            hover_prev: None,
+            toolbar_room: Default::default(),
+            composer_within: None,
+            edit_within: None,
+            dm_told: Default::default(),
+            // Closed until a thread opens. Dragging stops at the limits; the edge snaps to the
+            // default (`thread_width_changed`).
+            thread_pane: PaneState::new(theme::THREAD_W)
+                .range(theme::THREAD_MIN_W, theme::THREAD_MAX_W)
+                .auto_collapse(false)
+                .collapsed(),
+            saved_glide: HashSet::new(),
+            shown_rows: Vec::new(),
+            shown_replies: Vec::new(),
+            rows_asked: None,
+            thread_dismissed: false,
+            thread_input_focus: false,
+            thread_blurred: None,
+            layout_swap: false,
+            layout_full: false,
+            thread_closing: None,
+            thread_broadcast: false,
+            at_bottom: None,
+            thread_bottoms: HashMap::new(),
+            reported: None,
+            seen_sent: None,
+            thread_seen_sent: None,
+            near_top: false,
+            top_reports: 0,
+            top_recheck: None,
+            list_from_end: 0.0,
+            older_asked: None,
+            flash: jump::Flash::default(),
+            day_jump: day_jump::DayJump::default(),
+            channel_ui: Default::default(),
+            drop_hover: None,
+            pins_open: None,
+            bookmark_bar: bookmarks::Measured::default(),
+        }
+    }
+}

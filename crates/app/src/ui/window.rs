@@ -368,8 +368,8 @@ fn main_window(
     if !full {
         split = split
             .inspector(
-                &s.thread_pane,
-                |s: &mut State| &mut s.thread_pane,
+                &s.open.thread_pane,
+                |s: &mut State| &mut s.open.thread_pane,
                 edge_rule(side_pane::view(s, t), Edge::Left, t),
             )
             .on_inspector_width_change(|s: &mut State, w| s.thread_width_changed(w));

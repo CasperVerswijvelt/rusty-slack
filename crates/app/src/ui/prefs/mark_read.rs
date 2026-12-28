@@ -33,7 +33,7 @@ impl State {
     fn set_on_view(&mut self, on_view: OnView) {
         self.set_choices(|set| set.on_view = on_view);
         for w in &mut self.workspaces {
-            w.ui.reported = None;
+            w.ui.open.reported = None;
         }
         self.report_read();
     }

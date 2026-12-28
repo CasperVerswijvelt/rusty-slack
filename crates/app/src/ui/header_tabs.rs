@@ -105,7 +105,7 @@ impl State {
 
 pub(super) fn tabs_row(s: &State, t: &Theme) -> El {
     let files = s.files_tab();
-    let pins_open = s.pins_open.is_some();
+    let pins_open = s.open.pins_open.is_some();
     let pins = tab(
         pins::BUTTON_KEY,
         "Pins",

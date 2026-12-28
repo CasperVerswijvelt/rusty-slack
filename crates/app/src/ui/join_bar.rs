@@ -51,10 +51,10 @@ pub(super) fn card_key(bar: &ComposerBar) -> &'static str {
 
 /// Nothing to see: it mounts anew for each ask of this bar's focus ([`State::ask_bar`]).
 fn mark(s: &State, bar: &ComposerBar, pane: Pane) -> Option<El> {
-    let (at, channel) = s.bar_ask.as_ref()?;
+    let (at, channel) = s.open.bar_ask.as_ref()?;
     let here = *at == pane && bar_channel(bar) == Some(channel.as_str());
     here.then(|| {
-        el().key(format!("{}bar-ask-{}", pane.prefix(), s.bar_asks))
+        el().key(format!("{}bar-ask-{}", pane.prefix(), s.open.bar_asks))
             .on_mount(move |s: &mut State, tx: &mut Tx| s.bar_asked(pane, tx))
     })
 }
@@ -217,7 +217,7 @@ impl State {
             return self.focus_composer(pane);
         }
         if let Some(button) = self.working_button(pane) {
-            self.msg_focus = None;
+            self.open.msg_focus = None;
             // A thread that covers the channel is still closing: its bar shows a frame later.
             tx.focus_when_shown(button, true);
         }
@@ -250,13 +250,13 @@ impl State {
             return;
         }
         if let Some(channel) = self.composer_bar(pane).and_then(bar_channel) {
-            self.bar_ask = Some((pane, channel.to_string()));
-            self.bar_asks += 1;
+            self.open.bar_ask = Some((pane, channel.to_string()));
+            self.open.bar_asks += 1;
         }
     }
 
     fn bar_asked(&mut self, pane: Pane, tx: &mut Tx) {
-        let asked = self.bar_ask.take_if(|(p, _)| *p == pane).is_some();
+        let asked = self.open.bar_ask.take_if(|(p, _)| *p == pane).is_some();
         if asked
             && !self.overlay_open()
             && let Some(button) = self.working_button(pane)
@@ -296,8 +296,8 @@ impl State {
     /// there gives the button the focus back, unless something else took it since.
     pub(super) fn composer_bar_changed(&mut self, before: &ViewState, tx: &mut Tx) -> bool {
         // An ask ends with its bar: another channel, or a join.
-        let ask = self.bar_ask.take();
-        self.bar_ask =
+        let ask = self.open.bar_ask.take();
+        self.open.bar_ask =
             ask.filter(|(p, c)| self.composer_bar(*p).and_then(bar_channel) == Some(c.as_str()));
         let same_channel = before.selected == self.view.selected;
         let root = |v: &ViewState| v.thread.as_ref().map(|t| t.root_ts.clone());
@@ -316,19 +316,19 @@ impl State {
             .into_iter()
             .find(|p| started(*p) && held.as_deref() == Some(button_key(*p).as_str()));
         if let Some(pane) = waits {
-            self.bar_wait = self
+            self.open.bar_wait = self
                 .composer_bar(pane)
                 .and_then(bar_channel)
                 .map(|c| (pane, c.to_string()));
             tx.blur();
             held = None;
         }
-        if let Some((pane, channel)) = self.bar_wait.clone() {
+        if let Some((pane, channel)) = self.open.bar_wait.clone() {
             let bar = self.composer_bar(pane);
             let bar = bar.filter(|b| bar_channel(b) == Some(channel.as_str()));
             if !bar_busy(bar) {
                 let failed = bar.is_some();
-                self.bar_wait = None;
+                self.open.bar_wait = None;
                 if failed && held.is_none() && self.focused().is_none() {
                     tx.focus(button_key(pane), true);
                 }

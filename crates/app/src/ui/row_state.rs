@@ -21,7 +21,7 @@ impl State {
     /// at its bottom).
     pub(super) fn thread_at_bottom(&self) -> Option<bool> {
         let root = &self.thread_shown()?.root_ts;
-        self.thread_bottoms.get(root).copied()
+        self.open.thread_bottoms.get(root).copied()
     }
 
     /// The row of message `ts` in `pane` changes its height in this commit, and eases it. Its
@@ -29,9 +29,9 @@ impl State {
     /// the bottom stays: the row below holds, and with none the list's end does.
     pub(super) fn glide_row(&mut self, ts: &str, pane: Pane, tx: &mut Tx) {
         // Only this row glides, as a saved toggle's does.
-        self.saved_glide = HashSet::from([ts.to_string()]);
+        self.open.saved_glide = HashSet::from([ts.to_string()]);
         let (pinned, own) = match pane {
-            Pane::Channel => (self.at_bottom != Some(false), ts.to_string()),
+            Pane::Channel => (self.open.at_bottom != Some(false), ts.to_string()),
             Pane::Thread => (
                 self.thread_at_bottom() != Some(false),
                 super::thread::row_key(ts),

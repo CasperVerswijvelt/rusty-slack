@@ -180,7 +180,7 @@ impl State {
     /// The "More" menu: the chips the bar hides, each opening as its chip does.
     pub(super) fn open_bookmark_more(&mut self) {
         let rows = self.view.bookmarks.clone();
-        let hidden = &rows[self.bookmark_bar.visible(&rows)..];
+        let hidden = &rows[self.open.bookmark_bar.visible(&rows)..];
         let items = hidden
             .iter()
             .map(|b| listed(b, format!("bookmark-more-{}", b.id), Some(MORE_KEY)))
@@ -205,7 +205,7 @@ impl State {
     }
 
     fn open_bookmarks_menu(&mut self, menu: Menu) {
-        self.bookmark_bar.menu_from = Some(self.view.bookmarks.clone());
+        self.open.bookmark_bar.menu_from = Some(self.view.bookmarks.clone());
         self.open_menu(menu);
     }
 
@@ -223,7 +223,7 @@ impl State {
         let Some(b) = bookmark_find(&self.view.bookmarks, id) else {
             return;
         };
-        self.bookmark_bar.confirm = Some(Removal {
+        self.open.bookmark_bar.confirm = Some(Removal {
             channel,
             id: b.id.clone(),
             title: bookmark_remove_title(b),
@@ -233,11 +233,11 @@ impl State {
     }
 
     fn cancel_bookmark_removal(&mut self) {
-        self.bookmark_bar.confirm = None;
+        self.open.bookmark_bar.confirm = None;
     }
 
     fn bookmark_removal_confirmed(&mut self) {
-        if let Some(Removal { channel, id, .. }) = self.bookmark_bar.confirm.take() {
+        if let Some(Removal { channel, id, .. }) = self.open.bookmark_bar.confirm.take() {
             self.command(Command::Bookmark(BookmarkCommand::Remove { channel, id }));
         }
     }
@@ -245,22 +245,23 @@ impl State {
     /// A menu or question about bookmarks closes when what it is about changes under it.
     pub(in crate::ui) fn track_bookmarks(&mut self) {
         let same = self
+            .open
             .bookmark_bar
             .menu_from
             .as_ref()
             .is_some_and(|from| same_bookmarks(from, &self.view.bookmarks));
         if !same {
-            self.bookmark_bar.menu_from = None;
+            self.open.bookmark_bar.menu_from = None;
             for key in [ITEM_MENU_KEY, FOLDER_MENU_KEY, MORE_MENU_KEY] {
                 self.close_menu_keyed(key);
             }
         }
-        let gone = self.bookmark_bar.confirm.as_ref().is_some_and(|r| {
+        let gone = self.open.bookmark_bar.confirm.as_ref().is_some_and(|r| {
             self.view.selected.as_ref() != Some(&r.channel)
                 || bookmark_find(&self.view.bookmarks, &r.id).is_none()
         });
         if gone {
-            self.bookmark_bar.confirm = None;
+            self.open.bookmark_bar.confirm = None;
         }
     }
 }
@@ -286,7 +287,7 @@ fn listed(b: &BookmarkRow, key: String, from: Option<&'static str>) -> Item {
 
 /// The removal question and its scrim, while asked.
 pub(in crate::ui) fn confirm(s: &State, t: &Theme) -> Option<El> {
-    let removal = s.bookmark_bar.confirm.as_ref()?;
+    let removal = s.open.bookmark_bar.confirm.as_ref()?;
     Some(
         modal::dialog(
             modal::Dialog {
