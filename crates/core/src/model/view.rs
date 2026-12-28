@@ -287,12 +287,9 @@ impl Model {
             crate::sync::forward_targets(q, &sections, &self.recents)
         });
         let tone = self.tone();
-        let quick_reactions = crate::quick_reactions::shown(
-            &self.choices.one_click,
-            &self.quick_reactions,
-            &self.emoji,
-            tone,
-        );
+        let frequent = self.frequent_emoji();
+        let quick_reactions =
+            crate::quick_reactions::shown(&self.choices.one_click, &frequent, &self.emoji, tone);
         let ephemerals = self
             .slash
             .rows
@@ -421,6 +418,7 @@ impl Model {
             switches: self.switches,
             forward_targets,
             quick_reactions,
+            frequent_emoji: crate::emoji_use::refs(&frequent, &self.emoji),
             skin_tone: tone,
             open: ConvView {
                 channel_tab: self.open.channel_files.tab,

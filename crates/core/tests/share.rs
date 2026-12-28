@@ -447,3 +447,53 @@ async fn an_empty_note_or_a_success_keeps_nothing() {
         assert!(r.core.view().drafts.is_empty(), "{words}");
     }
 }
+
+/// The names counted in the cache at `path`, with their counts.
+fn counted(path: &std::path::Path) -> Vec<(String, u32)> {
+    let used = slack_store::Store::open(path).unwrap().emoji_use();
+    used.unwrap()
+        .into_iter()
+        .map(|u| (u.name, u.count))
+        .collect()
+}
+
+#[tokio::test(start_paused = true)]
+async fn emoji_count_once_per_message_and_added_reaction_only() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("cache.sqlite");
+    let store = slack_store::Store::open(&path).unwrap();
+    let r = start_with(Shared::plain(), store).await;
+    r.open("C1").await;
+    // A failed message counts at the press, its retry does not.
+    r.s.post_ok.store(false, Ordering::SeqCst);
+    r.send(Command::Send {
+        channel: "C1".into(),
+        thread_ts: None,
+        text: ":dog: \u{1f436} :dog:".into(),
+        broadcast: false,
+    });
+    let v = r.until(|v| !v.send_errors.is_empty()).await;
+    let local_id = *v.send_errors.keys().next().unwrap();
+    r.s.post_ok.store(true, Ordering::SeqCst);
+    r.send(Command::RetrySend { local_id });
+    r.until(|v| v.send_errors.is_empty()).await;
+    assert_eq!(counted(&path), [("dog".to_string(), 1)]);
+    let react = |name: &str| Command::ToggleReaction {
+        channel: "C1".into(),
+        ts: T1.into(),
+        name: name.into(),
+    };
+    r.send(react("eyes"));
+    r.until(|v| v.frequent_emoji.iter().take(2).any(|e| e.name == "eyes"))
+        .await;
+    // Taken back, and one Slack refuses: neither counts.
+    r.send(react("eyes"));
+    r.settle().await;
+    *r.s.write_code.lock().unwrap() = Some("too_many_reactions");
+    r.send(react("fire"));
+    r.until(|v| v.toast.is_some()).await;
+    assert_eq!(
+        counted(&path),
+        [("dog".to_string(), 1), ("eyes".to_string(), 1)]
+    );
+}

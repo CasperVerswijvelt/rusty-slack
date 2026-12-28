@@ -334,7 +334,8 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 
 ## Emoji
 
-- Picker: tabs per group, Custom first, hovered name in the footer, no frequently used, instant tab jump by fixed heights · alt: usage tracking.
+- Picker: tabs per group, "Frequently used" then Custom first, hovered name in the footer, instant tab jump by fixed heights.
+- Frequently used: uses here plus Slack's list weighing 30 at the top and one less per place; 100 names kept; server commands (`/shrug`) and edits are not counted · alt: Slack's own frecency.
 - Names: lowercase letters, digits, `_`, `-`, up to 100 · alt: Slack's rule once recorded.
 - Pictures over 128 KB or 50 frames are refused · alt: shrink them · cost: an image resize.
 - Alias shares the dialog; no name from the file; closing returns to the picker.

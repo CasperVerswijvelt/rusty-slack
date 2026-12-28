@@ -274,6 +274,16 @@ pub struct SectionRecord {
     pub channel_ids: Vec<String>,
 }
 
+/// An emoji you used.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EmojiUseRecord {
+    /// Without colons or skin tone.
+    pub name: String,
+    pub count: u32,
+    /// Unix milliseconds of the last use.
+    pub used_at: i64,
+}
+
 /// A status you set before.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StatusRecentRecord {

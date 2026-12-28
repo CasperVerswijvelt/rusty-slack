@@ -164,9 +164,11 @@ pub(super) fn send_local<S: SlackSource + 'static>(
         gifs,
         client_msg_id: new_client_msg_id(),
     });
+    let used;
     let id = {
         let mut m = ctx.model.lock().unwrap();
         let text = text.unwrap_or_default();
+        used = text.clone();
         let id = m.add_local(
             channel,
             thread_ts,
@@ -182,6 +184,7 @@ pub(super) fn send_local<S: SlackSource + 'static>(
         id
     };
     outbox::keep(ctx, id, held);
+    super::used::message(ctx, &used);
     ctx.publish();
     tokio::spawn(post(ctx.clone(), id));
     Some(id)

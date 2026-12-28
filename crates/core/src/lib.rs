@@ -33,6 +33,7 @@ pub use drafts_view::{DraftRecording, DraftRow, DraftsCommand, SentList, UnsentR
 mod due;
 mod emoji_add;
 mod emoji_names;
+mod emoji_use;
 pub mod emoticons;
 mod failed_edits;
 mod file_edit;
@@ -81,6 +82,7 @@ mod quick_reactions;
 mod refusal;
 mod refused_forms;
 mod reminders;
+pub use emoji_use::{FREQUENT, picker_groups};
 pub use quick_reactions::{OneClick, base as emoji_base};
 mod rail_tab;
 mod reactors;

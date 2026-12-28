@@ -195,17 +195,15 @@ impl Model {
         }
     }
 
+    /// The emoji you use most, ranked ([`crate::emoji_use::ranked`]).
+    pub fn frequent_emoji(&self) -> Vec<String> {
+        crate::emoji_use::ranked(&self.emoji_use, &self.quick_reactions, &self.emoji)
+    }
+
     /// The lists' data, built again only when what it holds changed.
     pub fn ac_data(&mut self) -> Arc<AcData> {
         let member_set = self.member_set();
-        let frequent = if self.quick_reactions.is_empty() {
-            crate::quick_reactions::DEFAULTS
-                .iter()
-                .map(|s| s.to_string())
-                .collect()
-        } else {
-            self.quick_reactions.clone()
-        };
+        let frequent = self.frequent_emoji();
         let in_general = self
             .open
             .selected

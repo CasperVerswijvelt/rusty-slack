@@ -222,6 +222,8 @@ pub struct ViewState {
     pub forward_targets: Vec<ForwardTarget>,
     /// The quick reaction chips (D19): three, or none when they are not shown.
     pub quick_reactions: Vec<crate::EmojiRef>,
+    /// The emoji you use most, ranked, without skin tone: the picker's first section.
+    pub frequent_emoji: Arc<[crate::EmojiRef]>,
     /// The skin tone new emoji take (2 to 6), `None` for none.
     pub skin_tone: Option<u8>,
     /// The answer to the last [`Command::AutocompleteSearch`].
