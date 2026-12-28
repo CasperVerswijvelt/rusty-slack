@@ -1,0 +1,125 @@
+//! Conversations in windows of their own: [`WindowCommand`], and which commands sent to such a
+//! window ([`super::Core::send_in`]) act on its conversation.
+
+use super::history::{refresh_channel, show_cached};
+use super::serve::Ctx;
+use super::{ChannelAdminCommand, Command, FilesCommand, TextFilesCommand, closed_dms, link_open};
+use crate::drafts::split_composer_key;
+use crate::source::SlackSource;
+use std::sync::Arc;
+
+/// A window that shows a conversation.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Win {
+    Main,
+    /// The one [`WindowCommand::Open`] opened for this channel.
+    Conv(String),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WindowCommand {
+    /// Opens a channel beside the main window's conversation, into
+    /// [`crate::ViewState::extra`]. One already there stays as it is. It leaves there by
+    /// itself when you leave the channel or it is archived, deleted or closed.
+    Open(String),
+    Close(String),
+    /// A command for the window of a channel: made by [`super::Core::send_in`].
+    #[doc(hidden)]
+    In(String, Box<Command>),
+}
+
+/// The context `cmd` runs in: its window's when it was sent to one. That of a closed window
+/// changes nothing shown, but a message is still sent.
+pub(super) fn target<S>(ctx: &Arc<Ctx<S>>, cmd: Command) -> (Arc<Ctx<S>>, Command) {
+    match cmd {
+        Command::Window(WindowCommand::In(channel, cmd)) => {
+            let slot = ctx.model.lock().unwrap().slot_of(&channel);
+            (ctx.at(Some(slot)), *cmd)
+        }
+        cmd => (ctx.clone(), cmd),
+    }
+}
+
+pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: WindowCommand) {
+    match cmd {
+        WindowCommand::Open(channel) => open(ctx, channel),
+        WindowCommand::Close(channel) => close(ctx, &channel),
+        WindowCommand::In(..) => {}
+    }
+}
+
+fn open<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: String) {
+    let slot = {
+        let mut m = ctx.model.lock().unwrap();
+        if m.details_conv(&channel).is_none() {
+            drop(m);
+            return ctx.toast(link_open::CANNOT_OPEN, None);
+        }
+        m.open_extra(&channel)
+    };
+    let Some(slot) = slot else { return };
+    let ctx = ctx.at(Some(slot));
+    closed_dms::opening(&ctx, &channel);
+    if show_cached(&ctx, &channel) {
+        ctx.spawn_pending(refresh_channel(ctx.clone(), channel));
+    } else {
+        // The cache could not be read, which it said: there is nothing to show.
+        close(&ctx, &channel);
+    }
+}
+
+pub(super) fn close<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: &str) {
+    if ctx.model.lock().unwrap().drop_extra(channel) {
+        ctx.publish();
+    }
+}
+
+/// Whether `cmd` acts on the conversation in the window of `channel`. The others are the main
+/// window's: what goes to another conversation, and what is not about one.
+pub(super) fn acts_in(cmd: &Command, channel: &str) -> bool {
+    let of = match cmd {
+        Command::LoadOlder
+        | Command::SetChannelTab(_)
+        | Command::LoadMoreChannelFiles
+        | Command::RetryChannelFiles
+        | Command::CloseThread
+        | Command::HighlightSeen { .. }
+        | Command::RowsShown { .. }
+        | Command::ConversationSeen(_)
+        | Command::RetrySend { .. } => return true,
+        Command::OpenThread { channel, .. }
+        | Command::UnreadSeen { channel }
+        | Command::JumpToUnread { channel }
+        | Command::JumpToMessage { channel, .. }
+        | Command::JumpToDate { channel, .. }
+        | Command::LoadNewer { channel }
+        | Command::ViewedLatest { channel }
+        | Command::ScrolledAway { channel }
+        | Command::MarkRead { channel }
+        | Command::MarkUnread { channel, .. }
+        | Command::Send { channel, .. }
+        | Command::SendDoc {
+            conversation: channel,
+            ..
+        }
+        | Command::Edit { channel, .. }
+        | Command::EditDoc {
+            conversation: channel,
+            ..
+        }
+        | Command::Delete { channel, .. }
+        | Command::HideUnfurl { channel, .. }
+        | Command::ToggleReaction { channel, .. }
+        | Command::AddReaction(channel, ..)
+        | Command::NameReactors { channel, .. }
+        | Command::TogglePin { channel, .. }
+        | Command::ChannelAdmin(ChannelAdminCommand::Close { channel })
+        | Command::TextFiles(TextFilesCommand::Expand { channel, .. })
+        | Command::Files(
+            FilesCommand::Download { channel, .. } | FilesCommand::DownloadAll { channel, .. },
+        ) => channel.as_str(),
+        Command::TakeBack(key) => split_composer_key(key).0,
+        _ => return false,
+    };
+    of == channel
+}

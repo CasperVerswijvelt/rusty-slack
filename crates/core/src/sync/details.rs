@@ -214,15 +214,9 @@ pub(super) fn apply_info(m: &mut Model, channel: &str, info: &ConversationInfo, 
         None => f.count = info.num_members.unwrap_or(f.count),
     }
     super::notes::heard(m, channel, info, since);
-    if m.open
-        .window
-        .visiting
-        .as_ref()
-        .is_some_and(|v| v.id == channel)
-    {
-        let mut record = super::link_open::record(channel, info.clone());
-        record.is_private = private;
-        m.open.window.visiting = Some(record);
+    for v in m.visited_mut(channel) {
+        *v = super::link_open::record(channel, info.clone());
+        v.is_private = private;
     }
 }
 

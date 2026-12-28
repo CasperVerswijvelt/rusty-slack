@@ -20,6 +20,8 @@ impl Seqs {
 /// The open conversation: its messages, its thread pane, and what was seen and read of it.
 #[derive(Default)]
 pub(crate) struct OpenConv {
+    /// Numbers the openings of extra conversations; 0 for the main one.
+    pub opening: u64,
     pub selected: Option<String>,
     /// Messages of the selected conversation, oldest first.
     pub messages: Messages,
@@ -63,4 +65,11 @@ pub(crate) struct OpenConv {
     /// The rows of the pinned list.
     pub pin_rows: EntryRows<(String, String)>,
     pub ac_cache: ac::AcCache,
+}
+
+impl OpenConv {
+    /// It is not the main window's: views, search, history and profiles are not its business.
+    pub fn is_extra(&self) -> bool {
+        self.opening != 0
+    }
 }

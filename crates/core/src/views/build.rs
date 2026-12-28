@@ -6,7 +6,7 @@ use super::{
     ViewBody, ViewData, ViewKind, ViewStatus,
 };
 use crate::display::HourClock;
-use crate::model::{Model, Names};
+use crate::model::{Model, Names, OpenConv};
 use crate::mrkdwn::NameLookup;
 use crate::nav::{NavTarget, Place};
 use crate::notify::{plain, truncate};
@@ -46,17 +46,20 @@ impl Model {
     /// covers them, so nothing auto-marks or
     /// skips a notification for it. A side list leaves it shown (D21).
     pub fn shown_conversation(&self) -> Option<&str> {
-        match self.views.shown {
-            None if self.open.channel_files.tab == crate::ChannelTab::Messages => {
-                self.open.selected.as_deref()
-            }
-            _ => None,
-        }
+        self.shown_in(&self.open)
+    }
+
+    /// [`Model::shown_conversation`] of `conv`. No view covers an extra one.
+    pub(crate) fn shown_in<'a>(&self, conv: &'a OpenConv) -> Option<&'a str> {
+        let covered = self.views.shown.is_some() && !conv.is_extra();
+        let messages = conv.channel_files.tab == crate::ChannelTab::Messages;
+        conv.selected.as_deref().filter(|_| messages && !covered)
     }
 
     /// The conversations history can still open, to skip the rest.
     pub(crate) fn known_conversations(&self) -> Known {
-        let visiting = self.open.window.visiting.iter().map(|v| v.id.clone());
+        let visiting =
+            (self.conversations()).filter_map(|c| Some(c.window.visiting.as_ref()?.id.clone()));
         Known(
             self.convs
                 .iter()

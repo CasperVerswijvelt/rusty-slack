@@ -50,6 +50,8 @@ pub struct Fake {
     pub post_calls: AtomicUsize,
     /// When set, `conversation_history` waits for a permit after it is recorded.
     pub history_gate: Gate,
+    /// The same for `history_range`.
+    pub older_gate: Gate,
     /// When set, `replies` waits for a permit after it is recorded.
     pub replies_gate: Gate,
     /// When set, `replies` says the thread is gone.
@@ -275,6 +277,7 @@ impl SlackSource for Fake {
         _limit: u32,
     ) -> slack_api::Result<HistoryPage> {
         self.lose()?;
+        pass(&self.older_gate).await;
         let key = (channel.to_string(), latest.unwrap_or_default().to_string());
         Ok(self.older.get(&key).cloned().unwrap_or_else(empty_page))
     }
@@ -506,13 +509,9 @@ pub fn page(msgs: &[(&str, &str, &str)], has_more: bool) -> HistoryPage {
 }
 
 pub const A: &str = "1700000100.000100";
-
 pub const B: &str = "1700000200.000100";
-
 pub const C: &str = "1700000300.000100";
-
 pub const D: &str = "1700000400.000100";
-
 pub const E: &str = "1700000500.000100";
 
 pub fn counts(entries: &[(&str, bool, u32, &str, &str)]) -> Counts {
@@ -609,6 +608,7 @@ pub fn fake() -> (Fake, UnboundedSender<GatewayEvent>) {
         post_fail_calls: HashSet::new(),
         post_calls: AtomicUsize::new(0),
         history_gate: Arc::default(),
+        older_gate: Arc::default(),
         replies_gate: Arc::default(),
         replies_gone: Arc::default(),
         boot_gate: Arc::default(),

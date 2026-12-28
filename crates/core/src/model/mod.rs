@@ -4,6 +4,7 @@ mod ac;
 mod channel_admin;
 mod conv_view;
 mod dialog;
+mod extra;
 mod fetch;
 mod local_changes;
 mod menu;
@@ -17,6 +18,7 @@ mod unread;
 mod view;
 
 pub(crate) use channel_admin::Settled;
+pub(crate) use extra::{Parked, Slot};
 pub(crate) use local_changes::{Change, LEGACY_MUTES, LocalChanges};
 pub(crate) use menu::takes_public;
 pub(crate) use names::Names;
@@ -77,8 +79,11 @@ pub(crate) struct Model {
     /// on it.
     pub display: Display,
     pub display_gen: u64,
-    /// The open conversation.
+    /// The open conversation: the main window's, or the one swapped in ([`Model::enter`]).
     pub open: OpenConv,
+    /// The conversations open beside it, by channel.
+    pub extra: BTreeMap<String, OpenConv>,
+    pub parked: Option<Parked>,
     /// Numbers what a late answer or the app tells apart in an open conversation.
     pub seqs: Seqs,
     /// The gateway has connected before.

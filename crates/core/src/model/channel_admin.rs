@@ -102,7 +102,8 @@ impl Model {
         self.details.settled.insert(channel.into(), settled);
     }
 
-    /// `channel` was archived: its row goes. Open, it stays readable as a visited one.
+    /// `channel` was archived: its row goes. Open in the main window, it stays readable as a
+    /// visited one.
     pub(crate) fn archived(&mut self, channel: &str) {
         self.settle_archived(channel, true);
         if let Some(mut info) = self.channel_info(channel) {
@@ -113,6 +114,7 @@ impl Model {
         let row = at.map(|at| self.convs.remove(at));
         self.changes.heard_member(channel, false);
         self.drop_mark(channel);
+        self.drop_extra(channel);
         if self.open.selected.as_deref() == Some(channel) {
             (self.details.facts.entry(channel.into()).or_default()).archived = true;
             if let Some(row) = row {
@@ -147,9 +149,11 @@ impl Model {
         if let Some(f) = self.details.facts.get_mut(channel) {
             f.private = private;
         }
-        let shown = self.convs.iter_mut().chain(&mut self.open.window.visiting);
-        for c in shown.filter(|c| c.id == channel) {
+        for c in self.convs.iter_mut().filter(|c| c.id == channel) {
             c.is_private = private;
+        }
+        for v in self.visited_mut(channel) {
+            v.is_private = private;
         }
         self.list_channel(channel);
     }
@@ -250,6 +254,15 @@ impl Model {
             } else {
                 self.details.archived_infos.remove(&c.id);
             }
+        }
+        // An extra window closes with its row.
+        let lost = |id: &String| {
+            let had = |list: &[ConversationRecord]| list.iter().any(|c| c.id == *id);
+            had(&self.convs) && !had(convs)
+        };
+        let lost: Vec<_> = self.extra.keys().filter(|id| lost(id)).cloned().collect();
+        for id in lost {
+            self.drop_extra(&id);
         }
         let open = self.open.selected.clone()?;
         let row = self.convs.iter().find(|c| c.id == open);

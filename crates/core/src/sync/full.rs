@@ -48,6 +48,7 @@ async fn sync_run<S: SlackSource + 'static>(
     mut refetch_selected: bool,
     quiet_limit: bool,
 ) -> Option<Duration> {
+    let ctx = ctx.main();
     loop {
         if ctx.syncing.swap(true, Ordering::SeqCst) {
             return None;

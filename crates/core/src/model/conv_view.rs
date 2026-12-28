@@ -134,6 +134,12 @@ impl Model {
             let listed = s.sections.iter().flat_map(|s| &s.rows);
             listed.chain(&visiting).find(|r| r.id == id)
         };
+        // A window of its own shows what the sidebar hides (a closed DM) too.
+        let hidden = (self.open.selected.as_ref())
+            .filter(|id| self.open.is_extra() && row(id).is_none())
+            .and_then(|id| self.convs.iter().find(|c| c.id == *id))
+            .map(|c| channel_row(c, s.names));
+        let row = |id: &str| row(id).or(hidden.as_ref().filter(|r| r.id == id));
         let selected = self.open.selected.as_deref().and_then(row);
         let thread = self.open.thread.as_ref();
         let thread_row = thread.and_then(|t| row(&t.channel));

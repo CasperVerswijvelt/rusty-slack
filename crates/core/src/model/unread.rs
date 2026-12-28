@@ -163,7 +163,9 @@ impl Model {
     /// The right pane, a thread or a full profile, closes.
     pub(crate) fn close_right_pane(&mut self) {
         self.open.thread = None;
-        self.full_profile.open = None;
+        if !self.open.is_extra() {
+            self.full_profile.open = None;
+        }
     }
 
     /// Removes a conversation the user left; when open, nothing is selected any more.
@@ -179,6 +181,7 @@ impl Model {
     /// Nothing of `channel` stays open: it was left or closed.
     pub(crate) fn put_away(&mut self, channel: &str) {
         self.details.close_for(channel);
+        self.drop_extra(channel);
         if let Some(f) = self.details.facts.get_mut(channel) {
             f.member = None;
         }

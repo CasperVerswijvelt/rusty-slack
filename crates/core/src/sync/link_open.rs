@@ -11,7 +11,7 @@ use slack_store::{ConversationKind, ConversationRecord};
 use std::sync::Arc;
 
 /// The toast for a conversation Slack does not show you: private, deleted or never there.
-const CANNOT_OPEN: &str = "Couldn't open this channel. It may be private or deleted.";
+pub(super) const CANNOT_OPEN: &str = "Couldn't open this channel. It may be private or deleted.";
 /// The toast when Slack could not be asked.
 const TRY_AGAIN: &str = "Couldn't open this channel. Try again.";
 

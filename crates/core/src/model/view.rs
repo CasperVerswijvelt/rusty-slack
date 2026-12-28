@@ -11,6 +11,7 @@ impl Model {
         self.track_channel_names();
         self.settle_uses();
         self.show_wishes();
+        self.each_extra(Self::show_wishes);
         let gen_now = (
             self.users.generation,
             self.channel_names.1,
@@ -35,6 +36,7 @@ impl Model {
         let view = self.view_data(tz);
         let side = self.side_data(tz);
         let first = self.conv_first(tz);
+        let extra_first = self.each_extra(|m| m.conv_first(tz));
         let (now, self_tz) = (crate::saved::now_secs(), self.self_tz(tz));
         let dnd_badge = self.dnd.active(now, self_tz);
         self.dnd_badge_shown = dnd_badge;
@@ -141,6 +143,18 @@ impl Model {
         let head = self.conv_head(&shared);
         let rows = head.rows(&mut self.open, &parts);
         let open = self.conv_view(&shared, head, rows, first);
+        // As `each_extra`, which the borrows of `shared` and `parts` rule out here.
+        let mut convs = std::mem::take(&mut self.extra);
+        let mut extra = BTreeMap::new();
+        for ((channel, conv), first) in convs.iter_mut().zip(extra_first) {
+            std::mem::swap(&mut self.open, conv);
+            let head = self.conv_head(&shared);
+            let rows = head.rows(&mut self.open, &parts);
+            let view = self.conv_view(&shared, head, rows, first);
+            std::mem::swap(&mut self.open, conv);
+            extra.insert(channel.clone(), Arc::new(view));
+        }
+        self.extra = convs;
         let typing = self
             .typing
             .iter()
@@ -198,25 +212,28 @@ impl Model {
             &self.emoji,
             tone,
         );
-        // Only the boxes on screen send: the open channel's and the open thread's.
-        let audiences = [
-            open.selected.as_deref(),
-            open.thread.as_ref().map(|t| t.channel.as_str()),
-        ]
-        .into_iter()
-        .flatten()
-        .filter_map(|id| self.convs.iter().find(|c| c.id == id))
-        .filter(|c| c.kind == ConversationKind::Channel)
-        .map(|c| {
-            let audience = crate::send_check::Audience {
-                name: c.name.clone(),
-                members: self.details.facts.get(&c.id).map_or(0, |f| f.count),
-                roster: self.roster(&c.id),
-                check_pending: self.check_pending(&c.id),
-            };
-            (c.id.clone(), audience)
-        })
-        .collect();
+        // Only the boxes on screen send: the open channels' and the open threads'.
+        let audiences = std::iter::once(&open)
+            .chain(extra.values().map(|c| &**c))
+            .flat_map(|c| {
+                [
+                    c.selected.as_deref(),
+                    c.thread.as_ref().map(|t| t.channel.as_str()),
+                ]
+            })
+            .flatten()
+            .filter_map(|id| self.convs.iter().find(|c| c.id == id))
+            .filter(|c| c.kind == ConversationKind::Channel)
+            .map(|c| {
+                let audience = crate::send_check::Audience {
+                    name: c.name.clone(),
+                    members: self.details.facts.get(&c.id).map_or(0, |f| f.count),
+                    roster: self.roster(&c.id),
+                    check_pending: self.check_pending(&c.id),
+                };
+                (c.id.clone(), audience)
+            })
+            .collect();
         let any_unread = self.to_mark_all().next().is_some();
         let self_name = me
             .and_then(|me| self.users.get(me))
@@ -320,6 +337,7 @@ impl Model {
             quick_reactions,
             skin_tone: tone,
             open,
+            extra,
             autocomplete_search: self.ac_search.clone(),
             fold_all: self.slash.fold_all.clone(),
             gifs: self.gifs.clone(),

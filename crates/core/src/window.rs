@@ -152,17 +152,20 @@ pub(crate) fn jump<S: SlackSource + 'static>(
     } else {
         ts.clone()
     };
-    drafts::opened(ctx, &channel);
+    if !ctx.is_window() {
+        drafts::opened(ctx, &channel);
+    }
     let (req, fetch, seq) = {
         let mut m = ctx.model.lock().unwrap();
         let in_sidebar = m.convs.iter().any(|c| c.id == channel);
-        let entering = m.entering.take_if(|v| v.id == channel);
-        let visiting = entering.or_else(|| match &m.open.window.visiting {
-            Some(v) if v.id == channel => Some(v.clone()),
-            _ => (!in_sidebar).then(|| visiting_record(&m, &channel)),
+        let extra = m.open.is_extra();
+        let entering = m.entering.take_if(|v| !extra && v.id == channel);
+        let visiting = entering.or_else(|| match m.visited(&channel) {
+            Some(v) => Some(v.clone()),
+            None => (!in_sidebar).then(|| visiting_record(&m, &channel)),
         });
         // Closed once the record has its name from the results; Back returns to them.
-        if m.search.is_some() {
+        if m.search.is_some() && !m.open.is_extra() {
             search_state::close(&mut m);
         }
         m.scrolled_away(&channel);
