@@ -62,7 +62,7 @@ impl Model {
             hidden_files: self.hidden_files.generation,
         };
         // A hidden conversation stays while open, until another opens.
-        let selected = self.selected.as_deref();
+        let selected = self.open.selected.as_deref();
         let closed = self.closed.ids();
         let mut sections = sidebar(&self.convs, &self.layout, selected, &closed, &names);
         let instant = chrono::DateTime::from_timestamp(now, 0).unwrap_or_default();
@@ -116,6 +116,7 @@ impl Model {
         self.vip.lift(&mut sections, &self.convs, selected);
         // The open conversation when the sidebar lacks it.
         let visiting = self
+            .open
             .window
             .visiting
             .as_ref()
@@ -132,6 +133,7 @@ impl Model {
                 .find(|r| r.id == id)
         };
         let channel_title = self
+            .open
             .selected
             .as_deref()
             .and_then(row)
@@ -139,30 +141,33 @@ impl Model {
             .unwrap_or_default();
         let ctx = RowContext {
             self_id: self.self_id.as_deref(),
-            read_cursor: self.divider_cursor.as_deref(),
+            read_cursor: self.open.divider_cursor.as_deref(),
             saved: Some(self.views.saved.open()),
             uses: Some(&self.uses),
             texts: Some(&self.texts),
             hidden_files: Some(&self.hidden_files),
         };
         // A window that misses the latest messages has no newest message of yours to edit.
-        let last_own_ts = (!self.window.newer)
-            .then(|| last_own(&self.messages, ctx.self_id))
+        let last_own_ts = (!self.open.window.newer)
+            .then(|| last_own(&self.open.messages, ctx.self_id))
             .flatten();
         let channel_local = self
+            .open
             .selected
             .as_deref()
             .map(|id| local_rows(&self.local, id, None))
             .unwrap_or_default();
         let messages =
-            self.messages
+            self.open
+                .messages
                 .channel_rows(&channel_local, &names, key(), ctx, &channel_title);
         let thread_key = key();
         let thread_bar = self
+            .open
             .thread
             .as_ref()
             .and_then(|t| self.composer_bar(&t.channel));
-        let thread = self.thread.as_mut().map(|t| {
+        let thread = self.open.thread.as_mut().map(|t| {
             let conv = row(&t.channel);
             let local = local_rows(&self.local, &t.channel, Some(&t.root_ts));
             let label = conv.map(broadcast_label).unwrap_or_default();
@@ -188,6 +193,7 @@ impl Model {
             }
         });
         let pins = self
+            .open
             .selected
             .as_deref()
             .filter(|c| self.pins.shown(c))
@@ -205,7 +211,7 @@ impl Model {
                     .iter()
                     .filter_map(|item| {
                         // The loaded copy is the newest.
-                        let loaded = self.messages.iter().find(|m| m.ts == item.ts);
+                        let loaded = self.open.messages.iter().find(|m| m.ts == item.ts);
                         let rec = loaded.or(item.rec.as_ref())?;
                         let id = (c.to_string(), item.ts.clone());
                         Some(self.pin_rows.row(id, rec, &names, tz, ctx))
@@ -218,7 +224,7 @@ impl Model {
                     status: self.pins.status(c),
                 }
             });
-        let bookmarks = match self.selected.as_deref() {
+        let bookmarks = match self.open.selected.as_deref() {
             Some(c) => self
                 .bookmarks
                 .rows(c, self.emoji_gen, |n| self.emoji.resolve(n)),
@@ -290,12 +296,12 @@ impl Model {
             .slash
             .rows
             .iter()
-            .filter(|r| self.selected.as_ref() == Some(&r.rec.channel))
+            .filter(|r| self.open.selected.as_ref() == Some(&r.rec.channel))
             .map(|r| r.row(&self.slash.bots, &names, tz))
             .collect();
         // Only the boxes on screen send: the open channel's and the open thread's.
         let audiences = [
-            self.selected.as_deref(),
+            self.open.selected.as_deref(),
             thread.as_ref().map(|t| t.channel.as_str()),
         ]
         .into_iter()
@@ -321,7 +327,7 @@ impl Model {
         ViewState {
             audiences,
             files_bar: self.files_bar(),
-            channel_tab: self.channel_files.tab,
+            channel_tab: self.open.channel_files.tab,
             channel_files,
             absent_invite: self.details.invite.clone(),
             failed_load: self.failed_load.clone(),
@@ -335,21 +341,22 @@ impl Model {
             sort: self.layout.sort,
             show: self.layout.show,
             hide_muted: self.layout.hide_muted,
-            selected: self.selected.clone(),
+            selected: self.open.selected.clone(),
             channel_title,
             messages,
             has_older: self.has_older(),
             older: crate::PageState {
-                loading: self.older.loading,
-                failed: self.older.failed,
-                answered: self.older.answered,
+                loading: self.open.older.loading,
+                failed: self.open.older.failed,
+                answered: self.open.older.answered,
             },
             last_own_ts,
-            latest_known: self.window.latest_known,
+            latest_known: self.open.window.latest_known,
             latest_ts: self
+                .open
                 .window
                 .latest_known
-                .then(|| newest_said(&self.messages))
+                .then(|| newest_said(&self.open.messages))
                 .flatten(),
             composer_placeholder,
             pane_label,
@@ -374,31 +381,34 @@ impl Model {
                 .and_then(|me| self.users.get(me)?.avatar_url.clone())
                 .map(MediaKey),
             selected_peer: self
+                .open
                 .selected
                 .as_deref()
                 .and_then(|id| peers.get(id))
                 .map(|p| p.to_string()),
             selected_presence: self
+                .open
                 .selected
                 .as_deref()
                 .and_then(|id| self.presence.get(*peers.get(id)?))
                 .copied(),
             typing,
             search,
-            has_newer: self.window.newer,
+            has_newer: self.open.window.newer,
             newer: crate::PageState {
-                loading: self.window.newer && self.window.loading,
-                failed: self.window.newer_failed,
-                answered: self.window.newer_answered,
+                loading: self.open.window.newer && self.open.window.loading,
+                failed: self.open.window.newer_failed,
+                answered: self.open.window.newer_answered,
             },
-            highlight: self.window.highlight.clone(),
-            thread_highlight: self.window.thread_highlight.clone(),
+            highlight: self.open.window.highlight.clone(),
+            thread_highlight: self.open.window.thread_highlight.clone(),
             highlight_seq: self.jump_seq,
-            day_scroll: self.window.scroll.clone(),
+            day_scroll: self.open.window.scroll.clone(),
             unread_bar: self.unread_bar(),
             any_unread,
-            rows_asked: self.missed.as_ref().map(|m| m.ask),
+            rows_asked: self.open.missed.as_ref().map(|m| m.ask),
             channel_created: self
+                .open
                 .selected
                 .as_deref()
                 .and_then(|c| self.details.facts.get(c))
@@ -408,7 +418,11 @@ impl Model {
             toast: self.toast.current.clone(),
             can_back: self.history.can_step(false, |p| self.reaches(&known, p)),
             can_forward: self.history.can_step(true, |p| self.reaches(&known, p)),
-            composer_bar: self.selected.as_deref().and_then(|c| self.composer_bar(c)),
+            composer_bar: self
+                .open
+                .selected
+                .as_deref()
+                .and_then(|c| self.composer_bar(c)),
             conversations: Arc::new(known.into_ids()),
             view,
             side,
@@ -473,7 +487,11 @@ impl Model {
             gifs_allowed: self.gifs_allowed,
             gif_open: self.slash.gif_open.clone(),
             scheduled_count: self.scheduled.items.len(),
-            scheduled_in_channel: self.selected.as_deref().map_or(0, |c| self.scheduled_in(c)),
+            scheduled_in_channel: self
+                .open
+                .selected
+                .as_deref()
+                .map_or(0, |c| self.scheduled_in(c)),
             composer_cleared: self.scheduled.cleared.clone(),
             ephemerals,
             control_menu,
@@ -485,6 +503,7 @@ impl Model {
             header_people: self.header_people(),
             details: self.details_view(tz),
             bell: self
+                .open
                 .selected
                 .as_deref()
                 .map(|c| self.bell(c, crate::saved::now_secs(), tz)),

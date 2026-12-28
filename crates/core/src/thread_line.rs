@@ -29,12 +29,12 @@ pub(crate) fn preview(root: &RootRecord, names: &impl NameLookup) -> Option<Stri
 /// parent wins, so an edit of it shows. Without one, a reply that names none asks the cache,
 /// once: only while its row is still to be built, all of them in one query.
 pub(crate) fn fill(m: &mut Model, store: &Mutex<Store>) {
-    let Some(channel) = m.selected.clone() else {
+    let Some(channel) = m.open.selected.clone() else {
         return;
     };
     let mut changed = Vec::new();
     let mut ask: Vec<(String, String)> = Vec::new();
-    for (i, r) in m.messages.iter().enumerate() {
+    for (i, r) in m.open.messages.iter().enumerate() {
         let Some(parent_ts) = r.broadcast_of() else {
             continue;
         };
@@ -43,7 +43,7 @@ pub(crate) fn fill(m: &mut Model, store: &Mutex<Store>) {
             if r.root != root {
                 changed.push((r.ts.clone(), root));
             }
-        } else if r.root.is_none() && m.messages.unbuilt(i) {
+        } else if r.root.is_none() && m.open.messages.unbuilt(i) {
             ask.push((r.ts.clone(), parent_ts.to_string()));
         }
     }
@@ -75,8 +75,8 @@ pub(crate) fn also_sent<S>(
         return Ok(false);
     }
     let channel = new.channel.as_str();
-    let open = m.selected.as_deref() == Some(channel);
-    if open && m.messages.iter().any(|r| r.ts == new.ts) {
+    let open = m.open.selected.as_deref() == Some(channel);
+    if open && m.open.messages.iter().any(|r| r.ts == new.ts) {
         return Ok(false);
     }
     let known = match m.find(channel, &new.ts) {
@@ -86,7 +86,7 @@ pub(crate) fn also_sent<S>(
     // Older than what is loaded: a page brings it, and no gap opens before it.
     let in_window = open
         && m.shows_latest(channel)
-        && (m.messages.first()).is_some_and(|f| ts_num(&f.ts) <= ts_num(&new.ts));
+        && (m.open.messages.first()).is_some_and(|f| ts_num(&f.ts) <= ts_num(&new.ts));
     if known.is_none() && !in_window {
         return Ok(false);
     }
@@ -97,7 +97,7 @@ pub(crate) fn also_sent<S>(
         .unwrap()
         .put_messages(channel, std::slice::from_ref(&rec))?;
     if in_window {
-        insert_sorted(&mut m.messages, rec);
+        insert_sorted(&mut m.open.messages, rec);
     }
     Ok(in_window)
 }

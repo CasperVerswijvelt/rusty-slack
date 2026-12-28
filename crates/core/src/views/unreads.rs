@@ -195,7 +195,7 @@ impl Model {
             self.self_id.as_deref(),
             self.display,
         );
-        let selected = self.selected.as_deref();
+        let selected = self.open.selected.as_deref();
         let closed = self.closed.ids();
         // Each conversation's first place in the sidebar.
         let mut order: HashMap<String, usize> = HashMap::new();

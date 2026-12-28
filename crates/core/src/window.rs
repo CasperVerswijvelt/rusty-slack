@@ -90,17 +90,17 @@ impl Model {
 
     /// Whether `channel` is open and shows its latest messages, so a new one joins the rows.
     pub fn shows_latest(&self, channel: &str) -> bool {
-        self.selected.as_deref() == Some(channel) && !self.window.newer
+        self.open.selected.as_deref() == Some(channel) && !self.open.window.newer
     }
 
     /// The open conversation `channel` waits for the window of a day jump.
     pub fn jump_loading(&self, channel: &str) -> bool {
-        self.selected.as_deref() == Some(channel) && self.window.jump.is_some()
+        self.open.selected.as_deref() == Some(channel) && self.open.window.jump.is_some()
     }
 
     /// The open conversation `channel` shows a jumped window with newer messages to load.
     pub fn jumped(&self, channel: &str) -> bool {
-        self.selected.as_deref() == Some(channel) && self.window.newer
+        self.open.selected.as_deref() == Some(channel) && self.open.window.newer
     }
 }
 
@@ -157,7 +157,7 @@ pub(crate) fn jump<S: SlackSource + 'static>(
         let mut m = ctx.model.lock().unwrap();
         let in_sidebar = m.convs.iter().any(|c| c.id == channel);
         let entering = m.entering.take_if(|v| v.id == channel);
-        let visiting = entering.or_else(|| match &m.window.visiting {
+        let visiting = entering.or_else(|| match &m.open.window.visiting {
             Some(v) if v.id == channel => Some(v.clone()),
             _ => (!in_sidebar).then(|| visiting_record(&m, &channel)),
         });
@@ -173,7 +173,7 @@ pub(crate) fn jump<S: SlackSource + 'static>(
         m.open(channel.clone(), Vec::new(), false);
         m.show_messages();
         m.close_right_pane();
-        m.window = Window {
+        m.open.window = Window {
             active: true,
             newer: true,
             loading: true,
@@ -219,8 +219,8 @@ async fn load_window<S: SlackSource + 'static>(
             let gone = {
                 let m = ctx.model.lock().unwrap();
                 m.history_now(&channel) == req
-                    && m.selected.as_deref() == Some(&channel)
-                    && !m.messages.iter().any(|r| r.ts == anchor)
+                    && m.open.selected.as_deref() == Some(&channel)
+                    && !m.open.messages.iter().any(|r| r.ts == anchor)
             };
             if gone {
                 ctx.toast(MESSAGE_GONE, None);
@@ -237,10 +237,10 @@ async fn load_window<S: SlackSource + 'static>(
                 .unwrap_or_default();
             {
                 let mut m = ctx.model.lock().unwrap();
-                if m.history_now(&channel) == req && m.selected.as_deref() == Some(&channel) {
-                    let thread = m.thread.take();
+                if m.history_now(&channel) == req && m.open.selected.as_deref() == Some(&channel) {
+                    let thread = m.open.thread.take();
                     m.open(channel, cached, false);
-                    m.thread = thread;
+                    m.open.thread = thread;
                 }
             }
             ctx.fail(e);
@@ -276,7 +276,7 @@ async fn window_page<S: SlackSource + 'static>(
     recs.dedup_by(|a, b| a.ts == b.ts);
     ctx.know_users(authors(&recs)).await?;
     let mut m = ctx.model.lock().unwrap();
-    if m.history_now(channel) != req || m.selected.as_deref() != Some(channel) {
+    if m.history_now(channel) != req || m.open.selected.as_deref() != Some(channel) {
         return Ok(());
     }
     // Reaching the latest: messages that came in meanwhile join.
@@ -286,34 +286,34 @@ async fn window_page<S: SlackSource + 'static>(
         m.arrivals(fetch, &recs)
     };
     m.start_missed();
-    m.messages.set(recs);
+    m.open.messages.set(recs);
     for rec in arrived {
-        insert_sorted(&mut m.messages, rec);
+        insert_sorted(&mut m.open.messages, rec);
     }
-    m.older = Older {
+    m.open.older = Older {
         cached: false,
         on_server: before.has_more,
         loading: false,
         failed: false,
-        answered: m.older.answered,
+        answered: m.open.older.answered,
     };
-    m.window.active = true;
-    m.window.newer = newer;
-    m.window.latest_known = !newer;
-    m.window.loading = false;
-    m.window.jump = None;
-    m.gap = None;
+    m.open.window.active = true;
+    m.open.window.newer = newer;
+    m.open.window.latest_known = !newer;
+    m.open.window.loading = false;
+    m.open.window.jump = None;
+    m.open.gap = None;
     if !m.connected {
         m.note_gap(true);
     }
     settle_channel(&mut m);
     if let Some((start, row)) = scroll {
-        let left_off = std::mem::take(&mut m.window.left_off);
+        let left_off = std::mem::take(&mut m.open.window.left_off);
         match m.first_from(start) {
             Some(ts) if row => m.scroll_to_row(ts),
             to => m.scroll_to(to),
         }
-        m.window.left_off = left_off;
+        m.open.window.left_off = left_off;
     }
     Ok(())
 }
@@ -322,7 +322,8 @@ impl Model {
     /// The first shown message at or after `start`.
     fn first_from(&self, start: &str) -> Option<String> {
         let start = ts_num(start);
-        self.messages
+        self.open
+            .messages
             .iter()
             .find(|r| ts_num(&r.ts) >= start)
             .map(|r| r.ts.clone())
@@ -331,9 +332,9 @@ impl Model {
     /// Asks the list to scroll to `to` (`None`: the bottom).
     fn scroll_to(&mut self, to: Option<String>) {
         // Asked for since the open: the first unread message is no longer the place.
-        self.window.left_off = LeftOff::None;
+        self.open.window.left_off = LeftOff::None;
         self.day_seq += 1;
-        self.window.scroll = Some(DayScroll {
+        self.open.window.scroll = Some(DayScroll {
             seq: self.day_seq,
             to,
             row: false,
@@ -343,7 +344,7 @@ impl Model {
     /// Asks the list to scroll message `ts` to its top.
     pub(crate) fn scroll_to_row(&mut self, ts: String) {
         self.scroll_to(Some(ts));
-        if let Some(s) = &mut self.window.scroll {
+        if let Some(s) = &mut self.open.window.scroll {
             s.row = true;
         }
     }
@@ -355,10 +356,10 @@ impl Model {
     fn loaded_target(&self, start: &str) -> Option<Option<String>> {
         match self.first_from(start) {
             Some(ts) => {
-                let first = self.messages.first().is_some_and(|r| r.ts == ts);
+                let first = self.open.messages.first().is_some_and(|r| r.ts == ts);
                 (!first || !self.has_older()).then_some(Some(ts))
             }
-            None => (!self.window.newer && !self.messages.is_empty()).then_some(None),
+            None => (!self.open.window.newer && !self.open.messages.is_empty()).then_some(None),
         }
     }
 }
@@ -373,7 +374,7 @@ pub(crate) fn jump_to_date<S: SlackSource + 'static>(
 ) {
     let fetch = {
         let mut m = ctx.model.lock().unwrap();
-        if m.selected.as_deref() != Some(channel.as_str()) {
+        if m.open.selected.as_deref() != Some(channel.as_str()) {
             return;
         }
         m.show_messages();
@@ -401,11 +402,11 @@ pub(crate) fn jump_after<S: SlackSource + 'static>(
 ) {
     let fetch = {
         let mut m = ctx.model.lock().unwrap();
-        if m.selected.as_deref() != Some(channel.as_str()) || m.window.loading {
+        if m.open.selected.as_deref() != Some(channel.as_str()) || m.open.window.loading {
             return;
         }
         let fetch = m.begin_window(&channel);
-        m.window.left_off = left_off;
+        m.open.window.left_off = left_off;
         fetch
     };
     ctx.publish();
@@ -420,11 +421,11 @@ impl Model {
     /// Starts the load of a window that replaces the rows once it is there: (request, fetch).
     fn begin_window(&mut self, channel: &str) -> (u64, u64) {
         self.scrolled_away(channel);
-        self.window.left_off = LeftOff::None;
-        self.window.loading = true;
+        self.open.window.left_off = LeftOff::None;
+        self.open.window.loading = true;
         // A history refetch meanwhile keeps this request.
         let req = self.bump_history(channel);
-        self.window.jump = Some(req);
+        self.open.window.jump = Some(req);
         (req, self.begin_fetch(channel, None))
     }
 }
@@ -444,10 +445,10 @@ fn load_at<S: SlackSource + 'static>(
         {
             let mut m = ctx.model.lock().unwrap();
             m.end_fetch(fetch);
-            if m.history_now(&channel) == req && m.selected.as_deref() == Some(&channel) {
+            if m.history_now(&channel) == req && m.open.selected.as_deref() == Some(&channel) {
                 // The rows stay as they were when the load failed.
-                m.window.loading = false;
-                m.window.jump = None;
+                m.open.window.loading = false;
+                m.open.window.jump = None;
             }
         }
         match r {
@@ -462,10 +463,10 @@ fn load_at<S: SlackSource + 'static>(
 pub(crate) fn load_newer<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: String) {
     let start = {
         let mut m = ctx.model.lock().unwrap();
-        let last = m.messages.last().map(|r| r.ts.clone());
+        let last = m.open.messages.last().map(|r| r.ts.clone());
         match last {
-            Some(last) if m.jumped(&channel) && !m.window.loading => {
-                m.window.loading = true;
+            Some(last) if m.jumped(&channel) && !m.open.window.loading => {
+                m.open.window.loading = true;
                 let req = m.history_now(&channel);
                 Some((last, req, m.begin_fetch(&channel, None)))
             }
@@ -481,11 +482,11 @@ pub(crate) fn load_newer<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: S
         {
             let mut m = ctx.model.lock().unwrap();
             m.end_fetch(fetch);
-            if m.selected.as_deref() == Some(&channel) {
-                m.window.newer_answered += 1;
-                m.window.newer_failed = r.is_err();
+            if m.open.selected.as_deref() == Some(&channel) {
+                m.open.window.newer_answered += 1;
+                m.open.window.newer_failed = r.is_err();
                 if m.history_now(&channel) == req {
-                    m.window.loading = false;
+                    m.open.window.loading = false;
                 }
             }
         }
@@ -506,7 +507,7 @@ async fn newer_page<S: SlackSource + 'static>(
     let still = |m: &Model| {
         m.history_now(channel) == req
             && m.jumped(channel)
-            && m.messages.last().is_some_and(|r| r.ts == last)
+            && m.open.messages.last().is_some_and(|r| r.ts == last)
     };
     let (page, newer) = after(ctx.source.as_ref(), channel, last, NEWER_PAGE).await?;
     ctx.model.lock().unwrap().fetched(channel, &page);
@@ -522,10 +523,10 @@ async fn newer_page<S: SlackSource + 'static>(
         m.arrivals(fetch, &recs)
     };
     for rec in recs.into_iter().chain(arrived) {
-        insert_sorted(&mut m.messages, rec);
+        insert_sorted(&mut m.open.messages, rec);
     }
-    m.window.newer = newer;
-    m.window.latest_known = !newer;
+    m.open.window.newer = newer;
+    m.open.window.latest_known = !newer;
     Ok(())
 }
 
@@ -550,12 +551,13 @@ pub(crate) async fn after<S: SlackSource>(
 /// ended without it), so nothing waits for a tint that cannot draw. Returns whether it cleared.
 pub(crate) fn settle_channel(m: &mut Model) -> bool {
     let missing = m
+        .open
         .window
         .highlight
         .as_ref()
-        .is_some_and(|(_, ts)| !m.messages.iter().any(|r| r.ts == *ts));
+        .is_some_and(|(_, ts)| !m.open.messages.iter().any(|r| r.ts == *ts));
     if missing {
-        m.window.highlight = None;
+        m.open.window.highlight = None;
     }
     missing
 }
@@ -567,14 +569,14 @@ pub(crate) fn settle_thread(m: &mut Model, channel: &str, root: &str, seq: u64) 
     if m.thread_seq != seq {
         return false;
     }
-    let Some(ts) = m.window.thread_highlight.as_ref() else {
+    let Some(ts) = m.open.window.thread_highlight.as_ref() else {
         return false;
     };
-    let shown = m.thread.as_ref().is_some_and(|t| {
+    let shown = m.open.thread.as_ref().is_some_and(|t| {
         t.channel == channel && t.root_ts == root && t.messages.iter().any(|r| r.ts == *ts)
     });
     if !shown {
-        m.window.thread_highlight = None;
+        m.open.window.thread_highlight = None;
     }
     !shown
 }
@@ -582,7 +584,7 @@ pub(crate) fn settle_thread(m: &mut Model, channel: &str, root: &str, seq: u64) 
 /// `Command::HighlightSeen`: the app's tint of `pane` ended.
 pub(crate) fn seen(m: &mut Model, pane: HighlightPane) -> bool {
     match pane {
-        HighlightPane::Channel => m.window.highlight.take().is_some(),
-        HighlightPane::Thread => m.window.thread_highlight.take().is_some(),
+        HighlightPane::Channel => m.open.window.highlight.take().is_some(),
+        HighlightPane::Thread => m.open.window.thread_highlight.take().is_some(),
     }
 }

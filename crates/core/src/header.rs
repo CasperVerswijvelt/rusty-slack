@@ -62,7 +62,7 @@ impl Model {
         let c = self
             .convs
             .iter()
-            .find(|c| Some(&c.id) == self.selected.as_ref())?;
+            .find(|c| Some(&c.id) == self.open.selected.as_ref())?;
         Some(match c.kind {
             ConversationKind::Channel if c.is_private => ChannelKind::PrivateChannel,
             ConversationKind::Channel => ChannelKind::Channel,
@@ -74,6 +74,7 @@ impl Model {
     /// The open channel's people for the header.
     pub(crate) fn header_people(&self) -> HeaderPeople {
         let Some(facts) = self
+            .open
             .selected
             .as_deref()
             .and_then(|c| self.details.facts.get(c))

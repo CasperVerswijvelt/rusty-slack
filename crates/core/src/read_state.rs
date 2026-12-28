@@ -174,10 +174,10 @@ impl Model {
         c.unread = latest
             .or_else(|| c.latest_ts.clone())
             .is_some_and(|l| ts_num(&l) > ts_num(&cursor));
-        if self.selected.as_deref() == Some(channel) {
-            self.divider_cursor = Some(cursor);
-            self.bar_done = false;
-            self.missed = None;
+        if self.open.selected.as_deref() == Some(channel) {
+            self.open.divider_cursor = Some(cursor);
+            self.open.bar_done = false;
+            self.open.missed = None;
         }
         self.reads.held.insert(channel.to_string());
         self.drop_mark(channel);
@@ -328,8 +328,8 @@ impl Model {
     /// Marks every unread conversation in sight read at once (D11; a closed DM stays unread), replacing the last batch. Returns
     /// how many it marked and whether the drain must start.
     pub fn mark_all(&mut self) -> (usize, bool) {
-        self.bar_done = true;
-        self.missed = None;
+        self.open.bar_done = true;
+        self.open.missed = None;
         let ids: Vec<_> = self.to_mark_all().collect();
         self.mark_batch(ids)
     }
@@ -343,9 +343,12 @@ impl Model {
             .filter(|c| self.draws_unread(c) && filter.matches(c))
             .filter_map(|c| Some((c.id.clone(), self.read_target(&c.id, None)?)))
             .collect();
-        if ids.iter().any(|(id, _)| self.selected.as_ref() == Some(id)) {
-            self.bar_done = true;
-            self.missed = None;
+        if ids
+            .iter()
+            .any(|(id, _)| self.open.selected.as_ref() == Some(id))
+        {
+            self.open.bar_done = true;
+            self.open.missed = None;
         }
         self.mark_batch(ids)
     }

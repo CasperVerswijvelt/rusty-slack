@@ -235,8 +235,8 @@ pub(super) async fn serve<S: SlackSource + 'static>(
             Command::OpenThread { channel, ts } => open_thread_pane(&ctx, channel, ts),
             Command::CloseThread => {
                 let mut m = ctx.model.lock().unwrap();
-                m.thread = None;
-                m.window.thread_highlight = None;
+                m.open.thread = None;
+                m.open.window.thread_highlight = None;
                 drop(m);
                 ctx.publish();
             }
@@ -296,8 +296,8 @@ pub(super) async fn serve<S: SlackSource + 'static>(
                 let ts = {
                     let mut m = ctx.model.lock().unwrap();
                     m.dismiss_bar(&channel);
-                    if m.selected.as_ref() == Some(&channel) {
-                        m.missed = None;
+                    if m.open.selected.as_ref() == Some(&channel) {
+                        m.open.missed = None;
                     }
                     m.drop_mark(&channel);
                     // Esc ends a mark unread's hold.
@@ -414,12 +414,12 @@ pub(super) async fn serve<S: SlackSource + 'static>(
             }
             #[cfg(feature = "test-support")]
             Command::DemoTick => {
-                let open = ctx.model.lock().unwrap().selected.clone();
+                let open = ctx.model.lock().unwrap().open.selected.clone();
                 ctx.source.demo_tick(open.as_deref());
             }
             #[cfg(feature = "test-support")]
             Command::DemoMiss(count) => {
-                let open = ctx.model.lock().unwrap().selected.clone();
+                let open = ctx.model.lock().unwrap().open.selected.clone();
                 ctx.source.demo_miss(open.as_deref(), count);
             }
             Command::ScrolledAway { channel } => {
@@ -435,17 +435,17 @@ pub(super) async fn serve<S: SlackSource + 'static>(
                     if hidden || m.jumped(&channel) || !m.auto_mark_allowed(&channel) {
                         continue;
                     }
-                    let latest = (m.selected.as_deref() == Some(channel.as_str()))
+                    let latest = (m.open.selected.as_deref() == Some(channel.as_str()))
                         .then(|| m.latest(&channel))
                         .flatten();
-                    m.viewed = latest.clone().map(|ts| (channel.clone(), ts));
+                    m.open.viewed = latest.clone().map(|ts| (channel.clone(), ts));
                     let ts = latest.filter(|ts| m.needs_mark(&channel, ts));
                     let key = ts.map(|ts| (channel, ts));
                     // Once per new latest: a mark already waiting for it is not restarted.
-                    if key.is_none() || m.pending_mark == key {
+                    if key.is_none() || m.open.pending_mark == key {
                         continue;
                     }
-                    m.pending_mark = key.clone();
+                    m.open.pending_mark = key.clone();
                     key.map(|k| (k, m.choices_gen))
                 };
                 if let Some(((channel, ts), choice)) = ts {
@@ -498,8 +498,8 @@ pub(super) fn open_thread_pane<S: SlackSource + 'static>(
     // Another thread than the open one has no reply to flash.
     let seq = {
         let mut m = ctx.model.lock().unwrap();
-        if !m.thread.as_ref().is_some_and(|t| t.is(&channel, &ts)) {
-            m.window.thread_highlight = None;
+        if !m.open.thread.as_ref().is_some_and(|t| t.is(&channel, &ts)) {
+            m.open.window.thread_highlight = None;
         }
         m.thread_seq += 1;
         m.thread_seq

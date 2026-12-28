@@ -90,14 +90,14 @@ fn everywhere(shown: Option<ViewKind>, side: Option<ViewKind>) -> Model {
         channel_ids: ["D1", "D5", "D2"].map(String::from).to_vec(),
     }]);
     m.open(CH.into(), messages(), false);
-    m.thread = Some(Thread {
+    m.open.thread = Some(Thread {
         channel: CH.into(),
         root_ts: messages()[6].ts.clone(),
         messages: messages().split_off(6).into(),
         complete: true,
     });
     insert_sorted(
-        &mut m.thread.as_mut().unwrap().messages,
+        &mut m.open.thread.as_mut().unwrap().messages,
         rec(1_700_100_000, WHO, "a reply"),
     );
     let pins = messages()

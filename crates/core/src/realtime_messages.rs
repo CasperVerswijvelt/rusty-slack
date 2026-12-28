@@ -90,13 +90,13 @@ pub(super) fn on_message<S: SlackSource + 'static>(
         let at_latest = m.at_latest(channel);
         let mut to_store = vec![rec.clone()];
         if in_channel && m.shows_latest(channel) {
-            if !own && !m.messages.iter().any(|r| r.ts == rec.ts) {
+            if !own && !m.open.messages.iter().any(|r| r.ts == rec.ts) {
                 m.restart_unread(channel, &rec.ts);
             }
-            insert_sorted(&mut m.messages, rec.clone());
+            insert_sorted(&mut m.open.messages, rec.clone());
         }
         if let Some(root) = &root {
-            if let Some(t) = m.thread.as_mut().filter(|t| t.is(channel, root)) {
+            if let Some(t) = m.open.thread.as_mut().filter(|t| t.is(channel, root)) {
                 insert_sorted(&mut t.messages, rec.clone());
             }
             to_store.extend(m.reply_added(channel, root, &rec.ts, rec.user.as_deref()));
@@ -210,8 +210,8 @@ fn notification(
     let looking = AnnounceCtx {
         me,
         focused: !m.unfocused,
-        seen: m.seen.as_deref().filter(|c| m.shows_latest(c)),
-        thread: m.thread.as_ref(),
+        seen: m.open.seen.as_deref().filter(|c| m.shows_latest(c)),
+        thread: m.open.thread.as_ref(),
         names: &names,
     };
     if let Some(text) = announcement(rec, &looking) {
@@ -231,7 +231,7 @@ fn notification(
         team_id: &team_id,
         focused: !m.unfocused,
         open: m.shown_conversation(),
-        open_thread: m.thread.as_ref().map(|t| (&*t.channel, &*t.root_ts)),
+        open_thread: m.open.thread.as_ref().map(|t| (&*t.channel, &*t.root_ts)),
         local: &m.choices.notifications,
         conv,
         muted: m.is_muted(&rec.channel),

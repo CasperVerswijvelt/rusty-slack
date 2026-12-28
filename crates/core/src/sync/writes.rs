@@ -439,10 +439,10 @@ pub(super) async fn mark_after_delay<S: SlackSource + 'static>(
     {
         let mut m = ctx.model.lock().unwrap();
         let key = (channel.clone(), ts.clone());
-        if m.pending_mark.as_ref() != Some(&key) || m.choices_gen != choice {
+        if m.open.pending_mark.as_ref() != Some(&key) || m.choices_gen != choice {
             return;
         }
-        m.pending_mark = None;
+        m.open.pending_mark = None;
         if !m.auto_mark_allowed(&channel)
             || m.shown_conversation() != Some(channel.as_str())
             || !m.needs_mark(&channel, &ts)

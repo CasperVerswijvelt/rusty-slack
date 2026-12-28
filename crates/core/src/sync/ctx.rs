@@ -175,13 +175,13 @@ impl<S> Ctx<S> {
         let mut m = self.model.lock().unwrap();
         // After a failed page `has_older` is false, so scrolling stops asking; a press on
         // the viewer's Previous still may.
-        if m.older.loading || !(m.has_older() || m.older.failed) {
+        if m.open.older.loading || !(m.has_older() || m.open.older.failed) {
             return None;
         }
-        let id = m.selected.clone()?;
-        let oldest = m.messages.first()?.ts.clone();
-        m.older.loading = true;
-        Some((id, oldest, m.window.active))
+        let id = m.open.selected.clone()?;
+        let oldest = m.open.messages.first()?.ts.clone();
+        m.open.older.loading = true;
+        Some((id, oldest, m.open.window.active))
     }
 
     pub(super) fn new(
@@ -427,7 +427,7 @@ impl<S> Ctx<S> {
     /// In the sidebar, or open (or about to) from a jump or a link though the sidebar lacks it.
     pub(super) fn has_conversation(&self, id: &str) -> bool {
         let m = self.model.lock().unwrap();
-        let mut visited = m.window.visiting.iter().chain(&m.entering);
+        let mut visited = m.open.window.visiting.iter().chain(&m.entering);
         m.convs.iter().any(|c| c.id == id) || visited.any(|v| v.id == id)
     }
 

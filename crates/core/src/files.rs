@@ -204,7 +204,7 @@ impl Model {
     /// File `id` among the lists that show files without their message: what Download, Jump
     /// and the large view read.
     pub(crate) fn listed_file(&self, id: &str) -> Option<&Entry> {
-        let tab = &self.channel_files.files.items;
+        let tab = &self.open.channel_files.files.items;
         let files = self.views.files.entry(id);
         files
             .or_else(|| self.search.as_ref()?.file(id))

@@ -113,7 +113,7 @@ impl Model {
         let row = at.map(|at| self.convs.remove(at));
         self.changes.heard_member(channel, false);
         self.drop_mark(channel);
-        if self.selected.as_deref() == Some(channel) {
+        if self.open.selected.as_deref() == Some(channel) {
             (self.details.facts.entry(channel.into()).or_default()).archived = true;
             if let Some(row) = row {
                 self.visit(row);
@@ -121,14 +121,19 @@ impl Model {
             return;
         }
         self.details.close_for(channel);
-        if self.thread.as_ref().is_some_and(|t| t.channel == channel) {
-            self.thread = None;
+        if self
+            .open
+            .thread
+            .as_ref()
+            .is_some_and(|t| t.channel == channel)
+        {
+            self.open.thread = None;
         }
     }
 
     /// The open conversation stays, without its row.
     fn visit(&mut self, row: ConversationRecord) {
-        self.window.visiting = Some(ConversationRecord {
+        self.open.window.visiting = Some(ConversationRecord {
             unread: false,
             mentions: 0,
             ..row
@@ -142,7 +147,7 @@ impl Model {
         if let Some(f) = self.details.facts.get_mut(channel) {
             f.private = private;
         }
-        let shown = self.convs.iter_mut().chain(&mut self.window.visiting);
+        let shown = self.convs.iter_mut().chain(&mut self.open.window.visiting);
         for c in shown.filter(|c| c.id == channel) {
             c.is_private = private;
         }
@@ -246,7 +251,7 @@ impl Model {
                 self.details.archived_infos.remove(&c.id);
             }
         }
-        let open = self.selected.clone()?;
+        let open = self.open.selected.clone()?;
         let row = self.convs.iter().find(|c| c.id == open);
         let row = row.filter(|c| c.kind == ConversationKind::Channel)?.clone();
         if convs.iter().any(|c| c.id == open) {

@@ -122,10 +122,10 @@ impl Model {
     /// Who is in the open conversation; the same `Arc` while the people are the same.
     fn member_set(&mut self) -> MemberSet {
         let of = MembersOf {
-            selected: self.selected.clone(),
+            selected: self.open.selected.clone(),
             messages: (
-                self.messages.len(),
-                self.thread.as_ref().map_or(0, |t| t.messages.len()),
+                self.open.messages.len(),
+                self.open.thread.as_ref().map_or(0, |t| t.messages.len()),
             ),
             details: self.details.members_gen,
             users: self.users.generation,
@@ -148,7 +148,7 @@ impl Model {
     fn people(&mut self, member_set: MemberSet) -> People {
         let key = PeopleKey {
             display: self.display_gen,
-            selected: self.selected.clone(),
+            selected: self.open.selected.clone(),
             member_set,
             emoji: self.emoji_gen,
             status: self.status_key(self.users.tz.unwrap_or(chrono_tz::Tz::UTC)),
@@ -207,6 +207,7 @@ impl Model {
             self.quick_reactions.clone()
         };
         let in_general = self
+            .open
             .selected
             .as_deref()
             .and_then(|id| self.details.facts.get(id))
@@ -222,7 +223,7 @@ impl Model {
             presence: self.presence_gen,
             status: self.status_key(self.users.tz.unwrap_or(chrono_tz::Tz::UTC)),
             browse: self.channels.generation(),
-            selected: self.selected.clone(),
+            selected: self.open.selected.clone(),
             member_set,
             skin_tone: self.tone(),
             frequent: frequent.clone(),
@@ -266,17 +267,18 @@ impl Model {
     /// members, and for a channel you and everyone who posted in what is loaded. `None` when
     /// the conversation is not one of the sidebar's.
     fn ac_members(&self) -> Option<HashSet<&str>> {
-        let id = self.selected.as_deref()?;
+        let id = self.open.selected.as_deref()?;
         let conv = self.convs.iter().find(|c| c.id == id)?;
         let mut set: HashSet<&str> = self.self_id.as_deref().into_iter().collect();
         match conv.kind {
             ConversationKind::Im => set.extend(conv.dm_peer.as_deref()),
             ConversationKind::Mpim => set.extend(conv.mpim_members.iter().map(String::as_str)),
             ConversationKind::Channel => {
-                let thread = self.thread.iter().filter(|t| t.channel == id);
+                let thread = self.open.thread.iter().filter(|t| t.channel == id);
                 let thread = thread.flat_map(|t| t.messages.iter());
                 set.extend(
-                    self.messages
+                    self.open
+                        .messages
                         .iter()
                         .chain(thread)
                         .filter_map(|m| m.user.as_deref()),
@@ -372,9 +374,9 @@ mod tests {
     fn only_a_new_author_builds_the_lists_again() {
         let mut m = open_channel();
         let first = m.ac_data();
-        insert_sorted(&mut m.messages, rec(2, "U1"));
+        insert_sorted(&mut m.open.messages, rec(2, "U1"));
         assert!(Arc::ptr_eq(&first, &m.ac_data()));
-        insert_sorted(&mut m.messages, rec(3, "U2"));
+        insert_sorted(&mut m.open.messages, rec(3, "U2"));
         let next = m.ac_data();
         assert!(!Arc::ptr_eq(&first, &next));
         assert_eq!(members(&next), ["U1", "U2"]);
@@ -394,17 +396,17 @@ mod tests {
     #[test]
     fn a_thread_reply_counts_as_a_message() {
         let mut m = open_channel();
-        m.thread = Some(Thread {
+        m.open.thread = Some(Thread {
             channel: "C1".into(),
             root_ts: "1.000100".into(),
             messages: Default::default(),
             complete: true,
         });
         let first = m.ac_data();
-        let thread = m.thread.as_mut().unwrap();
+        let thread = m.open.thread.as_mut().unwrap();
         insert_sorted(&mut thread.messages, rec(2, "U1"));
         assert!(Arc::ptr_eq(&first, &m.ac_data()));
-        let thread = m.thread.as_mut().unwrap();
+        let thread = m.open.thread.as_mut().unwrap();
         insert_sorted(&mut thread.messages, rec(3, "U3"));
         assert_eq!(members(&m.ac_data()), ["U1", "U3"]);
     }

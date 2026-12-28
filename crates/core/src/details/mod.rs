@@ -380,6 +380,7 @@ impl Model {
     /// The conversation's record: the sidebar's, else the one visited without it.
     pub(crate) fn details_conv(&self, id: &str) -> Option<&ConversationRecord> {
         self.convs.iter().find(|c| c.id == id).or(self
+            .open
             .window
             .visiting
             .as_ref()
@@ -388,7 +389,8 @@ impl Model {
 
     /// The open conversation's topic for the header; empty until known.
     pub(crate) fn channel_topic(&self) -> String {
-        self.selected
+        self.open
+            .selected
             .as_deref()
             .and_then(|c| self.details.facts.get(c))
             .map(|f| f.topic.clone())

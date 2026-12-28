@@ -89,14 +89,14 @@ impl ClosedDms {
 impl Model {
     /// Closed, and not open in the window: the sidebar has no row for it.
     pub(crate) fn closed_away(&self, id: &str) -> bool {
-        self.closed.contains(id) && self.selected.as_deref() != Some(id)
+        self.closed.contains(id) && self.open.selected.as_deref() != Some(id)
     }
 
     /// Closes `id` with the latest message known; whether it was not closed before.
     fn close_dm(&mut self, id: &str) -> bool {
         let latest = self.convs.iter().find(|c| c.id == id);
         // Not the last one of a jumped window: newer ones follow it.
-        let shown = self.shows_latest(id).then(|| self.messages.last());
+        let shown = self.shows_latest(id).then(|| self.open.messages.last());
         let at = latest
             .and_then(|c| c.latest_ts.clone())
             .into_iter()
@@ -137,7 +137,7 @@ pub(super) fn close<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: String) {
         if !m.convs.iter().any(dm) || m.closed_away(&id) {
             return None;
         }
-        let open = m.selected.as_deref() == Some(&id) && m.views.shown.is_none();
+        let open = m.open.selected.as_deref() == Some(&id) && m.views.shown.is_none();
         if open {
             back::abandon(m);
         }
@@ -253,7 +253,7 @@ pub(crate) fn closed_elsewhere<S>(ctx: &Ctx<S>, id: &str) -> bool {
         if echo || m.closed.sending.contains(id) {
             return false;
         }
-        if m.selected.as_deref() == Some(id) && m.views.shown.is_none() {
+        if m.open.selected.as_deref() == Some(id) && m.views.shown.is_none() {
             back::abandon(m);
         }
         m.close_dm(id)

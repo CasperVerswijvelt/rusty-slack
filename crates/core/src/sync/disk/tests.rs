@@ -131,7 +131,7 @@ async fn a_refused_new_message_leaves_the_next_one() {
     let (_tmp, _path, _core, ctx) = started_in_file().await;
     let id = {
         let mut m = ctx.model.lock().unwrap();
-        let open = m.selected.clone().unwrap();
+        let open = m.open.selected.clone().unwrap();
         m.add_local(open, None, "first".into(), false, "1.0".into(), None, None)
     };
     ctx.store.lock().unwrap().read_only(true);
@@ -210,7 +210,7 @@ fn aside(path: &Path) -> PathBuf {
 fn failed_send(ctx: &Ctx<DemoSource>, text: &str) {
     let id = {
         let mut m = ctx.model.lock().unwrap();
-        let open = m.selected.clone().unwrap();
+        let open = m.open.selected.clone().unwrap();
         let id = m.add_local(open, None, text.into(), false, "1.0".into(), None, None);
         m.local_mut(id).unwrap().failed = true;
         id

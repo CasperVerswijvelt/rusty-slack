@@ -122,7 +122,7 @@ pub(crate) fn on_open<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: &str
         let unknown = (m.details.facts.get(channel)).is_none_or(|f| f.member.is_none());
         // A new jump to it starts from its id again, which may also stand for a DM.
         let visited = !m.convs.iter().any(of)
-            && (m.window.visiting.as_ref())
+            && (m.open.window.visiting.as_ref())
                 .is_some_and(|v| of(v) && (unknown || v.name == channel));
         listed || visited
     };
@@ -138,7 +138,7 @@ fn ask_archived<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: &str) {
     let ask = {
         let m = ctx.model.lock().unwrap();
         let facts = m.details.facts.get(channel);
-        m.selected.as_deref() == Some(channel)
+        m.open.selected.as_deref() == Some(channel)
             && facts.is_some_and(|f| f.archived && f.slack.is_none())
     };
     if ask {
@@ -214,10 +214,15 @@ pub(super) fn apply_info(m: &mut Model, channel: &str, info: &ConversationInfo, 
         None => f.count = info.num_members.unwrap_or(f.count),
     }
     super::notes::heard(m, channel, info, since);
-    if m.window.visiting.as_ref().is_some_and(|v| v.id == channel) {
+    if m.open
+        .window
+        .visiting
+        .as_ref()
+        .is_some_and(|v| v.id == channel)
+    {
         let mut record = super::link_open::record(channel, info.clone());
         record.is_private = private;
-        m.window.visiting = Some(record);
+        m.open.window.visiting = Some(record);
     }
 }
 

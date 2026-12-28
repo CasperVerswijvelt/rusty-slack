@@ -183,7 +183,7 @@ fn went_offline<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
         m.link_gen += 1;
         m.dnd.known = false;
         // An earlier gap still waiting for its page stays.
-        if m.gap.is_none() {
+        if m.open.gap.is_none() {
             m.note_gap(true);
         }
         m.link_gen
@@ -254,10 +254,11 @@ async fn catch_up_once<S: SlackSource + 'static>(
     let (selected, thread) = {
         let m = ctx.model.lock().unwrap();
         let thread = m
+            .open
             .thread
             .as_ref()
             .map(|t| (t.channel.clone(), t.root_ts.clone()));
-        (m.selected.clone(), thread)
+        (m.open.selected.clone(), thread)
     };
     if let Some(id) = selected {
         match fetch_history_or_limit(ctx, id).await {
@@ -379,7 +380,7 @@ fn handle_other<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, e: Event) -> Result
                 let conv = m.details_conv(&channel).cloned();
                 let archived = m.details.facts.get(&channel).is_some_and(|f| f.archived);
                 // Archived while open: it stays to be read.
-                if archived && conv.is_some() && m.selected.as_deref() == Some(&channel) {
+                if archived && conv.is_some() && m.open.selected.as_deref() == Some(&channel) {
                     return Ok(false);
                 }
                 if conv.is_some_and(|c| c.is_private) {
@@ -754,7 +755,7 @@ mod tests {
             let (secs, _) = last.ts.split_once('.').unwrap();
             last.ts = format!("{}.000100", secs.parse::<i64>().unwrap() + 60);
             last.text = format!("new message {i} with <@{}>", data.users[0].id);
-            insert_sorted(&mut m.messages, last.clone());
+            insert_sorted(&mut m.open.messages, last.clone());
             let start = Instant::now();
             std::hint::black_box(m.view(chrono_tz::UTC));
             spent += start.elapsed();

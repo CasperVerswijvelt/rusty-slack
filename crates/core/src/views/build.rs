@@ -47,8 +47,8 @@ impl Model {
     /// skips a notification for it. A side list leaves it shown (D21).
     pub fn shown_conversation(&self) -> Option<&str> {
         match self.views.shown {
-            None if self.channel_files.tab == crate::ChannelTab::Messages => {
-                self.selected.as_deref()
+            None if self.open.channel_files.tab == crate::ChannelTab::Messages => {
+                self.open.selected.as_deref()
             }
             _ => None,
         }
@@ -56,7 +56,7 @@ impl Model {
 
     /// The conversations history can still open, to skip the rest.
     pub(crate) fn known_conversations(&self) -> Known {
-        let visiting = self.window.visiting.iter().map(|v| v.id.clone());
+        let visiting = self.open.window.visiting.iter().map(|v| v.id.clone());
         Known(
             self.convs
                 .iter()
@@ -80,7 +80,7 @@ impl Model {
     pub(crate) fn place(&self, target: NavTarget, side: Option<ViewKind>) -> Place {
         let mut place = Place::new(target, side);
         if place.is_list() {
-            place.beside = self.selected.clone();
+            place.beside = self.open.selected.clone();
         }
         place
     }
@@ -88,7 +88,7 @@ impl Model {
     /// The place the screen shows with no search over it, for history.
     pub(crate) fn shown_place(&self) -> Place {
         let side = self.views.side;
-        let target = match (self.views.shown, &self.selected) {
+        let target = match (self.views.shown, &self.open.selected) {
             (Some(kind), _) => NavTarget::View(kind),
             (None, Some(id)) => NavTarget::Conversation(id.clone()),
             (None, None) => NavTarget::View(side.unwrap_or(ViewKind::Home)),
@@ -111,7 +111,7 @@ impl Model {
         };
         let mut place = place.clone();
         if place.beside.as_ref().is_some_and(|id| !known.has(id)) {
-            place.beside = self.selected.clone();
+            place.beside = self.open.selected.clone();
         }
         !place.looks_like(&screen)
     }
@@ -220,7 +220,7 @@ impl Model {
             tz,
             dms,
             open: (kind == ViewKind::Dms && self.side_choices.dms_unreads)
-                .then(|| self.selected.clone())
+                .then(|| self.open.selected.clone())
                 .flatten(),
             choices: self.side_choices,
             drafts: if kind == ViewKind::Drafts(DraftsTab::Drafts) {
@@ -509,7 +509,7 @@ impl Model {
                     names: known,
                     out_of_sight: unreads
                         && !self.draws_unread(c)
-                        && self.selected.as_deref() != Some(&c.id),
+                        && self.open.selected.as_deref() != Some(&c.id),
                     name: row.name,
                     kind: row.kind,
                     avatar: row.avatar,

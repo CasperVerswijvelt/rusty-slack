@@ -95,20 +95,20 @@ impl Model {
         let on_view = self.choices.on_view;
         // The app reports again under the new choice: the mark waits anew.
         self.choices_gen += 1;
-        self.pending_mark = None;
+        self.open.pending_mark = None;
         if on_view != OnView::LeftOff {
-            self.open_mark = None;
+            self.open.open_mark = None;
         }
         if on_view == OnView::NewestUnread {
-            self.viewed = None;
+            self.open.viewed = None;
         }
         shows
     }
 
     /// No automatic mark waits for `channel` any more.
     pub(crate) fn drop_mark(&mut self, channel: &str) {
-        self.pending_mark.take_if(|p| p.0 == channel);
-        self.open_mark.take_if(|o| o.channel == channel);
+        self.open.pending_mark.take_if(|p| p.0 == channel);
+        self.open.open_mark.take_if(|o| o.channel == channel);
     }
 
     /// The conversation just opened as a click opens it: its open mark waits. Returns the
@@ -117,13 +117,13 @@ impl Model {
         if self.choices.on_view != OnView::LeftOff {
             return None;
         }
-        let channel = self.selected.clone()?;
+        let channel = self.open.selected.clone()?;
         let ts = self.read_target(&channel, None)?;
         let mentions = self.convs.iter().find(|c| c.id == channel)?.mentions;
         // Cached rows that end before it: the page with the rest may not come.
-        let newest = self.messages.last().map(|m| ts_num(&m.ts));
+        let newest = self.open.messages.last().map(|m| ts_num(&m.ts));
         let shown = newest.is_some_and(|n| n >= ts_num(&ts));
-        self.open_mark = Some(OpenMark {
+        self.open.open_mark = Some(OpenMark {
             channel,
             ts,
             mentions,
@@ -136,10 +136,10 @@ impl Model {
     /// opening reads nothing. Returns the timer to start.
     pub(crate) fn open_mark_page(&mut self, loaded: bool) -> Option<u64> {
         if !loaded {
-            self.open_mark = None;
+            self.open.open_mark = None;
         }
-        let rows = !self.messages.is_empty();
-        let mark = self.open_mark.as_mut().filter(|o| rows && !o.shown)?;
+        let rows = !self.open.messages.is_empty();
+        let mark = self.open.open_mark.as_mut().filter(|o| rows && !o.shown)?;
         mark.shown = true;
         self.time_open_mark()
     }
@@ -147,24 +147,24 @@ impl Model {
     /// [`crate::Command::ConversationSeen`]. Returns the timer to start: the whole second
     /// again when it comes back in sight.
     pub(crate) fn set_seen(&mut self, channel: Option<String>) -> Option<u64> {
-        if self.seen == channel {
+        if self.open.seen == channel {
             return None;
         }
-        self.seen = channel;
+        self.open.seen = channel;
         self.time_open_mark()
     }
 
     /// Ends the running timer; a new one when the open mark's rows are in sight.
     fn time_open_mark(&mut self) -> Option<u64> {
-        self.open_timer += 1;
-        let mark = self.open_mark.as_ref().filter(|o| o.shown)?;
-        (self.seen.as_ref() == Some(&mark.channel)).then_some(self.open_timer)
+        self.open.open_timer += 1;
+        let mark = self.open.open_mark.as_ref().filter(|o| o.shown)?;
+        (self.open.seen.as_ref() == Some(&mark.channel)).then_some(self.open.open_timer)
     }
 
     /// The second is over: marks read up to the open mark's target. What came after it stays
     /// unread. Returns whether the drain must start; `None`: nothing changed.
     fn open_mark_due(&mut self, timer: u64) -> Option<bool> {
-        if self.open_timer != timer {
+        if self.open.open_timer != timer {
             return None;
         }
         let OpenMark {
@@ -172,7 +172,7 @@ impl Model {
             ts,
             mentions,
             ..
-        } = self.open_mark.take()?;
+        } = self.open.open_mark.take()?;
         if !self.auto_mark_allowed(&channel)
             || self.shown_conversation() != Some(channel.as_str())
             || !self.needs_mark(&channel, &ts)
@@ -203,9 +203,9 @@ impl Model {
         let after = |t: &str| ts_num(t) > ts_num(ts);
         let latest = self.convs.iter().find(|c| c.id == channel);
         let latest = latest.and_then(|c| c.latest_ts.as_deref());
-        let mut rows = self.messages.iter().rev().take_while(|m| after(&m.ts));
+        let mut rows = self.open.messages.iter().rev().take_while(|m| after(&m.ts));
         let own = |t: &str| {
-            let mut rows = self.messages.iter().rev();
+            let mut rows = self.open.messages.iter().rev();
             me.is_some() && rows.any(|m| m.ts == t && m.user.as_deref() == me)
         };
         rows.any(|m| me.is_none() || m.user.as_deref() != me)
@@ -237,7 +237,10 @@ mod tests {
     #[test]
     fn an_emoji_choice_keeps_the_waiting_mark() {
         let mut m = Model {
-            pending_mark: Some(("C1".into(), "1.000000".into())),
+            open: crate::model::OpenConv {
+                pending_mark: Some(("C1".into(), "1.000000".into())),
+                ..Default::default()
+            },
             ..Default::default()
         };
         let tone = Choices {
@@ -245,7 +248,7 @@ mod tests {
             ..Choices::default()
         };
         assert!(m.set_choices(tone.clone()), "the view changed");
-        assert_eq!((m.choices_gen, m.pending_mark.is_some()), (0, true));
+        assert_eq!((m.choices_gen, m.open.pending_mark.is_some()), (0, true));
         assert!(!m.set_choices(tone));
     }
 }

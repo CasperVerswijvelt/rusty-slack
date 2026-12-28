@@ -76,7 +76,7 @@ pub(super) fn shown_only(m: &mut crate::model::Model) {
     let mut t = std::mem::take(&mut m.take_back);
     t.keep_shown(|channel, thread| match thread {
         None => m.shown_conversation() == Some(channel),
-        Some(root) => m.thread.as_ref().is_some_and(|t| t.is(channel, root)),
+        Some(root) => m.open.thread.as_ref().is_some_and(|t| t.is(channel, root)),
     });
     m.take_back = t;
 }

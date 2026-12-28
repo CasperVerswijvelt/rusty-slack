@@ -71,7 +71,7 @@ fn restore<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, place: Place) {
             // A conversation that is gone leaves the one selected now.
             match place.beside {
                 Some(id) if ctx.has_conversation(&id) => {
-                    if ctx.model.lock().unwrap().selected.as_ref() != Some(&id) {
+                    if ctx.model.lock().unwrap().open.selected.as_ref() != Some(&id) {
                         open(ctx, id);
                     }
                 }

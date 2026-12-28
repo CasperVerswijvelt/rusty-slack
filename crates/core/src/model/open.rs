@@ -1,0 +1,43 @@
+//! What the model holds for the open conversation.
+
+use super::{Older, Thread};
+use crate::rows::Messages;
+use crate::window::Window;
+
+/// The open conversation: its messages, its thread pane, and what was seen and read of it.
+#[derive(Default)]
+pub(crate) struct OpenConv {
+    pub selected: Option<String>,
+    /// Messages of the selected conversation, oldest first.
+    pub messages: Messages,
+    /// The selected conversation's read cursor as it was when it opened (D10).
+    pub divider_cursor: Option<String>,
+    /// The unread bar was seen or read, until the conversation opens again.
+    pub bar_done: bool,
+    /// What lies before the oldest of `messages` (D32).
+    pub older: Older,
+    /// The open thread pane.
+    pub thread: Option<Thread>,
+    /// The mark waiting out the viewing delay (D9): (channel, ts).
+    pub pending_mark: Option<(String, String)>,
+    /// The mark the opened conversation waits for, and its running timer.
+    pub open_mark: Option<crate::on_view::OpenMark>,
+    pub open_timer: u64,
+    /// The conversation in the user's sight, as the app last reported.
+    pub seen: Option<String>,
+    /// The newest message the app last reported in view (`ViewedLatest`): (channel, ts).
+    pub viewed: Option<(String, String)>,
+    /// The open conversation as the link went down, until a catch-up page is in
+    /// ([`super::Model::note_gap`]).
+    pub gap: Option<crate::unread_bar::Gap>,
+    /// Missed messages a catch-up brought to a focused window, until the app says which rows
+    /// are on screen.
+    pub missed: Option<crate::unread_bar::Missed>,
+    /// The open conversation's jump state: highlight, newer pages, a conversation the
+    /// sidebar lacks.
+    pub window: Window,
+    /// The "Files and links" tab of the open conversation.
+    pub channel_files: crate::channel_files::ChannelFiles,
+    /// The pause of the open DM's other person.
+    pub dm_pause: crate::dm_notice::DmPause,
+}

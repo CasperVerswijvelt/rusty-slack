@@ -10,6 +10,7 @@ mod messages;
 mod names;
 #[cfg(test)]
 mod names_tests;
+mod open;
 mod owners;
 mod unread;
 mod view;
@@ -18,6 +19,7 @@ pub(crate) use channel_admin::Settled;
 pub(crate) use local_changes::{Change, LEGACY_MUTES, LocalChanges};
 pub(crate) use menu::takes_public;
 pub(crate) use names::Names;
+pub(crate) use open::OpenConv;
 
 use crate::bookmarks::{BookmarkAdd, Bookmarks};
 use crate::compose::Outgoing;
@@ -74,56 +76,32 @@ pub(crate) struct Model {
     /// on it.
     pub display: Display,
     pub display_gen: u64,
-    pub selected: Option<String>,
-    /// Messages of the selected conversation, oldest first.
-    pub messages: Messages,
+    /// The open conversation.
+    pub open: OpenConv,
     /// The signed-in user (D28).
     pub self_id: Option<String>,
     /// The reminders of saved messages already told.
     pub reminders: crate::reminders::Told,
-    /// The selected conversation's read cursor as it was when it opened (D10).
-    pub divider_cursor: Option<String>,
-    /// The unread bar was seen or read, until the conversation opens again.
-    pub bar_done: bool,
-    /// What lies before the oldest of `messages` (D32).
-    pub older: Older,
-    /// The open thread pane.
-    pub thread: Option<Thread>,
     /// Messages not sent yet, of every conversation (D7, D29), oldest first.
     pub local: Vec<Local>,
     pub next_local: u64,
     /// Outbox rows of messages no longer in `local`, to delete ([`crate::outbox::clear`]).
     pub outbox_gone: Vec<i64>,
     pub take_back: crate::take_back::TakeBack,
-    /// The mark waiting out the viewing delay (D9): (channel, ts).
-    pub pending_mark: Option<(String, String)>,
     /// What viewing does, and a count bumped when it changes: a mark waiting out the delay
     /// from before is not its business any more.
     pub choices: crate::on_view::Choices,
     pub choices_gen: u64,
-    /// The mark the opened conversation waits for, and its running timer.
-    pub open_mark: Option<crate::on_view::OpenMark>,
-    pub open_timer: u64,
-    /// The conversation in the user's sight, as the app last reported.
-    pub seen: Option<String>,
     /// The team the cache belongs to, from `auth.test`: the gateway's team.
     pub team_id: Option<String>,
     /// The team this core was started for, known before the cache or Slack.
     pub home_team: Option<String>,
     /// The team icon URL from userBoot.
     pub workspace_icon: Option<String>,
-    /// The newest message the app last reported in view (`ViewedLatest`): (channel, ts).
-    pub viewed: Option<(String, String)>,
     /// The gateway is connected.
     pub connected: bool,
     /// Bumped at each connection change; a pending banner timer checks it.
     pub link_gen: u64,
-    /// The open conversation as the link went down, until a catch-up page is in
-    /// ([`Model::note_gap`]).
-    pub gap: Option<crate::unread_bar::Gap>,
-    /// Missed messages a catch-up brought to a focused window, until the app says which rows
-    /// are on screen.
-    pub missed: Option<crate::unread_bar::Missed>,
     /// Numbers the asks of [`crate::ViewState::rows_asked`].
     pub rows_ask: u64,
     /// Disconnected for 3 s (D21).
@@ -231,15 +209,10 @@ pub(crate) struct Model {
     /// History requests by conversation, bumped on open, refresh and jump: an answer to an
     /// earlier one is dropped (#5).
     pub history_gen: HashMap<String, u64>,
-    /// The open conversation's jump state: highlight, newer pages, a conversation the
-    /// sidebar lacks.
-    pub window: Window,
     /// Mark unread holds and the undoable mark all read.
     pub reads: crate::read_state::ReadMarks,
     /// Back and forward (D15).
     pub history: crate::nav::History,
-    /// The "Files and links" tab of the open conversation.
-    pub channel_files: crate::channel_files::ChannelFiles,
     /// The shown view and what the views hold.
     pub views: crate::views::Views,
     /// Channel browser, create modal and people picker state.
@@ -325,8 +298,6 @@ pub(crate) struct Model {
     pub dnd_events: u64,
     /// Do Not Disturb: the snooze and the schedule (T10b).
     pub dnd: crate::notify_prefs::DndState,
-    /// The pause of the open DM's other person.
-    pub dm_pause: crate::dm_notice::DmPause,
     pub vip: crate::vip::Vips,
     pub emoji_add: crate::emoji_add::EmojiAdd,
     /// The DND badge as last published, so the minute tick publishes when it turns.

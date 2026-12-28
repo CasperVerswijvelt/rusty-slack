@@ -146,12 +146,15 @@ pub(crate) fn file_event<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, file_id: &
         let m = ctx.model.lock().unwrap();
         let has =
             |r: &&slack_store::MessageRecord| r.files.iter().any(|f| f.id == file_id && is_stub(f));
-        let channel = m
-            .selected
-            .as_ref()
-            .and_then(|c| m.messages.iter().find(has).map(|r| (c.clone(), r.clone())));
+        let channel = m.open.selected.as_ref().and_then(|c| {
+            m.open
+                .messages
+                .iter()
+                .find(has)
+                .map(|r| (c.clone(), r.clone()))
+        });
         let thread = || {
-            let t = m.thread.as_ref()?;
+            let t = m.open.thread.as_ref()?;
             let r = t.messages.iter().find(has)?;
             Some((t.channel.clone(), r.clone()))
         };

@@ -33,7 +33,7 @@ pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) 
             {
                 let mut m = ctx.model.lock().unwrap();
                 // Recorded with the side list it shows beside (D21).
-                let (target, side) = match (kind, m.selected.clone()) {
+                let (target, side) = match (kind, m.open.selected.clone()) {
                     (ViewKind::Home, Some(id)) => (NavTarget::Conversation(id), None),
                     (ViewKind::Home, None) => (NavTarget::View(kind), None),
                     (k, _) if k.is_side_list() => (NavTarget::View(k), Some(k)),
@@ -41,7 +41,7 @@ pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) 
                 };
                 // Home over nothing selected and no list shows nothing new: no step.
                 let idle = kind == ViewKind::Home
-                    && m.selected.is_none()
+                    && m.open.selected.is_none()
                     && m.views.shown.is_none()
                     && m.views.side.is_none();
                 if !idle {
@@ -110,9 +110,9 @@ pub(super) fn show<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, kind: ViewKind) 
             } else {
                 m.views.shown = Some(kind);
                 // The hidden conversation is not seen: no mark waits for it.
-                m.pending_mark = None;
-                m.open_mark = None;
-                m.viewed = None;
+                m.open.pending_mark = None;
+                m.open.open_mark = None;
+                m.open.viewed = None;
             }
             m.views.touch();
         }
