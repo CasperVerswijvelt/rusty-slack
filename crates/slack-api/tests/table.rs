@@ -102,3 +102,27 @@ fn an_unknown_shape_is_text_as_before() {
     assert_eq!(block(none), Block::Other);
     assert_eq!(block(json!({"type": "table", "rows": []})), Block::Other);
 }
+
+#[test]
+fn a_table_without_words_is_no_block() {
+    let empty = json!({"type": "table", "rows": [[]]});
+    assert_eq!(block(empty), Block::Other);
+}
+
+#[test]
+fn a_raw_numbers_text_is_escaped_in_the_words() {
+    let number = json!({"type": "raw_number", "value": 1, "text": "<!here>"});
+    let t = table(json!({"type": "table", "rows": [[number]]}));
+    assert_eq!(t.rows[0], [text("<!here>")]);
+    assert_eq!(t.words, "&lt;!here&gt;");
+}
+
+#[test]
+fn an_action_cell_reads_the_same_in_cells_and_words() {
+    let button = json!({"type": "button", "text": {"type": "plain_text", "text": "Open"}});
+    for (fallback, said) in [(json!("Review"), "Review"), (Value::Null, "Open")] {
+        let cell = json!({"type": "action_cell", "element": button, "fallback": fallback});
+        let t = table(json!({"type": "data_table", "rows": [[cell]]}));
+        assert_eq!((&t.rows[0][0], t.words.as_str()), (&text(said), said));
+    }
+}

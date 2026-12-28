@@ -281,7 +281,7 @@ fn block(s: &State, b: &BlockRow, key: String, owner: Owner, t: &Theme) -> El {
         )),
         BlockRow::Divider => el().key(key).w_full().h(1.0).my(z(4.8)).fill(t.divider),
         BlockRow::Image { .. } => unreachable!("`blocks` draws images: it names their fold"),
-        BlockRow::Table(table) => super::table::table(s, table, key, owner, t),
+        BlockRow::Table(_) => unreachable!("`blocks` draws tables: they take the row's width"),
         BlockRow::Context(items) => {
             let key_ = key.clone();
             let mut r = row().key(key).gap(z(6.4)).center_y().w_full().min_w(0.0);

@@ -1,7 +1,7 @@
 //! A table block: the header on a tint over hairline rows, in a box that scrolls sideways
 //! when it is wider than the message. Core decides the cells, widths, rows shown and sentences.
 
-use super::{Pane, State, blocks::Owner, clickable::clickable, theme::*, thread};
+use super::{Pane, State, blocks::Owner, clickable::clickable, theme::*};
 use rune::{Align, El, Key, KeyEvent, Mods, TextStyle, Tx, col, el, row, text};
 use slack_core::{TableAlign, TableView, table_fold};
 
@@ -185,33 +185,8 @@ impl State {
             self.table_presses.remove(key);
         }
         self.glide_row(ts, pane, tx);
-        if more {
-            return;
-        }
-        // "Show fewer rows" sits under the table: with the row's top out of sight, what
-        // follows the row stays, not its top.
-        let shown = match pane {
-            Pane::Channel => &self.open.shown_rows,
-            Pane::Thread => &self.open.shown_replies,
-        };
-        if shown.first().is_none_or(|first| first != ts) {
-            return;
-        }
-        match pane {
-            Pane::Channel => {
-                let mut rows = self.view.messages.iter().skip_while(|m| m.ts != ts);
-                if let Some(below) = rows.nth(1) {
-                    tx.keep_on_screen(below.key().to_string());
-                }
-            }
-            Pane::Thread => {
-                let mut rows = (self.view.thread.iter())
-                    .flat_map(|t| &t.rows)
-                    .skip_while(|m| m.ts != ts);
-                if let Some(below) = rows.nth(1) {
-                    tx.keep_on_screen(thread::row_key(below.key()));
-                }
-            }
+        if !more {
+            self.keep_what_follows(ts, pane, tx);
         }
     }
 }

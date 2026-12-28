@@ -114,15 +114,14 @@ pub(crate) fn table_view(t: &TableRecord, names: &impl NameLookup) -> TableView 
                 .map(|(i, column)| {
                     let spans = row.get(i).map(|c| spans(c, names)).unwrap_or_default();
                     let plain = crate::spans_text(&spans);
-                    let bold = if n == 0 { BOLD } else { 1.0 };
-                    let longest = plain.lines().map(text_width).fold(0.0, f32::max);
-                    let wide = (longest * bold + PAD_W).ceil().min(MAX_W);
-                    column.width = column.width.max(wide);
                     let spans = if column.wrapped {
                         spans
                     } else {
                         one_line(&spans)
                     };
+                    let bold = if n == 0 { BOLD } else { 1.0 };
+                    let wide = (longest_line(&spans) * bold + PAD_W).ceil().min(MAX_W);
+                    column.width = column.width.max(wide);
                     let value = plain.split_whitespace().collect::<Vec<_>>().join(" ");
                     if n == 0 {
                         head.push(value);
@@ -168,6 +167,35 @@ fn spans(cell: &TableCellRecord, names: &impl NameLookup) -> Vec<Span> {
         TableCellRecord::Mrkdwn(t) => parse_mrkdwn(t, names),
         TableCellRecord::Rich(v) => rich_spans(v, names),
     }
+}
+
+/// The widest line `spans` draw.
+fn longest_line(spans: &[Span]) -> f32 {
+    let (mut longest, mut width) = (0.0_f32, 0.0_f32);
+    let mut end = |width: &mut f32| longest = longest.max(std::mem::take(width));
+    for span in spans {
+        match span {
+            Span::QuoteStart | Span::QuoteEnd => end(&mut width),
+            Span::Text { text, .. } | Span::Link { text, .. } | Span::CodeBlock(text) => {
+                let block = matches!(span, Span::CodeBlock(_));
+                if block {
+                    end(&mut width);
+                }
+                for (i, line) in text.split('\n').enumerate() {
+                    if i > 0 {
+                        end(&mut width);
+                    }
+                    width += text_width(line);
+                }
+                if block {
+                    end(&mut width);
+                }
+            }
+            other => width += text_width(&crate::spans_text(std::slice::from_ref(other))),
+        }
+    }
+    end(&mut width);
+    longest
 }
 
 /// An estimate of `line` at the body font, rather over than under: layout has no text measure.

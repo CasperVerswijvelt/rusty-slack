@@ -5,7 +5,7 @@ use serde_json::Value;
 
 use super::rich_text::RichTextBlock;
 use super::value::{list_of, num_at, raw_str_at, str_at};
-use super::words::words;
+use super::words::{action_shown, words};
 use crate::decode::Read;
 
 /// Slack's limits: a `data_table` has a header and 200 rows.
@@ -50,7 +50,7 @@ pub struct Table {
     pub row_header: Option<usize>,
 }
 
-/// `None` when `v` is not rows of cells.
+/// `None` when `v` is not rows of cells, or says nothing.
 pub(super) fn table(v: &Value) -> Option<Table> {
     let data = v.get("type").and_then(Value::as_str) == Some("data_table");
     let max = if data { MAX_DATA_ROWS } else { MAX_ROWS };
@@ -77,7 +77,7 @@ pub(super) fn table(v: &Value) -> Option<Table> {
     let caption = str_at(v, "caption").filter(|_| data);
     let row_header = data.then(|| num_at(v, "row_header_column_index").unwrap_or(0) as usize);
     Some(Table {
-        words: words(v).map(|t| t.text).unwrap_or_default(),
+        words: words(v)?.text,
         caption,
         columns,
         rows,
@@ -98,7 +98,10 @@ fn column(v: &Value) -> TableColumn {
 fn cell(v: &Value) -> TableCell {
     let other = || TableCell::Mrkdwn(words(v).map(|t| t.text).unwrap_or_default());
     match v.get("type").and_then(Value::as_str) {
-        Some("raw_text") => TableCell::Text(raw_str_at(v, "text").unwrap_or_default()),
+        // `plain_text` is what an action cell's button says.
+        Some("raw_text" | "plain_text") => {
+            TableCell::Text(raw_str_at(v, "text").unwrap_or_default())
+        }
         Some("raw_number") => {
             let value = || {
                 v.get("value")
@@ -108,19 +111,9 @@ fn cell(v: &Value) -> TableCell {
             TableCell::Text(str_at(v, "text").or_else(value).unwrap_or_default())
         }
         Some("rich_text") => RichTextBlock::read(v).map_or_else(other, TableCell::Rich),
-        Some("action_cell") => action(v),
+        Some("action_cell") => action_shown(v).map_or_else(|| TableCell::Text(String::new()), cell),
         None if v.is_null() => TableCell::Text(String::new()),
+        None if v.is_string() => TableCell::Text(v.as_str().unwrap_or_default().into()),
         _ => other(),
-    }
-}
-
-/// An `action_cell` as text: its `fallback`, else what its button says.
-fn action(v: &Value) -> TableCell {
-    match v.get("fallback").filter(|f| f.is_object()) {
-        Some(fallback) => cell(fallback),
-        None => {
-            let label = v.get("element").and_then(|e| e.get("text"));
-            TableCell::Text(label.and_then(|t| str_at(t, "text")).unwrap_or_default())
-        }
     }
 }

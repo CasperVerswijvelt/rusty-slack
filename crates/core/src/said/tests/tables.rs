@@ -80,3 +80,25 @@ fn more_rows_show_in_steps() {
     assert_eq!(fold(99, 1), (60, more("Show 39 more rows"), true));
     assert_eq!(fold(99, 2), (99, None, true));
 }
+
+#[test]
+fn a_table_without_words_leaves_the_messages_text() {
+    let table = json!({"type": "table", "rows": [[]]});
+    let shown = super::shown(json!({"text": "Report ready", "blocks": [table]}));
+    assert_eq!(shown, ["Report ready"]);
+}
+
+#[test]
+fn a_wrapped_cell_is_as_wide_as_its_longest_line() {
+    let lines = raw("a short line\na short line\na short line");
+    let width = |wrapped: bool, cell: &Value| {
+        let t = view(
+            json!({"type": "table", "column_settings": [{"is_wrapped": wrapped}],
+            "rows": [[cell]]}),
+        );
+        t.width()
+    };
+    let one = width(true, &raw("a short line"));
+    assert_eq!(width(true, &lines), one);
+    assert!(width(false, &lines) > 2.0 * one);
+}

@@ -93,7 +93,7 @@ fn said(v: &Value, depth: usize) -> String {
         "broadcast" => at("range").map(|r| format!("<!{r}>")),
         "emoji" => at("name").map(|n| format!(":{n}:")),
         "link" => at("url").map(|u| linked(Some(u), escape(&at("text").unwrap_or_default()))),
-        "raw_number" => at("text").or_else(|| {
+        "raw_number" => at("text").map(|t| escape(&t)).or_else(|| {
             let value = v.get("value").filter(|n| n.is_number());
             value.map(Value::to_string)
         }),
@@ -101,10 +101,7 @@ fn said(v: &Value, depth: usize) -> String {
             let inline = list_at(v, "elements");
             Some(inline.into_iter().map(|e| said(e, depth - 1)).collect())
         }
-        "action_cell" => {
-            let shown = v.get("fallback").or_else(|| v.pointer("/element/text"));
-            shown.map(|s| said(s, depth - 1))
-        }
+        "action_cell" => action_shown(v).map(|s| said(s, depth - 1)),
         "table" | "data_table" => {
             let cells = |row: &Value| {
                 let cells = list_of(row).unwrap_or_default().into_iter();
@@ -128,6 +125,14 @@ fn said(v: &Value, depth: usize) -> String {
         none if none.is_empty() => read(&LAST),
         found => found,
     })
+}
+
+/// What an `action_cell` shows: its `fallback`, else what its button says.
+pub(super) fn action_shown(v: &Value) -> Option<&Value> {
+    let fallback = v.get("fallback");
+    fallback
+        .filter(|f| f.is_object() || f.is_string())
+        .or_else(|| v.pointer("/element/text"))
 }
 
 fn lines(parts: impl IntoIterator<Item = String>) -> String {

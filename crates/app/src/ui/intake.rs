@@ -528,10 +528,10 @@ impl State {
         }
         // A "Pinned" line that comes or goes above the first row in sight grows it upwards,
         // away from what is being read. A list at its end stays there by itself.
-        if self.open.at_bottom == Some(false)
-            && let Some(below) = pin_line_moved(&before_view, &self.view, &self.open.shown_rows)
-        {
-            tx.keep_on_screen(below);
+        let pin = pin_line_moved(&before_view, &self.view, &self.open.shown_rows)
+            .filter(|_| self.open.at_bottom == Some(false));
+        if let Some((below, _)) = &pin {
+            tx.keep_on_screen(below.clone());
         }
         let folded_all = match self.view.fold_all.clone() {
             Some(all) if self.folds.seq() != fold_seq => self.ease_folds(Some(&all.channel), tx),
@@ -551,16 +551,19 @@ impl State {
                 // something else grows in this same commit, such as a saved line.
                 tx.scroll_to_bottom_instant(messages::LIST_KEY);
             } else if came {
-                // This step replaces a saved toggle's hold of the rows below, so it takes the
-                // saved line's height too.
+                // This step replaces the hold of the rows below of a saved toggle or a pin line,
+                // so it takes their lines' heights too.
                 let line = saved_line_change(&saved, &self.view, &self.open.shown_rows);
-                tx.scroll_by_f64(messages::LIST_KEY, None, Some(by + line));
+                let pin = pin.map_or(0.0, |(_, taller)| taller);
+                tx.scroll_by_f64(messages::LIST_KEY, None, Some(by + line + pin));
             } else if self.open.at_bottom == Some(false) {
                 // The bar going gives its room back. A list at its end stays there by itself (a
                 // step would let go of it). Nearer the end than the bar's height, Rune has
-                // already clamped the list to its new end by the rest.
-                let step = by.min(self.open.list_from_end);
-                tx.scroll_by_f64(messages::LIST_KEY, None, Some(-step));
+                // already clamped the list to its new end by the rest. A pin line's height
+                // goes into the step, which replaces its hold.
+                let pin = pin.map_or(0.0, |(_, taller)| taller);
+                let step = by.min(self.open.list_from_end + pin);
+                tx.scroll_by_f64(messages::LIST_KEY, None, Some(pin - step));
             }
             // Nothing may ease under the rows: the whole commit lands at once.
             tx.instant();

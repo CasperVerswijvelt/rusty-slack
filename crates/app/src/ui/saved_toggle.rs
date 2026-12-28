@@ -71,21 +71,23 @@ pub(super) fn saved_line_change(
     }
 }
 
-/// The key of the row under the first of `shown`, when that first row's "Pinned" line came or
-/// went.
+/// When the "Pinned" line of the first row of `shown` came or went: the key of the row under
+/// it, and how much taller that first row got.
 pub(super) fn pin_line_moved(
     before: &ViewState,
     after: &ViewState,
     shown: &[String],
-) -> Option<String> {
+) -> Option<(String, f64)> {
     let first = shown
         .first()
         .filter(|_| before.selected == after.selected)?;
     let at = after.messages.iter().position(|m| m.ts == *first)?;
     let was = before.messages.iter().find(|m| m.ts == *first)?;
-    let moved = was.pinned_by.is_some() != after.messages[at].pinned_by.is_some();
+    let pinned = after.messages[at].pinned_by.is_some();
+    let moved = was.pinned_by.is_some() != pinned;
     let below = after.messages.get(at + 1).filter(|_| moved)?;
-    Some(below.key().to_string())
+    let taller = f64::from(SAVED_LABEL_H) * if pinned { 1.0 } else { -1.0 };
+    Some((below.key().to_string(), taller))
 }
 
 #[cfg(test)]
