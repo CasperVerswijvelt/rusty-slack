@@ -143,6 +143,8 @@ impl State {
         if self.shows_signin() || self.modal_open() {
             return;
         }
+        // Also with the pane open already, when no command says so.
+        self.leave_list();
         self.uncover_thread();
         if self.new_msg.is_none() {
             self.stop_channel_clip();

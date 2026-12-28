@@ -1,7 +1,8 @@
 //! The side column's list over the messages, where the window has no room to dock it: Home's
 //! channels, or the DMs, Activity or Later list. A modal of its own for Tab, Esc, a press
 //! outside and the focus' way back, but not one of the app's dialogs: menus and dialogs open
-//! over it as they do over the docked list.
+//! over it as they do over the docked list. What shows something else or takes the focus out of
+//! it drops it ([`State::leave_list`]): every such command does so on its way to core.
 
 use super::{
     Pane, State, clickable::clickable, edit_flow::Return, icons, sidebar, switcher, theme::*,
@@ -81,6 +82,18 @@ impl State {
         });
     }
 
+    /// Something was chosen: the list goes, and the focus follows the choice.
+    pub(super) fn leave_list(&mut self) {
+        self.list_over = None;
+    }
+
+    /// A shortcut acts behind the list: it closes first, unless something is open above it.
+    pub(super) fn close_list_for_key(&mut self) {
+        if !(self.modal_open() || self.menu.is_some() || self.picker.is_some()) {
+            self.close_list();
+        }
+    }
+
     /// Closed with nothing chosen: the focus goes back.
     pub(super) fn close_list(&mut self) {
         let Some(over) = self.list_over.take() else {
@@ -103,7 +116,7 @@ impl State {
             self.sidebar.set_open(true);
             tx.instant();
         } else if over.shown != self.shown() {
-            self.list_over = None;
+            self.leave_list();
         } else {
             return false;
         }
@@ -128,7 +141,7 @@ pub(super) fn button(s: &State, t: &Theme) -> Option<El> {
 /// The list over the messages, under the title bar and beside the rail.
 pub(super) fn view(s: &State, t: &Theme, window_w: f32) -> Option<El> {
     s.list_over.as_ref()?;
-    let w = slack_core::list_over_width(s.sidebar.width(), RAIL_W, window_w);
+    let w = slack_core::list_over_width(s.sidebar_pane(), RAIL_W, window_w);
     let panel = col()
         .key(PANEL_KEY)
         .role("dialog")
@@ -139,6 +152,12 @@ pub(super) fn view(s: &State, t: &Theme, window_w: f32) -> Option<El> {
         .border(CHROME_BORDER, t.divider)
         .shadow(8.0, 24.0, t.modal_shadow)
         .child(sidebar::view(s, t))
+        // A virtual row out of sight mounts, and takes the focus, once scrolled to.
+        .on_mount(|s: &mut State, tx: &mut Tx| {
+            if let Some(key) = s.opened_on() {
+                tx.scroll_into_view(key);
+            }
+        })
         // Esc and a press outside close it.
         .modal(true, State::close_list);
     Some(switcher::dialog_scrim(panel))

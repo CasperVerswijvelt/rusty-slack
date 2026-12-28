@@ -731,3 +731,24 @@ fn overflow_menu_of_an_ephemeral_stays_until_the_row_goes() {
     rt.state.publish_view(Arc::new(v));
     assert!(!rt.state.menu_open());
 }
+
+#[test]
+fn a_flat_thumb_is_still_a_target() {
+    let mut a = card(1, AttachmentKind::Unfurl);
+    let mut thumb = a.image.take().expect("picture");
+    // A 300 x 50 logo in the thumbnail's square.
+    (thumb.preview.display_w, thumb.preview.display_h) = (64, 10);
+    thumb.natural = Some((300, 50));
+    a.thumb = Some(thumb);
+    let (rt, ts) = runtime(vec![vec![a]]);
+    let size = |key: String| {
+        let r = info(&rt, &key).unwrap_or_else(|| panic!("no {key}")).rect;
+        (r[2], r[3])
+    };
+    let pic = format!("pic-{}-t1", ts[0]);
+    let target = size(format!("preview-open-{pic}"));
+    assert!(target.0 >= 24.0 && target.1 >= 24.0, "{target:?}");
+    // Drawn at its own size still, in a row as high as the target.
+    assert_eq!(size(format!("preview-image-{pic}")), (80.0, 12.5));
+    assert!(size(format!("thumb-{}-1", ts[0])).1 >= 24.0);
+}

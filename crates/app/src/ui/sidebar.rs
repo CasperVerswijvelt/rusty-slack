@@ -317,16 +317,11 @@ fn top_item(s: &State, item: &TopItem, selected: bool, t: &Theme) -> El {
 }
 
 /// The selected row, which the list shown over the messages opens on.
-fn opens_on(s: &State, row: El) -> El {
+pub(super) fn opens_on(s: &State, row: El) -> El {
     if s.list_over.is_none() {
         return row;
     }
-    let row = row.autofocus();
-    row.on_mount(|s: &mut State, tx: &mut Tx| {
-        if let Some(id) = s.selected_row() {
-            tx.scroll_into_view(id.to_string());
-        }
-    })
+    row.autofocus()
 }
 
 fn count_badge(count: u32, t: &Theme) -> El {

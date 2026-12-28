@@ -105,6 +105,10 @@ impl State {
         }
         let was_open = self.search_menu_open();
         let was_live = self.search.live;
+        // The list would take the focus back; closed first, the field it came from is known.
+        if !self.modal_open() {
+            self.close_list();
+        }
         let Some(from) = self.begin_modal() else {
             return false;
         };

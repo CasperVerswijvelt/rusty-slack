@@ -5,7 +5,7 @@ use super::side::{self, Line};
 use super::side_controls;
 use super::side_hold::{DMS, fold_key};
 use super::{State, count_pill, not_ready};
-use crate::ui::{avatar, profile, theme::*};
+use crate::ui::{avatar, profile, sidebar::opens_on, theme::*};
 use rune::{El, GrowthSpec, Spring, col, el, text};
 use slack_core::{ChannelKind, Command, DmList, DmRow, SideEmpty, ViewData, ViewKind, initial};
 use std::borrow::Cow;
@@ -104,7 +104,7 @@ fn line(s: &State, r: &DmRow, t: &Theme) -> El {
         .color(ink);
     let badge = (r.mentions > 0).then(|| count_pill(format!("dm-count-{}", r.id), r.mentions, t));
     let id = r.id.clone();
-    side::line(
+    let row = side::line(
         Line {
             key: format!("dm-row-{}", r.id),
             label: r.a11y_label(),
@@ -128,5 +128,6 @@ fn line(s: &State, r: &DmRow, t: &Theme) -> El {
         },
         move |s: &mut State| s.command(Command::OpenChannel(id.clone())),
         t,
-    )
+    );
+    if selected { opens_on(s, row) } else { row }
 }

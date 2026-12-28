@@ -147,3 +147,92 @@ fn f6_lands_on_no_hidden_list() {
         );
     }
 }
+
+fn command(rt: &mut Runtime<State>, c: char, shift: bool) {
+    let mods = Mods {
+        shift,
+        ..support::primary()
+    };
+    press(rt, Key::Command(c), mods);
+    settle(rt);
+}
+
+#[test]
+fn cmd_k_closes_the_list_and_opens_search() {
+    let mut rt = narrow();
+    shortcut(&mut rt);
+    command(&mut rt, 'k', false);
+    assert!(!open(&rt));
+    assert_eq!(focused_key(&rt).as_deref(), Some("search-field"));
+}
+
+#[test]
+fn a_shortcut_that_leaves_the_list_closes_it() {
+    let primary = support::primary();
+    let shifted = Mods {
+        shift: true,
+        ..primary
+    };
+    for (name, key, mods) in [
+        ("find here", Key::Command('f'), primary),
+        ("new message", Key::Command('n'), primary),
+        ("threads", Key::Command('t'), shifted),
+        ("next conversation", Key::Down, Mods::ALT),
+        ("previous conversation", Key::Up, Mods::ALT),
+        ("jump to new", Key::Command('j'), primary),
+    ] {
+        let mut rt = narrow();
+        shortcut(&mut rt);
+        press(&mut rt, key, mods);
+        settle(&mut rt);
+        assert!(!open(&rt), "{name}");
+    }
+    // F6 stays in the list, or closes it.
+    let mut rt = narrow();
+    shortcut(&mut rt);
+    press(&mut rt, Key::Function(6), Mods::NONE);
+    settle(&mut rt);
+    let at = focused_path(&rt).unwrap_or_default();
+    assert!(!open(&rt) || at.contains(PANEL), "F6: {at}");
+}
+
+#[test]
+fn compose_with_the_new_message_already_open_closes_it() {
+    let mut rt = narrow();
+    command(&mut rt, 'n', false);
+    shortcut(&mut rt);
+    assert!(open(&rt));
+    rt.click("sidebar-compose");
+    settle(&mut rt);
+    assert!(!open(&rt));
+    assert_eq!(focused_key(&rt).as_deref(), Some("new-message-to"));
+}
+
+#[test]
+fn the_dms_list_opens_on_its_row_and_find_a_dm_closes_it() {
+    let mut rt = narrow();
+    // Narrow enough to hide a side list too.
+    rt.set_viewport((540.0, 500.0), 1.0);
+    command(&mut rt, 'k', true);
+    settle(&mut rt);
+    shortcut(&mut rt);
+    rt.click("dm-find");
+    support::type_text(&mut rt, "a");
+    let before = selected(&rt);
+    press(&mut rt, Key::Enter, Mods::NONE);
+    support::wait(&mut rt, "the first DM", |s| {
+        s.view_state().selected.as_deref() != Some(before.as_str())
+    });
+    settle(&mut rt);
+    assert!(!open(&rt));
+
+    // The row of the open DM takes the focus.
+    shortcut(&mut rt);
+    let row = format!("dm-row-{}", selected(&rt));
+    assert_eq!(focused_key(&rt), Some(row));
+    // Enter on the match that is open already still closes.
+    rt.click("dm-find");
+    press(&mut rt, Key::Enter, Mods::NONE);
+    settle(&mut rt);
+    assert!(!open(&rt));
+}

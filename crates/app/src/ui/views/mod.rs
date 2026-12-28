@@ -74,7 +74,6 @@ impl State {
     /// Opens view `kind` (`Home`: the channel sidebar and the conversation). Closes the search.
     /// A side list takes the keys: no composer keeps the focus.
     pub(super) fn open_view(&mut self, kind: ViewKind) {
-        self.list_over = None;
         self.search_closed_by_view();
         self.msg_focus = None;
         self.view_ui = ViewUi::default();
@@ -547,6 +546,30 @@ impl State {
     pub(in crate::ui) fn is_opened(&self, key: &str, channel: &str) -> bool {
         self.side_ui.opened.as_deref() == Some(key)
             && self.view.selected.as_deref() == Some(channel)
+    }
+
+    /// The key of the selected row of the side column's list, to scroll to: a virtual row out
+    /// of sight is not mounted, so it cannot ask itself.
+    pub(in crate::ui) fn opened_on(&self) -> Option<String> {
+        let selected = || self.selected_row().map(str::to_string);
+        let opened = || self.side_ui.opened.as_deref();
+        match self.side_kind() {
+            Some(ViewKind::Dms) => Some(side_hold::fold_key(side_hold::DMS, &selected()?)),
+            Some(ViewKind::Activity(_)) => {
+                let key = opened()?;
+                let item = self.activity_list()?.items.iter().find(|i| i.key == key)?;
+                self.is_opened(key, &item.channel)
+                    .then(|| side_hold::fold_key(side_hold::ACTIVITY, key))
+            }
+            // Only a saved item still shown has a row to scroll to.
+            Some(ViewKind::Later(_)) => {
+                let key = opened()?;
+                let items = self.view.side.as_ref()?.later()?;
+                let item = items.iter().find(|i| later::item_key(i) == key)?;
+                self.is_opened(key, &item.channel).then(|| key.to_string())
+            }
+            _ => selected(),
+        }
     }
 
     pub(in crate::ui) fn row_opened(&mut self, key: &str) {

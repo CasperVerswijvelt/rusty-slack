@@ -61,10 +61,11 @@ pub fn list_has_room(card: f32, list: f32, main_min: f32) -> bool {
     card <= 0.0 || card - list >= main_min
 }
 
-/// The width of the channel list shown over the messages, `left` of it from the window's edge: its
-/// own, but never past the window less a strip to press beside it.
-pub fn list_over_width(list: f32, left: f32, window: f32) -> f32 {
-    list.min(window - left - LIST_OVER_GAP).max(0.0)
+/// The width of the channel list shown over the messages, `left` of it from the window's edge: the
+/// saved one, else the default, not the one cut to fit beside the messages. Never past the window
+/// less a strip to press beside it, nor under the list's minimum.
+pub fn list_over_width(list: SidePane, left: f32, window: f32) -> f32 {
+    list.drawn(window - left - LIST_OVER_GAP)
 }
 
 #[cfg(test)]
@@ -81,10 +82,23 @@ mod tests {
     }
 
     #[test]
-    fn the_list_over_the_messages_leaves_a_strip() {
-        assert_eq!(list_over_width(272.0, 70.0, 640.0), 272.0);
-        assert_eq!(list_over_width(272.0, 70.0, 367.0), 249.0);
-        assert_eq!(list_over_width(272.0, 70.0, 100.0), 0.0);
+    fn the_list_over_the_messages_takes_the_wished_width_and_leaves_a_strip() {
+        let over = |saved, window| {
+            let list = SidePane {
+                saved,
+                default: 272.5,
+                min: 200.0,
+                max: 400.0,
+                main_min: 320.0,
+            };
+            list_over_width(list, 70.0, window)
+        };
+        // Not the width cut to fit beside the messages: the saved one.
+        assert_eq!(over(Some(340), 580.0), 340.0);
+        assert_eq!(over(None, 580.0), 273.0);
+        assert_eq!(over(Some(9000), 900.0), 400.0);
+        assert_eq!(over(Some(340), 367.0), 249.0);
+        assert_eq!(over(Some(340), 100.0), 200.0);
     }
 
     fn widths(card: f32, sidebar: Option<u32>, open: bool, thread: Option<u32>) -> [f32; 2] {

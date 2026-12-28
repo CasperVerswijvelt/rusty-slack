@@ -209,6 +209,41 @@ pub(super) fn image(
     frame: El,
     t: &Theme,
 ) -> El {
+    image_inset(s, m, pane, key, p, frame, [0.0, 0.0], t)
+}
+
+/// The least a pressable picture is, across and down, in points.
+const TARGET_MIN: f32 = 24.0;
+
+/// A thumbnail at its drawn size. A flat or narrow one (a logo) is centred in a box of
+/// [`TARGET_MIN`], which takes the press and which the row makes room for.
+pub(super) fn thumb(
+    s: &State,
+    m: &MessageRow,
+    pane: Pane,
+    key: &str,
+    p: &Picture,
+    frame: El,
+    t: &Theme,
+) -> El {
+    let drawn = [z(p.preview.display_w as f32), z(p.preview.display_h as f32)];
+    let [w, h] = drawn.map(|side| side.max(TARGET_MIN));
+    let inset = [(w - drawn[0]) / 2.0, (h - drawn[1]) / 2.0];
+    image_inset(s, m, pane, key, p, frame.size(w, h), inset, t)
+}
+
+/// [`image`] drawn `inset` from the left and right, and top and bottom, of its pressable frame.
+#[allow(clippy::too_many_arguments)]
+fn image_inset(
+    s: &State,
+    m: &MessageRow,
+    pane: Pane,
+    key: &str,
+    p: &Picture,
+    frame: El,
+    [x, y]: [f32; 2],
+    t: &Theme,
+) -> El {
     // A thread whose rows are still loading has no channel of its own: the open one is it.
     let channel = s.pane_channel(pane).or(s.view_state().selected.as_deref());
     let sent = m.send_state == SendState::Sent;
@@ -225,7 +260,7 @@ pub(super) fn image(
         .key(format!("preview-image-{key}"))
         .matched(super::viewer::matched_id(pane, key))
         .matched_motion(Motion::viewer_flight())
-        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .pin(Some(x), Some(y), Some(x), Some(y))
         .radius(IMAGE_RADIUS);
     let pt = super::attachments::long_side(p.preview.display_w, p.preview.display_h);
     let picture = match s.message_image(&p.preview.key, pt) {
@@ -238,7 +273,7 @@ pub(super) fn image(
         b.child(picture)
     };
     let b = b.child(
-        el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        el().pin(Some(x), Some(y), Some(x), Some(y))
             .radius(IMAGE_RADIUS)
             .border(1.0, t.preview_edge),
     );

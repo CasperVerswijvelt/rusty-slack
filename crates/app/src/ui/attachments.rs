@@ -589,11 +589,8 @@ fn attachment(s: &State, m: &MessageRow, a: &AttachmentRow, t: &Theme, owner: Ow
                 .children(a.thumb.as_ref().map(|p| {
                     let viewer = slack_core::card_thumb_id(a.id);
                     let viewer = slack_core::picture_key(&m.ts, &viewer);
-                    let (w, h) = (p.preview.display_w, p.preview.display_h);
-                    let frame = el()
-                        .size(z(w as f32), z(h as f32))
-                        .key(format!("thumb-{id}"));
-                    super::picture::image(s, m, pane, &viewer, p, frame, t)
+                    let frame = el().key(format!("thumb-{id}"));
+                    super::picture::thumb(s, m, pane, &viewer, p, frame, t)
                 })),
         );
     if a.can_hide {
