@@ -172,6 +172,8 @@ pub struct MessageRow {
     /// Drawn muted under the text, a line each: files that are gone or not yours to see, or that
     /// nothing of the message can be shown.
     pub notes: Vec<&'static str>,
+    /// A `/me` message: `spans` are slanted, and it reads as "Ana waves".
+    pub me: bool,
     /// Written by the signed-in user.
     pub is_own: bool,
     /// Your own message only: what the edit field starts with ([`crate::edit_text`] of the raw text).

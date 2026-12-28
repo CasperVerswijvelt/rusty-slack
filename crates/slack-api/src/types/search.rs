@@ -65,6 +65,8 @@ pub struct SearchMatch {
     pub thread_ts: Option<String>,
     /// The name of each attached file.
     pub files: Vec<String>,
+    /// A `/me` message.
+    pub me: bool,
 }
 
 impl Read for SearchPage {
@@ -104,6 +106,7 @@ impl SearchMatch {
             is_im: bool_at(channel, "is_im"),
             is_mpim: bool_at(channel, "is_mpim"),
             files: list_at(v, "files").into_iter().filter_map(name).collect(),
+            me: str_at(v, "subtype").as_deref() == Some("me_message"),
             user: str_at(v, "user"),
             username: str_at(v, "username"),
             text: str_at(v, "text")

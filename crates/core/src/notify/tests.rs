@@ -117,6 +117,15 @@ fn run_held(
 }
 
 #[test]
+fn a_me_message_notifies_as_what_its_sender_does() {
+    let dm = conv("D1", "", ConversationKind::Im);
+    let mut m = msg("D1", "U1", "waves");
+    m.subtype = Some("me_message".into());
+    let n = run(&dm, &m, false, None).unwrap();
+    assert_eq!(n.body, "Ann waves");
+}
+
+#[test]
 fn notify_dm_yes_own_no() {
     let dm = conv("D1", "", ConversationKind::Im);
     let n = run(&dm, &msg("D1", "U1", "hi"), true, None).unwrap();

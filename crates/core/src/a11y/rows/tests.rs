@@ -42,6 +42,7 @@ fn message(author: &str, text: &str) -> Arc<MessageRow> {
         app: false,
         files: Vec::new(),
         notes: Vec::new(),
+        me: false,
         is_own: false,
         edit_text: None,
         edit_doc: None,
@@ -300,6 +301,7 @@ fn a_sent_row_says_where_it_went() {
         ts: "1.0".into(),
         thread_ts: None,
         stamp_label: "Dec 14th at 16:28".into(),
+        me: false,
         full_time: String::new(),
         spans: spans("Done")
             .into_iter()

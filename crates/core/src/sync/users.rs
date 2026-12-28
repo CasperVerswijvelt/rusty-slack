@@ -58,6 +58,7 @@ pub(crate) fn records(channel: &str, msgs: Vec<slack_api::Message>) -> Vec<Messa
             root: m.root.map(|r| RootRecord {
                 text: text_of(r.text, &r.rich_text, &block_records(Some(r.blocks)), false),
                 files: r.files,
+                me_by: r.me_by,
             }),
         })
         .collect();
