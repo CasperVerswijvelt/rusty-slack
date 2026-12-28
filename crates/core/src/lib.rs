@@ -295,9 +295,10 @@ pub use richtext::{
     Broadcast, Doc, DocBlock, Inline, MarkdownConversion, PillNames, Style, fence_trigger,
     link_url, list_trigger, markdown_trigger, pasted_url, quote_trigger, unknown_label,
 };
+pub use rows::card_pictures::{card_block_id, card_image_id, card_thumb_id};
 pub use rows::content::{
-    AttachmentKind, AttachmentRow, BlockRow, ContextItem, ControlPress, ControlRow, ControlStyle,
-    FieldRow, ForwardCard, IconLabel, Picture,
+    AccessoryImage, AttachmentKind, AttachmentRow, BlockRow, ContextItem, ControlPress, ControlRow,
+    ControlStyle, FieldRow, ForwardCard, IconLabel, Picture,
 };
 pub use saved::{LaterList, SavedItem};
 pub use schedule::{

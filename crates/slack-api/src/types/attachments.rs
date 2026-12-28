@@ -49,6 +49,8 @@ pub struct Attachment {
     pub image_width: Option<u32>,
     pub image_height: Option<u32>,
     pub thumb_url: Option<String>,
+    pub thumb_width: Option<u32>,
+    pub thumb_height: Option<u32>,
     pub fields: Vec<AttachmentField>,
     /// A forwarded message (`chat.shareMessage`).
     pub is_share: bool,
@@ -133,6 +135,8 @@ impl Attachment {
             image_width: size("image_width"),
             image_height: size("image_height"),
             thumb_url: text("thumb_url"),
+            thumb_width: size("thumb_width"),
+            thumb_height: size("thumb_height"),
             fields: items_at(v, "fields", |f| {
                 Some(AttachmentField {
                     title: str_at(f, "title"),

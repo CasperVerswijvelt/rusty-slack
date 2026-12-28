@@ -8,7 +8,8 @@ use crate::interact::uses::Controls;
 use crate::media::MediaKey;
 use crate::mrkdwn::{NameLookup, Span, parse_literal, parse_mrkdwn, parse_plain};
 use crate::richtext::CONTROL_SCHEMES;
-use crate::rows::attached::{file_lines, forward_spans, joined};
+use crate::rows::attached::{file_lines, forward_blocks, forward_spans, joined};
+use crate::rows::card_pictures::{card_image, card_thumb};
 use crate::settings::Rgb;
 use crate::view::{FileRow, ImagePreview, PREVIEW_MAX};
 use chrono::TimeZone;
@@ -67,6 +68,8 @@ pub struct ForwardCard {
     pub from_thread: bool,
     /// The message's permalink.
     pub link: Option<String>,
+    /// The content as blocks, drawn in place of `spans` when the message holds pictures.
+    pub blocks: Vec<BlockRow>,
     /// The source message's channel id, to jump to it when known.
     pub channel_id: Option<String>,
     /// The source message's ts.
@@ -88,8 +91,11 @@ pub struct AttachmentRow {
     /// The text is over 700 characters or 5 lines: the app clips it with "Show more".
     pub text_long: bool,
     pub fields: Vec<FieldRow>,
-    pub image: Option<ImagePreview>,
-    pub thumb: Option<MediaKey>,
+    /// The large image (`image_url`), named by the title, else the fallback.
+    pub image: Option<Picture>,
+    /// The small picture at the right (`thumb_url`), only without a large one. It opens when
+    /// Slack gave its size.
+    pub thumb: Option<Picture>,
     pub footer: Option<String>,
     pub footer_icon: Option<MediaKey>,
     /// The attachment's own `ts` as a date.
@@ -132,6 +138,13 @@ impl Picture {
     }
 }
 
+/// The small picture at the right of a section.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AccessoryImage {
+    pub key: MediaKey,
+    pub alt: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum ContextItem {
     Image { key: MediaKey, alt: Option<String> },
@@ -171,7 +184,7 @@ pub enum BlockRow {
     Section {
         spans: Vec<Span>,
         fields: Vec<Vec<Span>>,
-        image: Option<MediaKey>,
+        image: Option<AccessoryImage>,
         accessory: Option<ControlRow>,
     },
     Actions(Vec<ControlRow>),
@@ -250,13 +263,13 @@ fn slack_host(host: &str) -> bool {
 }
 
 /// The reported size when both sides are there.
-fn sized(w: Option<u32>, h: Option<u32>) -> Option<(u32, u32)> {
+pub(super) fn sized(w: Option<u32>, h: Option<u32>) -> Option<(u32, u32)> {
     w.zip(h).filter(|(w, h)| *w > 0 && *h > 0)
 }
 
 /// The image at its reported size ([`UNITS_PER_PX`]), fit inside the preview square, never
 /// upscaled; a fixed box without a size.
-fn preview(url: &str, w: Option<u32>, h: Option<u32>) -> Option<ImagePreview> {
+pub(super) fn preview(url: &str, w: Option<u32>, h: Option<u32>) -> Option<ImagePreview> {
     let (display_w, display_h) = match sized(w, h) {
         Some((w, h)) => {
             let scale = (PREVIEW_MAX as f64 / w.max(h) as f64).min(UNITS_PER_PX);
@@ -312,8 +325,11 @@ pub(super) fn non_empty(s: &Option<String>) -> Option<&str> {
     s.as_deref().filter(|s| !s.trim().is_empty())
 }
 
-fn accessory(i: &BlockImageRecord) -> Option<MediaKey> {
-    media_key(&i.url)
+fn accessory(i: &BlockImageRecord) -> Option<AccessoryImage> {
+    Some(AccessoryImage {
+        key: media_key(&i.url)?,
+        alt: i.alt.clone(),
+    })
 }
 
 /// The URL a control opens, as parsed. Only web and mail links are live: any other scheme could
@@ -410,7 +426,7 @@ pub(crate) fn block_rows(
 }
 
 /// Words as a block of their own.
-fn said(spans: Vec<Span>) -> BlockRow {
+pub(super) fn said(spans: Vec<Span>) -> BlockRow {
     BlockRow::Section {
         spans,
         fields: Vec::new(),
@@ -476,7 +492,12 @@ pub(super) fn date_label_at(
     Some(crate::interact::time::date_text_at(t.date_naive(), tz, now))
 }
 
-fn forward_card(a: &AttachmentRecord, names: &impl NameLookup, tz: chrono_tz::Tz) -> ForwardCard {
+fn forward_card(
+    a: &AttachmentRecord,
+    names: &impl NameLookup,
+    tz: chrono_tz::Tz,
+    controls: &Controls,
+) -> ForwardCard {
     let author = non_empty(&a.author_name)
         .map(str::to_string)
         .or_else(|| a.author_id.as_deref().and_then(|id| names.user(id)))
@@ -499,6 +520,7 @@ fn forward_card(a: &AttachmentRecord, names: &impl NameLookup, tz: chrono_tz::Tz
             .and_then(|t| date_label(t, tz))
             .unwrap_or_default(),
         spans: forward_spans(a, names),
+        blocks: forward_blocks(a, names, controls),
         from_thread: a.is_reply_unfurl,
         link: a.from_url.clone().or_else(|| a.original_url.clone()),
         channel_id: a.channel_id.clone(),
@@ -566,19 +588,18 @@ fn attachment_row(
                 })
             })
             .collect(),
-        image: a
-            .image_url
-            .as_deref()
-            .and_then(|u| preview(u, a.image_width, a.image_height)),
-        thumb: a.thumb_url.as_deref().and_then(media_key),
+        image: card_image(a),
+        thumb: card_thumb(a),
         footer: non_empty(&a.footer).map(str::to_string),
-        footer_icon: a.footer_icon.as_deref().and_then(media_key),
+        footer_icon: non_empty(&a.footer)
+            .and(a.footer_icon.as_deref())
+            .and_then(media_key),
         time_label: (kind != AttachmentKind::Forward)
             .then(|| a.ts.as_deref().and_then(|t| date_label(t, tz)))
             .flatten(),
         // Hiding goes by Slack's attachment id: without one the X would do nothing.
         can_hide: own && a.id.is_some() && a.from_url.is_some() && !a.is_share,
-        forward: (kind == AttachmentKind::Forward).then(|| forward_card(a, names, tz)),
+        forward: (kind == AttachmentKind::Forward).then(|| forward_card(a, names, tz, controls)),
         blocks: block_rows(&a.blocks, names, controls, Some(id)),
         picture: None,
     };
@@ -634,7 +655,7 @@ fn picture_of(row: &AttachmentRow, a: &AttachmentRecord) -> Option<Picture> {
         && row.author.is_none()
         && row.text.is_empty()
         && row.fields.is_empty()
-        && row.thumb.is_none()
+        && a.thumb_url.is_none()
         && row.footer.is_none()
         && row.time_label.is_none();
     if !plain {
@@ -650,9 +671,9 @@ fn picture_of(row: &AttachmentRow, a: &AttachmentRecord) -> Option<Picture> {
         }]
     });
     match (&row.image, row.blocks.as_slice()) {
-        (Some(preview), []) => Some(Picture {
-            preview: preview.clone(),
-            natural: sized(a.image_width, a.image_height),
+        (Some(image), []) => Some(Picture {
+            preview: image.preview.clone(),
+            natural: image.natural,
             title,
             link,
             alt: None,

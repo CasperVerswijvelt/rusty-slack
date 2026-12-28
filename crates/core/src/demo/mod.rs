@@ -4,6 +4,7 @@
 mod ac;
 mod activity;
 mod apps;
+mod cards;
 mod channels;
 mod clips;
 mod decorate;

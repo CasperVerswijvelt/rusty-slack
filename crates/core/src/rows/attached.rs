@@ -1,8 +1,11 @@
-//! The words of an attachment that have no place of their own in its row: a forwarded message's,
-//! and the names of its files.
+//! What of an attachment has no place of its own in its row: a forwarded message's words and
+//! pictures, and the names of its files.
 
-use super::content::{label, non_empty, plain_spans, rich_spans, text_spans};
+use super::content::{
+    BlockRow, block_rows, label, media_key, non_empty, plain_spans, rich_spans, said, text_spans,
+};
 use super::notes::Gone;
+use crate::interact::uses::Controls;
 use crate::mrkdwn::{NameLookup, Span, parse_literal, parse_mrkdwn};
 use crate::view::file_row;
 use slack_store::{AttachmentRecord, BlockRecord, ContextElementRecord};
@@ -49,6 +52,47 @@ pub(super) fn forward_spans(a: &AttachmentRecord, names: &impl NameLookup) -> Ve
     }
     lines.extend(file_lines(a));
     joined(lines)
+}
+
+/// The blocks of a forwarded message that holds pictures, drawn as a card's are, its files'
+/// lines last. No controls: they are the source message's. Empty without a picture, where
+/// [`forward_spans`] says it all.
+pub(super) fn forward_blocks(
+    a: &AttachmentRecord,
+    names: &impl NameLookup,
+    controls: &Controls,
+) -> Vec<BlockRow> {
+    if !a.message_blocks.iter().any(pictured) {
+        return Vec::new();
+    }
+    let mut rows = block_rows(&a.message_blocks, names, controls, a.id);
+    rows.retain_mut(|row| match row {
+        BlockRow::Actions(_) => false,
+        BlockRow::Section { accessory, .. } => {
+            *accessory = None;
+            true
+        }
+        _ => true,
+    });
+    let files = joined(file_lines(a).collect());
+    if !files.is_empty() {
+        rows.push(said(files));
+    }
+    rows
+}
+
+fn pictured(block: &BlockRecord) -> bool {
+    let drawn = |url: &str| media_key(url).is_some();
+    match block {
+        BlockRecord::Image { url, .. } => drawn(url),
+        BlockRecord::Section {
+            accessory_image, ..
+        } => accessory_image.as_ref().is_some_and(|i| drawn(&i.url)),
+        BlockRecord::Context { elements } => elements
+            .iter()
+            .any(|e| matches!(e, ContextElementRecord::Image { url, .. } if drawn(url))),
+        _ => false,
+    }
 }
 
 /// Each on a line of its own.

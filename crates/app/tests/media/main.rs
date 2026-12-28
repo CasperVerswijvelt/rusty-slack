@@ -1,6 +1,7 @@
 //! Pictures, clips, files, the large view and rich message content.
 
 mod animations;
+mod card_pictures;
 mod channel_files;
 #[path = "../clip_rig/mod.rs"]
 mod clip_rig;

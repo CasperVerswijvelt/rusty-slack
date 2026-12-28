@@ -139,8 +139,8 @@ fn links_channel_has_every_kind_with_demo_media() {
         for a in &r.attachments {
             kinds.push(a.kind);
             hideable += usize::from(a.can_hide);
-            keys.extend(a.image.iter().map(|i| i.key.clone()));
-            keys.extend(a.thumb.clone());
+            keys.extend(a.image.iter().map(|p| p.preview.key.clone()));
+            keys.extend(a.thumb.iter().map(|p| p.preview.key.clone()));
             keys.extend(a.footer_icon.clone());
             keys.extend(a.service.iter().filter_map(|s| s.icon.clone()));
             keys.extend(a.author.iter().filter_map(|s| s.icon.clone()));
@@ -150,7 +150,7 @@ fn links_channel_has_every_kind_with_demo_media() {
         }
         for b in &r.blocks {
             match b {
-                BlockRow::Section { image, .. } => keys.extend(image.clone()),
+                BlockRow::Section { image, .. } => keys.extend(image.iter().map(|i| i.key.clone())),
                 BlockRow::Image { preview, .. } => keys.push(preview.key.clone()),
                 BlockRow::Context(items) => {
                     for i in items {

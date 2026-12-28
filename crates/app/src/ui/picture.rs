@@ -191,16 +191,22 @@ pub(super) fn picture(
     if s.is_folded(&fold, pane) {
         return c;
     }
-    c.child(image(s, m, pane, &key, p, hide, t))
+    let frame = super::attachments::fitted(el(), &p.preview)
+        .key(format!("preview-{key}"))
+        .mt(z(4.0));
+    let hide = hide.map(|id| super::attachments::hide_button(m, id, t, pane));
+    c.child(image(s, m, pane, &key, p, frame, t).children(hide))
 }
 
-fn image(
+/// The picture `p`, keyed `key` in the viewer, filling `frame` (keyed and sized by the caller).
+/// It opens in the viewer when there is one; else it is an image with its name.
+pub(super) fn image(
     s: &State,
     m: &MessageRow,
     pane: Pane,
     key: &str,
     p: &Picture,
-    hide: Option<i64>,
+    frame: El,
     t: &Theme,
 ) -> El {
     // A thread whose rows are still loading has no channel of its own: the open one is it.
@@ -237,15 +243,16 @@ fn image(
             .border(1.0, t.preview_edge),
     );
     let open = viewer.map(|v| move |s: &mut State, tx: &mut Tx| s.open_viewer(v.clone(), pane, tx));
-    super::attachments::fitted(s.plays_on_hover(el(), &p.preview.key), &p.preview)
-        .key(format!("preview-{key}"))
+    let b = match open {
+        Some(open) => openable(b, format!("Open {name}"), Some(open)).press_on_return(),
+        None => b.role("img").label(name),
+    };
+    s.plays_on_hover(frame, &p.preview.key)
         .data(super::right_click::ClickedPicture(CopyImage::for_preview(
             &p.preview,
         )))
         .hover_group()
-        .mt(z(4.0))
-        .child(openable(b, format!("Open {name}"), open))
-        .children(hide.map(|id| super::attachments::hide_button(m, id, t, pane)))
+        .child(b)
 }
 
 /// The image box as a button that opens the viewer. With no viewer to open (no size reported,

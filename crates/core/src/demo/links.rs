@@ -389,6 +389,8 @@ pub(crate) fn api_attachments(list: Vec<AttachmentRecord>) -> Vec<Attachment> {
             image_width: a.image_width,
             image_height: a.image_height,
             thumb_url: a.thumb_url,
+            thumb_width: a.thumb_width,
+            thumb_height: a.thumb_height,
             fields: a
                 .fields
                 .into_iter()

@@ -772,6 +772,9 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - A table is a line per row, cells between " | " · alt: a real table · cost: new layout.
 - A video block is its title as a link and its description, without a picture.
 - Beside a block nothing is known of, the lines of the message's `text` show whose words are mostly not in the other blocks.
+- A picture in an attachment with no size from Slack (large image, thumbnail, image block) does not open and is not in Previous and Next · alt: take the size from the decoded picture · cost: the app would have to tell core the sizes.
+- A thumbnail sits whole at its own shape inside its square, with no fold caret · alt: crop it to a square.
+- A forwarded message with pictures is drawn as its blocks, without its controls; one without is text as before · alt: blocks always · cost: forwards look different.
 - Files inside an attachment or a forward are a line each, a link to the file's page, without a picture · alt: file cards · cost: a second place for viewer, download and gallery.
 - An attachment's `fallback` shows only when it draws nothing else, not for one with only buttons.
 - Several files of one message gone for one reason share a line. A deleted one counts as one: Slack's mark is not counted.

@@ -82,7 +82,7 @@ fn block(s: &State, d: &DialogView, b: &BlockRow, i: usize, t: &Theme) -> Vec<El
     let list = std::slice::from_ref(b);
     // The dialog's key: a picture folded here stays open in another dialog.
     let scope = format!("dialog-{}-{i}", d.key);
-    blocks::blocks(s, list, &scope, owner, None, t)
+    blocks::blocks(s, list, &scope, owner, blocks::Pictures::Fixed, t)
 }
 
 fn label_line(input: &InputRow, t: &Theme) -> El {

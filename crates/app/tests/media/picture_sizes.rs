@@ -98,9 +98,9 @@ fn a_link_image_decodes_near_its_box() {
             let a = m.attachments.iter().find(|a| {
                 a.image
                     .as_ref()
-                    .is_some_and(|p| p.key.0 == "demo:image-wide")
+                    .is_some_and(|p| p.preview.key.0 == "demo:image-wide")
             })?;
-            Some((a.id, a.image.clone()?))
+            Some((a.id, a.image.clone()?.preview))
         });
         let element = format!("attachment-image-{ts}-{id}");
         let got = sides(&mut rt, &ts, &element, &p.key, scale);

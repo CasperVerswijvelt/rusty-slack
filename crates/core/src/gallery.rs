@@ -4,6 +4,7 @@
 //! [`Gallery::update`] rebuilds from a [`ViewState`]: call it when the view changes, not per
 //! frame.
 
+use crate::rows::card_pictures::card_pictures;
 use crate::search_tabs::{SearchStatus, SearchTab};
 use crate::view::{MessageRow, ts_num};
 use crate::{
@@ -477,7 +478,7 @@ fn of_files<'a>(files: impl IntoIterator<Item = &'a FileItem>) -> Vec<ImageViewe
 }
 
 /// The pictures and videos of `rows` that open, each message's in the order it draws them:
-/// image blocks, picture attachments, then files.
+/// image blocks, the attachments' pictures, then files.
 fn of_rows(channel: &str, rows: &[Arc<MessageRow>], link_previews: bool) -> Vec<ImageViewer> {
     let mut out = Vec::new();
     let channel = Some(channel);
@@ -487,10 +488,7 @@ fn of_rows(channel: &str, rows: &[Arc<MessageRow>], link_previews: bool) -> Vec<
         let blocks = m.blocks.iter().filter_map(|b| b.picture());
         let blocks = blocks.map(|p| (ids.id(&p.preview.key.0), p));
         let drawn = m.attachments.iter().filter(|a| a.drawn(link_previews));
-        let attached = drawn.filter_map(|a| {
-            let p = a.picture.clone()?;
-            Some((attachment_picture_id(a.id), p))
-        });
+        let attached = drawn.flat_map(|a| card_pictures(&m.ts, a));
         let pictures = blocks.chain(attached).filter_map(|(id, p)| {
             let key = picture_key(&m.ts, &id);
             ImageViewer::for_picture(channel, &m.ts, &m.author, sent, &key, &p)

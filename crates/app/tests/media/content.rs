@@ -30,10 +30,16 @@ fn card(id: i64, kind: AttachmentKind) -> AttachmentRow {
         text: Vec::new(),
         text_long: false,
         fields: Vec::new(),
-        image: Some(ImagePreview {
-            key: MediaKey("demo:image-wide".into()),
-            display_w: 200,
-            display_h: 100,
+        image: Some(Picture {
+            preview: ImagePreview {
+                key: MediaKey("demo:image-wide".into()),
+                display_w: 200,
+                display_h: 100,
+            },
+            natural: Some((400, 200)),
+            title: None,
+            link: None,
+            alt: None,
         }),
         thumb: None,
         footer: None,
@@ -59,6 +65,7 @@ fn forward(channel_id: Option<&str>) -> AttachmentRow {
             text: "The cache is disposable".into(),
             style: TextStyle::default(),
         }],
+        blocks: Vec::new(),
         from_thread: false,
         link: Some("https://example.slack.com/archives/C1/p1".into()),
         channel_id: channel_id.map(str::to_string),
