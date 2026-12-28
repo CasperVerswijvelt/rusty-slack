@@ -1,5 +1,5 @@
 use super::*;
-use crate::{ThreadView, ViewBody, ViewData, ViewKind, ViewState, ViewStatus};
+use crate::{ConvView, ThreadView, ViewBody, ViewData, ViewKind, ViewState, ViewStatus};
 
 mod unsent;
 mod video;
@@ -422,18 +422,21 @@ fn recorder_shown_is_false_for_each_hidden_case() {
     let view = ViewState {
         status: crate::Status::Ready,
         team_id: "T1".into(),
-        selected: Some("C1".into()),
-        thread: Some(ThreadView {
-            latest_ts: None,
-            composer_bar: None,
-            channel: "C1".into(),
-            root_ts: "1.5".into(),
-            title: String::new(),
-            rows: Vec::new(),
-            broadcast_label: String::new(),
-            broadcast_target: None,
-            last_own_ts: None,
-        }),
+        open: ConvView {
+            selected: Some("C1".into()),
+            thread: Some(ThreadView {
+                latest_ts: None,
+                composer_bar: None,
+                channel: "C1".into(),
+                root_ts: "1.5".into(),
+                title: String::new(),
+                rows: Vec::new(),
+                broadcast_label: String::new(),
+                broadcast_target: None,
+                last_own_ts: None,
+            }),
+            ..Default::default()
+        },
         ..ViewState::default()
     };
     let channel = target("C1");
@@ -443,7 +446,10 @@ fn recorder_shown_is_false_for_each_hidden_case() {
     assert!(recorder_shown(&view, &thread, none));
     // The "Files and links" tab hides the channel's box, not the thread's.
     let tab = ViewState {
-        channel_tab: crate::ChannelTab::Files,
+        open: ConvView {
+            channel_tab: crate::ChannelTab::Files,
+            ..view.open.clone()
+        },
         ..view.clone()
     };
     assert!(!recorder_shown(&tab, &channel, none));

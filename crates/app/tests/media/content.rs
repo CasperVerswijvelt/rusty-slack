@@ -590,8 +590,8 @@ fn thread_with(f: impl Fn(&mut MessageRow)) -> (Runtime<State>, String) {
 /// Publishes message `root` changed by `f`, in the channel and the open thread.
 fn change_root(rt: &mut Runtime<State>, root: &str, f: impl Fn(&mut MessageRow)) {
     let mut v = rt.state.view_state().clone();
-    let thread = v.thread.as_mut().unwrap();
-    let rows = v.messages.iter_mut().chain(&mut thread.rows);
+    let thread = v.open.thread.as_mut().unwrap();
+    let rows = v.open.messages.iter_mut().chain(&mut thread.rows);
     for m in rows.filter(|m| m.ts == root) {
         f(Arc::make_mut(m));
     }

@@ -102,7 +102,7 @@ pub(crate) struct Model {
     pub connected: bool,
     /// Bumped at each connection change; a pending banner timer checks it.
     pub link_gen: u64,
-    /// Numbers the asks of [`crate::ViewState::rows_asked`].
+    /// Numbers the asks of [`crate::ConvView::rows_asked`].
     pub rows_ask: u64,
     /// Disconnected for 3 s (D21).
     pub connecting_banner: bool,
