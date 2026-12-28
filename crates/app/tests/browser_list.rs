@@ -9,7 +9,8 @@ use std::sync::Once;
 use std::time::Instant;
 use support::*;
 
-const EXTRA: usize = 5000;
+/// Fewer than the 3,000 one load reads, so the whole list is there.
+const EXTRA: usize = 2500;
 const DT: f64 = 1.0 / 60.0;
 
 /// A demo runtime whose team has [`EXTRA`] more channels.
