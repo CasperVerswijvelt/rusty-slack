@@ -138,7 +138,8 @@ fixed, outdated or a duplicate. Issues that need the live account wait in one pl
 | Windows CI time | on main (cd173e85) | done: two Windows jobs of about 40 minutes each, the accessibility audit runs on Linux only. CI 52314152654 green, so main (88567ce6 included) is green on both systems |
 | Attachments and tables | first part on main (b07f7442), rest on attachments | on main: pictures inside attachments, the channel list over the messages at 200%, CI 52350708612 green. Started 12-28: pictures inside attachments and real tables, the channel list at 200% on a small screen, #137 (pins shift rows), a quit on a full disk |
 | Multi-window (way A) | steps 1 to 3 on main (7175c8fa, cbd9608b, 38929790, 712e84d1), 4 to 6 on multi-window | steps 1 to 3: grades A, A, A, A- and A, full gate 5208, +307 production lines, no slowdown over 1%. Steps 4 to 6 (core opens extra conversations; focus and notifications per window; the window itself) started 12-28 about 22:00. The current plan is docs/plans/multi-window.md on main |
-| Next to start | - | external-people (21) needs a probe; then a fourth comparison with Slack |
+| Daily gaps (piece 29, fourth comparison) | daily-gaps | started 12-28 about 22:30: Frequently used emoji, `/me` in italics, names of group DMs, sound when you send, what sits at the top of the sidebar, icons-only rail, spell check switch, default clip speed, several drafts per conversation, then replying, reacting and saving in the Threads view |
+| Next to start | - | external-people (21) needs a probe; linked video players, clip mini player, clean up of unused channels (fourth comparison) |
 | Message box checks (piece 2) | on main (9efd857) | done |
 
 ## Order
@@ -342,6 +343,15 @@ message, quote bar, underline and strike, collapsed join lines, full date on hov
 bot grouping; then notification text for files, notices cleared when read, due reminders, window place and size, lists while
 typing, copy image, `+:emoji:`, long paste as snippet, system proxy and certificates.
 Not built: opening slack:// links (would compete with the official app, his choice).
+
+## Fourth comparison (2026-12-28, main 712e84d1)
+
+By public help pages and our code. Now in piece 29. Later, no account needed: a mini player for clips while you move around (M).
+Needs an account: app message shortcuts (L), inline players for linked video (L, loads other sites: his choice), clean up of channels
+not viewed lately (M), joining a channel for a limited time (M), Activity filters for people, agents and apps (S), `markdown` blocks (M),
+sections in Files (L, paid plans). Not compared item by item: the menus, and the Preferences pages for language, privacy and advanced.
+Two for Casper when he is back: Slack counts replies in followed threads in the Dock number, ours does not (docs/decisions.md);
+Slack moves the video and audio buttons from the message box into the Attach menu (December 2026), ours are still in the bar.
 
 ## Defaults taken
 
