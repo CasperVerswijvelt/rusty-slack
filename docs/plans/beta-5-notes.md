@@ -170,6 +170,8 @@ Fifth beta of 0.2.0, with voice messages, a much larger Preferences, custom them
 - The text of a recording, chosen GIFs and a new message to someone are kept when you quit.
 - On Windows and Linux, Alt+Left and Alt+Right move by word while you type instead of leaving the conversation.
 - After you join a channel from a thread or preview, the cursor is in the message box.
+- Pictures inside messages from bots and apps are shown.
+- In a small window or at 200% zoom, the channel list can be opened over the messages.
 - Unusual messages show their text instead of an empty row, and one odd item from Slack no longer keeps a page from loading.
 - Retrying a message after a lost connection first checks whether it already arrived, so it is not sent twice.
 - Drafts and unsent messages survive a damaged cache file.
