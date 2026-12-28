@@ -3,7 +3,7 @@
 //!
 //! [`crate::Command::RunSlash`]: Runs the slash command `doc` starts with (see [`crate::is_slash_command`]) in a
 //! conversation or its thread: built-ins locally, the rest through Slack. The reply or
-//! error shows as [`ViewState::ephemerals`]; the conversation's earlier command feedback
+//! error shows as [`crate::ConvView::ephemerals`]; the conversation's earlier command feedback
 //! goes. A document that is no command is ignored. `/status` without text bumps
 //! [`ViewState::open_status_seq`]; a command that only opens something sets
 //! [`ViewState::slash_open`].

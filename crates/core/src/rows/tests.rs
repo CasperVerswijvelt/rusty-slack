@@ -322,6 +322,7 @@ fn incremental_rows_match_full_rebuild() {
                 let local = local_rows(&m.local, CH, Some(&t.root_ts));
                 let full = rows_with_local(&t.messages, &local, &names, tz, ctx);
                 let got: Vec<_> = v
+                    .open
                     .thread
                     .unwrap()
                     .rows
@@ -346,9 +347,9 @@ fn unchanged_rows_are_shared_between_views() {
         .collect();
     m.open(CH.into(), msgs, false);
     let tz = chrono_tz::UTC;
-    let before = m.view(tz).messages;
+    let before = m.view(tz).open.messages;
     insert_sorted(&mut m.open.messages, rec(1_700_010_000, "U1", "new"));
-    let after = m.view(tz).messages;
+    let after = m.view(tz).open.messages;
     assert_eq!(after.len(), 6);
     for i in 0..5 {
         assert!(
@@ -443,7 +444,7 @@ fn row_key_changes_when_attachments_change() {
         .collect();
     m.open(CH.into(), msgs, false);
     let tz = chrono_tz::UTC;
-    let before = m.view(tz).messages;
+    let before = m.view(tz).open.messages;
     assert!(before[1].attachments.is_empty());
     let ts = before[1].ts.clone();
     let attach = |r: &mut MessageRecord| {
@@ -456,7 +457,7 @@ fn row_key_changes_when_attachments_change() {
         r.blocks = vec![slack_store::BlockRecord::Divider];
     };
     assert!(m.update(CH, &ts, attach));
-    let after = m.view(tz).messages;
+    let after = m.view(tz).open.messages;
     assert_eq!(after[1].attachments.len(), 1);
     assert_eq!(after[1].blocks.len(), 1);
     assert!(!std::sync::Arc::ptr_eq(&before[1], &after[1]));

@@ -231,6 +231,7 @@ pub fn title_room(row: f32, fixed: f32, name: f32, controls: f32) -> TitleRoom {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ConvView;
     use crate::view::SidebarSection;
     use crate::view_sidebar::SectionKind;
 
@@ -282,12 +283,15 @@ mod tests {
                 can_move_down: false,
             }],
             sections_editable: true,
-            selected: Some(selected.into()),
-            channel_title: "#dev".into(),
-            channel_topic: "Ship it".into(),
-            header_people: HeaderPeople {
-                count: 12,
-                faces: Vec::new(),
+            open: ConvView {
+                selected: Some(selected.into()),
+                channel_title: "#dev".into(),
+                channel_topic: "Ship it".into(),
+                header_people: HeaderPeople {
+                    count: 12,
+                    faces: Vec::new(),
+                },
+                ..Default::default()
             },
             ..Default::default()
         }

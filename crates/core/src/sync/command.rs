@@ -127,7 +127,7 @@ pub enum Command {
         channel: String,
     },
     /// The messages of the open conversation on screen, asked for with
-    /// [`ViewState::rows_asked`] (its value is `ask`): none when something covers its list.
+    /// [`crate::ConvView::rows_asked`] (its value is `ask`): none when something covers its list.
     RowsShown {
         ask: u64,
         shown: Vec<String>,
@@ -162,8 +162,8 @@ pub enum Command {
     /// clears [`ViewState::clip_load`]. Ignored for another clip than that one.
     CancelClip(ClipKey),
     /// Shows the open conversation's messages, or its files and links
-    /// ([`ViewState::channel_files`]). Opening a conversation (also the open one) and a jump to a
-    /// message or day go back to the messages.
+    /// ([`crate::ConvView::channel_files`]). Opening a conversation (also the open one) and a jump
+    /// to a message or day go back to the messages.
     SetChannelTab(crate::ChannelTab),
     /// The next rows of the "Files and links" tab.
     LoadMoreChannelFiles,
@@ -216,9 +216,9 @@ pub enum Command {
     /// Closes the search; an answer still on its way is dropped.
     CloseSearch,
     /// Opens `channel` (also one the sidebar lacks) on 25 messages at or before `ts` and 25 after
-    /// it, and sets [`ViewState::highlight`]. A reply (`thread_ts` set and not `ts`) centres on its
-    /// parent and opens the thread, the reply in [`ViewState::thread_highlight`]. The window is not
-    /// cached; while [`ViewState::has_newer`], live messages wait and `ViewedLatest` marks nothing.
+    /// it, and sets [`crate::ConvView::highlight`]. A reply (`thread_ts` set, not `ts`) centres on
+    /// its parent and opens the thread, the reply in [`crate::ConvView::thread_highlight`]. Not
+    /// cached; while [`crate::ConvView::has_newer`], live messages wait, `ViewedLatest` marks none.
     JumpToMessage {
         channel: String,
         ts: String,
@@ -231,13 +231,13 @@ pub enum Command {
         now: chrono::DateTime<chrono::Utc>,
         tz: chrono_tz::Tz,
     },
-    /// The list of the open `channel` reached its end while [`ViewState::has_newer`]: loads
+    /// The list of the open `channel` reached its end while [`crate::ConvView::has_newer`]: loads
     /// the next newer page, one at a time.
     LoadNewer {
         channel: String,
     },
     /// The tint of `pane` ended its fade: clears that pane's highlight
-    /// ([`ViewState::highlight`] or [`ViewState::thread_highlight`]), the other stays.
+    /// ([`crate::ConvView::highlight`] or [`crate::ConvView::thread_highlight`]), the other stays.
     HighlightSeen {
         pane: window::HighlightPane,
     },
@@ -430,7 +430,7 @@ pub enum Command {
         ts: String,
     },
     /// The pinned list popover opened: loads `channel`'s pins again, and from now on
-    /// [`ViewState::pins`] shows them while that channel is open.
+    /// [`crate::ConvView::pins`] shows them while that channel is open.
     LoadPins {
         channel: String,
     },

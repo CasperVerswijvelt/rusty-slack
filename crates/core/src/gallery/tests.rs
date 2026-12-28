@@ -360,7 +360,7 @@ fn a_thread_steps_through_its_own_rows() {
         messages: Default::default(),
         complete: true,
     });
-    v.thread = m.view(chrono_tz::UTC).thread.map(|t| ThreadView {
+    v.thread = m.view(chrono_tz::UTC).open.thread.map(|t| ThreadView {
         rows: replies.messages.clone(),
         ..t
     });

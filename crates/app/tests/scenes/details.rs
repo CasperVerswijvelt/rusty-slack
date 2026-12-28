@@ -216,8 +216,8 @@ pub fn archived_thread(rt: &mut Runtime<State>) {
 
 fn lengthen(rt: &mut Runtime<State>) {
     rt.state.edit_view(|v| {
-        let thread = v.thread.as_mut().and_then(|t| t.composer_bar.as_mut());
-        for bar in [v.composer_bar.as_mut(), thread].into_iter().flatten() {
+        let thread = v.open.thread.as_mut().and_then(|t| t.composer_bar.as_mut());
+        for bar in [v.open.composer_bar.as_mut(), thread].into_iter().flatten() {
             if let ComposerBar::Archived(bar) = bar {
                 bar.name = "quarterly-planning-and-budget-follow-ups".into();
             }

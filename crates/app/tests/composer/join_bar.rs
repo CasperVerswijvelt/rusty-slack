@@ -188,8 +188,15 @@ fn a_join_seen_running_still_ends_in_the_box() {
 /// Sets whether the unarchive or join of every bar in `view` runs.
 pub(crate) fn running(view: &ViewState, on: bool) -> ViewState {
     let mut view = view.clone();
-    let thread = view.thread.as_mut().and_then(|t| t.composer_bar.as_mut());
-    for bar in [view.composer_bar.as_mut(), thread].into_iter().flatten() {
+    let thread = view
+        .open
+        .thread
+        .as_mut()
+        .and_then(|t| t.composer_bar.as_mut());
+    for bar in [view.open.composer_bar.as_mut(), thread]
+        .into_iter()
+        .flatten()
+    {
         match bar {
             ComposerBar::Join(bar) => bar.joining = on,
             ComposerBar::Archived(bar) => bar.unarchiving = on,

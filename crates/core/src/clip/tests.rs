@@ -1,5 +1,5 @@
 use super::*;
-use crate::Status;
+use crate::{ConvView, Status};
 use slack_store::{ClipRecord, FileRecord, ThumbRecord};
 
 fn record(mime: &str, filetype: &str) -> FileRecord {
@@ -275,8 +275,11 @@ fn an_emptied_channel_is_not_a_loading_one() {
         file_id: "F1".into(),
     };
     let mut v = ViewState {
-        selected: Some("C1".into()),
         status: Status::Ready,
+        open: ConvView {
+            selected: Some("C1".into()),
+            ..Default::default()
+        },
         ..ViewState::default()
     };
     assert!(!clip_still_shown(&v, None, &key));

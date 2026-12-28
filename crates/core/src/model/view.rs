@@ -1,6 +1,7 @@
 //! `Model` methods: view.
 
 use super::*;
+use crate::ConvView;
 use crate::views::LaterTab;
 
 impl Model {
@@ -327,8 +328,6 @@ impl Model {
         ViewState {
             audiences,
             files_bar: self.files_bar(),
-            channel_tab: self.open.channel_files.tab,
-            channel_files,
             absent_invite: self.details.invite.clone(),
             failed_load: self.failed_load.clone(),
             status: self.status.clone(),
@@ -341,26 +340,6 @@ impl Model {
             sort: self.layout.sort,
             show: self.layout.show,
             hide_muted: self.layout.hide_muted,
-            selected: self.open.selected.clone(),
-            channel_title,
-            messages,
-            has_older: self.has_older(),
-            older: crate::PageState {
-                loading: self.open.older.loading,
-                failed: self.open.older.failed,
-                answered: self.open.older.answered,
-            },
-            last_own_ts,
-            latest_known: self.open.window.latest_known,
-            latest_ts: self
-                .open
-                .window
-                .latest_known
-                .then(|| newest_said(&self.open.messages))
-                .flatten(),
-            composer_placeholder,
-            pane_label,
-            thread,
             connecting_banner: self.connecting_banner,
             downloads: self.downloads.clone(),
             download_batches: self.download_batches.clone(),
@@ -380,49 +359,14 @@ impl Model {
             self_avatar: me
                 .and_then(|me| self.users.get(me)?.avatar_url.clone())
                 .map(MediaKey),
-            selected_peer: self
-                .open
-                .selected
-                .as_deref()
-                .and_then(|id| peers.get(id))
-                .map(|p| p.to_string()),
-            selected_presence: self
-                .open
-                .selected
-                .as_deref()
-                .and_then(|id| self.presence.get(*peers.get(id)?))
-                .copied(),
             typing,
             search,
-            has_newer: self.open.window.newer,
-            newer: crate::PageState {
-                loading: self.open.window.newer && self.open.window.loading,
-                failed: self.open.window.newer_failed,
-                answered: self.open.window.newer_answered,
-            },
-            highlight: self.open.window.highlight.clone(),
-            thread_highlight: self.open.window.thread_highlight.clone(),
-            highlight_seq: self.jump_seq,
-            day_scroll: self.open.window.scroll.clone(),
-            unread_bar: self.unread_bar(),
             any_unread,
-            rows_asked: self.open.missed.as_ref().map(|m| m.ask),
-            channel_created: self
-                .open
-                .selected
-                .as_deref()
-                .and_then(|c| self.details.facts.get(c))
-                .and_then(|f| f.created),
             saved_loaded: self.views.saved.tab(LaterTab::InProgress).loaded,
             saved_arrived: self.views.saved.tab(LaterTab::InProgress).arrived,
             toast: self.toast.current.clone(),
             can_back: self.history.can_step(false, |p| self.reaches(&known, p)),
             can_forward: self.history.can_step(true, |p| self.reaches(&known, p)),
-            composer_bar: self
-                .open
-                .selected
-                .as_deref()
-                .and_then(|c| self.composer_bar(c)),
             conversations: Arc::new(known.into_ids()),
             view,
             side,
@@ -473,45 +417,104 @@ impl Model {
             full_profile: self.full_profile_view(self_tz),
             profile_saved: self.full_profile.saved.clone(),
             group: self.group_view(),
-            pins,
-            bookmarks,
             bookmark_add: self.bookmark_add.clone(),
             switches: self.switches,
             forward_targets,
             quick_reactions,
             skin_tone: tone,
-            autocomplete: self.ac_data(),
+            open: ConvView {
+                channel_tab: self.open.channel_files.tab,
+                channel_files,
+                selected: self.open.selected.clone(),
+                channel_title,
+                messages,
+                has_older: self.has_older(),
+                older: crate::PageState {
+                    loading: self.open.older.loading,
+                    failed: self.open.older.failed,
+                    answered: self.open.older.answered,
+                },
+                last_own_ts,
+                latest_known: self.open.window.latest_known,
+                latest_ts: self
+                    .open
+                    .window
+                    .latest_known
+                    .then(|| newest_said(&self.open.messages))
+                    .flatten(),
+                composer_placeholder,
+                pane_label,
+                thread,
+                selected_peer: self
+                    .open
+                    .selected
+                    .as_deref()
+                    .and_then(|id| peers.get(id))
+                    .map(|p| p.to_string()),
+                selected_presence: self
+                    .open
+                    .selected
+                    .as_deref()
+                    .and_then(|id| self.presence.get(*peers.get(id)?))
+                    .copied(),
+                has_newer: self.open.window.newer,
+                newer: crate::PageState {
+                    loading: self.open.window.newer && self.open.window.loading,
+                    failed: self.open.window.newer_failed,
+                    answered: self.open.window.newer_answered,
+                },
+                highlight: self.open.window.highlight.clone(),
+                thread_highlight: self.open.window.thread_highlight.clone(),
+                highlight_seq: self.jump_seq,
+                day_scroll: self.open.window.scroll.clone(),
+                unread_bar: self.unread_bar(),
+                rows_asked: self.open.missed.as_ref().map(|m| m.ask),
+                channel_created: self
+                    .open
+                    .selected
+                    .as_deref()
+                    .and_then(|c| self.details.facts.get(c))
+                    .and_then(|f| f.created),
+                composer_bar: self
+                    .open
+                    .selected
+                    .as_deref()
+                    .and_then(|c| self.composer_bar(c)),
+                pins,
+                bookmarks,
+                autocomplete: self.ac_data(),
+                scheduled_in_channel: self
+                    .open
+                    .selected
+                    .as_deref()
+                    .map_or(0, |c| self.scheduled_in(c)),
+                ephemerals,
+                channel_topic: self.channel_topic(),
+                selected_kind: self.selected_kind(),
+                header_people: self.header_people(),
+                bell: self
+                    .open
+                    .selected
+                    .as_deref()
+                    .map(|c| self.bell(c, crate::saved::now_secs(), tz)),
+                dm_notice,
+            },
             autocomplete_search: self.ac_search.clone(),
             fold_all: self.slash.fold_all.clone(),
             gifs: self.gifs.clone(),
             gifs_allowed: self.gifs_allowed,
             gif_open: self.slash.gif_open.clone(),
             scheduled_count: self.scheduled.items.len(),
-            scheduled_in_channel: self
-                .open
-                .selected
-                .as_deref()
-                .map_or(0, |c| self.scheduled_in(c)),
             composer_cleared: self.scheduled.cleared.clone(),
-            ephemerals,
             control_menu,
             dialog,
             open_status_seq: self.slash.open_status_seq,
             slash_open: self.slash.opened.clone(),
-            channel_topic: self.channel_topic(),
-            selected_kind: self.selected_kind(),
-            header_people: self.header_people(),
             details: self.details_view(tz),
-            bell: self
-                .open
-                .selected
-                .as_deref()
-                .map(|c| self.bell(c, crate::saved::now_secs(), tz)),
             notify_pane: self.notify_pane(),
             vip: self.vip_view(),
             dnd_menu: self.dnd.menu(now, self_tz, self.display.clock),
             dnd_badge,
-            dm_notice,
         }
     }
 

@@ -2,15 +2,16 @@
 
 #[cfg(doc)]
 use super::{BookmarkCommand, Command, PdfCommand, ScheduledCommand, TextFilesCommand};
-use super::{ForwardTarget, KEYCHAIN_UNREADABLE, Toast};
+use super::{ConvView, ForwardTarget, KEYCHAIN_UNREADABLE, Toast};
 use crate::custom_emoji::CustomEmoji;
 use crate::jump::{JumpItem, JumpKind};
 use crate::media::{DownloadState, MediaKey};
 use crate::search_tabs::SearchView;
 use crate::typing::TypingEntry;
-use crate::view::{ChannelKind, ChannelRow, MessageRow, SidebarSection, ThreadView};
+use crate::view::{ChannelKind, ChannelRow, SidebarSection};
 use slack_api::Presence;
 use std::collections::{HashMap, HashSet};
+use std::ops::{Deref, DerefMut};
 use std::sync::Arc;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -69,7 +70,8 @@ pub struct ViewState {
     pub show: crate::view_sidebar::Show,
     /// Muted conversations without a mention are not drawn.
     pub hide_muted: bool,
-    pub selected: Option<String>,
+    /// The main window's open conversation; `ViewState` derefs to it.
+    pub open: ConvView,
     /// The open channel and the open thread's, by id, as a mention of everyone sees them.
     pub audiences: HashMap<String, crate::send_check::Audience>,
     /// The invite the member check's question started.
@@ -77,28 +79,6 @@ pub struct ViewState {
     /// The conversation or thread whose load failed last, by composer key, and a count that
     /// tells a new failure from a seen one.
     pub failed_load: Option<(String, u64)>,
-    /// `#name` for channels, the peer names for DMs, empty when nothing is selected.
-    pub channel_title: String,
-    /// Rows of the open conversation, oldest first. Unchanged rows are shared with earlier
-    /// views, so a publish costs what changed.
-    pub messages: Vec<Arc<MessageRow>>,
-    /// Older messages exist before the first of `messages` (D32).
-    pub has_older: bool,
-    /// The paging before the first of `messages`; `failed` leaves `has_older` false while
-    /// [`Command::LoadOlder`] may ask again.
-    pub older: crate::PageState,
-    /// The newest sent message of the signed-in user among `messages`.
-    pub last_own_ts: Option<String>,
-    /// Slack sent the newest messages of the open conversation, and `messages` reach them.
-    pub latest_known: bool,
-    /// The newest message `+:emoji:` in the box reacts to; `None` while `latest_known` is not.
-    pub latest_ts: Option<String>,
-    /// "Message #name" or "Message <name>"; empty when nothing is selected.
-    pub composer_placeholder: String,
-    /// What VoiceOver calls the message pane: the title, or "Messages" when nothing is open.
-    pub pane_label: String,
-    /// The open thread pane.
-    pub thread: Option<ThreadView>,
     /// Show "Connecting to Slack": the live connection has been down for 3 s (D21).
     pub connecting_banner: bool,
     /// Downloads by file id.
@@ -107,10 +87,6 @@ pub struct ViewState {
     pub download_batches: HashSet<(String, String)>,
     /// The Files view's filters and paging; its rows are in [`ViewState::view`].
     pub files_bar: crate::FilesBar,
-    /// The open conversation's tab.
-    pub channel_tab: crate::ChannelTab,
-    /// The list of its "Files and links" tab while that shows.
-    pub channel_files: Option<Arc<crate::ChannelFilesView>>,
     /// The clip of the last [`Command::LoadClip`]; `None` before one and after
     /// [`Command::CancelClip`]. One at a time.
     pub clip_load: Option<crate::media::ClipLoad>,
@@ -140,38 +116,12 @@ pub struct ViewState {
     pub self_avatar: Option<MediaKey>,
     /// The letter the rail tile shows until the avatar is there.
     pub self_initial: String,
-    /// The open direct message's person is active or away (the header dot).
-    pub selected_presence: Option<Presence>,
-    /// The person of the open direct message.
-    pub selected_peer: Option<String>,
     /// Who is typing, in every conversation; [`ViewState::typing_line`] words it.
     pub typing: Vec<TypingEntry>,
     /// The open search; `None` when closed.
     pub search: Option<SearchView>,
-    /// The open conversation shows a jumped window with newer messages on Slack:
-    /// [`Command::LoadNewer`] at the end of the list.
-    pub has_newer: bool,
-    /// The paging after the last of `messages`.
-    pub newer: crate::PageState,
-    /// The message to scroll to and flash: (channel, ts), until [`Command::HighlightSeen`].
-    pub highlight: Option<(String, String)>,
-    /// The reply to flash in the open thread.
-    pub thread_highlight: Option<String>,
-    /// Counts jumps: a new value means a new flash, also for the same message.
-    pub highlight_seq: u64,
-    /// Where the list scrolls to after a day jump ([`Command::JumpToDate`]); a new `seq` is a
-    /// new scroll. Cleared when a conversation opens.
-    pub day_scroll: Option<crate::window::DayScroll>,
-    /// The unread messages of the open conversation: the app shows a bar while the first one
-    /// is above what is on screen.
-    pub unread_bar: Option<crate::unread_bar::UnreadBar>,
     /// A conversation is unread that [`Command::MarkAllRead`] would mark.
     pub any_unread: bool,
-    /// A reconnect brought missed messages: once these rows are laid out, the app reports the
-    /// ones on screen ([`Command::RowsShown`]). A new value asks again.
-    pub rows_asked: Option<u64>,
-    /// When the open conversation was created, in unix seconds, once its facts are read.
-    pub channel_created: Option<i64>,
     /// The saved set load has ended, ready or failed: saved rows are final for the first frame.
     pub saved_loaded: bool,
     /// Slack's saved list is in (a failed load sets only `saved_loaded`): the publish that turns
@@ -263,11 +213,6 @@ pub struct ViewState {
     pub profile_saved: Option<crate::SaveAnswer>,
     /// The open group dialog.
     pub group: Option<crate::GroupView>,
-    /// The pinned list of the open channel once [`Command::LoadPins`] asked for it; the app
-    /// shows it in its popover.
-    pub pins: Option<crate::pins::PinsView>,
-    /// The open channel's bookmarks in rank order, a folder with its own (D14).
-    pub bookmarks: Arc<Vec<crate::bookmarks::BookmarkRow>>,
     /// The result of the last add, add folder or edit of a [`BookmarkCommand`]; `None` before one.
     pub bookmark_add: Option<crate::bookmarks::BookmarkAdd>,
     /// The bookmark and channel settings Slack takes from this app.
@@ -279,9 +224,6 @@ pub struct ViewState {
     pub quick_reactions: Vec<crate::EmojiRef>,
     /// The skin tone new emoji take (2 to 6), `None` for none.
     pub skin_tone: Option<u8>,
-    /// What the composer lists draw from, for the open conversation. The same `Arc` until it
-    /// changes.
-    pub autocomplete: Arc<crate::autocomplete::AcData>,
     /// The answer to the last [`Command::AutocompleteSearch`].
     pub autocomplete_search: Option<Arc<crate::autocomplete::AcSearchResult>>,
     /// The last `/collapse` or `/expand`: the app folds or opens every picture of its
@@ -295,15 +237,9 @@ pub struct ViewState {
     pub gif_open: Option<crate::gifs::GifOpen>,
     /// Scheduled messages in all conversations; loaded at launch and after each schedule write.
     pub scheduled_count: usize,
-    /// Scheduled messages in the selected conversation.
-    pub scheduled_in_channel: usize,
     /// The last [`ScheduledCommand::Schedule`] that succeeded: the app clears that composer once per
     /// new `seq`.
     pub composer_cleared: Option<crate::scheduled::ComposerCleared>,
-    /// Lines only you see in the open conversation, oldest first: command replies and
-    /// errors, and ephemeral messages from apps. Those with a `thread` belong to that
-    /// thread's pane, the rest to the list. [`Command::DismissEphemeral`] removes one.
-    pub ephemerals: Vec<crate::slash::EphemeralRow>,
     /// The open menu of an app's control. It closes when that control changes or leaves the
     /// screen. The same `Arc` until what it shows changes.
     pub control_menu: Option<Arc<crate::interact::menu::OpenMenu>>,
@@ -315,17 +251,8 @@ pub struct ViewState {
     pub open_status_seq: u64,
     /// The last command that opens something ([`crate::SlashOpen`]).
     pub slash_open: Option<crate::slash::SlashOpened>,
-    /// The open conversation's topic for the header; empty until its facts were read.
-    pub channel_topic: String,
-    /// The open conversation's kind, from the conversation itself (a closed DM opened from
-    /// search has no sidebar row).
-    pub selected_kind: Option<crate::ChannelKind>,
-    /// The open conversation's people for the header: count, and first faces once known.
-    pub header_people: crate::HeaderPeople,
     /// The open conversation details modal; `None` when closed.
     pub details: Option<crate::DetailsView>,
-    /// The open conversation's bell; `None` when none is open.
-    pub bell: Option<crate::ChannelBell>,
     /// Preferences > Notifications.
     pub notify_pane: crate::NotifyPane,
     /// Preferences > VIP.
@@ -335,12 +262,23 @@ pub struct ViewState {
     /// Do Not Disturb holds notifications now (a snooze or the schedule): the zzz badge on
     /// your avatar.
     pub dnd_badge: bool,
-    /// What the other person of the open DM is up to, above its message box.
-    pub dm_notice: Option<crate::DmNotice>,
-    /// Stands in for the composer of an open channel you are not in, or an archived one.
-    pub composer_bar: Option<crate::ComposerBar>,
     /// Ids of the conversations that can be opened, in the sidebar or not.
     pub conversations: Arc<HashSet<String>>,
+}
+
+/// So `view.messages` is the main window's open conversation.
+impl Deref for ViewState {
+    type Target = ConvView;
+
+    fn deref(&self) -> &ConvView {
+        &self.open
+    }
+}
+
+impl DerefMut for ViewState {
+    fn deref_mut(&mut self) -> &mut ConvView {
+        &mut self.open
+    }
 }
 
 /// What a workspace's rail tile shows besides its icon.

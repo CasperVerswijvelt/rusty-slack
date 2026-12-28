@@ -53,7 +53,7 @@ pub enum ChannelFileRow {
     Link(LinkItem),
 }
 
-/// The tab's list ([`crate::ViewState::channel_files`]).
+/// The tab's list ([`crate::ConvView::channel_files`]).
 #[derive(Debug, Clone, PartialEq)]
 pub struct ChannelFilesView {
     /// `Loading` until the first pages answered, `Error` when nothing could be loaded.

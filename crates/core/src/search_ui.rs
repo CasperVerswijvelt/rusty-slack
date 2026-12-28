@@ -347,6 +347,7 @@ fn channels(head: &str, neg: &str, value: &str, items: &[JumpItem], out: &mut Ve
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ConvView;
     use crate::autocomplete::{AcChannel, AcData, AcPerson};
     use crate::view::{ChannelKind, ChannelRow, SidebarSection};
 
@@ -390,7 +391,6 @@ mod tests {
 
     fn view(selected: &str) -> ViewState {
         ViewState {
-            selected: Some(selected.into()),
             sections: vec![SidebarSection {
                 title: "All".into(),
                 rows: vec![
@@ -413,6 +413,10 @@ mod tests {
                 can_move_up: false,
                 can_move_down: false,
             }],
+            open: ConvView {
+                selected: Some(selected.into()),
+                ..Default::default()
+            },
             ..ViewState::default()
         }
     }

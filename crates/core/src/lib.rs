@@ -351,7 +351,7 @@ pub use sync::SCHEDULING_AVAILABLE;
 #[cfg(feature = "test-support")]
 pub use sync::team_media_dir;
 pub use sync::{
-    Availability, BookmarkCommand, ChannelAdminCommand, Command, Core, EmojiAddCommand,
+    Availability, BookmarkCommand, ChannelAdminCommand, Command, ConvView, Core, EmojiAddCommand,
     FilesCommand, ForwardTarget, NoticeCommand, PdfCommand, RailBadge, ScheduledCommand,
     ShareCommand, SnippetCommand, Status, TextFilesCommand, Toast, ViewState, VipCommand,
 };

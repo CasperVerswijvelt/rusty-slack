@@ -28,11 +28,11 @@ fn demo_runtime() -> (Runtime<State>, Rows) {
         own.edit_text = Some(OWN_TEXT.into());
         own.edit_doc = Some(Doc::from_mrkdwn(OWN_TEXT));
         let own = own.ts.clone();
-        let other = Arc::make_mut(&mut v.messages[n - 2]);
+        let other = Arc::make_mut(&mut v.open.messages[n - 2]);
         other.is_own = false;
         other.edit_text = None;
         other.edit_doc = None;
-        v.last_own_ts = Some(own.clone());
+        v.open.last_own_ts = Some(own.clone());
         rows = Some(Rows {
             own,
             other: other.ts.clone(),
