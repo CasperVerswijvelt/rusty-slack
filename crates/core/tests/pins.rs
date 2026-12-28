@@ -454,3 +454,43 @@ async fn lost_pins_share_a_read() {
     let reads = r.s.pins_calls.load(Ordering::SeqCst) - before;
     assert!(reads <= 2, "{reads}");
 }
+
+/// The second demo workspace opens on a channel with two pins: its first view has both lines.
+#[tokio::test(start_paused = true)]
+async fn a_first_view_has_the_pinned_line() {
+    let core = Core::start_demo_in_runtime(
+        false,
+        DemoWorkspace::Second,
+        chrono_tz::Europe::Brussels,
+        || {},
+    );
+    assert_eq!(pinned(&core.view()), 2);
+}
+
+/// A live pin or unpin of a cached message that is not loaded is stored: the next open of its
+/// channel draws the cache.
+#[tokio::test(start_paused = true)]
+async fn a_live_pin_of_an_unloaded_message_is_stored() {
+    let r = start(Shared::plain()).await;
+    r.open("D1").await;
+    r.open("C1").await;
+    // From here an open shows only what the cache holds.
+    r.s.history_down.store(true, Ordering::SeqCst);
+    r.event(Event::PinAdded {
+        channel: "D1".into(),
+        ts: Some(T2.into()),
+        created_by: Some("U1".into()),
+    });
+    r.settle().await;
+    let v = r.open("D1").await;
+    assert!(row(&v, T2).pinned_by.is_some());
+    r.open("C1").await;
+    r.event(Event::PinRemoved {
+        channel: "D1".into(),
+        ts: Some(T2.into()),
+        has_pins: Some(false),
+    });
+    r.settle().await;
+    let v = r.open("D1").await;
+    assert_eq!(row(&v, T2).pinned_by, None);
+}

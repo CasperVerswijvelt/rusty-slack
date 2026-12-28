@@ -1,4 +1,4 @@
-//! Which row a new view's saved state toggled, so that it eases.
+//! Which row a new view's saved state or "Pinned" line changed, to ease or hold the list.
 
 use super::theme::SAVED_LABEL_H;
 use super::*;
@@ -69,6 +69,23 @@ pub(super) fn saved_line_change(
         }
         _ => 0.0,
     }
+}
+
+/// The key of the row under the first of `shown`, when that first row's "Pinned" line came or
+/// went.
+pub(super) fn pin_line_moved(
+    before: &ViewState,
+    after: &ViewState,
+    shown: &[String],
+) -> Option<String> {
+    let first = shown
+        .first()
+        .filter(|_| before.selected == after.selected)?;
+    let at = after.messages.iter().position(|m| m.ts == *first)?;
+    let was = before.messages.iter().find(|m| m.ts == *first)?;
+    let moved = was.pinned_by.is_some() != after.messages[at].pinned_by.is_some();
+    let below = after.messages.get(at + 1).filter(|_| moved)?;
+    Some(below.key().to_string())
 }
 
 #[cfg(test)]

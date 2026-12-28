@@ -1,7 +1,7 @@
 //! Taking the views `Core` publishes: focus, wake-ups, images and notifications.
 
 use super::motion::Motion;
-use super::saved_toggle::{saved_line_change, saved_toggled};
+use super::saved_toggle::{pin_line_moved, saved_line_change, saved_toggled};
 use super::side_pane::right_pane_open;
 use super::theme::BOOKMARKS_BAR_H;
 use super::window::status_fades;
@@ -525,6 +525,13 @@ impl State {
             // The rows below stay where they are on screen (a list at its bottom stays there):
             // the toggled row grows or shrinks upwards.
             tx.keep_on_screen(below.clone());
+        }
+        // A "Pinned" line that comes or goes above the first row in sight grows it upwards,
+        // away from what is being read. A list at its end stays there by itself.
+        if self.open.at_bottom == Some(false)
+            && let Some(below) = pin_line_moved(&before_view, &self.view, &self.open.shown_rows)
+        {
+            tx.keep_on_screen(below);
         }
         let folded_all = match self.view.fold_all.clone() {
             Some(all) if self.folds.seq() != fold_seq => self.ease_folds(Some(&all.channel), tx),

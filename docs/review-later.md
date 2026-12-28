@@ -67,6 +67,7 @@ Defaults taken while you were away, for you to judge: the choice, `alt:` the alt
 - Hiding a preview renumbers the rest and restores on failure; an attachments-only change is not marked "edited" · alt: trust Slack's flag.
 - The hide X shows on card hover (else only by Tab) · alt: built on hover only.
 - Pinned rows are tinted (#fef9ed / #302d21) and replace the saved tint, with a red pin and "Pinned by" · alt: one tint.
+- A "Pinned" line that comes late holds the first row in sight of the channel list only; a reply in the thread pane moves down by the line · alt: hold the thread too · cost: the same check on its rows.
 - "Saved for later" sits above a saved message, also in views · alt: a row tint.
 - The toolbar has Save; More is on every message with Remind me and Save; A saves, M opens reminder times · alt: More on yours only.
 - "Mark unread" sits under Save for later · alt: first, as Slack.
