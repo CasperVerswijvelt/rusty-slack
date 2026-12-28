@@ -135,7 +135,7 @@ impl State {
                 self.window_reopened();
                 self.open_prefs_from_menu(tx);
             }
-            TrayCommand::Quit => tx.quit(),
+            TrayCommand::Quit => tx.request_quit(),
         }
     }
 }

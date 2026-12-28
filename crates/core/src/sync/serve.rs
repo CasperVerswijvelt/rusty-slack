@@ -4,6 +4,7 @@ pub(super) use super::ctx::user_message;
 pub(crate) use super::ctx::{Ctx, SyncError};
 use super::full::sync;
 use super::history::{load_older, open_channel, open_thread};
+use super::quit;
 use super::reactions::toggle_reaction;
 use super::writes::{delete, edit, mark, mark_after_delay};
 use super::{Command, FlushTicket, NoticeCommand, display};
@@ -64,6 +65,10 @@ pub(super) async fn serve<S: SlackSource + 'static>(
     tokio::spawn(disk::watch(ctx.clone()));
     tokio::spawn(sync(ctx.clone(), false));
     while let Some(cmd) = inbox.next().await {
+        #[cfg(feature = "test-support")]
+        if let Some(on) = ctx.shared.refuse.lock().unwrap().take() {
+            ctx.store.lock().unwrap().read_only(on);
+        }
         let (ctx, cmd) = windows::target(&ctx, cmd);
         if link_open::navigates(&cmd) && !ctx.is_window() {
             let mut m = ctx.model.lock().unwrap();
@@ -324,6 +329,8 @@ pub(super) async fn serve<S: SlackSource + 'static>(
             Command::FlushDrafts(FlushTicket(ticket)) => {
                 disk::flush(&ctx);
                 attach::delete_orphans(&ctx, super::FLUSH_WAIT / 2).await;
+                let left = quit::count(&ctx);
+                ctx.shared.unwritten.store(left, Ordering::SeqCst);
                 ctx.shared.flushed(ticket);
             }
             Command::Notices(NoticeCommand::Adopt(ids)) => {

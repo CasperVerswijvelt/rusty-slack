@@ -67,6 +67,7 @@ Defaults taken while you were away, for you to judge: the choice, `alt:` the alt
 - Hiding a preview renumbers the rest and restores on failure; an attachments-only change is not marked "edited" · alt: trust Slack's flag.
 - The hide X shows on card hover (else only by Tab) · alt: built on hover only.
 - Pinned rows are tinted (#fef9ed / #302d21) and replace the saved tint, with a red pin and "Pinned by" · alt: one tint.
+- A "Pinned" line that comes late holds the first row in sight of the channel list only; a reply in the thread pane moves down by the line · alt: hold the thread too · cost: the same check on its rows.
 - "Saved for later" sits above a saved message, also in views · alt: a row tint.
 - The toolbar has Save; More is on every message with Remind me and Save; A saves, M opens reminder times · alt: More on yours only.
 - "Mark unread" sits under Save for later · alt: first, as Slack.
@@ -769,7 +770,12 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - A message with nothing to show says "This message can't be shown here.", without a link: no action opens a message in Slack yet · alt: "This message has no text the app can show."
 - An app's message of only rich text shows that text, not the `text` sent for notifications, also in notifications and previews.
 - A `markdown` block shows as written, marks included · alt: read it as markdown · cost: a second parser for message text.
-- A table is a line per row, cells between " | " · alt: a real table · cost: new layout.
+- A table shows its header and 10 rows, then 50 more a press; a data table has no sorting or pages · alt: Slack's pages and sorting · cost: state per table and controls in the header.
+- A column is 60 to 280 pt, estimated from its longest text, and a narrow table stays narrow · alt: measured text, stretched to the message · cost: Rune has no text measure in core.
+- A wide table scrolls without a scroll bar, by swipe, Shift+wheel or its keys, and its first column does not stay · alt: a bar, a pinned first column · cost: small for the bar, a second layout for the column.
+- A table's text for search, copy and notifications is a line per row, cells between " | ", a data table's caption first; a number is as written ("$12.50") · alt: tab separated · cost: one line.
+- An action cell is its fallback or its button's label as text, not a button · alt: a real button · cost: app interaction from a cell.
+- A forwarded message with a table is drawn as blocks, as one with pictures · alt: its lines as text · cost: none.
 - A video block is its title as a link and its description, without a picture.
 - Beside a block nothing is known of, the lines of the message's `text` show whose words are mostly not in the other blocks.
 - A picture in an attachment with no size from Slack (large image, thumbnail, image block) does not open and is not in Previous and Next · alt: take the size from the decoded picture · cost: the app would have to tell core the sizes.
@@ -877,7 +883,9 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 
 - A disk that is full or cannot be written shows the workspace banner once until it is over, tried again every 30 s · alt: a toast · cost: gone after 5 s, and the text is still in memory only.
 - A read mark waiting to be sent does not hide a newer message: until it is sent the mention count is Slack's, which may include read ones.
-- Quit with a full disk does not hold the app back: what could not be written is lost, a count goes to stderr · alt: ask before quitting · cost: a dialog on quit.
+- A quit is held only for typed text (drafts, edits, unsent messages) a disk refuses, and asks "Try again" or "Quit anyway"; other data is lost unasked. A cache that could not be opened at start (memory only) never holds a quit · alt: ask for choices too, and for a memory cache · cost: more dialogs.
+- Logout and shutdown are never held: what can be written is, the rest is lost · alt: hold a macOS logout · cost: macOS says the app cancelled it.
+- A quit while the core thread is busy is held only when a direct write finds the disk full, read-only or failing, not for a file in use. "Try again" then keeps the dialog until the core answers · alt: wait for the core · cost: a slow quit.
 - The damaged cache file stays as one `.damaged` copy until sign-out, and a second damage replaces it · cost: its size on disk.
 - Damage met while running is repaired at once: the file is rebuilt, drafts and unsent messages it lost are written again from memory, and a sync refills the rest. Choices and folds it lost come back only from memory they still wait in · alt: write every choice again · cost: a second write path for each.
 - A repair that fails is tried again every 30 s and at quit; until then nothing is written, and the banner says so.

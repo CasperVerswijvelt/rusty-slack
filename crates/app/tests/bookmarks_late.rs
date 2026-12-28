@@ -167,15 +167,7 @@ fn no_bookmarks_leaves_no_gap() {
 fn with_bar(from_end: f64) -> Runtime<State> {
     let mut rt = open_general(false);
     rt.state.edit_view(|v| {
-        v.bookmarks = Arc::new(vec![BookmarkRow {
-            id: "B".into(),
-            title: "Roadmap".into(),
-            link: None,
-            icon: None,
-            kind: BookmarkKind::Other,
-            children: Vec::new(),
-            editable: false,
-        }]);
+        v.bookmarks = Arc::new(vec![bookmark()]);
     });
     rt.invalidate();
     rt.settle_all();
@@ -250,6 +242,64 @@ fn the_next_message_is_followed(rt: &mut Runtime<State>) {
     assert!(info(rt, &newest(rt)).is_some());
 }
 
+/// The bar comes (`from_end` 600 with no bar) or goes in the wake-up that also adds or removes
+/// the "Pinned" line of the first row in sight: the rows under it stay.
+fn a_bar_and_a_pin_line_together_keep_the_rows(comes: bool, from_end: f64, pins: bool) {
+    let mut rt = if comes {
+        open_general(true)
+    } else {
+        with_bar(from_end)
+    };
+    // Rows above that mount for the first time would move the list by their estimates' error.
+    let home = rt.scroll_offset_f64(LIST).unwrap().1;
+    for back in [300.0, 600.0, 900.0, 600.0, 300.0, 0.0] {
+        rt.update(|_, tx| tx.scroll_to_instant(LIST, 0.0, (home - back) as f32));
+        rt.settle_all();
+        settle(&mut rt);
+    }
+    let list = info(&rt, LIST).unwrap().rect;
+    let mut v = rt.state.view_state().clone();
+    let first = (v.messages.iter())
+        .position(|m| info(&rt, m.key()).is_some_and(|i| i.rect[1] + i.rect[3] > list[1] + 1.0))
+        .expect("a row in sight");
+    let row = Arc::make_mut(&mut v.messages[first]);
+    // The other way round first, with the bar as it is.
+    row.pinned_by = (!pins).then(|| "Pinned".into());
+    let before_bar = v.clone();
+    rt.update(|s, tx: &mut Tx| s.wake_with(before_bar, tx));
+    settle(&mut rt);
+    let top = list[1] + if comes { 44.0 } else { 0.0 };
+    let before: Vec<_> = (rows(&rt, top).into_iter())
+        .filter(|(ts, _)| *ts > v.messages[first].ts)
+        .collect();
+    assert!(before.len() > 1);
+    Arc::make_mut(&mut v.messages[first]).pinned_by = pins.then(|| "Pinned".into());
+    v.bookmarks = Arc::new(if comes { vec![bookmark()] } else { Vec::new() });
+    rt.update(|s, tx: &mut Tx| s.wake_with(v, tx));
+    settle(&mut rt);
+    let after = info(&rt, LIST).unwrap().rect;
+    assert!((after[1] - list[1]).abs() > 40.0, "the bar came or went");
+    for (ts, y) in &before {
+        let now = info(&rt, ts).map(|e| e.rect[1]);
+        assert!(
+            now.is_some_and(|n| (n - y).abs() < 0.5),
+            "comes={comes} pins={pins} {from_end}: row {ts} was at {y}, now at {now:?}"
+        );
+    }
+}
+
+fn bookmark() -> BookmarkRow {
+    BookmarkRow {
+        id: "B".into(),
+        title: "Roadmap".into(),
+        link: None,
+        icon: None,
+        kind: BookmarkKind::Other,
+        children: Vec::new(),
+        editable: false,
+    }
+}
+
 /// A day jump landing in the same wake-up as the bar goes where it goes.
 fn a_day_jump_with_a_late_bar_lands_on_its_day() {
     let mut rt = open_general(false);
@@ -293,6 +343,12 @@ fn a_late_bookmarks_bar_keeps_the_rows_in_place() {
     no_bookmarks_leaves_no_gap();
     for from_end in [0.0, 20.0, 600.0] {
         a_removed_bar_keeps_the_rows(from_end);
+    }
+    for pins in [true, false] {
+        a_bar_and_a_pin_line_together_keep_the_rows(true, 600.0, pins);
+        for from_end in [20.0, 600.0] {
+            a_bar_and_a_pin_line_together_keep_the_rows(false, from_end, pins);
+        }
     }
     a_day_jump_with_a_late_bar_lands_on_its_day();
 }

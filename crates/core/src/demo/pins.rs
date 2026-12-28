@@ -96,11 +96,10 @@ impl DemoPins {
         }
     }
 
-    /// Flags the starting pins on their messages in the demo store.
-    pub fn mark(&self, src: &DemoSource) {
-        for (channel, ts, ..) in self.pins.lock().unwrap().iter() {
-            let _ = src.change(channel, ts, |m| crate::pins::set_pinned(m, channel, true));
-        }
+    /// Whether the message is pinned: what flags it in a store ([`super::fill`]).
+    pub fn has(&self, channel: &str, ts: &str) -> bool {
+        let pins = self.pins.lock().unwrap();
+        pins.iter().any(|p| p.0 == channel && p.1 == ts)
     }
 
     pub fn add(&self, channel: &str, ts: &str, by: &str) {
@@ -236,5 +235,31 @@ impl DemoPins {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::{DemoWorkspace, build_for, fill};
+    use super::*;
+    use slack_store::Store;
+
+    /// A first open draws the cache: its "Pinned" lines must be there already.
+    #[test]
+    fn the_warm_cache_carries_the_pins() {
+        for workspace in [DemoWorkspace::Main, DemoWorkspace::Second] {
+            let data = build_for(workspace);
+            let cache = Store::open_in_memory().unwrap();
+            fill(&cache, &data).unwrap();
+            let src = DemoSource::new(&data, false, chrono_tz::UTC);
+            for &(channel, _) in data.profile.pins {
+                let pinned = src.pin_state.list(&src, channel).unwrap();
+                assert!(!pinned.is_empty());
+                for item in pinned {
+                    let m = cache.message(channel, &item.message.ts).unwrap();
+                    assert_eq!(m.expect("cached").pinned_to, [channel]);
+                }
+            }
+        }
     }
 }

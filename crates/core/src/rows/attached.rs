@@ -41,6 +41,7 @@ pub(super) fn forward_spans(a: &AttachmentRecord, names: &impl NameLookup) -> Ve
                 )]);
             }
             BlockRecord::RichText(v) => lines.push(rich_spans(v, names)),
+            BlockRecord::Table(t) => lines.push(parse_mrkdwn(&t.words, names)),
             BlockRecord::Actions { .. } | BlockRecord::Divider | BlockRecord::Other => {}
         }
     }
@@ -54,8 +55,8 @@ pub(super) fn forward_spans(a: &AttachmentRecord, names: &impl NameLookup) -> Ve
     joined(lines)
 }
 
-/// The blocks of a forwarded message that holds pictures, drawn as a card's are, its files'
-/// lines last. No controls: they are the source message's. Empty without a picture, where
+/// The blocks of a forwarded message that holds pictures or a table, drawn as a card's are, its
+/// files' lines last. No controls: they are the source message's. Empty without either, where
 /// [`forward_spans`] says it all.
 pub(super) fn forward_blocks(
     a: &AttachmentRecord,
@@ -81,9 +82,11 @@ pub(super) fn forward_blocks(
     rows
 }
 
+/// Whether words alone would lose something of `block`.
 fn pictured(block: &BlockRecord) -> bool {
     let drawn = |url: &str| media_key(url).is_some();
     match block {
+        BlockRecord::Table(_) => true,
         BlockRecord::Image { url, .. } => drawn(url),
         BlockRecord::Section {
             accessory_image, ..

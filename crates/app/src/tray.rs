@@ -221,7 +221,7 @@ impl Shared {
             TrayEvent::Menu(id) => {
                 let cmd = picked(&lock(&self.commands), &id);
                 match cmd {
-                    Some(TrayCommand::Quit) => self.app.quit(),
+                    Some(TrayCommand::Quit) => self.app.request_quit(),
                     Some(cmd) => {
                         if cmd.shows_window() {
                             self.app.open();

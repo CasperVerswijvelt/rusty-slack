@@ -29,6 +29,7 @@ mod saved_motion;
 mod show_more_motion;
 #[path = "../support/mod.rs"]
 mod support;
+mod tables;
 mod thread;
 mod thread_layout;
 mod thread_line;

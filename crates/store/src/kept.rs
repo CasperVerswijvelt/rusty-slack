@@ -34,6 +34,22 @@ impl Error {
             _ => return None,
         })
     }
+
+    /// Whether the file is known to take no write: full, read-only or failing. Not one that is
+    /// only in use.
+    pub fn refuses_writes(&self) -> bool {
+        let Error::Sqlite(e) = self else { return false };
+        matches!(
+            e.sqlite_error_code(),
+            Some(
+                ErrorCode::DiskFull
+                    | ErrorCode::ReadOnly
+                    | ErrorCode::CannotOpen
+                    | ErrorCode::PermissionDenied
+                    | ErrorCode::SystemIoFailure
+            )
+        )
+    }
 }
 
 type Write = Box<dyn Fn(&Connection) -> rusqlite::Result<()> + Send>;

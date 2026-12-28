@@ -300,6 +300,7 @@ pub use rows::content::{
     AccessoryImage, AttachmentKind, AttachmentRow, BlockRow, ContextItem, ControlPress, ControlRow,
     ControlStyle, FieldRow, ForwardCard, IconLabel, Picture,
 };
+pub use rows::table::{TableAlign, TableColumnView, TableFold, TableLine, TableView, table_fold};
 pub use saved::{LaterList, SavedItem};
 pub use schedule::{
     Purpose, ScheduleOption, check_custom_now, custom_default, custom_default_now, date_choices,
@@ -349,6 +350,7 @@ pub use status_dialog::{StatusDialog, StatusSuggestion};
 pub use sync::APP_ACTIONS_AVAILABLE;
 pub use sync::MPIM_MAX;
 pub use sync::SCHEDULING_AVAILABLE;
+pub use sync::quit_question;
 #[cfg(feature = "test-support")]
 pub use sync::team_media_dir;
 pub use sync::{

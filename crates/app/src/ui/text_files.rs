@@ -8,7 +8,6 @@ use super::{
     clickable::{clickable, grown, roomy, waiting},
     files::{CARD_GAP, CARD_RADIUS, head, text_viewer},
     theme::*,
-    thread,
 };
 use rune::{Cursor, El, TextStyle, Tx, col, el, row, text};
 use slack_core::{Command, FileRow, MessageRow, TextFilesCommand, TextPreview, ViewState};
@@ -246,23 +245,9 @@ impl State {
             };
             self.glide_row(ts, pane, tx);
             glide.insert(ts.to_string());
-            // "Show less" sits under the lines: with the row's top out of sight, what follows
-            // the row stays, not its top.
-            let shown = self.open.shown(pane);
-            if shrank && shown.first().is_some_and(|first| first == ts) {
-                let below = match pane {
-                    Pane::Channel => view.messages.iter().skip_while(|m| m.ts != ts).nth(1),
-                    Pane::Thread => (view.thread.iter())
-                        .flat_map(|t| &t.rows)
-                        .skip_while(|m| m.ts != ts)
-                        .nth(1),
-                };
-                if let Some(below) = below {
-                    tx.keep_on_screen(match pane {
-                        Pane::Channel => below.key().to_string(),
-                        Pane::Thread => thread::row_key(below.key()),
-                    });
-                }
+            // "Show less" sits under the lines.
+            if shrank {
+                self.keep_what_follows(ts, pane, tx);
             }
         }
         if glide.is_empty() {

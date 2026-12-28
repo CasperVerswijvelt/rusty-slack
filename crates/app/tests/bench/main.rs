@@ -18,3 +18,4 @@ mod size_bench;
 mod slow_source;
 #[path = "../support/mod.rs"]
 mod support;
+mod table_bench;

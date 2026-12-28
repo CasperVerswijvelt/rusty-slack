@@ -140,6 +140,42 @@ pub enum ContextElementRecord {
     Text(BlockTextRecord),
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TableAlignRecord {
+    #[default]
+    Left,
+    Center,
+    Right,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TableColumnRecord {
+    pub align: TableAlignRecord,
+    pub wrapped: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TableCellRecord {
+    Text(String),
+    Mrkdwn(String),
+    /// A `rich_text` block, as in [`BlockRecord::RichText`].
+    Rich(serde_json::Value),
+}
+
+/// A `table` or `data_table` block.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TableRecord {
+    /// The whole table as mrkdwn, a line per row.
+    pub words: String,
+    #[serde(default)]
+    pub caption: Option<String>,
+    #[serde(default)]
+    pub columns: Vec<TableColumnRecord>,
+    pub rows: Vec<Vec<TableCellRecord>>,
+    #[serde(default)]
+    pub row_header: Option<usize>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum BlockRecord {
     Section {
@@ -158,6 +194,7 @@ pub enum BlockRecord {
         elements: Vec<ContextElementRecord>,
     },
     Divider,
+    Table(Box<TableRecord>),
     Image {
         url: String,
         alt: Option<String>,

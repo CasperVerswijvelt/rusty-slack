@@ -41,6 +41,8 @@ First version: header, messages, composer, thread in place. Search, Preferences 
 - `dm_notice` on connect and its do not disturb events, presence subscriptions, `file_event`, text files, hidden files, `set_choices`, `menu_view` of app controls.
 - `Left` returns early for an archived channel.
 - Two windows on one channel both write its cached pages.
+- Live pins (`pins::on_added`, `on_removed`) look for the row with `find`: one that only an extra window holds counts as unloaded, so the cache takes the pin and the window does not show it.
+- App: taking a view holds the list for a saved line, a "Pinned" line and the bookmarks bar (`intake.rs`, `saved_toggle.rs`) from `view` and `open`, the main window's only. An extra window needs its own.
 
 ## For steps 5 and 6
 
@@ -51,6 +53,9 @@ First version: header, messages, composer, thread in place. Search, Preferences 
 - View switches must keep meaning the main window: `views/` clears `open.msg_focus` and `open.reported`, search and `workspaces.rs` clear `open.msg_focus`.
 - The bookmark bar's drag knows only the main window (`ListDrag` takes plain `fn`s).
 - The bookmark removal dialog keeps its state in the main `open`. `plus_target` (core) still reads the main conversation.
+- `WsUi.table_presses` and `wide_tables` are per conversation: move them with it. Two windows of different widths must not share `wide_tables`.
+- The quit question (`quit_confirm.rs`) is drawn and opened in the main window. It must work when only an extra window is open, and closing the main window then must not quit past it.
+- The clip player (branch `clip-player`) is one per app, not one per window.
 
 ## Defaults taken
 
