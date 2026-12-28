@@ -25,15 +25,15 @@ env:
 
 jobs:
   gate:
-    name: gate (${{ matrix.os }})
+    name: gate (${{ matrix.os }}${{ matrix.part && format(', tests {0}', matrix.part) || '' }})
     strategy:
       fail-fast: false
       matrix:
         # macOS is off: GitHub has no arm64 runner for this repo, so scripts/gate full runs on
         # the maintainer's Mac instead. A manual run can add it (the `macos` input). To turn it
         # back on for every run, keep only the first list here.
-        os: ${{ fromJSON(inputs.macos && '["macos-latest", "ubuntu-latest", "windows-latest"]' || '["ubuntu-latest", "windows-latest"]') }}
-        skip_snap: ["0"]
+        # Windows is slow: its tests are split over two jobs (`part`, scripts/gate).
+        include: ${{ fromJSON(inputs.macos && '[{"os":"macos-latest"},{"os":"ubuntu-latest"},{"os":"windows-latest","part":"1/2"},{"os":"windows-latest","part":"2/2"}]' || '[{"os":"ubuntu-latest"},{"os":"windows-latest","part":"1/2"},{"os":"windows-latest","part":"2/2"}]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: ${{ inputs.slow_ms && 180 || 90 }}
     defaults:
@@ -55,6 +55,8 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           cache-on-failure: true
+          # Both Windows jobs have one key: the first part, which also builds clippy's, saves it.
+          save-if: ${{ matrix.part != '2/2' }}
       # The root Cargo.toml optimises slack-core to speed up the tests. On Windows that costs
       # far more than it saves: the test build took 45 to 57 minutes instead of 7.5, for about
       # 10 minutes less of tests, and the job ran past its limit. Cargo config beats the manifest.
@@ -83,7 +85,8 @@ jobs:
           pwd >>"$GITHUB_PATH"
       - name: Gate
         env:
-          RUSTY_SLACK_SKIP_SNAP: ${{ matrix.skip_snap }}
+          RUSTY_SLACK_TEST_PART: ${{ matrix.part }}
+          NEXTEST_PROFILE: ${{ runner.os == 'Windows' && 'ci-windows' || 'default' }}
           RUSTY_SLACK_SNAP_DIR: ${{ runner.temp }}/snaps
           SLOW_MS: ${{ inputs.slow_ms }}
         # Set only when asked for: core reads an empty value as an error.
