@@ -486,6 +486,8 @@ pub(super) fn pane(s: &State, t: &Theme) -> Option<El> {
         .h(VIEW_HEADER_H)
         .center_y()
         .pl(CHANNEL_TITLE_INSET)
+        .gap(z(8.0))
+        .children(super::list_over::button(s, t))
         .child(
             text(TITLE)
                 .font(TextStyle::new(CHANNEL_TITLE_FONT, 700.0))

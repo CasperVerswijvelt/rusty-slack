@@ -117,6 +117,7 @@ pub(super) fn pane(s: &State, t: &Theme) -> Option<El> {
         .center_y()
         .px(CHANNEL_TITLE_INSET)
         .gap(SEARCH_HEADER_GAP)
+        .children(super::list_over::button(s, t))
         .child(
             text(v.title())
                 .font(TextStyle::new(CHANNEL_TITLE_FONT, 700.0))

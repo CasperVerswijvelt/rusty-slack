@@ -273,6 +273,11 @@ pub(super) fn line(l: Line, action: impl Fn(&mut State) + 'static, t: &Theme) ->
         }
         t.hover_sidebar
     };
+    // A pick from the list shown over the messages closes it.
+    let action = move |s: &mut State| {
+        s.list_over = None;
+        action(s)
+    };
     clickable(t.sidebar_row(out, l.selected), hover, Some(action)).w_full()
 }
 

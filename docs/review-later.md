@@ -850,7 +850,8 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - Up and Down now move between the Preferences sections · alt: Tab only.
 - The rail's gap above Home shrinks when there is no room, so as many workspace tiles show as before · alt: one tile less.
 - The sidebar search placeholder is our own text under the field, so it can end in an ellipsis · alt: a shorter placeholder.
-- Defect, open: at 200% on a 13 inch screen Home's channel list is hidden and Cmd+Shift+D cannot bring it back, so Add channels and a row's menu (VIP rows too) are out of reach and not snapped there · fix: let the message column give way as it does for DMs · cost: a column about 290 pt wide, and in smaller windows one too narrow to keep half a low pane for messages · alt: a toggle that shows the list over the messages.
+- Where the window has no room for the side column's list, Cmd+Shift+D and "Show channel list" on each main header show it over the messages, under the title bar and beside the rail · alt: let the message column give way as it does for DMs · cost: in small windows a column too narrow to read.
+- The list over the messages has no scrim, and a window grown wide enough docks it even where it was closed with Cmd+Shift+D before · alt: dim the messages; keep it closed.
 - At 200% the bookmarks, a folder's links too, are reached through the header menu, as the bar is folded.
 
 ## Pictures

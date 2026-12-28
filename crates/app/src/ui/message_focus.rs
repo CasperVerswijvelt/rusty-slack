@@ -50,7 +50,7 @@ impl State {
                 return true;
             }
             // Back to the region before the messages: the toolkit would loop to the box.
-            let before = match (self.sidebar.is_open(), self.side_kind()) {
+            let before = match (self.sidebar_shown(), self.side_kind()) {
                 (false, _) => "rail",
                 (true, None) => "sidebar-rows",
                 (true, Some(_)) => "sidebar-pane",
@@ -62,7 +62,7 @@ impl State {
             if back {
                 p.contains("/main-pane/") && p.contains("/composer-")
             } else {
-                p.contains("/sidebar-pane/") || (!self.sidebar.is_open() && p.contains("/rail/"))
+                p.contains("/sidebar-pane/") || (!self.sidebar_shown() && p.contains("/rail/"))
             }
         });
         if !enters || !self.conversation_drawn() || self.files_tab() {

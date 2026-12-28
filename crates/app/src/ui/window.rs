@@ -210,7 +210,8 @@ pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     s.keep_open_edit();
     let jumped = super::day_jump::poll(s, clock, tx);
     s.poll_copy(tx);
-    jumped || clip_moved || refit || record_moved || invited || drafted || opened
+    let docked = s.poll_list(tx);
+    docked || jumped || clip_moved || refit || record_moved || invited || drafted || opened
 }
 
 impl State {
@@ -352,7 +353,16 @@ fn main_window(
         .sidebar(
             &s.sidebar,
             |s: &mut State| &mut s.sidebar,
-            edge_rule(sidebar::view(s, t), Edge::Right, t),
+            // Never mounted twice: the list over the messages has it.
+            edge_rule(
+                if s.list_over.is_none() {
+                    sidebar::view(s, t)
+                } else {
+                    el()
+                },
+                Edge::Right,
+                t,
+            ),
         )
         .on_sidebar_width_change(|s: &mut State, _| s.sidebar_width_changed());
     if !full {
@@ -457,8 +467,10 @@ fn main_window(
         );
     root(
         window,
-        profile::edit_dialog(s, t)
+        // Under every dialog and menu: they open over it.
+        list_over::view(s, t, window_w)
             .into_iter()
+            .chain(profile::edit_dialog(s, t))
             .chain(status_modal::view(s, t))
             .chain(schedule_modal::view(s, t))
             .chain(forward::view(s, t))

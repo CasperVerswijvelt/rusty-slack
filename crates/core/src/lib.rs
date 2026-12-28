@@ -274,7 +274,7 @@ pub use notify_prefs::{
 };
 pub use notify_sound::{NotifyChoices, SOUND_RATE, Sound, SoundChoices};
 pub use on_view::{Choices, OnView, Prefs};
-pub use pane_width::{SidePane, pane_widths, saved_width};
+pub use pane_width::{SidePane, list_has_room, list_over_width, pane_widths, saved_width};
 pub use pdf::{PdfDraw, PdfPages, PdfPicture, PdfView};
 pub use people_view::{GroupRow, PeopleTab, PeopleView, PersonHit};
 pub use permalink::{channel_url, permalink};

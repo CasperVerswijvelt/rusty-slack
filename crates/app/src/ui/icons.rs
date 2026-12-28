@@ -205,6 +205,7 @@ icon!("rs-star", star!(); STAR_14 = 14, STAR_16 = 16);
 // The star of a starred conversation: solid.
 icon!("rs-star-filled", concat!(r#"<g fill="currentColor">"#, star!(), "</g>"); STAR_FILLED_14 = 14, STAR_FILLED_16 = 16);
 icon!("rs-channels", r#"<rect x="3.5" y="3.5" width="17" height="17" rx="3"/><path d="M10.7 7.6 9.5 16.4M14.7 7.6l-1.2 8.8M7.8 10.2h8.8M7.4 13.8h8.8"/>"#; CHANNELS_16 = 16, CHANNELS = 18);
+icon!("rs-sidebar", r#"<rect x="3.5" y="4.5" width="17" height="15" rx="3"/><path d="M9.5 4.5v15M6 8.5h1.2M6 12h1.2"/>"#; SIDEBAR_16 = 16);
 icon!("rs-folder", r#"<path d="M5.5 4.8h3.7a2 2 0 0 1 1.5.7l1.6 1.9h6.2a2 2 0 0 1 2 2v7.8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2V6.8a2 2 0 0 1 2-2z"/>"#; FOLDER_16 = 16);
 icon!("rs-unreads", concat!(bubble!(), r#"<path d="M7.5 8.4h9M7.5 12.2h5.5"/>"#); UNREADS_16 = 16, UNREADS = 18);
 icon!("rs-reply", bubble!(); REPLY_16 = 16, REPLY = 18);

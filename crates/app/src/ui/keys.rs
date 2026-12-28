@@ -555,7 +555,7 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         return true;
     }
     if window_action(ev) == Some(WindowAction::ToggleSidebar) {
-        s.sidebar.toggle();
+        s.toggle_list();
         return true;
     }
     false
