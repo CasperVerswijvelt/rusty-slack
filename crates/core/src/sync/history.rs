@@ -30,8 +30,8 @@ pub(super) fn show_cached<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: &str)
         // goes back to the latest, unless the opening itself loaded it.
         {
             let m = ctx.model.lock().unwrap();
-            let keep = !m.window.active || m.window.left_off == LeftOff::Window;
-            if m.selected.as_deref() == Some(id) && keep {
+            let keep = !m.open.window.active || m.open.window.left_off == LeftOff::Window;
+            if m.open.selected.as_deref() == Some(id) && keep {
                 return Ok(());
             }
         }
@@ -198,7 +198,7 @@ async fn fetch_history_run<S: SlackSource + 'static>(
             None => {
                 {
                     let mut m = ctx.model.lock().unwrap();
-                    if current(&m) && m.selected.as_deref() == Some(id.as_str()) {
+                    if current(&m) && m.open.selected.as_deref() == Some(id.as_str()) {
                         m.left_off_page(false);
                         m.open_mark_page(false);
                     }
@@ -223,10 +223,10 @@ pub(super) async fn load_older<S: SlackSource + 'static>(
     let r = older_page(&ctx, &id, &oldest, detached).await;
     {
         let mut m = ctx.model.lock().unwrap();
-        if m.selected.as_deref() == Some(id.as_str()) {
-            m.older.loading = false;
-            m.older.answered += 1;
-            m.older.failed = r.is_err();
+        if m.open.selected.as_deref() == Some(id.as_str()) {
+            m.open.older.loading = false;
+            m.open.older.answered += 1;
+            m.open.older.failed = r.is_err();
         }
     }
     match r {
@@ -258,10 +258,10 @@ async fn older_page<S: SlackSource + 'static>(
             };
             ctx.known_users(authors(&recs))?;
             let mut m = ctx.model.lock().unwrap();
-            if m.selected.as_deref() == Some(id) {
-                m.older.on_server = false;
+            if m.open.selected.as_deref() == Some(id) {
+                m.open.older.on_server = false;
                 if m.prepend(oldest, recs) {
-                    m.older.cached = cached_older;
+                    m.open.older.cached = cached_older;
                 }
             }
             return Err(e.into());
@@ -282,11 +282,11 @@ async fn older_page<S: SlackSource + 'static>(
     };
     ctx.know_users(authors(&recs)).await?;
     let mut m = ctx.model.lock().unwrap();
-    if m.selected.as_deref() == Some(id) && m.prepend(oldest, recs) {
-        m.older.on_server = more;
-        m.older.cached = cached_older;
+    if m.open.selected.as_deref() == Some(id) && m.prepend(oldest, recs) {
+        m.open.older.on_server = more;
+        m.open.older.cached = cached_older;
         // Joined to the cache meanwhile: this page is not in it, so older ones stay out too.
-        m.window.active |= detached;
+        m.open.window.active |= detached;
     }
     Ok(())
 }
@@ -308,7 +308,7 @@ pub(crate) async fn open_thread<S: SlackSource + 'static>(
         }
         // In one lock: no view has both, or neither on the way.
         m.full_profile.open = None;
-        m.thread = Some(Thread {
+        m.open.thread = Some(Thread {
             channel: channel.clone(),
             root_ts: ts.clone(),
             messages: msgs.into(),
@@ -328,7 +328,7 @@ pub(crate) async fn open_thread<S: SlackSource + 'static>(
     }
     ctx.publish();
     // From a view its channel may never have been opened.
-    if ctx.model.lock().unwrap().selected.as_ref() != Some(&channel) {
+    if ctx.model.lock().unwrap().open.selected.as_ref() != Some(&channel) {
         super::details::on_open(&ctx, &channel);
     }
     let fetched = fetch_thread(&ctx, &channel, &ts).await;
@@ -428,7 +428,7 @@ async fn fetch_thread_inner<S: SlackSource + 'static>(
     ctx.know_users(authors(&recs)).await?;
     let mut m = ctx.model.lock().unwrap();
     let arrived = m.arrivals(fetch, &recs);
-    if let Some(t) = m.thread.as_mut().filter(|t| t.is(channel, ts)) {
+    if let Some(t) = m.open.thread.as_mut().filter(|t| t.is(channel, ts)) {
         t.messages.set(recs);
         for rec in arrived {
             insert_sorted(&mut t.messages, rec);

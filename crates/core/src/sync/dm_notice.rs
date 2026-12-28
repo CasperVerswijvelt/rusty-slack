@@ -16,13 +16,13 @@ pub(crate) fn on_open<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
 
 /// The gateway connected: a change may have been missed.
 pub(crate) fn on_connect<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
-    let ask = ctx.model.lock().unwrap().dm_pause.connected();
+    let ask = ctx.model.lock().unwrap().open.dm_pause.connected();
     read(ctx, ask);
 }
 
 /// `dnd_updated_user`. Whether the view changed.
 pub(crate) fn on_event<S>(ctx: &Ctx<S>, user: &str, info: DndInfo) -> bool {
-    let changed = ctx.model.lock().unwrap().dm_pause.heard(user, info);
+    let changed = ctx.model.lock().unwrap().open.dm_pause.heard(user, info);
     if changed {
         ctx.status_wake.notify_one();
     }
@@ -34,7 +34,7 @@ fn read<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, ask: Option<Ask>) {
     let task = ctx.clone();
     ctx.spawn_pending(async move {
         let info = task.source.dnd_info_of(&ask.user).await.ok();
-        if (task.model.lock().unwrap().dm_pause).answered(&ask, info) {
+        if (task.model.lock().unwrap().open.dm_pause).answered(&ask, info) {
             task.status_wake.notify_one();
             task.publish();
         }

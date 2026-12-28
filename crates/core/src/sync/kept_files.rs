@@ -219,7 +219,7 @@ impl Model {
         }
         let (channel, root) = split_composer_key(key);
         let shown = match root {
-            Some(ts) => self.thread.as_ref().is_some_and(|t| t.is(channel, ts)),
+            Some(ts) => self.open.thread.as_ref().is_some_and(|t| t.is(channel, ts)),
             None => self.shown_conversation() == Some(channel),
         };
         shown && self.takes_sends(channel)
@@ -247,7 +247,7 @@ mod tests {
             Prefs::default(),
             || {},
         );
-        let open = ctx.model.lock().unwrap().selected.clone().unwrap();
+        let open = ctx.model.lock().unwrap().open.selected.clone().unwrap();
         {
             let mut m = ctx.model.lock().unwrap();
             m.uploads.composers.clear();

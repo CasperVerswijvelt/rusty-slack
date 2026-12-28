@@ -589,7 +589,7 @@ pub(crate) fn reopen<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
     let load = {
         let mut m = ctx.model.lock().unwrap();
         m.close_right_pane();
-        m.window.thread_highlight = None;
+        m.open.window.thread_highlight = None;
         if m.search.is_some() {
             drop(m);
             return run(ctx, Some(Load::Show));

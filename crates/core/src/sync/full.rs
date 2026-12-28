@@ -80,7 +80,7 @@ async fn sync_run<S: SlackSource + 'static>(
         super::views::load_follows(&ctx);
         drop(sync_pending);
         ctx.publish();
-        let selected = ctx.model.lock().unwrap().selected.clone();
+        let selected = ctx.model.lock().unwrap().open.selected.clone();
         if refetch_selected && let Some(id) = selected {
             fetch_history(&ctx, id).await;
         }

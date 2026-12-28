@@ -49,11 +49,12 @@ impl Model {
         mention_count: Option<u32>,
     ) -> Option<ConversationRecord> {
         if self
+            .open
             .pending_mark
             .as_ref()
             .is_some_and(|(c, p)| c == channel && ts_num(p) <= ts_num(ts))
         {
-            self.pending_mark = None;
+            self.open.pending_mark = None;
         }
         // A kept mark Slack has after all: its counts are right.
         let kept = self.reads.kept.contains(channel);
@@ -94,7 +95,7 @@ impl Model {
             .map(|(id, _)| id)
             .collect();
         // The open conversation may have been read elsewhere while the socket was down.
-        if let Some(open) = self.selected.clone()
+        if let Some(open) = self.open.selected.clone()
             && let Some(n) = by_id.get(open.as_str())
             && (raised.contains(open.as_str())
                 || !(self.wished(&open) || self.reads.touched_since(&open, since)))
@@ -145,22 +146,22 @@ impl Model {
 
     /// No conversation is shown any more.
     pub(crate) fn deselect(&mut self) {
-        self.selected = None;
-        self.dm_pause.left();
-        self.channel_files.reset(String::new(), false);
-        self.open_mark = None;
+        self.open.selected = None;
+        self.open.dm_pause.left();
+        self.open.channel_files.reset(String::new(), false);
+        self.open.open_mark = None;
         // Another conversation closes the right pane (D38), none does too.
         self.close_right_pane();
-        self.messages.clear();
-        self.divider_cursor = None;
-        self.missed = None;
-        self.older = Older::default();
-        self.window = Window::default();
+        self.open.messages.clear();
+        self.open.divider_cursor = None;
+        self.open.missed = None;
+        self.open.older = Older::default();
+        self.open.window = Window::default();
     }
 
     /// The right pane, a thread or a full profile, closes.
     pub(crate) fn close_right_pane(&mut self) {
-        self.thread = None;
+        self.open.thread = None;
         self.full_profile.open = None;
     }
 
@@ -180,11 +181,16 @@ impl Model {
         if let Some(f) = self.details.facts.get_mut(channel) {
             f.member = None;
         }
-        if self.selected.as_deref() == Some(channel) {
+        if self.open.selected.as_deref() == Some(channel) {
             self.deselect();
         }
-        if self.thread.as_ref().is_some_and(|t| t.channel == channel) {
-            self.thread = None;
+        if self
+            .open
+            .thread
+            .as_ref()
+            .is_some_and(|t| t.channel == channel)
+        {
+            self.open.thread = None;
         }
         self.drop_mark(channel);
     }
@@ -192,12 +198,12 @@ impl Model {
     /// The newest message of `channel` as far as known: the last loaded one when it is open,
     /// else the latest ts from counts.
     pub fn latest(&self, channel: &str) -> Option<String> {
-        if self.selected.as_deref() == Some(channel) {
-            if let Some(m) = self.messages.last() {
+        if self.open.selected.as_deref() == Some(channel) {
+            if let Some(m) = self.open.messages.last() {
                 return Some(m.ts.clone());
             }
             // A jumped window still loading: nothing is shown to be read.
-            if self.window.newer {
+            if self.open.window.newer {
                 return None;
             }
         }

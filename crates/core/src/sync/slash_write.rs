@@ -29,7 +29,7 @@ const FOUND: u32 = 100;
 pub(super) type Seen = (Option<String>, Option<ViewKind>);
 
 pub(super) fn seen(m: &Model) -> Seen {
-    (m.selected.clone(), m.views.shown)
+    (m.open.selected.clone(), m.views.shown)
 }
 
 fn switched<S>(ctx: &Ctx<S>, at: &Place) -> bool {

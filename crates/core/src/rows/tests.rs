@@ -104,7 +104,7 @@ fn secs(ts: &str) -> i64 {
 
 /// Newest second among loaded and local messages.
 fn newest(m: &Model) -> i64 {
-    let loaded = m.messages.iter().map(|r| secs(&r.ts));
+    let loaded = m.open.messages.iter().map(|r| secs(&r.ts));
     let local = m.local.iter().map(|l| secs(&l.rec.ts));
     loaded.chain(local).max().unwrap_or(1_700_000_000)
 }
@@ -114,7 +114,8 @@ fn random_rec(rng: &mut Rng, secs: i64) -> MessageRecord {
 }
 
 fn random_ts(rng: &mut Rng, m: &Model) -> Option<String> {
-    (!m.messages.is_empty()).then(|| m.messages[rng.below(m.messages.len())].ts.clone())
+    (!m.open.messages.is_empty())
+        .then(|| m.open.messages[rng.below(m.open.messages.len())].ts.clone())
 }
 
 /// One random change of the kinds the model sees.
@@ -123,7 +124,7 @@ fn step(rng: &mut Rng, m: &mut Model, removed: &mut Vec<MessageRecord>) {
         0 | 1 => {
             let at = newest(m) + GAPS[rng.below(GAPS.len())];
             let r = random_rec(rng, at);
-            insert_sorted(&mut m.messages, r);
+            insert_sorted(&mut m.open.messages, r);
         }
         2 => {
             if let Some(ts) = random_ts(rng, m) {
@@ -155,7 +156,7 @@ fn step(rng: &mut Rng, m: &mut Model, removed: &mut Vec<MessageRecord>) {
             }
         }
         6 => {
-            let Some(first) = m.messages.first().map(|r| r.ts.clone()) else {
+            let Some(first) = m.open.messages.first().map(|r| r.ts.clone()) else {
                 return;
             };
             let mut at = secs(&first);
@@ -198,10 +199,10 @@ fn step(rng: &mut Rng, m: &mut Model, removed: &mut Vec<MessageRecord>) {
             };
             let r = rec(newest(m) + 1, ME, &text);
             m.echoed(&r, None);
-            insert_sorted(&mut m.messages, r);
+            insert_sorted(&mut m.open.messages, r);
         }
         11 => {
-            m.divider_cursor = match rng.below(3) {
+            m.open.divider_cursor = match rng.below(3) {
                 0 => None,
                 1 => Some("1600000000.000000".into()),
                 _ => random_ts(rng, m),
@@ -209,12 +210,12 @@ fn step(rng: &mut Rng, m: &mut Model, removed: &mut Vec<MessageRecord>) {
         }
         12 => {
             // A refetched latest page that reaches the shown rows, one message changed.
-            let n = m.messages.len();
+            let n = m.open.messages.len();
             if n < 2 {
                 return;
             }
             let k = 1 + rng.below(n.min(6));
-            let mut page = m.messages[n - k..].to_vec();
+            let mut page = m.open.messages[n - k..].to_vec();
             page[0].text = rng.pick(&TEXTS).into();
             if rng.below(2) == 0 {
                 page.pop();
@@ -232,11 +233,11 @@ fn step(rng: &mut Rng, m: &mut Model, removed: &mut Vec<MessageRecord>) {
         }
         _ => {
             // Open a thread on a message, or reply in the open one.
-            let open = m.thread.as_ref().map(|t| t.root_ts.clone());
+            let open = m.open.thread.as_ref().map(|t| t.root_ts.clone());
             match (open, random_ts(rng, m)) {
                 (None, Some(root)) => {
                     let parent = m.find(CH, &root).cloned().unwrap();
-                    m.thread = Some(Thread {
+                    m.open.thread = Some(Thread {
                         channel: CH.into(),
                         root_ts: root,
                         messages: vec![parent].into(),
@@ -247,7 +248,7 @@ fn step(rng: &mut Rng, m: &mut Model, removed: &mut Vec<MessageRecord>) {
                     let at = newest(m) + GAPS[rng.below(3)];
                     let mut r = random_rec(rng, at);
                     r.thread_ts = Some(root.clone());
-                    if let Some(t) = m.thread.as_mut() {
+                    if let Some(t) = m.open.thread.as_mut() {
                         insert_sorted(&mut t.messages, r.clone());
                     }
                     m.reply_added(CH, &root, &r.ts, r.user.as_deref());
@@ -278,7 +279,7 @@ fn incremental_rows_match_full_rebuild() {
             })
             .collect();
         m.open(CH.into(), first, false);
-        m.divider_cursor = Some(m.messages[10].ts.clone());
+        m.open.divider_cursor = Some(m.open.messages[10].ts.clone());
         let mut removed = Vec::new();
         for i in 0..300 {
             step(&mut rng, &mut m, &mut removed);
@@ -298,14 +299,14 @@ fn incremental_rows_match_full_rebuild() {
             );
             let ctx = RowContext {
                 self_id: m.self_id.as_deref(),
-                read_cursor: m.divider_cursor.as_deref(),
+                read_cursor: m.open.divider_cursor.as_deref(),
                 saved: Some(m.views.saved.open()),
                 uses: None,
                 texts: None,
                 hidden_files: None,
             };
             let full = rows_with_local(
-                &m.messages,
+                &m.open.messages,
                 &local_rows(&m.local, CH, None),
                 &names,
                 tz,
@@ -313,7 +314,7 @@ fn incremental_rows_match_full_rebuild() {
             );
             let got: Vec<_> = v.messages.iter().map(|r| (**r).clone()).collect();
             assert_eq!(got, full, "seed {seed}, step {i}");
-            if let Some(t) = &m.thread {
+            if let Some(t) = &m.open.thread {
                 let ctx = RowContext {
                     read_cursor: None,
                     ..ctx
@@ -346,7 +347,7 @@ fn unchanged_rows_are_shared_between_views() {
     m.open(CH.into(), msgs, false);
     let tz = chrono_tz::UTC;
     let before = m.view(tz).messages;
-    insert_sorted(&mut m.messages, rec(1_700_010_000, "U1", "new"));
+    insert_sorted(&mut m.open.messages, rec(1_700_010_000, "U1", "new"));
     let after = m.view(tz).messages;
     assert_eq!(after.len(), 6);
     for i in 0..5 {

@@ -26,11 +26,11 @@ fn msg(secs: u32, files: &[&str]) -> Value {
 /// The view of a conversation with `messages`, oldest first.
 fn view(messages: &[Value]) -> ViewState {
     let mut m = Model::default();
-    m.selected = Some(CH.into());
+    m.open.selected = Some(CH.into());
     let parsed = messages
         .iter()
         .map(|v| serde_json::from_value(v.clone()).unwrap());
-    m.messages.set(records(CH, parsed.collect()));
+    m.open.messages.set(records(CH, parsed.collect()));
     m.view(chrono_tz::UTC)
 }
 
@@ -379,8 +379,8 @@ fn a_thread_steps_through_its_own_rows() {
     let replies = view(&[msg(20, &["F2"]), msg(21, &["F3"])]);
     let mut v = view(&[msg(10, &["F1"])]);
     let mut m = Model::default();
-    m.selected = Some(CH.into());
-    m.thread = Some(Thread {
+    m.open.selected = Some(CH.into());
+    m.open.thread = Some(Thread {
         channel: CH.into(),
         root_ts: "20.000100".into(),
         messages: Default::default(),

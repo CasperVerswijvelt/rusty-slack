@@ -156,13 +156,13 @@ impl Model {
     /// The conversation on screen changed, or is the one it was. The pause to read, if any.
     pub(crate) fn follow_dm(&mut self) -> Option<Ask> {
         let open = self.notice_dm().map(|(c, u)| (c.into(), u.into()));
-        self.dm_pause.opened(open)
+        self.open.dm_pause.opened(open)
     }
 
     /// The conversation on screen and the other person, when it is a DM with one person (not
     /// you, an app or a deactivated account) you can write in.
     fn notice_dm(&self) -> Option<(&str, &str)> {
-        let c = self.details_conv(self.selected.as_deref()?)?;
+        let c = self.details_conv(self.open.selected.as_deref()?)?;
         let peer = c.dm_peer.as_deref()?;
         let person = c.kind == ConversationKind::Im
             && self.self_id.as_deref() != Some(peer)
@@ -191,9 +191,9 @@ impl Model {
                 text: format!("{name}: {label}"),
             })
         };
-        let followed = (self.dm_pause.open.as_ref()).is_some_and(|o| o.0 == channel);
+        let followed = (self.open.dm_pause.open.as_ref()).is_some_and(|o| o.0 == channel);
         let pause = || {
-            let end = self.dm_pause.paused(now).filter(|_| followed)?;
+            let end = self.open.dm_pause.paused(now).filter(|_| followed)?;
             let until = end.map(|t| format!(" until {}", pause_end(t, now, tz, clock)));
             Some(DmNotice {
                 about: NoticeId::Paused(end),

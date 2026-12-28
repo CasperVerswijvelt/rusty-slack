@@ -132,11 +132,11 @@ impl Model {
         let root = rec.thread_ts.clone().filter(|t| *t != rec.ts);
         let in_channel = root.is_none() || rec.subtype.as_deref() == Some("thread_broadcast");
         if in_channel && self.shows_latest(&channel) {
-            insert_sorted(&mut self.messages, rec.clone());
+            insert_sorted(&mut self.open.messages, rec.clone());
         }
         let root = root?;
         self.follows.set(&channel, &root, true);
-        if let Some(t) = self.thread.as_mut().filter(|t| t.is(&channel, &root)) {
+        if let Some(t) = self.open.thread.as_mut().filter(|t| t.is(&channel, &root)) {
             insert_sorted(&mut t.messages, rec.clone());
         }
         self.reply_added(&channel, &root, &rec.ts, rec.user.as_deref())
@@ -253,10 +253,10 @@ impl Model {
             f(r);
         }
         let mut found = false;
-        if self.selected.as_deref() == Some(channel) {
-            found |= self.messages.update(ts, &mut f);
+        if self.open.selected.as_deref() == Some(channel) {
+            found |= self.open.messages.update(ts, &mut f);
         }
-        if let Some(t) = self.thread.as_mut().filter(|t| t.channel == channel) {
+        if let Some(t) = self.open.thread.as_mut().filter(|t| t.channel == channel) {
             found |= t.messages.update(ts, &mut f);
         }
         found
@@ -264,10 +264,10 @@ impl Model {
 
     /// Builds the loaded rows of message `ts` again.
     pub fn redraw(&mut self, channel: &str, ts: &str) {
-        if self.selected.as_deref() == Some(channel) {
-            self.messages.redraw(ts);
+        if self.open.selected.as_deref() == Some(channel) {
+            self.open.messages.redraw(ts);
         }
-        if let Some(t) = self.thread.as_mut().filter(|t| t.channel == channel) {
+        if let Some(t) = self.open.thread.as_mut().filter(|t| t.channel == channel) {
             t.messages.redraw(ts);
         }
     }
@@ -309,8 +309,10 @@ impl Model {
 
     /// The loaded copies of message `ts`: the channel's, then the open thread's.
     pub fn copies(&self, channel: &str, ts: &str) -> impl Iterator<Item = &MessageRecord> {
-        let channel_rows = (self.selected.as_deref() == Some(channel)).then_some(&self.messages);
+        let channel_rows =
+            (self.open.selected.as_deref() == Some(channel)).then_some(&self.open.messages);
         let thread_rows = self
+            .open
             .thread
             .as_ref()
             .filter(|t| t.channel == channel)
@@ -354,14 +356,14 @@ impl Model {
             Some(rows.remove(at))
         };
         let mut in_channel = false;
-        if self.selected.as_deref() == Some(channel)
-            && let Some(m) = take(&mut self.messages)
+        if self.open.selected.as_deref() == Some(channel)
+            && let Some(m) = take(&mut self.open.messages)
         {
             in_channel = true;
             found = Some(m);
         }
         let mut in_thread = false;
-        if let Some(t) = self.thread.as_mut().filter(|t| t.channel == channel)
+        if let Some(t) = self.open.thread.as_mut().filter(|t| t.channel == channel)
             && let Some(m) = take(&mut t.messages)
         {
             in_thread = true;
@@ -369,7 +371,7 @@ impl Model {
         }
         // The replies sent to the channel no longer quote a parent that is gone. A delete
         // that fails puts it back, and they quote it again (`thread_line::fill`).
-        let quoting: Vec<String> = (self.messages.iter())
+        let quoting: Vec<String> = (self.open.messages.iter())
             .filter(|r| r.channel == channel && r.broadcast_of() == Some(ts))
             .map(|r| r.ts.clone())
             .collect();
@@ -382,11 +384,11 @@ impl Model {
     /// Puts back a message [`Model::remove`] took, where it still fits.
     pub fn restore(&mut self, rec: MessageRecord, in_channel: bool, in_thread: bool) {
         let channel = rec.channel.clone();
-        if in_channel && self.selected.as_deref() == Some(channel.as_str()) {
-            insert_sorted(&mut self.messages, rec.clone());
+        if in_channel && self.open.selected.as_deref() == Some(channel.as_str()) {
+            insert_sorted(&mut self.open.messages, rec.clone());
         }
         if in_thread
-            && let Some(t) = self.thread.as_mut().filter(|t| t.channel == channel)
+            && let Some(t) = self.open.thread.as_mut().filter(|t| t.channel == channel)
             && (t.root_ts == rec.ts || rec.thread_ts.as_deref() == Some(t.root_ts.as_str()))
         {
             insert_sorted(&mut t.messages, rec);

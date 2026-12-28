@@ -240,7 +240,7 @@ fn parts(w: &World) {
     let closed = m.closed.ids();
     bench(n, "part: sidebar()", |_, t| {
         let names = m.names();
-        let sel = m.selected.as_deref();
+        let sel = m.open.selected.as_deref();
         t.run(|| sidebar(&m.convs, &m.layout, sel, &closed, &names));
     });
     let built = sidebar(&m.convs, &m.layout, None, &closed, &m.names());
@@ -292,13 +292,13 @@ fn parts(w: &World) {
             );
             let ctx = RowContext {
                 self_id: m.self_id.as_deref(),
-                read_cursor: m.divider_cursor.as_deref(),
+                read_cursor: m.open.divider_cursor.as_deref(),
                 saved: Some(m.views.saved.open()),
                 uses: Some(&m.uses),
                 texts: Some(&m.texts),
                 hidden_files: Some(&m.hidden_files),
             };
-            drop(t.run(|| m.messages.rows(&[], &names, key, ctx)));
+            drop(t.run(|| m.open.messages.rows(&[], &names, key, ctx)));
         });
     }
     bench(n, "part: known_conversations (id set)", |_, t| {

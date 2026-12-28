@@ -232,8 +232,13 @@ async fn load<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, seq: u64, from: u32, w
 /// [`FilesCommand::Jump`].
 fn jump<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: String, channel: Option<String>) {
     let place = |m: &Model| {
-        let tab = m.channel_files.tab;
-        (m.selected.clone(), tab, m.views.shown, m.search.is_some())
+        let tab = m.open.channel_files.tab;
+        (
+            m.open.selected.clone(),
+            tab,
+            m.views.shown,
+            m.search.is_some(),
+        )
     };
     let (share, seq, from) = {
         let mut m = ctx.model.lock().unwrap();

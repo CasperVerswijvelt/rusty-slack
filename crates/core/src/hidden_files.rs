@@ -40,9 +40,9 @@ impl Model {
     }
 
     fn may_delete(&self, id: &str) -> bool {
-        let thread = self.thread.iter().flat_map(|t| t.messages.iter());
+        let thread = self.open.thread.iter().flat_map(|t| t.messages.iter());
         let listed = self.listed_file(id).map(|e| &e.file);
-        let messages = self.messages.iter().chain(thread);
+        let messages = self.open.messages.iter().chain(thread);
         let copies = messages.flat_map(|m| &m.files).chain(listed);
         let copies: Vec<_> = copies.filter(|f| f.id == id).collect();
         let me = self.self_id.as_deref();
@@ -72,9 +72,9 @@ impl Model {
         for s in searches.into_iter().flatten() {
             s.file_gone(id);
         }
-        self.channel_files.files.gone(id);
-        let thread = self.thread.as_mut().map(|t| &mut t.messages);
-        for list in std::iter::once(&mut self.messages).chain(thread) {
+        self.open.channel_files.files.gone(id);
+        let thread = self.open.thread.as_mut().map(|t| &mut t.messages);
+        for list in std::iter::once(&mut self.open.messages).chain(thread) {
             for ts in list.with_file(id) {
                 list.update(&ts, |m| {
                     m.files.retain(|f| f.id != id);
@@ -88,6 +88,6 @@ impl Model {
     fn hidden_changed(&mut self) {
         self.hidden_files.generation += 1;
         self.views.touch();
-        self.channel_files.touch();
+        self.open.channel_files.touch();
     }
 }

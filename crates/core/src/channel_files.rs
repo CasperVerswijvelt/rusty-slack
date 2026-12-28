@@ -457,7 +457,7 @@ impl ChannelFiles {
 impl Model {
     /// The open conversation goes back to its messages; the lists stay for the next look.
     pub(crate) fn show_messages(&mut self) {
-        self.channel_files.tab = ChannelTab::Messages;
+        self.open.channel_files.tab = ChannelTab::Messages;
     }
 
     /// The tab's list while it shows, built again only when something in it changed.
@@ -465,28 +465,28 @@ impl Model {
         &mut self,
         tz: chrono_tz::Tz,
     ) -> Option<Arc<ChannelFilesView>> {
-        if self.channel_files.tab != ChannelTab::Files {
+        if self.open.channel_files.tab != ChannelTab::Files {
             return None;
         }
         let key = (
-            self.channel_files.generation,
+            self.open.channel_files.generation,
             (self.users.generation, self.channel_names.1),
             self.display_gen,
             tz,
         );
-        if let Some((k, view)) = &self.channel_files.built
+        if let Some((k, view)) = &self.open.channel_files.built
             && *k == key
         {
             return Some(view.clone());
         }
         let view = Arc::new(self.build_channel_files(tz));
-        self.channel_files.built = Some((key, view.clone()));
+        self.open.channel_files.built = Some((key, view.clone()));
         Some(view)
     }
 
     fn build_channel_files(&self, tz: chrono_tz::Tz) -> ChannelFilesView {
         let names = self.names();
-        let f = &self.channel_files;
+        let f = &self.open.channel_files;
         let row = |found| match found {
             Found::File(e) => ChannelFileRow::File(FileItem {
                 // Shared here, also in a conversation the sidebar lacks.

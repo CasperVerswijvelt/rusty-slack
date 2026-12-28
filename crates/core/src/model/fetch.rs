@@ -42,11 +42,16 @@ impl Model {
     /// The open list of `channel` left its newest message: not at the latest until the next
     /// `ViewedLatest`, and a mark waiting out the viewing delay is dropped (D9).
     pub fn scrolled_away(&mut self, channel: &str) {
-        if self.viewed.as_ref().is_some_and(|v| v.0 == channel) {
-            self.viewed = None;
+        if self.open.viewed.as_ref().is_some_and(|v| v.0 == channel) {
+            self.open.viewed = None;
         }
-        if self.pending_mark.as_ref().is_some_and(|p| p.0 == channel) {
-            self.pending_mark = None;
+        if self
+            .open
+            .pending_mark
+            .as_ref()
+            .is_some_and(|p| p.0 == channel)
+        {
+            self.open.pending_mark = None;
         }
     }
 
@@ -55,42 +60,42 @@ impl Model {
         // Marked unread, or viewing marks nothing: what arrives stays unread too.
         self.auto_mark_allowed(channel)
             && self.shown_conversation() == Some(channel)
-            && self.viewed.as_ref().is_some_and(|(c, ts)| {
-                c == channel && self.messages.last().is_some_and(|m| m.ts == *ts)
+            && self.open.viewed.as_ref().is_some_and(|(c, ts)| {
+                c == channel && self.open.messages.last().is_some_and(|m| m.ts == *ts)
             })
     }
 
     pub fn has_older(&self) -> bool {
-        !self.messages.is_empty() && (self.older.cached || self.older.on_server)
+        !self.open.messages.is_empty() && (self.open.older.cached || self.open.older.on_server)
     }
 
     /// Opens `id` on `msgs` (its latest cached page) and fixes the divider at its read cursor.
     /// Ends a jump; a conversation the sidebar lacks stays shown while it is the one opened.
     pub fn open(&mut self, id: String, msgs: Vec<MessageRecord>, cached_older: bool) {
         let entering = self.entering.take_if(|v| v.id == id);
-        self.window = Window {
-            visiting: entering.or_else(|| self.window.visiting.take().filter(|v| v.id == id)),
+        self.open.window = Window {
+            visiting: entering.or_else(|| self.open.window.visiting.take().filter(|v| v.id == id)),
             ..Window::default()
         };
         // Opened again: a mark unread no longer holds off the auto read.
-        if self.selected.as_deref() != Some(id.as_str()) {
+        if self.open.selected.as_deref() != Some(id.as_str()) {
             self.reads.held.remove(&id);
         }
-        self.open_mark = None;
-        self.bar_done = false;
-        self.divider_cursor = self
+        self.open.open_mark = None;
+        self.open.bar_done = false;
+        self.open.divider_cursor = self
             .convs
             .iter()
             .find(|c| c.id == id)
             .and_then(|c| c.last_read.clone());
-        if self.channel_files.channel != id {
-            self.channel_files.reset(String::new(), false);
+        if self.open.channel_files.channel != id {
+            self.open.channel_files.reset(String::new(), false);
         }
-        self.selected = Some(id);
-        self.messages.set(msgs);
-        self.older = Older::opened(cached_older);
-        self.gap = None;
-        self.missed = None;
+        self.open.selected = Some(id);
+        self.open.messages.set(msgs);
+        self.open.older = Older::opened(cached_older);
+        self.open.gap = None;
+        self.open.missed = None;
         if !self.connected {
             self.note_gap(false);
         }
@@ -109,31 +114,37 @@ impl Model {
         arrived: Vec<MessageRecord>,
     ) -> Vec<MessageRecord> {
         let mut joined = Vec::new();
-        self.window.latest_known = true;
+        self.open.window.latest_known = true;
         if !has_more {
             // The whole history.
-            self.messages.set(page);
-            self.older.cached = false;
-            self.older.on_server = false;
-            self.window.active = false;
+            self.open.messages.set(page);
+            self.open.older.cached = false;
+            self.open.older.on_server = false;
+            self.open.window.active = false;
         } else if let Some(from) = page.first().map(|m| ts_num(&m.ts)) {
-            let reaches = self.messages.last().is_some_and(|m| ts_num(&m.ts) >= from);
+            let reaches = self
+                .open
+                .messages
+                .last()
+                .is_some_and(|m| ts_num(&m.ts) >= from);
             if reaches {
-                let keep = self.messages.partition_point(|m| ts_num(&m.ts) < from);
-                if self.window.active {
-                    joined = self.messages[..keep].to_vec();
-                    self.window.active = false;
+                let keep = self.open.messages.partition_point(|m| ts_num(&m.ts) < from);
+                if self.open.window.active {
+                    joined = self.open.messages[..keep].to_vec();
+                    self.open.window.active = false;
                 }
-                self.messages.splice(keep..self.messages.len(), page);
+                self.open
+                    .messages
+                    .splice(keep..self.open.messages.len(), page);
             } else {
-                self.messages.set(page);
-                self.older.cached = cached_older;
-                self.older.on_server = true;
-                self.window.active = false;
+                self.open.messages.set(page);
+                self.open.older.cached = cached_older;
+                self.open.older.on_server = true;
+                self.open.window.active = false;
             }
         }
         for rec in arrived {
-            insert_sorted(&mut self.messages, rec);
+            insert_sorted(&mut self.open.messages, rec);
         }
         joined
     }
@@ -141,10 +152,10 @@ impl Model {
     /// Puts an older page (oldest first) before the shown rows when they still start at
     /// `before`. Returns whether it did.
     pub fn prepend(&mut self, before: &str, page: Vec<MessageRecord>) -> bool {
-        if self.messages.first().is_none_or(|m| m.ts != before) {
+        if self.open.messages.first().is_none_or(|m| m.ts != before) {
             return false;
         }
-        self.messages.splice(0..0, page);
+        self.open.messages.splice(0..0, page);
         true
     }
 }

@@ -22,15 +22,18 @@ impl Model {
     /// The open conversation's cursor when it says what was read: Slack gives a zero one to a
     /// conversation never read.
     fn left_cursor(&self) -> Option<&str> {
-        self.divider_cursor.as_deref().filter(|c| ts_num(c).0 > 0)
+        self.open
+            .divider_cursor
+            .as_deref()
+            .filter(|c| ts_num(c).0 > 0)
     }
 
     /// The first unread message of others among the rows: `None` without any, `Some(None)`
     /// when it is older than the rows.
     fn left_first(&self) -> Option<Option<String>> {
         let me = self.self_id.as_deref();
-        let (older, newer) = (self.has_older(), self.window.newer);
-        let bar = unread_bar(&self.messages, self.left_cursor()?, me, older, newer)?;
+        let (older, newer) = (self.has_older(), self.open.window.newer);
+        let bar = unread_bar(&self.open.messages, self.left_cursor()?, me, older, newer)?;
         Some(bar.first)
     }
 
@@ -40,7 +43,7 @@ impl Model {
         if self.choices.on_view != OnView::LeftOff || self.left_cursor().is_none() {
             return;
         }
-        let selected = self.selected.as_deref();
+        let selected = self.open.selected.as_deref();
         let conv = self.convs.iter().find(|c| Some(c.id.as_str()) == selected);
         let unread = conv.is_some_and(|c| c.unread || c.mentions > 0);
         let first = self.left_first();
@@ -51,13 +54,13 @@ impl Model {
         if let Some(ts) = &first {
             self.scroll_to_row(ts.clone());
         }
-        self.window.left_off = LeftOff::Waits(first);
+        self.open.window.left_off = LeftOff::Waits(first);
     }
 
     /// The latest page of the open conversation is among the rows (`loaded`), or did not come.
     /// Returns the cursor to load a window around when the first unread message is older.
     pub(crate) fn left_off_page(&mut self, loaded: bool) -> Option<String> {
-        let LeftOff::Waits(placed) = std::mem::take(&mut self.window.left_off) else {
+        let LeftOff::Waits(placed) = std::mem::take(&mut self.open.window.left_off) else {
             return None;
         };
         match self.left_first().filter(|_| loaded)? {

@@ -41,9 +41,9 @@ fn open<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: String) {
         m.profile = None;
         m.details.open = None;
         // It takes the thread's place, also that of one still on its way.
-        m.thread = None;
+        m.open.thread = None;
         m.thread_seq += 1;
-        m.window.thread_highlight = None;
+        m.open.window.thread_highlight = None;
         let app = m.is_app(&id);
         let state = &mut m.full_profile;
         let failed = state

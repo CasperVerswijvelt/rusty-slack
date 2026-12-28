@@ -33,7 +33,7 @@ impl Model {
     /// `channel` is visited by its id alone and Slack's answer about it is still out. A failed
     /// answer ends this, and so does knowing that you are in it.
     pub(crate) fn unnamed(&self, channel: &str) -> bool {
-        let visiting = self.window.visiting.as_ref();
+        let visiting = self.open.window.visiting.as_ref();
         !self.convs.iter().any(|c| c.id == channel)
             && visiting.is_some_and(|v| {
                 v.id == channel && v.kind == ConversationKind::Channel && v.name == channel
@@ -50,6 +50,7 @@ impl Model {
             return None;
         }
         let visiting = self
+            .open
             .window
             .visiting
             .as_ref()
@@ -101,14 +102,14 @@ mod tests {
     #[test]
     fn unknown_membership_offers_to_join_only_a_public_channel_missing_from_a_loaded_list() {
         let mut m = Model::default();
-        m.window.visiting = Some(conv("C9", false));
+        m.open.window.visiting = Some(conv("C9", false));
         // The joined list is not loaded: nothing says you are not in it.
         assert_eq!(m.join_bar("C9"), None);
         m.convs = vec![conv("C1", false)];
         assert!(m.join_bar("C9").is_some());
-        m.window.visiting = Some(conv("C9", true));
+        m.open.window.visiting = Some(conv("C9", true));
         assert_eq!(m.join_bar("C9"), None);
-        m.window.visiting = Some(conv("C1", false));
+        m.open.window.visiting = Some(conv("C1", false));
         assert_eq!(m.join_bar("C1"), None);
     }
 }

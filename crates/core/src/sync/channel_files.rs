@@ -47,25 +47,25 @@ pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) 
 
 /// Shows the tab: the lists it had, with page 1 again, or new ones.
 fn open(m: &mut Model) -> Option<(u64, Pages, bool)> {
-    let channel = m.selected.clone()?;
-    if m.channel_files.shows(&channel) {
+    let channel = m.open.selected.clone()?;
+    if m.open.channel_files.shows(&channel) {
         return None;
     }
-    if m.channel_files.channel != channel {
+    if m.open.channel_files.channel != channel {
         let no_links = links_query(m).is_none();
-        m.channel_files.reset(channel, no_links);
+        m.open.channel_files.reset(channel, no_links);
     }
     // The messages are not seen: no mark waits for them.
-    m.pending_mark = None;
-    m.open_mark = None;
-    m.viewed = None;
-    m.channel_files.tab = ChannelTab::Files;
+    m.open.pending_mark = None;
+    m.open.open_mark = None;
+    m.open.viewed = None;
+    m.open.channel_files.tab = ChannelTab::Files;
     first(m)
 }
 
 /// Asks page 1 of both, unless something loads.
 fn first(m: &mut Model) -> Option<(u64, Pages, bool)> {
-    let f = &mut m.channel_files;
+    let f = &mut m.open.channel_files;
     if f.busy != Busy::Idle {
         return None;
     }
@@ -79,7 +79,7 @@ fn first(m: &mut Model) -> Option<(u64, Pages, bool)> {
 }
 
 fn more(m: &mut Model) -> Option<(u64, Pages, bool)> {
-    let f = &mut m.channel_files;
+    let f = &mut m.open.channel_files;
     if f.tab != ChannelTab::Files {
         return None;
     }
@@ -98,7 +98,7 @@ fn more(m: &mut Model) -> Option<(u64, Pages, bool)> {
 
 /// Asks again for the pages that failed.
 fn retry(m: &mut Model) -> Option<(u64, Pages, bool)> {
-    let f = &mut m.channel_files;
+    let f = &mut m.open.channel_files;
     if f.busy != Busy::Idle {
         return None;
     }
@@ -116,11 +116,11 @@ fn retry(m: &mut Model) -> Option<(u64, Pages, bool)> {
 
 /// The search for the links of the open conversation; `None` where `in:` cannot name it.
 fn links_query(m: &Model) -> Option<String> {
-    let id = m.selected.as_deref()?;
+    let id = m.open.selected.as_deref()?;
     let conv = m
         .convs
         .iter()
-        .chain(&m.window.visiting)
+        .chain(&m.open.window.visiting)
         .find(|c| c.id == id)?;
     let names = m.names();
     let row = crate::view_sidebar::channel_row(conv, &names);
@@ -137,7 +137,7 @@ async fn run<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, seq: u64, mut pages: Pa
         asks += 1;
         let (channel, query, own) = {
             let m = ctx.model.lock().unwrap();
-            let f = &m.channel_files;
+            let f = &m.open.channel_files;
             if f.seq != seq {
                 return;
             }
@@ -171,7 +171,7 @@ async fn run<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, seq: u64, mut pages: Pa
         let mut lost = named.err().filter(signed_out);
         let next = {
             let mut m = ctx.model.lock().unwrap();
-            let f = &mut m.channel_files;
+            let f = &mut m.open.channel_files;
             if f.seq != seq {
                 return;
             }
@@ -226,7 +226,7 @@ fn put<T: Listed>(
 fn ended<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, seq: u64) {
     let (stale, wants_more) = {
         let mut m = ctx.model.lock().unwrap();
-        let f = &mut m.channel_files;
+        let f = &mut m.open.channel_files;
         if f.seq != seq {
             return;
         }
@@ -244,7 +244,7 @@ fn ended<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, seq: u64) {
 pub(crate) fn changed<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: &str) {
     let seq = {
         let mut m = ctx.model.lock().unwrap();
-        let f = &mut m.channel_files;
+        let f = &mut m.open.channel_files;
         if !f.shows(channel) || std::mem::replace(&mut f.stale, true) || f.busy != Busy::Idle {
             return;
         }
@@ -259,7 +259,7 @@ fn reload<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, seq: u64) {
         tokio::time::sleep(JOIN).await;
         let asked = {
             let mut m = ctx.model.lock().unwrap();
-            let f = &mut m.channel_files;
+            let f = &mut m.open.channel_files;
             // A load meanwhile starts this again when it ends.
             if f.seq != seq || !f.stale || f.busy != Busy::Idle {
                 return;

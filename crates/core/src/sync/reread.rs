@@ -194,7 +194,7 @@ pub(crate) fn on_connect<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, full: bool
         }
         trigger(ctx, List::Saved);
         trigger(ctx, List::Emoji);
-        let open = ctx.model.lock().unwrap().selected.clone();
+        let open = ctx.model.lock().unwrap().open.selected.clone();
         if let Some(c) = open {
             super::channel_files::changed(ctx, &c);
         }

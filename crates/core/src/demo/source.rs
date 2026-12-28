@@ -582,13 +582,13 @@ pub(crate) async fn ticker<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>) {
             _ = tokio::time::sleep(every - lead) => {}
             _ = stop.wait_for(|s| *s) => return,
         }
-        let open = ctx.model.lock().unwrap().selected.clone();
+        let open = ctx.model.lock().unwrap().open.selected.clone();
         ctx.source.demo_typing(open.as_deref());
         tokio::select! {
             _ = tokio::time::sleep(lead) => {}
             _ = stop.wait_for(|s| *s) => return,
         }
-        let open = ctx.model.lock().unwrap().selected.clone();
+        let open = ctx.model.lock().unwrap().open.selected.clone();
         ctx.source.demo_tick(open.as_deref());
     }
 }

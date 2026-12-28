@@ -141,25 +141,25 @@ pub(crate) fn unread_bar(
 impl Model {
     /// The bar of the open conversation; `None` once seen or marked read.
     pub(crate) fn unread_bar(&self) -> Option<UnreadBar> {
-        if self.bar_done {
+        if self.open.bar_done {
             return None;
         }
         unread_bar(
-            &self.messages,
-            self.divider_cursor.as_deref()?,
+            &self.open.messages,
+            self.open.divider_cursor.as_deref()?,
             self.self_id.as_deref(),
             self.has_older(),
-            self.window.newer,
+            self.open.window.newer,
         )
     }
 
     /// The bar of `channel` leaves, until it is opened again or a new stretch starts
     /// ([`Model::restart_unread`]). Returns whether it was there.
     pub(crate) fn dismiss_bar(&mut self, channel: &str) -> bool {
-        if self.selected.as_deref() != Some(channel) || self.bar_done {
+        if self.open.selected.as_deref() != Some(channel) || self.open.bar_done {
             return false;
         }
-        self.bar_done = true;
+        self.open.bar_done = true;
         true
     }
 
@@ -168,13 +168,14 @@ impl Model {
     /// Call before the cursor moves, on every path that takes Slack's.
     pub(crate) fn read_elsewhere(&mut self, channel: &str, ts: Option<&str>) {
         // Only the open conversation has a bar: a full sync calls this for every one.
-        if self.selected.as_deref() != Some(channel) {
+        if self.open.selected.as_deref() != Some(channel) {
             return;
         }
         let Some(ts) = ts.map(ts_num) else {
             return;
         };
         let missed = self
+            .open
             .missed
             .as_ref()
             .and_then(|m| self.first_after(&m.cursor));
@@ -185,7 +186,7 @@ impl Model {
             return;
         }
         if missed_read {
-            self.missed = None;
+            self.open.missed = None;
         }
         let first = self.unread_bar().and_then(|b| b.first);
         if first.is_none_or(|f| ts >= ts_num(&f)) {
@@ -203,7 +204,7 @@ impl Model {
         if !self.unfocused {
             // Whether older ones were missed is still open: the line waits for that.
             let lost = |g: &Gap| g.lost && g.channel == channel;
-            if self.missed.is_some() || self.gap.as_ref().is_some_and(lost) {
+            if self.open.missed.is_some() || self.open.gap.as_ref().is_some_and(lost) {
                 self.hold_line(ts);
             }
         } else if self.unread_bar().is_none() {
@@ -213,29 +214,33 @@ impl Model {
 
     /// The bar and the "New" line start after `cursor`.
     fn start_unread(&mut self, cursor: String) {
-        self.divider_cursor = Some(cursor);
-        self.bar_done = false;
-        self.missed = None;
+        self.open.divider_cursor = Some(cursor);
+        self.open.bar_done = false;
+        self.open.missed = None;
     }
 
     /// The first loaded message after `cursor` that counts as unread.
     fn first_after(&self, cursor: &str) -> Option<String> {
-        let first = unread_of(&self.messages, cursor, self.self_id.as_deref()).next()?;
+        let first = unread_of(&self.open.messages, cursor, self.self_id.as_deref()).next()?;
         Some(first.ts.clone())
     }
 
     /// Without a "New" line among the rows, messages up to `ts` get none as they join.
     fn hold_line(&mut self, ts: &str) {
-        let line = self.divider_cursor.as_deref().map(|c| self.first_after(c));
+        let line = self
+            .open
+            .divider_cursor
+            .as_deref()
+            .map(|c| self.first_after(c));
         if line == Some(None) {
-            self.divider_cursor = Some(ts.to_string());
+            self.open.divider_cursor = Some(ts.to_string());
         }
     }
 
     /// Missed messages still waiting count as not seen: the window lost the focus, or their
     /// rows go. Returns whether there were any.
     pub(crate) fn start_missed(&mut self) -> bool {
-        let missed = self.missed.take();
+        let missed = self.open.missed.take();
         let any = missed.is_some();
         if let Some(m) = missed {
             self.start_unread(m.cursor);
@@ -246,7 +251,7 @@ impl Model {
     /// [`crate::Command::RowsShown`]: unless the first missed message is among `shown`, the
     /// bar and the "New" line start at it. Returns whether this was what `ask` waited for.
     pub(crate) fn rows_shown(&mut self, ask: u64, shown: &[String]) -> bool {
-        let Some(m) = self.missed.take_if(|m| m.ask == ask) else {
+        let Some(m) = self.open.missed.take_if(|m| m.ask == ask) else {
             return false;
         };
         let first = self.first_after(&m.cursor);
@@ -259,7 +264,7 @@ impl Model {
     /// The viewing delay is over and `channel` is about to be marked read up to `ts`: that
     /// says nothing about messages missed before it.
     pub(crate) fn auto_marking(&mut self, channel: &str, ts: &str) {
-        let Some(gap) = self.gap.as_mut().filter(|g| g.channel == channel) else {
+        let Some(gap) = self.open.gap.as_mut().filter(|g| g.channel == channel) else {
             return;
         };
         let conv = self.convs.iter().find(|c| c.id == channel);
@@ -272,8 +277,12 @@ impl Model {
     /// while down): what follows it may be missed, also when live messages join first.
     /// `lost`: see [`Gap::lost`].
     pub(crate) fn note_gap(&mut self, lost: bool) {
-        let shown = self.selected.as_deref().filter(|c| self.shows_latest(c));
-        self.gap = shown.zip(self.messages.last()).map(|(c, m)| Gap {
+        let shown = self
+            .open
+            .selected
+            .as_deref()
+            .filter(|c| self.shows_latest(c));
+        self.open.gap = shown.zip(self.open.messages.last()).map(|(c, m)| Gap {
             channel: c.to_string(),
             last: m.ts.clone(),
             lost,
@@ -291,22 +300,26 @@ impl Model {
         if !self.shows_latest(channel) {
             return;
         }
-        let gap = self.gap.as_ref().filter(|g| g.channel == channel);
+        let gap = self.open.gap.as_ref().filter(|g| g.channel == channel);
         let gap = gap.cloned();
         // Down again: the page may be older than the gap.
         if self.connected {
-            self.gap = None;
+            self.open.gap = None;
         }
-        let newest = self.messages.last().map(|m| m.ts.clone());
+        let newest = self.open.messages.last().map(|m| m.ts.clone());
         let Some(last) = gap.as_ref().map(|g| g.last.clone()).or(newest.clone()) else {
             return;
         };
         let lost = gap.as_ref().is_some_and(|g| g.lost);
         let marked = gap.and_then(|g| g.marked);
         let me = self.self_id.as_deref();
-        let cursor = self.divider_cursor.as_deref().filter(|_| !self.bar_done);
+        let cursor = self
+            .open
+            .divider_cursor
+            .as_deref()
+            .filter(|_| !self.open.bar_done);
         let showing = cursor
-            .and_then(|c| unread_of(&self.messages, c, me).next())
+            .and_then(|c| unread_of(&self.open.messages, c, me).next())
             .is_some_and(|m| ts_num(&m.ts) <= ts_num(&last));
         let reaches = !has_more || page.first().is_none_or(|m| ts_num(&m.ts) <= ts_num(&last));
         let conv = self.convs.iter().find(|c| c.id == channel);
@@ -326,13 +339,13 @@ impl Model {
         if let Some(newest) = newest.max_by_key(|ts| ts_num(ts)).filter(|_| hold) {
             self.hold_line(&newest);
             // Down again, the next catch-up starts after what this one brings.
-            if let Some(g) = &mut self.gap {
+            if let Some(g) = &mut self.open.gap {
                 (g.last, g.marked) = (newest, None);
             }
         }
         if !reaches {
             // Rows that joined live would leave a hole before them.
-            self.messages.set(Vec::new());
+            self.open.messages.set(Vec::new());
         }
         let Some(first) = first else {
             return;
@@ -347,14 +360,14 @@ impl Model {
                 .is_some_and(|m| ts_num(&m.ts) <= ts_num(&after));
         let mut cursor = if reaches { ts_before(&first) } else { after };
         // An earlier catch-up still waits: it began before this one.
-        if let Some(m) = self.missed.take() {
+        if let Some(m) = self.open.missed.take() {
             cursor = m.cursor;
         }
         if self.unfocused || !loaded {
             return self.start_unread(cursor);
         }
         self.rows_ask += 1;
-        self.missed = Some(Missed {
+        self.open.missed = Some(Missed {
             cursor,
             ask: self.rows_ask,
         });
@@ -366,11 +379,11 @@ impl Model {
 pub(crate) fn jump<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: String) {
     let (cursor, loaded) = {
         let mut m = ctx.model.lock().unwrap();
-        if m.selected.as_deref() != Some(channel.as_str()) {
+        if m.open.selected.as_deref() != Some(channel.as_str()) {
             return;
         }
         m.show_messages();
-        let Some(cursor) = m.divider_cursor.clone() else {
+        let Some(cursor) = m.open.divider_cursor.clone() else {
             drop(m);
             return ctx.publish();
         };

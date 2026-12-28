@@ -485,7 +485,7 @@ impl Core {
         }
         model.open(profile.open.into(), msgs, false);
         // The whole history is shown.
-        model.older.on_server = false;
+        model.open.older.on_server = false;
         let (core, rx) = Self::new(model.view(tz), media, on_change);
         let ctx = Ctx::new(store, model, source, core.shared.clone(), tz);
         (core, ctx, rx)

@@ -71,7 +71,7 @@ fn archived<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: &str) {
     let open = {
         let mut m = ctx.model.lock().unwrap();
         m.archived(channel);
-        m.selected.as_deref() == Some(channel)
+        m.open.selected.as_deref() == Some(channel)
     };
     persist(ctx);
     if open {
@@ -198,7 +198,7 @@ async fn opened_again<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: &str
         // The whole list says what this one read did not.
         tokio::spawn(sync_fresh(ctx.clone()));
     }
-    let open = ctx.model.lock().unwrap().selected.as_deref() == Some(channel);
+    let open = ctx.model.lock().unwrap().open.selected.as_deref() == Some(channel);
     if open {
         ask_rights(ctx, channel);
     }
@@ -387,7 +387,7 @@ async fn send_posting<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, channel: Strin
 fn close<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: &str) {
     let back = {
         let mut m = ctx.model.lock().unwrap();
-        if m.selected.as_deref() != Some(channel) {
+        if m.open.selected.as_deref() != Some(channel) {
             return;
         }
         let shown = |id: &str| {
