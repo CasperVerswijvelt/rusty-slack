@@ -209,7 +209,7 @@ fn top_group(s: &State, t: &Theme) -> Vec<El> {
     let shown = v.view.as_ref().map(|d| d.kind);
     let mut out: Vec<El> = items
         .iter()
-        .map(|i| top_item(i, shown == Some(i.kind), t))
+        .map(|i| top_item(s, i, shown == Some(i.kind), t))
         .collect();
     out.push(
         col()
@@ -241,7 +241,7 @@ pub(super) fn top_look(kind: ViewKind) -> (&'static str, &'static rune::Icon) {
 }
 
 /// The item's `count` is the red badge, its `plain` count plain text.
-fn top_item(item: &TopItem, selected: bool, t: &Theme) -> El {
+fn top_item(s: &State, item: &TopItem, selected: bool, t: &Theme) -> El {
     let (slug, glyph) = top_look(item.kind);
     // Bold with unread, white on the selection fill while its view is open.
     let kind = item.kind;
@@ -310,10 +310,23 @@ fn top_item(item: &TopItem, selected: bool, t: &Theme) -> El {
     .press_on_return();
     // F6 and Tab enter the sidebar on the selected row.
     if selected {
-        item.landmark_entry().focus_selected(true)
+        opens_on(s, item.landmark_entry().focus_selected(true))
     } else {
         item
     }
+}
+
+/// The selected row, which the list shown over the messages opens on.
+fn opens_on(s: &State, row: El) -> El {
+    if s.list_over.is_none() {
+        return row;
+    }
+    let row = row.autofocus();
+    row.on_mount(|s: &mut State, tx: &mut Tx| {
+        if let Some(id) = s.selected_row() {
+            tx.scroll_into_view(id.to_string());
+        }
+    })
 }
 
 fn count_badge(count: u32, t: &Theme) -> El {
@@ -667,7 +680,7 @@ pub(super) fn channel_row(s: &State, r: &ChannelRow, selected: bool, t: &Theme) 
         });
     // F6 and Tab enter the sidebar on the selected row.
     if selected {
-        line = line.landmark_entry().focus_selected(true);
+        line = opens_on(s, line.landmark_entry().focus_selected(true));
     }
     // Slack's pencil at the right of the row, or the microphone.
     let marker = composer_marker(r.mentions, r.has_draft, recording).map(|m| match m {

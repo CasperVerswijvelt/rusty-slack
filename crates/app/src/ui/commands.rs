@@ -415,6 +415,7 @@ impl State {
             || self.picker.is_some()
             || self.search.controls.is_open()
             || self.files_picker_open()
+            || self.list_over.is_some()
             || self.modal_open()
     }
 

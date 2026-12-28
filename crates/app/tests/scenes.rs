@@ -49,6 +49,8 @@ mod emoji;
 mod files;
 #[path = "scenes/forward.rs"]
 mod forward;
+#[path = "scenes/list_over.rs"]
+mod list_over;
 #[path = "scenes/messaging.rs"]
 mod messaging;
 #[path = "scenes/navigation.rs"]
@@ -122,6 +124,10 @@ const SCENES: &[(&str, Scene)] = &[
     ("people-search", people::search),
     ("people-groups", people::groups),
     ("composer-empty", |_| {}),
+    ("list-over", list_over::list),
+    ("list-over-row-menu", list_over::row_menu),
+    ("list-over-add-channels", list_over::add_channels),
+    ("list-over-vip", list_over::vip_rows),
     ("join-runs", shell::join_runs),
     ("compact-thread", compact::thread),
     ("compact-narrow", compact::narrow),
@@ -457,6 +463,10 @@ const HELD: &[&str] = &["jump-channel", "jump-thread", "jump-mention"];
 /// Scenes with a layer above the pane (menu, modal) or a change outside it (the sidebar) are shot
 /// as the whole window.
 const WHOLE_WINDOW: &[&str] = &[
+    "list-over",
+    "list-over-row-menu",
+    "list-over-add-channels",
+    "list-over-vip",
     "viewer-sequence",
     "emoji-add-footer",
     "emoji-add-empty",

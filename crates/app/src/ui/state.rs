@@ -44,6 +44,8 @@ pub struct State {
     pub(super) sidebar: PaneState,
     /// Which sidebar rows are built (`sidebar_window.rs`).
     pub(super) sidebar_window: super::sidebar_window::SidebarWindow,
+    /// The list shown over the messages (`list_over.rs`).
+    pub(super) list_over: Option<super::list_over::ListOver>,
     /// The sidebar, then the thread pane: resized by the user and not saved yet.
     pub(super) pane_moved: [bool; 2],
     /// The width the card (sidebar, message pane and thread pane) laid out at: the window's, so
@@ -243,6 +245,7 @@ impl State {
             view_size: [0.0; 2],
             pane_moved: [false; 2],
             sidebar_window: Default::default(),
+            list_over: None,
             sidebar: PaneState::new(theme::SIDEBAR_W)
                 .range(theme::SIDEBAR_MIN_W, theme::SIDEBAR_MAX_W)
                 .auto_collapse(false),

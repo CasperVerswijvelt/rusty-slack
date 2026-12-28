@@ -428,7 +428,12 @@ impl State {
     /// the conversation (its fields are hidden) or another modal is still open below it.
     pub(super) fn restore_focus(&mut self, to: Return) {
         // A covering profile has no field to stand in.
-        if self.modal_open() || self.view_shown() || (self.pane_full() && !self.thread_full()) {
+        // The list over the messages keeps the focus as a modal does.
+        if self.modal_open()
+            || self.list_over.is_some()
+            || self.view_shown()
+            || (self.pane_full() && !self.thread_full())
+        {
             return;
         }
         // A covering thread hides the channel side: the thread's own field stands in, the box

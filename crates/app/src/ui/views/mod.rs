@@ -74,6 +74,7 @@ impl State {
     /// Opens view `kind` (`Home`: the channel sidebar and the conversation). Closes the search.
     /// A side list takes the keys: no composer keeps the focus.
     pub(super) fn open_view(&mut self, kind: ViewKind) {
+        self.list_over = None;
         self.search_closed_by_view();
         self.msg_focus = None;
         self.view_ui = ViewUi::default();
@@ -325,6 +326,7 @@ pub(super) fn pane(s: &State, t: &Theme) -> Option<El> {
         .center_y()
         .px(CHANNEL_TITLE_INSET)
         .gap(SEARCH_HEADER_GAP)
+        .children(crate::ui::list_over::button(s, t))
         .child(heading)
         .child(spacer())
         .children(action);

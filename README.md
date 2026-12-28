@@ -45,6 +45,8 @@ The Unread messages view can be sorted and filtered, and then marks read only wh
 
 A conversation's member list can be copied as names, one a line.
 
+In a window too narrow for the sidebar, Cmd+Shift+D or the button at the start of the header shows it over the messages.
+
 Right-click a conversation to mark it read, star or move it, mute it, set its notifications, copy its name or link, leave a channel or close a direct message. "Manage my sidebar", beside the compose button, shows all conversations, unreads only, mentions only or active only (something in the last 30 days, and always what is unread, starred, open or has a draft), and hides muted ones. Each section's menu has its own filter, which wins over the sidebar's. The open conversation always shows, and a row you just read stays until the pointer leaves the sidebar. These choices are kept on this computer.
 
 Unread direct messages from your VIPs, and mentions by them that arrive while the app runs, gather in "VIP unreads" at the top of the sidebar.

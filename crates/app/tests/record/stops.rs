@@ -569,6 +569,7 @@ fn every_layer_over_the_window_is_judged() {
         "search_pickers::view",
         "views::files_picker",
         "reaction_tip::view",
+        "list_over::view",
         "autocomplete::popover",
         "profile::popover",
         "pins::popover",
