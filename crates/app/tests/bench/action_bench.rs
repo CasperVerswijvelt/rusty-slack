@@ -52,7 +52,7 @@ pub(crate) fn ui_cpu() -> f64 {
     cpu_ms(if cfg!(target_os = "macos") { 16 } else { 3 })
 }
 
-fn proc_cpu() -> f64 {
+pub(crate) fn proc_cpu() -> f64 {
     cpu_ms(if cfg!(target_os = "macos") { 12 } else { 2 })
 }
 
@@ -71,7 +71,7 @@ pub(crate) fn launch(live: bool, size: (f32, f32)) -> Runtime<State> {
         .headless_runtime(size, Env::new(true, 1.0))
 }
 
-fn pct(v: &[f64], p: f64) -> f64 {
+pub(crate) fn pct(v: &[f64], p: f64) -> f64 {
     let mut v = v.to_vec();
     v.sort_by(f64::total_cmp);
     v.get(((v.len() as f64 - 1.0) * p) as usize)
@@ -202,7 +202,7 @@ impl Meter {
 
 /// Sleeps in slices: macOS stretches one 16 ms sleep of a background process to 100 ms and
 /// more, which then reads as a slow first commit.
-fn sleep_until(due: Instant) {
+pub(crate) fn sleep_until(due: Instant) {
     while Instant::now() < due {
         let left = due.saturating_duration_since(Instant::now());
         std::thread::sleep(left.min(Duration::from_millis(1)));

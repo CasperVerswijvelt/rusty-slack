@@ -186,8 +186,11 @@ fn custom_time_modal_schedules() {
     open_custom(&mut rt);
     assert!(info(&rt, "schedule-modal").unwrap().rect[2] >= 519.0);
     type_date(&mut rt, "tomorrow");
-    // 0:45 is quarter 3 (0:00 is 0), in view at the top of the scrolling menu.
+    // 0:45 is quarter 3 (0:00 is 0); the menu opens at the chosen time, further down.
     rt.click("schedule-time");
+    settle(&mut rt);
+    rt.update(|_, tx| tx.scroll_into_view("schedule-time-menu-3".to_string()));
+    rt.frame(0.05);
     settle(&mut rt);
     rt.click("schedule-time-menu-3");
     settle(&mut rt);

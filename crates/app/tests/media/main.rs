@@ -10,12 +10,14 @@ mod clips_position;
 mod content;
 mod copy_image;
 mod download_all;
+mod fetch_order;
 mod file_actions;
 mod file_delete;
 mod files_large;
 mod files_view;
 mod fold_motion;
 mod media;
+mod picture_sizes;
 mod previews;
 mod show_media;
 #[path = "../support/mod.rs"]

@@ -379,3 +379,49 @@ async fn own_initial_is_in_the_view_without_a_picture() {
     // The fake's own name is `u0`.
     assert_eq!(v.self_initial, "U");
 }
+
+/// Gives core turns until `done`: a fetch starting or waiting wakes nobody.
+async fn yield_until(what: &str, done: impl Fn() -> bool) {
+    let wait = async {
+        while !done() {
+            tokio::task::yield_now().await;
+        }
+    };
+    let wait = tokio::time::timeout(Duration::from_secs(30), wait).await;
+    assert!(wait.is_ok(), "{what}");
+}
+
+/// Six fetches run at once; a free slot goes to the newest ask waiting, and every one is
+/// fetched in the end.
+#[tokio::test]
+async fn the_newest_ask_is_fetched_next() {
+    let url = |n: usize| format!("https://files.slack.com/{n}.png");
+    let gate = Arc::new(Semaphore::new(0));
+    let f = Fake {
+        media: (0..9).map(|n| png(&url(n), b"img")).collect(),
+        gate: Some(gate.clone()),
+        ..Fake::default()
+    };
+    let calls = f.calls.clone();
+    let run = Run::start(f, MediaOptions::default()).await;
+    let fetched = |n: usize| {
+        let calls = calls.clone();
+        yield_until("the fetches", move || calls.lock().unwrap().len() >= n)
+    };
+    for n in 0..6 {
+        run.core.send(Command::LoadMedia(key(&url(n))));
+    }
+    fetched(6).await;
+    for n in 6..9 {
+        run.core.send(Command::LoadMedia(key(&url(n))));
+    }
+    yield_until("three waiting", || run.core.media_waiting() >= 3).await;
+    gate.add_permits(1);
+    fetched(7).await;
+    assert_eq!(calls.lock().unwrap()[6], url(8));
+    gate.add_permits(8);
+    for n in 0..9 {
+        let state = run.settled(&key(&url(n))).await;
+        assert!(matches!(state, MediaState::Ready(_)), "{n}");
+    }
+}

@@ -9,6 +9,11 @@ use slack_api::RichTextInline;
 /// Starts every draft in the rich format; a draft without it is plain text from before.
 pub(super) const DRAFT_MARK: char = '\u{1}';
 
+/// The heads of the tokens a draft keeps an element it does not edit in: `<head|its JSON>`,
+/// inline or a line of its own.
+pub(super) const DRAFT_ELEMENT: &str = "!element";
+pub(super) const DRAFT_BLOCK: &str = "!block";
+
 /// Characters a draft writes after a backslash to keep them literal. `.` and `|` are escaped
 /// only where they would mean something (a list number, a link label).
 pub(super) const DRAFT_ESCAPED: &[char] = &['\\', '*', '_', '~', '`', '<', '>', ':', '•', '.', '|'];
@@ -95,8 +100,11 @@ fn write(blocks: &[DocBlock], mode: Mode) -> String {
                     edge(text.ends_with('\n'))
                 ));
             }
+            Out::Block(DocBlock::Other(v)) if mode == Mode::Draft => {
+                lines.push(kept_token(DRAFT_BLOCK, v));
+            }
             Out::Block(DocBlock::Other(v)) => {
-                other_lines(v, mode, MAX_DEPTH, &mut lines);
+                other_lines(v, MAX_DEPTH, &mut lines);
             }
             Out::Block(DocBlock::List { .. }) => unreachable!("lists are grouped"),
         }
@@ -108,7 +116,7 @@ fn write(blocks: &[DocBlock], mode: Mode) -> String {
 const MAX_DEPTH: usize = 16;
 
 /// The words of a block this client does not edit: a line for each `rich_text_*` element in it.
-fn other_lines(v: &Value, mode: Mode, depth: usize, lines: &mut Vec<String>) {
+fn other_lines(v: &Value, depth: usize, lines: &mut Vec<String>) {
     if depth == 0 {
         return;
     }
@@ -121,7 +129,7 @@ fn other_lines(v: &Value, mode: Mode, depth: usize, lines: &mut Vec<String>) {
     if children.iter().any(|c| is(c, "rich_text_")) {
         let from = lines.len();
         for child in children {
-            other_lines(child, mode, depth - 1, lines);
+            other_lines(child, depth - 1, lines);
         }
         if is(v, "rich_text_list") {
             lines[from..].iter_mut().for_each(|l| l.insert_str(0, "• "));
@@ -137,7 +145,7 @@ fn other_lines(v: &Value, mode: Mode, depth: usize, lines: &mut Vec<String>) {
             .collect(),
     };
     for line in split_lines(inlines) {
-        lines.push(write_line(&line, mode));
+        lines.push(write_line(&line, Mode::Mrkdwn));
     }
 }
 
@@ -192,7 +200,7 @@ pub fn unknown_label(v: &Value) -> Option<String> {
         }
     }
     let mut lines = Vec::new();
-    other_lines(v, Mode::Mrkdwn, MAX_DEPTH, &mut lines);
+    other_lines(v, MAX_DEPTH, &mut lines);
     let text = crate::notify::plain(&lines.join(" "), &NoNames);
     let short = crate::cut::cut(&text, MOST);
     match text.is_empty() {
@@ -219,14 +227,20 @@ fn escape(text: &str, mode: Mode) -> String {
     out
 }
 
-/// A link's URL or label: in a draft only `\`, `>` and `|` need a backslash there.
+/// The draft token of element `v`.
+fn kept_token(head: &str, v: &Value) -> String {
+    format!("<{head}|{}>", escape_token(&v.to_string(), Mode::Draft))
+}
+
+/// A link's URL or label, or an element's JSON: in a draft only `\`, `>`, `|` and a backtick
+/// (three would open a code block) need a backslash there.
 fn escape_token(text: &str, mode: Mode) -> String {
     match mode {
         Mode::Mrkdwn => escape(text, mode),
         Mode::Draft => {
             let mut out = String::with_capacity(text.len());
             for c in text.chars() {
-                if matches!(c, '\\' | '>' | '|') {
+                if matches!(c, '\\' | '>' | '|' | '`') {
                     out.push('\\');
                 }
                 out.push(c);
@@ -303,11 +317,13 @@ fn segments(inlines: &[Inline], mode: Mode) -> Vec<(Seg, [bool; 4])> {
                     .unwrap_or_default();
                 (Seg::Atom(format!(":{name}:{tone}")), pill_marks(*style))
             }
+            Inline::Other(v) if mode == Mode::Draft => {
+                (Seg::Atom(kept_token(DRAFT_ELEMENT, v)), plain)
+            }
             Inline::Other(v) => {
-                let date = || date_token(v).filter(|_| mode == Mode::Mrkdwn);
                 let seg = match known_words(v) {
                     Some(text) => Seg::Text(text.to_string()),
-                    None => date().map_or(Seg::Text(String::new()), Seg::Atom),
+                    None => date_token(v).map_or(Seg::Text(String::new()), Seg::Atom),
                 };
                 (seg, plain)
             }

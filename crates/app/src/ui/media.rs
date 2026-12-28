@@ -1,7 +1,8 @@
 //! Images for the UI: avatars and previews. Maps a core `MediaKey` to a `rune::Image` handle.
 //!
 //! The view builds from `&State`, so the maps sit in `RefCell`s. A key that is needed and not
-//! known is asked for once (`Command::LoadMedia`); `refresh` (every wake) turns the bytes that
+//! known is asked for once (`Command::LoadMedia`), and every later draw asks core its state, which
+//! moves a fetch still waiting to the front; `refresh` (every wake) turns the bytes that
 //! arrived into images and forgets a request that core no longer knows (evicted, or dropped
 //! before launch), so the next build asks again. A key that failed (core, or the decode) stays a
 //! placeholder while core says `Failed`; core forgets the failure once its retry interval has
@@ -10,10 +11,12 @@
 //! when it has none. A handle drawn in the last two draw epochs is never evicted: if the visible
 //! set alone is over the budget, it stays over.
 //!
-//! A draw may give the size it needs in device pixels (`px`; 0 is the source's own size, for
-//! attachments and the viewer). The decode is downscaled to the largest `px` asked for so far,
-//! frames of an animation too, and a larger ask decodes again from the bytes core holds (the
-//! smaller picture shows until it lands). A source smaller than `px` is never upscaled.
+//! A draw may give the size it needs in device pixels (`px`; 0 is the source's own size, as the
+//! large view and the icons ask). The decode is downscaled to the largest `px` asked for so far,
+//! frames of an animation too, and a larger ask decodes again from the bytes core holds, or asks
+//! core for them once when it dropped them; the smaller picture shows until the larger one lands.
+//! A source smaller than `px` is never upscaled. A GIF playing in a message is the exception: it
+//! keeps its source size, since a scaled one that streams resamples every frame as it plays.
 //!
 //! A still draw holds the first frame alone, as its own handle beside the full one. It shows
 //! until the full one has landed, and a full decode that turns out not to move serves both.
@@ -29,6 +32,8 @@ const GPU_RESIDENT: u64 = 128 * 1024 * 1024;
 const GPU_VOLATILE: u64 = 64 * 1024 * 1024;
 /// Decoded bytes (every animation frame and mip level, see `Loaded::bytes`) kept as handles
 /// before the least recently drawn go. One image over the budget on its own stays while drawn.
+/// Less would lower the footprint a long scroll leaves (48 MB: a second pass through a picture
+/// channel costs 22% more instructions; 32 MB: 31%), see docs/measurements.md.
 const IMAGE_BUDGET: usize = 64 * 1024 * 1024;
 /// An animation whose decoded frames pass this streams (first frame, the encoded bytes and two
 /// decoded frames) instead of holding every frame.
@@ -81,6 +86,16 @@ impl Loaded {
             && self.img.size().is_none_or(|[w, h]| w.max(h) >= self.px)
     }
 
+    /// Takes `img`, decoded for `px`: what is shown stays until it has landed.
+    fn replace(&mut self, img: Image, px: u32) {
+        let old = std::mem::replace(&mut self.img, img);
+        // Only a decoded picture can stand in: an empty one would hide the initials.
+        if old.size().is_some() {
+            self.prev = Some(old);
+        }
+        self.px = px;
+    }
+
     /// The decoded picture, else the smaller one it replaces.
     fn shown(&mut self) -> Option<Image> {
         if self.img.size().is_some() {
@@ -105,6 +120,15 @@ impl Loaded {
     }
 }
 
+/// One handle held: its key, decoded size, counted bytes and frames.
+#[cfg(feature = "test-support")]
+pub struct HeldImage {
+    pub key: MediaKey,
+    pub size: Option<[u32; 2]>,
+    pub bytes: usize,
+    pub frames: usize,
+}
+
 /// Decoded bytes the handles hold: handles that share one decode (same `Image::id`) count once.
 fn held(images: &HashMap<Slot, Loaded>) -> usize {
     let mut seen = HashSet::new();
@@ -125,6 +149,9 @@ pub(super) struct Media {
     images: RefCell<HashMap<Slot, Loaded>>,
     /// Keys asked for, with the `px` they were asked at.
     pending: RefCell<HashMap<Slot, u32>>,
+    /// Keys drawn playing in a message: a GIF among them is decoded at source size. Kept while
+    /// the key has a handle or is waited for.
+    in_messages: RefCell<HashSet<MediaKey>>,
     /// Keys that failed and have not loaded since, also while a retry runs.
     failed: RefCell<HashSet<MediaKey>>,
     /// Keys whose bytes failed to decode: core is told when they decode after all.
@@ -144,6 +171,7 @@ impl Media {
             cache,
             images: RefCell::default(),
             pending: RefCell::default(),
+            in_messages: RefCell::default(),
             failed: RefCell::default(),
             struck: RefCell::default(),
             generation: Cell::new(0),
@@ -169,6 +197,30 @@ impl Media {
     /// The shared cache was replaced: bytes that arrived before it existed are taken next refresh.
     pub(super) fn cache_changed(&self) {
         self.generation.set(u64::MAX);
+    }
+
+    /// `key` is drawn playing in a message.
+    pub(super) fn in_message(&self, key: &MediaKey) {
+        let mut keys = self.in_messages.borrow_mut();
+        if !keys.contains(key) {
+            keys.insert(key.clone());
+        }
+    }
+
+    /// Starts decoding `bytes` for `slot`, asked at `px`: the image and the `px` it was made for.
+    fn decode(
+        &self,
+        cache: &ImageCache,
+        slot: &Slot,
+        bytes: std::sync::Arc<[u8]>,
+        px: u32,
+    ) -> (Image, u32) {
+        let (key, still) = slot;
+        let whole = !still && bytes.starts_with(b"GIF8") && self.in_messages.borrow().contains(key);
+        let px = if whole { 0 } else { px };
+        let img = load(cache, bytes, px, *still);
+        img.warm();
+        (img, px)
     }
 
     /// The image for `key` once it is decoded, for a draw of `px` device pixels (0: source size),
@@ -207,16 +259,18 @@ impl Media {
         if let Some(l) = self.images.borrow_mut().get_mut(&slot) {
             l.used = tick;
             l.epoch = epoch;
-            if l.too_small_for(px)
-                && let Some(cache) = &*self.cache.borrow()
-                && let Some(MediaState::Ready(bytes)) = state()
-            {
-                let img = load(cache, bytes, px, slot.1);
-                img.warm();
-                // Only a decoded picture can stand in: an empty one would hide the initials.
-                let old = std::mem::replace(&mut l.img, img);
-                l.prev = old.size().is_some().then_some(old);
-                l.px = px;
+            if l.too_small_for(px) {
+                match state() {
+                    Some(MediaState::Ready(bytes)) => {
+                        if let Some(cache) = &*self.cache.borrow() {
+                            let (img, px) = self.decode(cache, &slot, bytes, px);
+                            l.replace(img, px);
+                        }
+                    }
+                    // A failed key waits for core's retry.
+                    Some(MediaState::Failed) => {}
+                    None | Some(MediaState::Loading) => self.ask(slot.clone(), px, send),
+                }
             }
             return l.shown();
         }
@@ -229,8 +283,7 @@ impl Media {
             if let Some(cache) = &*self.cache.borrow()
                 && let Some(MediaState::Ready(bytes)) = state
             {
-                let img = load(cache, bytes, px, slot.1);
-                img.warm();
+                let (img, px) = self.decode(cache, &slot, bytes, px);
                 self.failed.borrow_mut().remove(key);
                 self.images
                     .borrow_mut()
@@ -239,14 +292,62 @@ impl Media {
                 return None;
             }
             // A failed key stays failed while its retry runs: callers keep the fallback.
-            let other = (key.clone(), !slot.1);
-            let asked = self.pending.borrow().contains_key(&other);
-            self.pending.borrow_mut().insert(slot, px);
-            if !asked {
-                send();
-            }
+            self.ask(slot, px, send);
         }
         None
+    }
+
+    /// Waits for `slot` at `px`; `send` asks core, unless its other decode already did.
+    fn ask(&self, slot: Slot, px: u32, send: impl FnOnce()) {
+        let mut pending = self.pending.borrow_mut();
+        if pending.contains_key(&slot) {
+            return;
+        }
+        let asked = pending.contains_key(&(slot.0.clone(), !slot.1));
+        pending.insert(slot, px);
+        drop(pending);
+        if !asked {
+            send();
+        }
+    }
+
+    /// Takes core's state of a slot waited for at `px`; true while it has to wait.
+    fn arrived(&self, slot: &Slot, px: u32, state: Option<MediaState>) -> bool {
+        let key = &slot.0;
+        match state {
+            // Forgotten by core (it records an ask when it is sent): asked again by the next
+            // build.
+            None => false,
+            Some(MediaState::Loading) => true,
+            Some(MediaState::Failed) => {
+                // With a smaller decode in hand there is still a picture to show.
+                if !self.images.borrow().contains_key(slot) {
+                    self.failed.borrow_mut().insert(key.clone());
+                }
+                false
+            }
+            Some(MediaState::Ready(bytes)) => {
+                // No cache (headless): wait for one.
+                let cache = self.cache.borrow();
+                let Some(cache) = &*cache else { return true };
+                self.failed.borrow_mut().remove(key);
+                let (used, epoch) = (self.tick.get(), self.epoch.get());
+                let mut images = self.images.borrow_mut();
+                let decode = || self.decode(cache, slot, bytes, px);
+                match images.get_mut(slot) {
+                    Some(l) if l.too_small_for(px) => {
+                        let (img, px) = decode();
+                        l.replace(img, px);
+                    }
+                    Some(_) => {}
+                    None => {
+                        let (img, px) = decode();
+                        images.insert(slot.clone(), Loaded::new(img, used, epoch, px));
+                    }
+                }
+                false
+            }
+        }
     }
 
     /// Takes straight RGBA pixels of `size` into `target`, off the UI thread; `target` shows
@@ -304,37 +405,13 @@ impl Media {
             return changed;
         }
         self.generation.set(generation);
-        let cache = self.cache.borrow();
         let mut pending = self.pending.borrow_mut();
         pending.retain(|slot, px| {
-            let key = &slot.0;
-            match core.media(key) {
-                // Forgotten by core (it records an ask when it is sent): asked again by the
-                // next build.
-                None => false,
-                Some(MediaState::Loading) => true,
-                Some(MediaState::Failed) => {
-                    self.failed.borrow_mut().insert(key.clone());
-                    changed = true;
-                    false
-                }
-                Some(MediaState::Ready(bytes)) => match &*cache {
-                    Some(cache) => {
-                        let img = load(cache, bytes, *px, slot.1);
-                        img.warm();
-                        let used = self.tick.get();
-                        let epoch = self.epoch.get();
-                        self.failed.borrow_mut().remove(key);
-                        self.images
-                            .borrow_mut()
-                            .insert(slot.clone(), Loaded::new(img, used, epoch, *px));
-                        changed = true;
-                        false
-                    }
-                    // No cache (headless): wait for one.
-                    None => true,
-                },
-            }
+            let state = core.media(&slot.0);
+            let done = matches!(state, Some(MediaState::Ready(_) | MediaState::Failed));
+            let waiting = self.arrived(slot, *px, state);
+            changed |= done && !waiting;
+            waiting
         });
         drop(pending);
         self.evict();
@@ -374,6 +451,7 @@ impl Media {
         let keep_from = self.epoch.get().saturating_sub(1);
         let mut images = self.images.borrow_mut();
         let mut total = held(&images);
+        let held_before = images.len();
         while total > self.budget.get() {
             let Some(key) = images
                 .iter()
@@ -385,6 +463,15 @@ impl Media {
             };
             images.remove(&key);
             total = held(&images);
+        }
+        if images.len() < held_before {
+            let pending = self.pending.borrow();
+            self.in_messages.borrow_mut().retain(|key| {
+                [false, true].iter().any(|still| {
+                    let slot = (key.clone(), *still);
+                    images.contains_key(&slot) || pending.contains_key(&slot)
+                })
+            });
         }
     }
 
@@ -419,6 +506,19 @@ impl Media {
         self.failed.borrow().contains(key)
     }
 
+    /// Every handle held, and the decoded bytes the budget counts for them (the picture bench).
+    #[cfg(feature = "test-support")]
+    pub(super) fn held_handles(&self) -> (usize, Vec<HeldImage>) {
+        let images = self.images.borrow();
+        let each = images.iter().map(|((key, _), l)| HeldImage {
+            key: key.clone(),
+            size: l.img.size(),
+            bytes: l.bytes(),
+            frames: l.img.frame_count(),
+        });
+        (held(&images), each.collect())
+    }
+
     #[cfg(feature = "test-support")]
     pub(super) fn handles(&self) -> usize {
         self.images.borrow().len()
@@ -437,242 +537,4 @@ impl Media {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use std::sync::Arc;
-
-    /// An animated GIF of `frames` frames, `side` x `side` pixels.
-    fn gif(side: u16, frames: u8, seed: usize) -> Vec<u8> {
-        let mut out = Vec::new();
-        let mut enc = gif::Encoder::new(&mut out, side, side, &[0, 0, 0, 255, 255, 255]).unwrap();
-        for i in 0..frames {
-            let mut px = vec![0u8; side as usize * side as usize];
-            px[i as usize + seed] = 1;
-            let f = gif::Frame {
-                width: side,
-                height: side,
-                buffer: px.into(),
-                ..gif::Frame::default()
-            };
-            enc.write_frame(&f).unwrap();
-        }
-        drop(enc);
-        out
-    }
-
-    /// A one-frame GIF of `w` x `h` pixels.
-    fn gif_still(w: u16, h: u16) -> Vec<u8> {
-        let mut out = Vec::new();
-        let mut enc = gif::Encoder::new(&mut out, w, h, &[0, 0, 0, 255, 255, 255]).unwrap();
-        let f = gif::Frame {
-            width: w,
-            height: h,
-            buffer: vec![0u8; w as usize * h as usize].into(),
-            ..gif::Frame::default()
-        };
-        enc.write_frame(&f).unwrap();
-        drop(enc);
-        out
-    }
-
-    /// Rune keys its cache by the limits too: a first-frame load and a full load of the same
-    /// bytes are two images, whichever came first.
-    #[test]
-    fn a_first_frame_load_is_apart_from_a_full_load() {
-        let cache = ImageCache::new(Arc::new(|| {}));
-        for px in [0, 44] {
-            let bytes: Arc<[u8]> = gif(64, 5, px as usize).into();
-            let still = load(&cache, bytes.clone(), px, true);
-            still.wait().unwrap();
-            let full = load(&cache, bytes.clone(), px, false);
-            full.wait().unwrap();
-            let again = load(&cache, bytes, px, true);
-            again.wait().unwrap();
-            assert_ne!(still.id(), full.id(), "{px}");
-            assert!(full.is_animated() && !still.is_animated() && !again.is_animated());
-            assert_eq!((still.frame_count(), full.frame_count()), (1, 5), "{px}");
-        }
-    }
-
-    /// The budget counts every decoded animation frame, not just the first: a long GIF must not
-    /// pass as one image's worth of memory.
-    #[test]
-    fn animation_frames_count_against_the_budget() {
-        let cache = ImageCache::new(Arc::new(|| {}));
-        let img = load(&cache, gif(64, 40, 0).into(), 0, false);
-        img.wait().unwrap();
-        assert!(img.is_animated());
-        let l = Loaded::new(img, 0, 0, 0);
-        assert!(l.bytes() >= 40 * 64 * 64 * 4, "counted {}", l.bytes());
-    }
-
-    /// Many distinct animated images (a custom emoji set) stay under the decoded budget.
-    #[test]
-    fn evict_bounds_decoded_animation_memory() {
-        let cache: SharedCache = Rc::new(RefCell::new(Some(ImageCache::new(Arc::new(|| {})))));
-        let media = Media::new(cache.clone());
-        let ic = cache.borrow();
-        let ic = ic.as_ref().unwrap();
-        for n in 0..120 {
-            // 128 x 128 x 30 frames: about 2 MB decoded each, 240 MB in all.
-            let img = load(ic, gif(128, 30, n as usize).into(), 0, false);
-            img.wait().unwrap();
-            media.images.borrow_mut().insert(
-                (MediaKey(format!("e{n}")), false),
-                Loaded::new(img, n, 0, 0),
-            );
-        }
-        media.epoch.set(10);
-        media.evict();
-        let held: usize = media
-            .images
-            .borrow()
-            .values()
-            .map(|l| l.img.decoded_bytes())
-            .sum();
-        assert!(held <= IMAGE_BUDGET, "{held} decoded bytes held");
-    }
-
-    /// One animation bigger than the whole budget does not decode whole.
-    #[test]
-    fn huge_animation_stays_within_the_budget() {
-        let cache = ImageCache::new(Arc::new(|| {}));
-        // 400 x 400 x 200 frames: 128 MB decoded eagerly.
-        let img = load(&cache, gif(400, 200, 0).into(), 0, false);
-        assert!(img.wait().is_ok(), "decodes");
-        assert!(
-            img.decoded_bytes() <= IMAGE_BUDGET,
-            "{} decoded bytes held",
-            img.decoded_bytes()
-        );
-    }
-
-    /// Two handles on one decode count once.
-    #[test]
-    fn shared_decode_counts_once() {
-        let cache = ImageCache::new(Arc::new(|| {}));
-        let bytes: Arc<[u8]> = gif(64, 10, 0).into();
-        let a = load(&cache, bytes.clone(), 0, false);
-        a.wait().unwrap();
-        let b = load(&cache, bytes, 0, false);
-        b.wait().unwrap();
-        let mut m = HashMap::new();
-        for (k, img) in [("a", a), ("b", b)] {
-            m.insert((MediaKey(k.into()), false), Loaded::new(img, 0, 0, 0));
-        }
-        let one = m.values().next().unwrap().bytes();
-        assert_eq!(held(&m), one);
-    }
-
-    /// A large still (6000 x 4000, 96 MB decoded) displays, within Rune's decode limit.
-    #[test]
-    fn large_still_displays_and_is_bounded() {
-        let cache = ImageCache::new(Arc::new(|| {}));
-        let img = load(&cache, gif_still(6000, 4000).into(), 0, false);
-        assert_eq!(img.wait(), Ok([6000, 4000]));
-        assert!(img.decoded_bytes() <= 256 * 1024 * 1024);
-    }
-
-    /// A `Media` with a decoder cache, and `bytes` as what core holds for every key.
-    fn media_with(bytes: Vec<u8>) -> (Media, Arc<[u8]>) {
-        let cache: SharedCache = Rc::new(RefCell::new(Some(ImageCache::new(Arc::new(|| {})))));
-        (Media::new(cache), bytes.into())
-    }
-
-    /// Asks for `key` at `px`, then waits for what is held to land: its decoded size.
-    fn ask(media: &Media, bytes: &Arc<[u8]>, px: u32) -> [u32; 2] {
-        let key = MediaKey("k".into());
-        media.image(
-            &key,
-            px,
-            false,
-            || Some(MediaState::Ready(bytes.clone())),
-            || {},
-        );
-        let img = media.images.borrow()[&(key.clone(), false)].img.clone();
-        img.wait().unwrap()
-    }
-
-    /// A 128 x 128 emoji drawn at 22 pt on a 2x screen holds 44 px, its frames too, not 128.
-    /// A larger draw of it, or a larger scale, decodes again and is sharp; a smaller one after
-    /// that keeps the sharp decode.
-    #[test]
-    fn decode_follows_the_largest_draw() {
-        let (media, bytes) = media_with(gif(128, 3, 0));
-        assert_eq!(ask(&media, &bytes, 44), [44, 44]);
-        let key = MediaKey("k".into());
-        let held = media.images.borrow()[&(key.clone(), false)].img.clone();
-        assert!(held.is_animated());
-        assert!(
-            held.decoded_bytes() <= 3 * 44 * 44 * 4,
-            "{}",
-            held.decoded_bytes()
-        );
-        // The same size again does not decode again.
-        assert_eq!(ask(&media, &bytes, 44), [44, 44]);
-        assert_eq!(
-            media.images.borrow()[&(key.clone(), false)].img.id(),
-            held.id()
-        );
-        // 48 pt at 2x, or the same 22 pt at 3x: bigger than held, so decoded again.
-        assert_eq!(ask(&media, &bytes, 96), [96, 96]);
-        assert_eq!(ask(&media, &bytes, 66), [96, 96]);
-        // Source size, as the viewer asks.
-        assert_eq!(ask(&media, &bytes, 0), [128, 128]);
-    }
-
-    /// Animations off: a still draw reuses the full decode of a picture that does not move, but
-    /// not a smaller one than it draws. The small one shows until the sharp one lands.
-    #[test]
-    fn a_larger_still_draw_decodes_again() {
-        let (media, bytes) = media_with(gif_still(128, 128));
-        assert_eq!(ask(&media, &bytes, 44), [44, 44]);
-        let key = MediaKey("k".into());
-        let still = |px| {
-            let state = || Some(MediaState::Ready(bytes.clone()));
-            media.image(&key, px, true, state, || {})
-        };
-        assert!(still(96).is_some(), "never a gap");
-        let img = media.images.borrow()[&(key.clone(), false)].img.clone();
-        img.wait().unwrap();
-        assert_eq!(still(96).unwrap().size(), Some([96, 96]));
-        assert_eq!(still(44).unwrap().id(), img.id(), "and stays");
-    }
-
-    /// Asked at a second size before the first decode landed: what is shown is a decoded
-    /// picture or nothing (the initials), never an empty handle.
-    #[test]
-    fn never_shows_an_undecoded_stand_in() {
-        let (media, bytes) = media_with(gif_still(128, 128));
-        let key = MediaKey("k".into());
-        let get = |px| {
-            media.image(
-                &key,
-                px,
-                false,
-                || Some(MediaState::Ready(bytes.clone())),
-                || {},
-            )
-        };
-        get(44);
-        let shown = get(96);
-        assert!(shown.is_none_or(|i| i.size().is_some()));
-        assert!(
-            media.images.borrow()[&(key.clone(), false)]
-                .prev
-                .as_ref()
-                .is_none_or(|p| p.size().is_some())
-        );
-    }
-
-    /// A source smaller than the draw is decoded once at its own size, never upscaled.
-    #[test]
-    fn small_source_is_not_decoded_again() {
-        let (media, bytes) = media_with(gif_still(64, 64));
-        assert_eq!(ask(&media, &bytes, 100), [64, 64]);
-        let key = MediaKey("k".into());
-        let id = media.images.borrow()[&(key.clone(), false)].img.id();
-        assert_eq!(ask(&media, &bytes, 200), [64, 64]);
-        assert_eq!(media.images.borrow()[&(key.clone(), false)].img.id(), id);
-    }
-}
+mod tests;

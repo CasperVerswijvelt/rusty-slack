@@ -47,26 +47,54 @@ pub fn may_meet_chip(bar_x: [f32; 2], list_x: [f32; 2], chip_width: f32) -> bool
     across(bar_x, [mid - chip_width / 2.0, mid + chip_width / 2.0])
 }
 
-/// `rise`, unless the toolbar (`bar_x` wide, `height` tall) would then lie over `chip` both
-/// across and down: then it drops to start at the chip's bottom, but at most `overlap` above the
-/// row's bottom, so that the pointer still reaches it from its row, and never past `floor`, the
-/// bottom of what of the list is in sight.
+/// `rise`, unless the toolbar (`bar_x` wide, `height` tall) would then lie over one of `chips`
+/// (top first) both across and down: then it drops to start at that chip's bottom, never past
+/// `floor`, the bottom of what of the list is in sight. That can be below the row, which keeps
+/// the pointer through [`bridge`]. A row wholly above `ceiling`, the top of what is in sight,
+/// takes its toolbar with it.
 pub fn clear_of_chip(
     rise: f32,
     row: VSpan,
     bar_x: [f32; 2],
     height: f32,
-    chip: Block,
-    overlap: f32,
+    chips: &[Block],
+    ceiling: f32,
     floor: f32,
 ) -> f32 {
-    let top = row.top - rise;
-    let down = top < chip.y.bottom && chip.y.top < top + height;
-    if !(across(bar_x, chip.x) && down) {
+    if row.bottom <= ceiling {
         return rise;
     }
-    let below = chip.y.bottom.min(row.bottom - overlap).max(top);
+    let top = row.top - rise;
+    let below = chips.iter().fold(top, |at, chip| {
+        let down = at < chip.y.bottom && chip.y.top < at + height;
+        if across(bar_x, chip.x) && down {
+            chip.y.bottom
+        } else {
+            at
+        }
+    });
+    if below == top {
+        return rise;
+    }
     row.top - below.min((floor - height).max(top))
+}
+
+/// Where the pill of the next day's chip is, `height` tall, below the last `row` of a day: its
+/// own row's `inset` under it, until it stops where a stuck one does, at `stuck`.
+pub fn next_day_chip(row: VSpan, inset: f32, stuck: f32, height: f32) -> VSpan {
+    let top = (row.bottom + inset).max(stuck);
+    VSpan {
+        top,
+        bottom: top + height,
+    }
+}
+
+/// The height of the strip between a row and a toolbar that dropped below it, which is the
+/// row's too so that the pointer gets across: from `overlap` above the row's bottom to the
+/// toolbar. `None` where the toolbar reaches its row by itself.
+pub fn bridge(rise: f32, row: VSpan, overlap: f32) -> Option<f32> {
+    let gap = (row.top - rise) - (row.bottom - overlap);
+    (gap > 0.0).then_some(gap)
 }
 
 #[cfg(test)]
@@ -116,42 +144,61 @@ mod tests {
         assert_eq!(rise(-50.0, 800.0), -150.0);
     }
 
-    /// A toolbar 40 tall, 39 above a row at y 130, under a chip from y 105 to 135.
-    fn cleared(row: VSpan, bar_x: [f32; 2]) -> f32 {
-        let chip = Block {
-            x: [200.0, 300.0],
-            y: VSpan {
-                top: 105.0,
-                bottom: 135.0,
-            },
-        };
-        clear_of_chip(39.0, row, bar_x, 40.0, chip, 1.0, 600.0)
+    const CHIP: Block = Block {
+        x: [200.0, 300.0],
+        y: VSpan {
+            top: 105.0,
+            bottom: 135.0,
+        },
+    };
+
+    const ROW: VSpan = VSpan {
+        top: 130.0,
+        bottom: 200.0,
+    };
+
+    /// A toolbar 40 tall, 39 above its row, in a list in sight from y 100 to 600.
+    fn cleared(row: VSpan, bar_x: [f32; 2], chips: &[Block]) -> f32 {
+        clear_of_chip(39.0, row, bar_x, 40.0, chips, 100.0, 600.0)
     }
 
     #[test]
     fn drops_below_a_chip_it_would_cover() {
-        let row = VSpan {
-            top: 130.0,
-            bottom: 200.0,
+        assert_eq!(cleared(ROW, [250.0, 500.0], &[CHIP]), -5.0);
+    }
+
+    #[test]
+    fn drops_below_a_chip_even_off_its_row() {
+        let sliver = VSpan {
+            top: 110.0,
+            bottom: 125.0,
         };
-        assert_eq!(cleared(row, [250.0, 500.0]), -5.0);
+        // At y 135, though the row ends at 125.
+        assert_eq!(cleared(sliver, [250.0, 500.0], &[CHIP]), -25.0);
+        // A row out of sight takes it along.
+        let gone = VSpan {
+            top: 60.0,
+            bottom: 100.0,
+        };
+        assert_eq!(cleared(gone, [250.0, 500.0], &[CHIP]), 39.0);
+    }
+
+    #[test]
+    fn drops_below_the_next_days_chip_too() {
+        let next = Block {
+            x: [200.0, 300.0],
+            y: VSpan {
+                top: 140.0,
+                bottom: 170.0,
+            },
+        };
+        assert_eq!(cleared(ROW, [250.0, 500.0], &[CHIP, next]), -40.0);
     }
 
     #[test]
     fn stays_in_the_list_when_there_is_no_room_below_the_chip() {
-        let row = VSpan {
-            top: 130.0,
-            bottom: 200.0,
-        };
-        let chip = Block {
-            x: [200.0, 300.0],
-            y: VSpan {
-                top: 105.0,
-                bottom: 135.0,
-            },
-        };
         let top =
-            |floor| row.top - clear_of_chip(39.0, row, [250.0, 500.0], 40.0, chip, 1.0, floor);
+            |floor| ROW.top - clear_of_chip(39.0, ROW, [250.0, 500.0], 40.0, &[CHIP], 100.0, floor);
         // The list ends under the composer at 160: the toolbar ends there too.
         assert_eq!(top(160.0), 120.0);
         // And never goes back above where the layout put it.
@@ -160,18 +207,34 @@ mod tests {
 
     #[test]
     fn stays_where_it_does_not_meet_the_chip() {
-        let row = VSpan {
-            top: 130.0,
-            bottom: 200.0,
-        };
         // Beside it.
-        assert_eq!(cleared(row, [300.0, 500.0]), 39.0);
+        assert_eq!(cleared(ROW, [300.0, 500.0], &[CHIP]), 39.0);
         // Far below it.
         let low = VSpan {
             top: 300.0,
             bottom: 370.0,
         };
-        assert_eq!(cleared(low, [250.0, 500.0]), 39.0);
+        assert_eq!(cleared(low, [250.0, 500.0], &[CHIP]), 39.0);
+    }
+
+    #[test]
+    fn the_next_days_chip_follows_its_row_up_to_where_it_sticks() {
+        let at = |bottom| next_day_chip(VSpan { top: 0.0, bottom }, 3.0, 105.0, 30.0);
+        assert_eq!((at(200.0).top, at(200.0).bottom), (203.0, 233.0));
+        assert_eq!(at(80.0).top, 105.0);
+    }
+
+    #[test]
+    fn a_strip_joins_a_toolbar_that_left_its_row() {
+        let row = VSpan {
+            top: 80.0,
+            bottom: 110.0,
+        };
+        // The toolbar at y 135, the row's last point at 109.
+        assert_eq!(bridge(-55.0, row, 1.0), Some(26.0));
+        // Just under the row, or above it: nothing to join.
+        assert_eq!(bridge(-29.0, row, 1.0), None);
+        assert_eq!(bridge(39.0, row, 1.0), None);
     }
 
     #[test]
@@ -180,15 +243,5 @@ mod tests {
         let meets = |width: f32| may_meet_chip([width - 280.0, width - 10.0], [0.0, width], 200.0);
         assert!(meets(759.0));
         assert!(!meets(760.0));
-    }
-
-    #[test]
-    fn never_drops_off_its_row() {
-        let sliver = VSpan {
-            top: 110.0,
-            bottom: 125.0,
-        };
-        // Its top is at y 124, inside the row, not at the chip's bottom.
-        assert_eq!(cleared(sliver, [250.0, 500.0]), -14.0);
     }
 }

@@ -131,7 +131,8 @@ fn preview(
         .matched_motion(Motion::viewer_flight())
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
         .radius(CARD_RADIUS);
-    let picture = match s.message_image(&p.key) {
+    let pt = super::attachments::long_side(p.display_w, p.display_h);
+    let picture = match s.message_image(&p.key, pt) {
         Some(img) => picture.pixels_fit(img.pixels(), SurfaceFit::Fill),
         None => picture.fill(t.pane_bg_raised),
     };

@@ -273,3 +273,86 @@ Known costs left:
 - A demo start reads the whole temp folder once (about 180 ms with 166,000 entries; tests no longer leave folders there). A signed-in start does not.
 - Samples of repeat opens, painting / commit: a thread 44 / 36%, the emoji picker 62 / 26%. Our view code is 11 and 5%. The emoji picker's first frame is 100 M instructions of 469 M for the whole open, a thread's first one 142 M of 330 M. It stays: fewer frames is a visible change, and the painting is Rune's.
 - A thread and the quick switcher open with 8 to 9% more instructions than before accessibility part 2, more than that step alone (2 to 4%). No UI time change repeats.
+
+## Pictures
+
+2026-12-27. Apple M2 Pro, 32 GB, release, headless (no painting, no GPU). The scene: a generated channel of 420 messages with 472 distinct pictures (120 avatars, 102 photos, 68 GIFs, 102 link images, 68 video posters, 12 emoji, 106 MB encoded on disk), 1200 x 800 pt at 1x, read from a disk cache.
+
+"Before" is `67560e26`, before any picture work. "Now" is decodes at the drawn size and 16 MB of encoded bytes beside the disk cache, median (range) of 3 rounds.
+
+MB of footprint / live heap:
+
+| | Before | Now |
+|---|---|---|
+| Before opening | 23.5 (22.0-23.8) / 3.9 | 21.4 (21.3-23.9) / 4.0 |
+| Opened | 42.7 (41.0-44.1) / 22.5 | 30.1 (29.7-31.8) / 12.7 |
+| Scrolled through | 233 (223-239) / 162, peak 167 | 153 (149-171) / 106, peak 113 |
+| Left the channel | 223 (213-234) / 154 | 154 (149-172) / 101 |
+| After the trim | 223 / 137 | 149 (139-150) / 90 |
+| At rest | 223 / 126 | 149 (139-150) / 79 |
+| Decoded | 64.9 MB in 48 handles, 44 out of view | 64.5 MB in 238, 234 out of view |
+| Encoded in memory | 63.7 MB | 15.9 MB |
+
+Per scrolled screen, million instructions and allocations:
+
+| | Before | Now |
+|---|---|---|
+| Pictures, first pass | 412 (411-414), 15.6k | 398 (398-399), 15.3k |
+| Pictures, second pass | 376, 8.7k | 306 (304-307), 10.5k |
+| #firehose, first pass | 379, 5.7k | 379, 5.7k |
+| #firehose, second pass | 239, 4.6k | 239, 4.6k |
+
+The second pass makes more allocations than at `498ed418` (7.4k) and 3% more instructions (297): bytes now come from disk again. `scroll_bench` on #firehose and #design did not move, and #design stays within its target. UI ms per frame is no measure here: the same build with the same instructions gave a p50 of 0.3 to 2.5 ms. The rise seen with the smaller decodes (0.4 to 1.6 ms) is that noise. The walks over all handles (`evict`, `reap_decode_errors`) each ran under 2,000 times in the 12,600 frames of the four passes.
+
+### What the footprint is
+
+The roughly 100 MB nobody had explained is memory `malloc` keeps after it was freed. At rest after leaving, `vmmap` showed 208 MB of dirty `MALLOC_SMALL` against 120 MB of live heap (`498ed418`), plus 12 MB of empty `MALLOC_LARGE`. It is not GPU memory (headless has none) or the bench's own data. The app uses the same allocator, so it has this too, with its textures on top (not measured).
+
+Asking for it back does nothing here: `malloc_zone_pressure_relief(NULL, 0)` returned 0 and left the footprint as it was (macOS 26.5.2, 3 rounds at `ad696d6b`, a temporary probe in the bench). Each call took under 0.01 ms, and the next scroll pass cost the same as without it (393 M instructions per screen, #firehose 241 against 240). A 30 line C program that frees 511 of every 512 blocks of 1 KB, 16 KB or 1 MB gets nothing from it either. So the app does not call it.
+
+| Median (range), MB | Footprint | Live heap |
+|---|---|---|
+| At rest after leaving, 6 runs | 160 (148-189) | 77-79 |
+| Left a second time, 6 runs | 107 (88-124) | 80 |
+| Then window closed, every handle and byte dropped | 107 (88-124) | 6 |
+| Text only, #firehose at rest, 6 runs | 59 (46-64) | 39 |
+
+The footprint can fall later without a lower peak (the second leave), but not by dropping handles: the close took 73 MB of live heap and no footprint. So neither dropping handles at rest nor on close is done.
+
+The decoded budget was tried at three sizes, with 16 MB of encoded bytes:
+
+| Budget | Footprint at rest | Second pass, M instructions |
+|---|---|---|
+| 64 MB (kept) | 139-150 | 306 |
+| 48 MB | 131-144 | 373 |
+| 32 MB | 103-117 | 401 |
+
+### Checks that were fine
+
+- Decodes run off the UI thread.
+- No row changes height when its pictures arrive (0 of 420).
+- Idle for 20 s: a GIF scrolled out of view, a hidden window and Reduce Motion draw 0 frames. A GIF in view draws 466 to 491.
+- A GIF playing in view for 5 s takes 3.2 billion instructions at source size and 4.1 billion scaled to its box, so it keeps its source size.
+- In an 1800 x 1200 pt window at 2x, the view is 12 MB of pixels, and scrolling 5 screens back and up again shows no placeholder.
+
+### Flick
+
+From the newest message to the oldest loaded one in about a second, 200 ms a fetch, no disk cache. Fetches that ended after the stop before all 8 pictures in view were in (`slow_source::pictures_flick_fetch`):
+
+| A free slot goes to | Fetches |
+|---|---|
+| the oldest ask (one run) | 136 |
+| the newest ask | 126 |
+| the waiting picture drawn last (now; 3 runs, 502 to 515 ms) | 18 |
+
+From the disk cache they are decoded 10 to 21 ms after the stop.
+
+### Repeat
+
+```sh
+cargo nextest run --release -p rusty-slack --test bench picture_bench::pictures_memory picture_bench::pictures_scroll picture_bench::pictures_flick picture_bench::pictures_back scroll_bench:: --run-ignored only --no-capture -j1
+cargo nextest run --release -p rusty-slack --test bench picture_bench::pictures_idle picture_bench::text_scroll picture_bench::pictures_rows slow_source::pictures_flick_fetch --run-ignored only --no-capture -j1
+PICTURES_VMMAP=1 cargo nextest run --release -p rusty-slack --test bench picture_bench::pictures_memory --run-ignored only --no-capture -j1
+```
+
+The pressure relief probe is not kept. To repeat it, call the function after `rest()` in `picture_bench::pictures_memory` and report again.

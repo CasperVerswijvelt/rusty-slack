@@ -92,6 +92,13 @@ pub fn list_items<R: Borrow<MessageRow>>(rows: &[R]) -> Vec<ListItem> {
     out
 }
 
+/// Whether the next row after the one of `ts` opens another day.
+pub fn ends_day<R: Borrow<MessageRow>>(rows: &[R], ts: &str) -> bool {
+    let at = rows.iter().position(|r| r.borrow().ts == ts);
+    let next = at.and_then(|i| rows.get(i + 1));
+    next.is_some_and(|r| r.borrow().day.is_some())
+}
+
 /// The indices of the day items, the sticky headers of the list.
 pub fn header_items(items: &[ListItem]) -> Vec<usize> {
     (0..items.len())

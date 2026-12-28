@@ -38,6 +38,11 @@ secrecy.workspace = true
 url.workspace = true
 gif.workspace = true
 procwatch.workspace = true
+# The picture bench: generated images, a session client that reaches nothing, the media files'
+# names on disk.
+png.workspace = true
+sha2.workspace = true
+slack-api.workspace = true
 # The cache the first-frame benchmark fills (`examples/first_frame.rs`).
 slack-store.workspace = true
 # `Tx::requested().animated()`: what a wake-up commit asked for.

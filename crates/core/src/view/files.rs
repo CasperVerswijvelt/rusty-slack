@@ -104,6 +104,14 @@ pub struct ImagePreview {
     pub display_h: u32,
 }
 
+impl ImagePreview {
+    /// The box may not have the picture's own shape (no size was reported): draw it whole there.
+    /// A picture that reports exactly that shape looks the same either way.
+    pub fn draw_whole(&self) -> bool {
+        (self.display_w, self.display_h) == crate::rows::content::UNSIZED
+    }
+}
+
 /// The largest image preview box side in the app's design units (ruling 4: 360 px at 100%
 /// zoom, which is 288 design units: the app scales them by 1.25).
 pub(crate) const PREVIEW_MAX: u32 = 288;

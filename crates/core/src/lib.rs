@@ -187,8 +187,8 @@ pub use composer_fit::{COMPOSER_MAX_LINES, ComposerFit, composer_fit};
 pub use copy_image::{CopyImage, IMAGE_COPIED, IMAGE_COPY_FAILED, IMAGE_TOO_BIG, copy_image_items};
 pub use custom_emoji::{CustomEmoji, CustomTarget};
 pub use day_chip::{
-    JumpPoint, JumpTarget, ListItem, day_chip_label, day_in, header_items, jump_point, list_items,
-    next_midnight, today_in,
+    JumpPoint, JumpTarget, ListItem, day_chip_label, day_in, ends_day, header_items, jump_point,
+    list_items, next_midnight, today_in,
 };
 #[cfg(feature = "test-support")]
 pub use demo::dialog_submits as demo_dialog_submits;
@@ -361,7 +361,9 @@ pub use theme::{
     Palette, SharedTheme, ThemeSlot, ThemeStringError, can_import, effective_theme, hex_input,
     palette, parse_theme, ring_on, text_on_ground, theme_in_text, theme_string,
 };
-pub use toolbar_place::{Block, VSpan, clear_of_chip, may_meet_chip, toolbar_rise};
+pub use toolbar_place::{
+    Block, VSpan, bridge, clear_of_chip, may_meet_chip, next_day_chip, toolbar_rise,
+};
 pub use tray::{
     TRAY_HOST_GRACE, TrayCommand, TrayEntry, TrayGlyph, TrayGrace, TrayInput, TrayView, can_reopen,
     must_reopen, tray_live, tray_setting_label, tray_view,

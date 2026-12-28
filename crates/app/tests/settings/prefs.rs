@@ -204,6 +204,10 @@ fn schedule_weekdays_saves() {
     settle(&mut rt);
     // A time pick keeps the days and changes the hour.
     rt.click("notif-from");
+    // The menu opens at the chosen time, further down.
+    rt.update(|_, tx| tx.scroll_into_view("notif-from-2-0".to_string()));
+    rt.frame(0.05);
+    settle(&mut rt);
     rt.click("notif-from-2-0");
     let Some(Command::SetSchedule(s)) = last(&rt).cloned() else {
         panic!("no schedule sent");

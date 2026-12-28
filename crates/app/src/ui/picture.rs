@@ -13,7 +13,7 @@ use super::{
     motion::Motion,
     theme::*,
 };
-use rune::{Color, El, IntoPressHandler, SurfaceFit, TextStyle, Tx, col, el, icon, row};
+use rune::{Color, El, IntoPressHandler, TextStyle, Tx, col, el, icon, row};
 use slack_core::{CopyImage, ImageViewer, MessageRow, Picture, SendState, Span, picture_name};
 
 const CARET_BOX: f32 = z(16.0);
@@ -221,8 +221,9 @@ fn image(
         .matched_motion(Motion::viewer_flight())
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
         .radius(IMAGE_RADIUS);
-    let picture = match s.message_image(&p.preview.key) {
-        Some(img) => picture.pixels_fit(img.pixels(), SurfaceFit::Fill),
+    let pt = super::attachments::long_side(p.preview.display_w, p.preview.display_h);
+    let picture = match s.message_image(&p.preview.key, pt) {
+        Some(img) => picture.pixels_fit(img.pixels(), super::attachments::preview_fit(&p.preview)),
         None => picture.fill(t.pane_bg_raised),
     };
     let b = if s.viewer_shows(pane, key) {

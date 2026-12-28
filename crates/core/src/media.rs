@@ -1,11 +1,13 @@
 //! Images from Slack (avatars, previews, custom emoji): a loader that dedups requests, keeps
-//! encoded bytes in a memory LRU and on disk (ruling 3), and file downloads (ruling 6).
+//! encoded bytes in a memory LRU (16 MB beside a disk cache, else 64 MB; the newest one stays
+//! even when it is larger) and on disk (ruling 3), and file downloads (ruling 6).
 
 mod clips;
 mod disk;
 mod download;
 mod folder;
 mod open;
+mod queue;
 
 pub use clips::{ClipKey, ClipLoad, ClipLoadState};
 pub(crate) use clips::{Clips, cancel as cancel_clip, load as load_clip, next_seq};
@@ -31,13 +33,14 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use tokio::sync::Semaphore;
 use tokio::time::Instant;
 
 /// Disk cache size before the oldest files go.
 pub const DEFAULT_CACHE_CAP: u64 = 300 * 1024 * 1024;
-/// Encoded bytes kept in memory.
+/// Encoded bytes kept in memory when they are nowhere else (the demo, no cache folder).
 pub const DEFAULT_MEMORY_CAP: usize = 64 * 1024 * 1024;
+/// The most kept in memory when the disk cache holds them too.
+const DISK_MEMORY_CAP: usize = 16 * 1024 * 1024;
 /// Media fetches in flight at once.
 const FETCHES: usize = 6;
 /// A failed key is fetched again only after this long; each further failure doubles it.
@@ -67,7 +70,8 @@ pub struct MediaOptions {
     /// Where clips go without a `cache_dir` (the demo); with neither, no clip loads.
     pub clip_dir: Option<PathBuf>,
     pub cache_cap_bytes: u64,
-    /// Encoded bytes kept in memory before the least recently used go.
+    /// Encoded bytes kept in memory before the least recently used go. With a disk cache never
+    /// more than 16 MB: what goes is read again from disk, off the UI thread.
     pub memory_cap_bytes: usize,
     /// Where downloads are saved; with no folder every download fails.
     pub downloads: DownloadFolder,
@@ -129,7 +133,9 @@ struct Slots {
 pub(crate) struct MediaCache {
     slots: Mutex<Slots>,
     generation: AtomicU64,
-    fetches: Arc<Semaphore>,
+    fetches: Arc<queue::FetchQueue>,
+    /// Numbers the asks and the draws of waiting keys: the highest one fetches next.
+    asks: AtomicU64,
     memory_cap: usize,
     disk: Option<Arc<DiskCache>>,
     /// `disk`, or a folder for clips and PDFs alone.
@@ -146,8 +152,12 @@ impl MediaCache {
         MediaCache {
             slots: Mutex::default(),
             generation: AtomicU64::new(0),
-            fetches: Arc::new(Semaphore::new(FETCHES)),
-            memory_cap: opts.memory_cap_bytes,
+            fetches: queue::FetchQueue::new(FETCHES),
+            asks: AtomicU64::new(0),
+            memory_cap: match &disk {
+                Some(_) => opts.memory_cap_bytes.min(DISK_MEMORY_CAP),
+                None => opts.memory_cap_bytes,
+            },
             clips: disk.clone().or_else(|| opts.clip_dir.map(open)),
             disk,
             downloads: opts.downloads,
@@ -199,6 +209,43 @@ impl MediaCache {
             s.map.insert(key.clone(), Slot::Loading);
         }
         idle
+    }
+
+    /// Drops the bytes held for `key`, as the memory cap would (tests).
+    #[cfg(feature = "test-support")]
+    pub fn forget(&self, key: &MediaKey) {
+        let mut s = self.slots.lock().unwrap();
+        if let Some(Slot::Ready { bytes, .. }) = s.map.remove(key) {
+            s.bytes -= bytes.len();
+        }
+    }
+
+    /// The fetches waiting for a slot (tests).
+    #[cfg(feature = "test-support")]
+    pub fn fetches_waiting(&self) -> usize {
+        self.fetches.queued().len()
+    }
+
+    /// The keys waiting for a fetch slot, the next one first (tests).
+    #[cfg(feature = "test-support")]
+    pub fn fetch_queue(&self) -> Vec<MediaKey> {
+        self.fetches.queued()
+    }
+
+    /// Takes every free fetch slot until the answer is dropped (tests).
+    #[cfg(feature = "test-support")]
+    pub fn hold_fetches(&self) -> Box<dyn std::any::Any + Send> {
+        Box::new(self.fetches.hold())
+    }
+
+    /// [`MediaCache::get`] for a draw of `key`: one still waiting for a fetch slot goes next.
+    pub fn draw(&self, key: &MediaKey) -> Option<MediaState> {
+        let state = self.get(key);
+        if state == Some(MediaState::Loading) {
+            let ask = self.asks.fetch_add(1, Ordering::Relaxed);
+            self.fetches.renew(key, ask);
+        }
+        state
     }
 
     /// Records that the UI could not decode the bytes held for `key`: it fails like a fetch.
@@ -344,17 +391,22 @@ pub(crate) async fn retry_ticks<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>) {
 /// Loads `key`, already marked loading by [`MediaCache::begin`] when it was sent. Once done,
 /// bumps the media generation and wakes the UI; the view is not republished.
 pub(crate) fn request<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, key: MediaKey) {
+    let ask = ctx.media().asks.fetch_add(1, Ordering::Relaxed);
     let ctx = ctx.clone();
     tokio::spawn(async move {
-        let bytes = load(&ctx, &key).await;
+        let bytes = load(&ctx, &key, ask).await;
         ctx.media().finish(&key, bytes);
         ctx.wake();
     });
 }
 
-/// From disk, else from the source (stored on disk then). `None` when it failed or is not
-/// an image.
-async fn load<S: SlackSource + 'static>(ctx: &Ctx<S>, key: &MediaKey) -> Option<Arc<[u8]>> {
+/// From disk, else from the source (stored on disk then), waiting for a fetch slot as the ask
+/// numbered `ask`. `None` when it failed or is not an image.
+async fn load<S: SlackSource + 'static>(
+    ctx: &Ctx<S>,
+    key: &MediaKey,
+    ask: u64,
+) -> Option<Arc<[u8]>> {
     // A pending file's preview: its own bytes, never the network or the disk cache.
     if crate::uploads::is_local(key) {
         return crate::sync::local_media(ctx, key).await;
@@ -367,7 +419,7 @@ async fn load<S: SlackSource + 'static>(ctx: &Ctx<S>, key: &MediaKey) -> Option<
         }
     }
     let fetched = {
-        let _permit = media.fetches.clone().acquire_owned().await.ok()?;
+        let _turn = media.fetches.turn(key, ask).await?;
         ctx.source.get_media(&key.0, MEDIA_MAX).await.ok()?
     };
     if fetched.bytes.is_empty() || is_html(fetched.content_type.as_deref()) {
@@ -419,6 +471,25 @@ mod tests {
         assert!(ready(&c, "big"));
         assert!(!ready(&c, "a") && !ready(&c, "c"));
         assert_eq!(c.slots.lock().unwrap().bytes, 300);
+    }
+
+    /// With a disk cache to give them back, fewer bytes stay in memory after many pictures; a
+    /// picture over the cap on its own is still served.
+    #[test]
+    fn a_disk_cache_keeps_less_in_memory() {
+        let dir = tempfile::tempdir().unwrap();
+        let c = MediaCache::new(MediaOptions {
+            cache_dir: Some(dir.path().into()),
+            ..MediaOptions::default()
+        });
+        for n in 0..100 {
+            put(&c, &format!("p{n}"), 1 << 20);
+        }
+        assert!(c.slots.lock().unwrap().bytes <= DISK_MEMORY_CAP);
+        assert!(ready(&c, "p99"));
+        put(&c, "big", DISK_MEMORY_CAP + 1);
+        assert!(ready(&c, "big"));
+        assert_eq!(c.slots.lock().unwrap().bytes, DISK_MEMORY_CAP + 1);
     }
 
     fn fail(c: &MediaCache, key: &MediaKey) {

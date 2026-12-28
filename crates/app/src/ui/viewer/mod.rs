@@ -330,6 +330,8 @@ pub(super) fn view(s: &State, t: &Theme, size: (f32, f32)) -> Option<El> {
             },
         );
     }
+    // Before its own picture: what is asked last is fetched first.
+    s.fetch_ahead();
     // A video without a still has nothing to load, and a PDF's page is not from the cache.
     let shown = (!v.key.0.is_empty())
         .then(|| picture(s, v, room).map(|(_, img)| img))
@@ -384,7 +386,6 @@ pub(super) fn view(s: &State, t: &Theme, size: (f32, f32)) -> Option<El> {
                 true
             });
     }
-    s.fetch_ahead();
     let stage = stage.child(if pdf {
         pdf_view::layer(s, v, image, t)
     } else {

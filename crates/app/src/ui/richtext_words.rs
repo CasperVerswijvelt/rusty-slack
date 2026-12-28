@@ -2,7 +2,8 @@
 //! words as text and lose the element. The message edit and the scheduled edit both ask here.
 
 use super::richtext_edit::{OTHER, OTHER_BLOCK, OTHER_LABEL};
-use rune::TextEdit;
+use rune::{InputCause, TextEdit};
+use std::cell::Cell;
 
 /// What a field held when its box opened.
 #[derive(Debug, Clone)]
@@ -18,6 +19,21 @@ impl Opened {
         Self {
             strays: outside_pills(edit, OTHER_LABEL),
             words: worded(edit),
+        }
+    }
+
+    /// The field changed by `cause`. Words that turn up outside a pill are the user's own when
+    /// they were typed, not when they were pasted, dropped, redone or are a pill turned to text.
+    pub(super) fn observe(&mut self, edit: &TextEdit, cause: Option<InputCause>) {
+        use InputCause::{Drop, Other, Paste, Redo, Replace, Undo};
+        for w in &mut self.words {
+            let by_hand = match cause {
+                Some(Paste | Drop | Redo | Replace | Other) => false,
+                // Undo may bring back words that were never typed.
+                Some(Undo) => !w.pasted.get(),
+                _ => true,
+            };
+            w.note(edit, by_hand);
         }
     }
 
@@ -40,6 +56,7 @@ impl Opened {
             if label != w.label {
                 w.label = label.to_string();
                 w.strays = outside_pills(edit, label);
+                w.forget(edit);
             }
         }
     }
@@ -54,6 +71,51 @@ struct Worded {
     pills: usize,
     /// How often the words stood outside any pill.
     strays: usize,
+    /// As at the last change.
+    last: Cell<Count>,
+    /// How many of the words outside a pill the user did not type.
+    foreign: Cell<usize>,
+    /// Some of them never were typed, so an undo may bring those back.
+    pasted: Cell<bool>,
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+struct Count {
+    pills: usize,
+    outside: usize,
+}
+
+impl Worded {
+    fn count(&self, edit: &TextEdit) -> Count {
+        Count {
+            pills: pills_of(edit, &self.id),
+            outside: outside_pills(edit, &self.label),
+        }
+    }
+
+    /// The words that turned up outside a pill since the last look are not the user's own when
+    /// `by_hand` is false or a pill went with them.
+    fn note(&self, edit: &TextEdit, by_hand: bool) {
+        let (now, last) = (self.count(edit), self.last.get());
+        let mut foreign = self.foreign.get();
+        if now.pills > last.pills {
+            // A pill is back: the words it took with it are no longer outside.
+            foreign = foreign.saturating_sub(last.outside.saturating_sub(now.outside));
+        }
+        let risen = now.outside.saturating_sub(last.outside);
+        if risen > 0 && (!by_hand || now.pills < last.pills) {
+            self.pasted.set(true);
+            foreign += risen;
+        }
+        self.foreign
+            .set(foreign.min(now.outside.saturating_sub(self.strays)));
+        self.last.set(now);
+    }
+
+    fn forget(&self, edit: &TextEdit) {
+        self.foreign.set(0);
+        self.last.set(self.count(edit));
+    }
 }
 
 fn worded(edit: &TextEdit) -> Vec<Worded> {
@@ -64,12 +126,17 @@ fn worded(edit: &TextEdit) -> Vec<Worded> {
         if !other || label == OTHER_LABEL || all.iter().any(|w| w.id == id) {
             continue;
         }
-        all.push(Worded {
+        let w = Worded {
             id: id.to_string(),
             label: label.to_string(),
             pills: pills_of(edit, id),
             strays: outside_pills(edit, label),
-        });
+            last: Cell::default(),
+            foreign: Cell::new(0),
+            pasted: Cell::new(false),
+        };
+        w.forget(edit);
+        all.push(w);
     }
     all
 }
@@ -88,12 +155,23 @@ fn outside_pills(edit: &TextEdit, words: &str) -> usize {
     all.filter(|(at, _)| !inside(*at)).count()
 }
 
-/// Whether one of them became its words: fewer pills and the words more often as text. Words
-/// typed beside the pill, or a pill deleted whole, are no loss.
+/// Whether one of them became its words: fewer pills, and words as text that nobody typed.
+/// Words typed by hand, or a pill deleted whole, are no loss.
 fn lost_words(edit: &TextEdit, opened: &[Worded]) -> bool {
-    opened
-        .iter()
-        .any(|w| pills_of(edit, &w.id) < w.pills && outside_pills(edit, &w.label) > w.strays)
+    let mut lost = false;
+    for w in opened {
+        // Not every change is reported (a format button, words pasted over a pill that says the
+        // same), so the frame looks too.
+        let (now, last) = (w.count(edit), w.last.get());
+        let turned = now.pills < last.pills && now.outside > last.outside;
+        // Noted on the frame: an undo that brings the pill back with the same text reports no
+        // change. A deletion is left for the next look, so a later paste still counts.
+        if now.pills >= w.pills || turned {
+            w.note(edit, true);
+        }
+        lost |= now.pills < w.pills && w.foreign.get() > 0;
+    }
+    lost
 }
 
 #[cfg(test)]

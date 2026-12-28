@@ -275,11 +275,11 @@ impl State {
     }
 
     /// The quarter-hour menu under the time field.
-    fn open_time_menu(&mut self) {
+    fn open_time_menu(&mut self, tx: &mut Tx) {
         let Some(current) = self.schedule_modal.as_ref().map(|m| m.time) else {
             return;
         };
-        self.open_menu(time_menu(
+        let menu = time_menu(
             "schedule-time-menu",
             TIME_KEY,
             current,
@@ -290,7 +290,8 @@ impl State {
                     m.time = time;
                 }
             },
-        ));
+        );
+        self.open_menu_at_choice(menu, tx);
     }
 }
 
@@ -388,7 +389,7 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
         time_label(s.settings.clock, m.time),
         HasPopup::Menu,
         t,
-        |s: &mut State, _: &mut Tx| s.open_time_menu(),
+        |s: &mut State, tx: &mut Tx| s.open_time_menu(tx),
     )
     .w(time_w);
     let mut body = col().w_full().gap(8.0).child(

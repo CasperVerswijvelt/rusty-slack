@@ -5,7 +5,7 @@ use crate::support;
 use rune::{Key, Mods, Runtime};
 use rusty_slack::ui::State;
 use slack_core::{Command, Toast};
-use support::{demo_runtime_keys, has_key, hover, press, settle, type_text};
+use support::{demo_runtime_keys, has_key, hover, info, press, settle, step, type_text};
 
 fn open(id: &str) -> Command {
     Command::OpenChannel(id.to_string())
@@ -225,4 +225,61 @@ fn toast_hides_when_core_clears_it() {
     rt.invalidate();
     settle(&mut rt);
     assert!(!has_key(&rt, "toast-1"));
+}
+
+fn click(rt: &mut Runtime<State>, key: &str) {
+    rt.click(key);
+    settle(rt);
+}
+
+/// Whether nothing of `key` is clipped by the list it is in, the frame's border aside.
+fn whole(rt: &Runtime<State>, key: &str) -> bool {
+    let e = info(rt, key).unwrap_or_else(|| panic!("{key}"));
+    e.rect[3] > 0.0 && e.rect[3] - e.visible[3] < 1.0
+}
+
+/// Picks `key` in the menu `field` opens, then opens that menu again.
+fn pick_and_reopen(rt: &mut Runtime<State>, field: &str, key: &str) {
+    click(rt, field);
+    rt.update(|_, tx| tx.scroll_into_view(key.to_string()));
+    step(rt, 0.05);
+    settle(rt);
+    click(rt, key);
+    click(rt, field);
+}
+
+#[test]
+fn a_scrolling_menu_opens_with_its_ticked_row_whole() {
+    // The snippet types: 32 of them, the first ticked.
+    let mut rt = demo_runtime_keys();
+    click(&mut rt, "composer-plus");
+    click(&mut rt, "create-snippet");
+    click(&mut rt, "snippet-type");
+    assert!(
+        whole(&rt, "snippet-type-text"),
+        "the first stays at the top"
+    );
+    assert!(!whole(&rt, "snippet-type-yaml"), "the menu scrolls");
+    press(&mut rt, Key::Escape, Mods::NONE);
+    settle(&mut rt);
+    for key in ["snippet-type-yaml", "snippet-type-python"] {
+        pick_and_reopen(&mut rt, "snippet-type", key);
+        assert!(whole(&rt, key), "{key}: {:?}", info(&rt, key));
+        press(&mut rt, Key::Escape, Mods::NONE);
+        settle(&mut rt);
+    }
+
+    // The status dialog's quarter hours, 20:00 ticked.
+    let mut rt = demo_runtime_keys();
+    let shift = Mods {
+        shift: true,
+        ..Mods::CMD
+    };
+    press(&mut rt, Key::Command('y'), shift);
+    settle(&mut rt);
+    click(&mut rt, "status-clear-after");
+    click(&mut rt, "status-clear-menu-custom");
+    pick_and_reopen(&mut rt, "status-time", "status-time-menu-80");
+    let key = "status-time-menu-80";
+    assert!(whole(&rt, key), "{key}: {:?}", info(&rt, key));
 }

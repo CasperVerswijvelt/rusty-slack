@@ -19,7 +19,7 @@ use slack_store::{
 
 /// The box of an image with no reported size, in the same design units as [`PREVIEW_MAX`]
 /// (360 x 200 px at 100% zoom).
-const UNSIZED: (u32, u32) = (PREVIEW_MAX, 160);
+pub(crate) const UNSIZED: (u32, u32) = (PREVIEW_MAX, 160);
 /// Design units per reported image px: the design is at 80% of Slack's 100% (reference shot,
 /// `docs/reference/slack-ui.md` "Picture preview"), so an image shows at its reported size.
 const UNITS_PER_PX: f64 = 0.8;
