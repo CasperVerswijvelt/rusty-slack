@@ -32,7 +32,7 @@ Fifth beta of 0.2.0, with voice messages, a much larger Preferences, custom them
 - People who join or leave one after another take one line.
 - Type `- ` or `1. ` to start a list. Send `+:emoji:` to react to the latest message.
 - A very long paste can be sent as a text snippet.
-- Editing a message keeps the dates in it.
+- Editing a message or a draft keeps the dates in it.
 
 **Pictures and files**
 - Go to the next or previous picture in the large view with the buttons or the arrow keys.
@@ -170,6 +170,13 @@ Fifth beta of 0.2.0, with voice messages, a much larger Preferences, custom them
 - The text of a recording, chosen GIFs and a new message to someone are kept when you quit.
 - On Windows and Linux, Alt+Left and Alt+Right move by word while you type instead of leaving the conversation.
 - After you join a channel from a thread or preview, the cursor is in the message box.
+- Unusual messages show their text instead of an empty row, and one odd item from Slack no longer keeps a page from loading.
+- Retrying a message after a lost connection first checks whether it already arrived, so it is not sent twice.
+- Drafts and unsent messages survive a damaged cache file.
+- The app reconnects within seconds after sleep, and stays usable when Slack limits its requests.
+- Workspaces with thousands of channels scroll and update much faster.
+- Channels full of pictures use about a third less memory, and the pictures you look at load first.
+- Time menus open at the chosen time.
 
 ## Not finished yet
 
