@@ -5,7 +5,7 @@
 
 use super::edit_flow::Return;
 use super::time_field::{select_field, time_label, time_menu};
-use super::{Pane, State, clickable::clickable, icons, menu, modal, pane_info, theme::*};
+use super::{Pane, State, clickable::clickable, icons, menu, modal, theme::*};
 use rune::{
     El, HasPopup, Key, KeyEvent, Mods, TextEdit, TextStyle, Tx, col, edit_access_opt, icon, row,
     spacer, text, text_input,
@@ -142,7 +142,7 @@ impl State {
 
     /// The message the composer of `pane` would schedule: `None` without text.
     fn schedule_target(&self, pane: Pane) -> Option<Target> {
-        let p = pane_info(&self.view, pane)?;
+        let p = self.pane_info(pane)?;
         let doc = super::richtext_edit::doc_from_edit(self.composers.get(&p.id)?);
         let doc = super::emoticons::sent(self.settings.emoticons, doc);
         let open = self.record_can_schedule(&p.id, !doc.is_empty());

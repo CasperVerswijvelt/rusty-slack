@@ -13,7 +13,7 @@ pub use camera_fake::FakeCamera;
 pub(crate) use devices::RecorderMic;
 pub use devices::{Devices, FakeDevices, MicCapture};
 
-use super::{Pane, State, pane_info};
+use super::{Pane, State};
 use capture::{Answers, Asked, Capture};
 use rune::{Key, KeyEvent, LiveRegion, Mods, NativeSurface, Tx};
 use slack_core::record::{
@@ -270,7 +270,7 @@ impl State {
         let shown = [Pane::Channel, Pane::Thread]
             .into_iter()
             .filter_map(|pane| {
-                let composer = pane_info(&self.view, pane)?.id;
+                let composer = self.pane_info(pane)?.id;
                 let view = self.recording_view(&composer)?;
                 let ready = matches!(view.phase, P::Preview | P::Sending | P::Failed(_));
                 let video = view.kind == RecordKind::Video && ready;
@@ -513,7 +513,7 @@ impl State {
         let flags = ScreenFlags {
             new_message: self.new_msg.is_some(),
             thread_full: self.pane_full(),
-            thread_closing: self.open.thread_dismissed,
+            thread_closing: self.conv_ui(pane).thread_dismissed,
             sign_in: self.shows_signin(),
             window_closed: known.window_closed || self.closed,
             viewer: self.viewer.is_some(),

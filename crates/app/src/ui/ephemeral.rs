@@ -22,7 +22,7 @@ pub(super) fn key(pane: Pane) -> String {
 /// The ephemeral rows of the channel list (`thread` is `None`) or of one thread, at the end of it.
 pub(super) fn rows(s: &State, t: &Theme, pane: Pane, thread: Option<&str>) -> El {
     let own: Vec<_> = s
-        .view_state()
+        .conv(pane)
         .ephemerals
         .iter()
         .filter(|r| r.thread.as_deref() == thread)

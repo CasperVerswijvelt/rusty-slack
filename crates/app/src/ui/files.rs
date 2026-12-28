@@ -70,9 +70,7 @@ pub(super) fn files(s: &State, m: &MessageRow, t: &Theme, pane: Pane) -> Vec<El>
 /// "Download all" for message `m`: `None` when it is not offered (core: fewer than 2 files to
 /// save), else its command, `None` inside while it cannot be pressed.
 pub(super) fn download_all(s: &State, m: &MessageRow, pane: Pane) -> Option<Option<Command>> {
-    let channel = s
-        .pane_channel(pane)
-        .or(s.view_state().selected.as_deref())?;
+    let channel = s.pane_channel(pane).or(s.conv(pane).selected.as_deref())?;
     let can = s.view_state().download_all(channel, m)?;
     Some(can.then(|| {
         Command::Files(FilesCommand::DownloadAll {
@@ -114,7 +112,7 @@ fn preview(
     after_image: bool,
 ) -> El {
     // A thread whose rows are still loading has no channel of its own: the open one is it.
-    let channel = s.pane_channel(pane).or(s.view_state().selected.as_deref());
+    let channel = s.pane_channel(pane).or(s.conv(pane).selected.as_deref());
     let sent = m.send_state == SendState::Sent;
     let viewer = ImageViewer::open(channel, &m.ts, &m.author, sent, f).map(|v| v.from_message(m));
     // The original, not the preview drawn here.
@@ -344,14 +342,14 @@ pub(super) fn text_viewer(
     f: &FileRow,
     pane: Pane,
 ) -> Option<ImageViewer> {
-    let channel = s.pane_channel(pane).or(s.view_state().selected.as_deref());
+    let channel = s.pane_channel(pane).or(s.conv(pane).selected.as_deref());
     let sent = m.send_state == SendState::Sent;
     ImageViewer::for_text(channel, &m.ts, &m.author, sent, f).map(|v| v.from_message(m))
 }
 
 /// The large view a PDF of `m` opens in, where this system draws PDFs.
 fn pdf_viewer(s: &State, m: &MessageRow, f: &FileRow, pane: Pane) -> Option<ImageViewer> {
-    let channel = s.pane_channel(pane).or(s.view_state().selected.as_deref());
+    let channel = s.pane_channel(pane).or(s.conv(pane).selected.as_deref());
     let sent = m.send_state == SendState::Sent;
     ImageViewer::for_pdf(channel, &m.ts, &m.author, sent, f)
         .filter(|v| v.shows(s.view_state().can_view_pdf))
@@ -363,7 +361,7 @@ fn picture_viewer(s: &State, m: &MessageRow, f: &FileRow, pane: Pane) -> Option<
     if s.settings.file_previews {
         return None;
     }
-    let channel = s.pane_channel(pane).or(s.view_state().selected.as_deref());
+    let channel = s.pane_channel(pane).or(s.conv(pane).selected.as_deref());
     let sent = m.send_state == SendState::Sent;
     ImageViewer::open(channel, &m.ts, &m.author, sent, f).map(|v| v.from_message(m))
 }

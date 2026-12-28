@@ -5,7 +5,6 @@
 use super::{
     Pane, State,
     emoji_picker::glyph,
-    pane_info,
     reactions::{custom_pixels, emoji},
     switcher::appear_now,
     theme::*,
@@ -31,7 +30,7 @@ impl Hovered {
     }
 
     fn reaction<'a>(&self, s: &'a State) -> Option<&'a ReactionRow> {
-        let rows = pane_info(&s.view, self.pane)?.rows;
+        let rows = s.pane_info(self.pane)?.rows;
         let m = rows.iter().rev().find(|m| m.ts == self.ts)?;
         m.reactions.iter().find(|r| r.emoji.name == self.name)
     }

@@ -2,7 +2,7 @@
 //! ([`slack_core::ComposerBar`]), and what that means for the focus. Same place, margins and
 //! width as the message box.
 
-use super::{Pane, State, details::Confirm, icons, modal, pane_info, theme::*};
+use super::{Pane, State, details::Confirm, icons, modal, theme::*};
 use rune::{El, TextStyle, Tx, col, el, icon, row, text};
 use slack_core::{ArchivedBar, ChannelAdminCommand, Command, ComposerBar, JoinBar, ViewState};
 
@@ -51,11 +51,15 @@ pub(super) fn card_key(bar: &ComposerBar) -> &'static str {
 
 /// Nothing to see: it mounts anew for each ask of this bar's focus ([`State::ask_bar`]).
 fn mark(s: &State, bar: &ComposerBar, pane: Pane) -> Option<El> {
-    let (at, channel) = s.open.bar_ask.as_ref()?;
+    let (at, channel) = s.conv_ui(pane).bar_ask.as_ref()?;
     let here = *at == pane && bar_channel(bar) == Some(channel.as_str());
     here.then(|| {
-        el().key(format!("{}bar-ask-{}", pane.prefix(), s.open.bar_asks))
-            .on_mount(move |s: &mut State, tx: &mut Tx| s.bar_asked(pane, tx))
+        el().key(format!(
+            "{}bar-ask-{}",
+            pane.prefix(),
+            s.conv_ui(pane).bar_asks
+        ))
+        .on_mount(move |s: &mut State, tx: &mut Tx| s.bar_asked(pane, tx))
     })
 }
 
@@ -217,7 +221,7 @@ impl State {
             return self.focus_composer(pane);
         }
         if let Some(button) = self.working_button(pane) {
-            self.open.msg_focus = None;
+            self.conv_ui_mut(pane).msg_focus = None;
             // A thread that covers the channel is still closing: its bar shows a frame later.
             tx.focus_when_shown(button, true);
         }
@@ -246,17 +250,20 @@ impl State {
     /// Also for a bar still under what is closing now, a thread or the search results: core's
     /// answer to the close draws it. Not under a pane view or the files tab, which stay.
     pub(super) fn ask_uncovering_bar(&mut self, pane: Pane) {
-        if pane == Pane::Channel && (self.view_shown() || self.files_tab()) {
+        if pane == Pane::Channel && (self.view_shown() || self.files_tab(pane)) {
             return;
         }
         if let Some(channel) = self.composer_bar(pane).and_then(bar_channel) {
-            self.open.bar_ask = Some((pane, channel.to_string()));
-            self.open.bar_asks += 1;
+            let ask = Some((pane, channel.to_string()));
+            let ui = self.conv_ui_mut(pane);
+            ui.bar_ask = ask;
+            ui.bar_asks += 1;
         }
     }
 
     fn bar_asked(&mut self, pane: Pane, tx: &mut Tx) {
-        let asked = self.open.bar_ask.take_if(|(p, _)| *p == pane).is_some();
+        let ask = &mut self.conv_ui_mut(pane).bar_ask;
+        let asked = ask.take_if(|(p, _)| *p == pane).is_some();
         if asked
             && !self.overlay_open()
             && let Some(button) = self.working_button(pane)
@@ -269,8 +276,8 @@ impl State {
     pub(super) fn composer_bar(&self, pane: Pane) -> Option<&ComposerBar> {
         match pane {
             Pane::Channel if self.new_msg.is_some() => None,
-            Pane::Channel => self.view.composer_bar.as_ref(),
-            Pane::Thread => self.thread_shown()?.composer_bar.as_ref(),
+            Pane::Channel => self.conv(pane).composer_bar.as_ref(),
+            Pane::Thread => self.thread_shown(pane)?.composer_bar.as_ref(),
         }
     }
 
@@ -280,7 +287,7 @@ impl State {
             if self.composer_bar(pane).is_none() {
                 continue;
             }
-            let Some(id) = pane_info(&self.view, pane).map(|p| p.id) else {
+            let Some(id) = self.pane_info(pane).map(|p| p.id) else {
                 continue;
             };
             if let Some(edit) = self.composers.get_mut(&id) {
@@ -329,7 +336,7 @@ impl State {
             if !bar_busy(bar) {
                 let failed = bar.is_some();
                 self.open.bar_wait = None;
-                if failed && held.is_none() && self.focused().is_none() {
+                if failed && held.is_none() && self.focused(Pane::Channel).is_none() {
                     tx.focus(button_key(pane), true);
                 }
             }
@@ -340,7 +347,7 @@ impl State {
             .find(|p| match &held {
                 // Without "Unarchive", "Close channel" has the focus when someone else unarchives.
                 Some(k) => *k == button_key(*p) || *k == close_key(*p),
-                None => self.focused().is_none(),
+                None => self.focused(Pane::Channel).is_none(),
             });
         if let Some(pane) = to {
             self.focus_composer(pane);

@@ -2,7 +2,7 @@
 
 use super::edit_flow::Return;
 use super::workspace_menu::WhichMenu;
-use super::{Pane, State, emoji_picker, files, pane_info, saving, window};
+use super::{Pane, State, emoji_picker, files, saving, window};
 use rune::{Key, KeyEvent, Mods, PhysicalKeyCode, Tx};
 use slack_core::UpArrow;
 use slack_core::shortcuts::{
@@ -122,7 +122,10 @@ pub(super) fn window_action(ev: &KeyEvent) -> Option<WindowAction> {
 impl State {
     /// A key while a message has the focus. Keys that do not apply do nothing.
     fn message_key(&mut self, ev: &KeyEvent, tx: &mut Tx) -> bool {
-        let Some((pane, ts)) = self.focused().map(|(pane, ts)| (pane, ts.to_string())) else {
+        let Some((pane, ts)) = self
+            .focused(Pane::Channel)
+            .map(|(pane, ts)| (pane, ts.to_string()))
+        else {
             return false;
         };
         if self.message_tab(pane, &ts, ev, tx) {
@@ -143,7 +146,7 @@ impl State {
         ts: &str,
         tx: &mut Tx,
     ) {
-        let Some(p) = pane_info(&self.view, pane) else {
+        let Some(p) = self.pane_info(pane) else {
             return;
         };
         let (prev, next) = slack_core::message_neighbours(p.rows, ts);
@@ -229,7 +232,7 @@ impl State {
                 }
             }
             MessageAction::Remind => {
-                self.open.msg_focus = None;
+                self.conv_ui_mut(pane).msg_focus = None;
                 let menu = saving::remind_menu(self, pane, &channel, &ts);
                 self.open_menu(menu);
             }
@@ -240,7 +243,7 @@ impl State {
                     let root = self
                         .message_in(pane, &ts)
                         .map_or(ts, |m| m.thread_root().to_string());
-                    self.open_thread(&root);
+                    self.open_thread(pane, &root);
                 }
             }
         }
@@ -250,11 +253,8 @@ impl State {
 impl State {
     /// Home, End and the page and day keys: the focus goes further than a neighbour.
     fn focus_far(&mut self, action: MessageAction, pane: Pane, ts: &str, tx: &mut Tx) {
-        let shown = match pane {
-            Pane::Channel => &self.open.shown_rows,
-            Pane::Thread => &self.open.shown_replies,
-        };
-        let Some(rows) = pane_info(&self.view, pane).map(|p| p.rows) else {
+        let shown = self.conv_ui(pane).shown(pane);
+        let Some(rows) = self.pane_info(pane).map(|p| p.rows) else {
             return;
         };
         // Rows, not messages: a run's row is in sight once, with all of its ts.
@@ -283,7 +283,7 @@ impl State {
         };
         let (channel, root) = (thread.channel.clone(), thread.root_ts.clone());
         let behind = self.view.selected.as_deref() == Some(channel.as_str());
-        if !behind || self.view_shown() || self.files_tab() {
+        if !behind || self.view_shown() || self.files_tab(Pane::Channel) {
             return;
         }
         if self.thread_full() {
@@ -298,10 +298,7 @@ impl State {
 
     /// The message box (or the New message To field) with the focus.
     fn focused_box(&self) -> Option<Return> {
-        let focused = |pane| {
-            pane_info(&self.view, pane)
-                .is_some_and(|p| self.composers.get(&p.id).is_some_and(|c| c.focused))
-        };
+        let focused = |pane| self.composer_of(pane).is_some_and(|c| c.focused);
         if self.edit_focused() {
             Some(Return::Edit)
         } else if let Some(n) = self
@@ -334,11 +331,10 @@ impl State {
         pane: Pane,
         fits: impl Fn(&slack_core::MessageRow) -> bool,
     ) -> Option<String> {
-        let shown = match pane {
-            Pane::Channel if !self.conversation_drawn() => return None,
-            Pane::Channel => &self.open.shown_rows,
-            Pane::Thread => &self.open.shown_replies,
-        };
+        if pane == Pane::Channel && !self.conversation_drawn() {
+            return None;
+        }
+        let shown = self.conv_ui(pane).shown(pane);
         // The row being edited has no toolbar to hang the picker from.
         let edited =
             |ts: &str| (self.editing.as_ref()).is_some_and(|e| e.pane == pane && e.ts == ts);
@@ -356,7 +352,9 @@ impl State {
             return false;
         }
         let back = self.focused_box();
-        let focused = self.focused().map(|(pane, ts)| (pane, ts.to_string()));
+        let focused = self
+            .focused(Pane::Channel)
+            .map(|(pane, ts)| (pane, ts.to_string()));
         let found = focused.or_else(|| {
             let in_thread = self.thread_full()
                 || self.open.composer_within == Some(Pane::Thread)
@@ -570,7 +568,7 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         return true;
     }
     if box_action(ev, tx) == Some(BoxAction::MarkRead) {
-        return s.esc_closes_results() || s.mark_read_on_esc();
+        return s.esc_closes_results() || s.mark_read_on_esc(Pane::Channel);
     }
     // Rune skips the window's key preview while nothing has focus: the global keys run here too.
     if hide_right_sidebar(s, ev) || global_keys(s, ev, tx) {

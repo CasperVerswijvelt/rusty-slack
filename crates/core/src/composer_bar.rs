@@ -3,7 +3,7 @@
 use crate::details::rights;
 use crate::join_bar::JoinBar;
 use crate::model::Model;
-use crate::sync::ViewState;
+use crate::sync::ConvView;
 use slack_store::ConversationKind;
 
 /// The bar in place of a composer. Whoever asks whether there is a box to write in asks for
@@ -52,7 +52,7 @@ impl ComposerBar {
     }
 }
 
-impl ViewState {
+impl ConvView {
     /// Whether `channel`, open in a pane, is archived: Slack then refuses reactions, pins, edits,
     /// deletes and every change of its bookmarks, and the controls for them are disabled.
     pub fn is_archived(&self, channel: &str) -> bool {

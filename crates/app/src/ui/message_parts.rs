@@ -182,7 +182,7 @@ pub(super) fn edit_frame(s: &State, edit: &TextEdit, spec: EditSpec, t: &Theme) 
     let boxed = col()
         .key(format!("{prefix}-box"))
         .on_focus_within_change(move |s: &mut State, within, _: &mut Tx| {
-            s.edit_within_changed(&within_field, within)
+            s.edit_within_changed(pane, &within_field, within)
         })
         .w_full()
         .radius(EDIT_RADIUS)

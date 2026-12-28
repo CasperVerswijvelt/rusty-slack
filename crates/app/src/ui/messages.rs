@@ -9,7 +9,7 @@ use super::{
 };
 use crate::ui::empty;
 use rune::{El, GrowthSpec, ScrollPos, ScrollSpec, Spring, Transition, Tx, col, el, row};
-use slack_core::{ListItem, MessageRow, Status, ViewState, feed_label, header_items, list_items};
+use slack_core::{ListItem, MessageRow, Status, feed_label, header_items, list_items};
 use std::borrow::Cow;
 use std::ops::Range;
 use std::sync::Arc;
@@ -27,27 +27,27 @@ pub(super) fn scope_key(id: &str) -> String {
 }
 
 /// `composer` sits under the list: the open conversation's, when there is one.
-pub(super) fn pane(s: &State, t: &Theme, composer: Option<El>) -> El {
-    let v = s.view_state();
+pub(super) fn pane(s: &State, pane: Pane, t: &Theme, composer: Option<El>) -> El {
+    let conv = s.conv(pane);
     let mut c = col()
         .key("pane")
         .w_full()
         .h_full()
         .fill(t.pane_bg)
-        .child(super::channel_header::header(s, v, t))
+        .child(super::channel_header::header(s, pane, t))
         .child(el().w_full().h(CHROME_BORDER).fill(t.divider))
-        .child(super::bookmarks::bar(s, t));
-    c = c.child(banners::slot(s, v, t));
+        .child(super::bookmarks::bar(s, pane, t));
+    c = c.child(banners::slot(s, s.view_state(), t));
     // Under the "Files and links" tab the messages and the box stay laid out, out of sight and
     // reach: their scroll position and draft are there on return.
-    let files = s.files_tab();
+    let files = s.files_tab(pane);
     let mut conversation = col().key("conversation").w_full().grow(1.0).min_h(0.0);
     conversation = conversation.child(
         // Opening a channel swaps its content instantly, on purpose: Slack switches channels
         // without a fade. State changes inside one channel (loading to messages) fade through.
         instant(
-            scope_key(v.selected.as_deref().unwrap_or("none")),
-            body(s, v, t),
+            scope_key(conv.selected.as_deref().unwrap_or("none")),
+            body(s, pane, t),
         )
         .w_full()
         .grow(1.0)
@@ -56,16 +56,16 @@ pub(super) fn pane(s: &State, t: &Theme, composer: Option<El>) -> El {
         .frame_motion(Motion::size(Motion::MEDIUM)),
     );
     // The toast sits above the box and its notice, or above the bar in its place.
-    let boxed = match (s.composer_bar(Pane::Channel), &v.dm_notice) {
+    let boxed = match (s.composer_bar(pane), &conv.dm_notice) {
         (Some(bar), _) => super::join_bar::card_key(bar).into(),
         (None, Some(notice)) => super::dm_notice::key(notice),
         (None, None) => "composer".to_string(),
     };
     let anchor = (composer.is_some() && !files).then_some(boxed);
-    let c = super::pending_files::drop_target(s, t, Pane::Channel, c);
+    let c = super::pending_files::drop_target(s, t, pane, c);
     // Not `hidden`: a list pinned to its end does not survive that in Rune.
     let tab = files.then(|| {
-        fade_through("channel-files", super::channel_files::pane(s, t)).pin(
+        fade_through("channel-files", super::channel_files::pane(s, pane, t)).pin(
             Some(0.0),
             Some(0.0),
             Some(0.0),
@@ -75,7 +75,10 @@ pub(super) fn pane(s: &State, t: &Theme, composer: Option<El>) -> El {
     // Keyed per conversation and whole at once: an element that stays over a switch would glide
     // from the old bars' height to the new one. In one conversation it moves with the banner.
     let area = col()
-        .key(format!("area-{}", v.selected.as_deref().unwrap_or("none")))
+        .key(format!(
+            "area-{}",
+            conv.selected.as_deref().unwrap_or("none")
+        ))
         .transition(Transition::none())
         .mount_whole()
         .frame_motion(Motion::size(Motion::MEDIUM))
@@ -88,8 +91,8 @@ pub(super) fn pane(s: &State, t: &Theme, composer: Option<El>) -> El {
         .child(super::toast::slot(s, t, anchor.as_deref()))
 }
 
-fn body(s: &State, v: &ViewState, t: &Theme) -> El {
-    let (id, content) = body_content(s, v, t);
+fn body(s: &State, pane: Pane, t: &Theme) -> El {
+    let (id, content) = body_content(s, pane, t);
     let slot = fade_through(id, content).w_full().grow(1.0).min_h(0.0);
     // The unread bar lies over the list and takes no room from it.
     let slot = col()
@@ -97,12 +100,13 @@ fn body(s: &State, v: &ViewState, t: &Theme) -> El {
         .grow(1.0)
         .min_h(0.0)
         .child(slot)
-        .children(unread_bar::bar(s, t));
-    composer_room::top(composer::under_box(slot, 0.0), Pane::Channel)
+        .children(unread_bar::bar(s, pane, t));
+    composer_room::top(composer::under_box(slot, 0.0), pane)
 }
 
-fn body_content(s: &State, v: &ViewState, t: &Theme) -> (&'static str, El) {
-    if v.messages.is_empty() && v.status == Status::Loading {
+fn body_content(s: &State, pane: Pane, t: &Theme) -> (&'static str, El) {
+    let (v, status) = (s.conv(pane), &s.view_state().status);
+    if v.messages.is_empty() && *status == Status::Loading {
         return ("loading", compact_row::placeholders(s, t));
     }
     if v.selected.is_none() {
@@ -112,7 +116,7 @@ fn body_content(s: &State, v: &ViewState, t: &Theme) -> (&'static str, El) {
         );
     }
     let own_reply = v.ephemerals.iter().any(|r| r.thread.is_none());
-    if v.messages.is_empty() && v.status == Status::Ready && !own_reply {
+    if v.messages.is_empty() && *status == Status::Ready && !own_reply {
         return (
             "no-messages",
             empty::message("no-messages-text", "No messages yet", t),
@@ -128,20 +132,20 @@ fn body_content(s: &State, v: &ViewState, t: &Theme) -> (&'static str, El) {
     // A chip for each day, a sticky row of its own: the list rows are these items.
     let items = Arc::new(list_items(&v.messages));
     let headers = header_items(&items);
-    let (end_pad, clearance) = list_end(s);
+    let (end_pad, clearance) = list_end(s, pane);
     // Only keyboard focus: a jump or an edit box keeps its place as without the bar.
     let focus_cover = s
-        .open
+        .conv_ui(pane)
         .msg_focus
         .as_ref()
-        .map_or(0.0, |_| s.unread_bar_cover());
+        .map_or(0.0, |_| s.unread_bar_cover(pane));
     let list = col()
         .w_full()
         .grow(1.0)
         .key(LIST_KEY)
         .role("feed")
         .label(feed_label(&v.channel_title, false))
-        .on_layout(|s: &mut State, r: [f32; 4]| s.list_moved(Pane::Channel, r))
+        .on_layout(move |s: &mut State, r: [f32; 4]| s.list_moved(pane, r))
         // A row revealed by the keyboard stops below the stuck chip (and the unread bar), not
         // under it.
         .scroll_margin(day_chip::CLEAR_OF_CHIP + focus_cover)
@@ -150,22 +154,23 @@ fn body_content(s: &State, v: &ViewState, t: &Theme) -> (&'static str, El) {
         .scroll(ScrollSpec {
             stick_bottom: !v.has_newer,
         })
-        .on_mount(|s: &mut State, tx: &mut Tx| {
-            s.flash_list_mounted(Pane::Channel, tx);
+        .on_mount(move |s: &mut State, tx: &mut Tx| {
+            s.flash_list_mounted(pane, tx);
             s.arm_midnight(tx);
         })
         // Reports on a change only, and never rebuilds the view.
-        .on_at_bottom_if(|s: &mut State, at| {
-            s.list_at_bottom(at);
+        .on_at_bottom_if(move |s: &mut State, at| {
+            s.list_at_bottom(pane, at);
             false
         })
         // Near the top is read from the offset, not from Rune's flip report: after an older page
         // lands the offset changes again, so a short page that leaves the list near the top
         // asks for the next one.
-        .on_scroll_offset_state(|s: &mut State, pos: ScrollPos, tx: &mut Tx| {
-            s.open.list_from_end = f64::from(pos.max[1] - pos.offset[1]);
-            s.list_near_top(pos.offset[1] < LOAD_OLDER_DISTANCE);
-            s.list_at_end(pos.max[1] > 0.0 && pos.offset[1] >= pos.max[1] - LOAD_NEWER_DISTANCE);
+        .on_scroll_offset_state(move |s: &mut State, pos: ScrollPos, tx: &mut Tx| {
+            s.conv_ui_mut(pane).list_from_end = f64::from(pos.max[1] - pos.offset[1]);
+            s.list_near_top(pane, pos.offset[1] < LOAD_OLDER_DISTANCE);
+            let end = pos.max[1] - LOAD_NEWER_DISTANCE;
+            s.list_at_end(pane, pos.max[1] > 0.0 && pos.offset[1] >= end);
             tx.live_only();
         })
         .child(
@@ -181,28 +186,28 @@ fn body_content(s: &State, v: &ViewState, t: &Theme) -> (&'static str, El) {
                     {
                         let items = items.clone();
                         move |s: &State, i| match items.get(i) {
-                            None => Cow::Owned(ephemeral::key(Pane::Channel)),
+                            None => Cow::Owned(ephemeral::key(pane)),
                             Some(&ListItem::Message(r)) => {
-                                Cow::Borrowed(s.view_state().messages[r].key())
+                                Cow::Borrowed(s.conv(pane).messages[r].key())
                             }
-                            Some(&ListItem::Day { row, .. }) => Cow::Owned(day_chip::key(
-                                Pane::Channel,
-                                s.view_state().messages[row].key(),
-                            )),
+                            Some(&ListItem::Day { row, .. }) => {
+                                Cow::Owned(day_chip::key(pane, s.conv(pane).messages[row].key()))
+                            }
                         }
                     },
                     {
                         let items = items.clone();
                         move |s: &State, i| match items.get(i) {
-                            None => ephemeral::rows(s, &t, Pane::Channel, None),
+                            None => ephemeral::rows(s, &t, pane, None),
                             Some(&ListItem::Message(r)) => {
-                                message(s, &s.view_state().messages[r], &t, Pane::Channel)
+                                message(s, &s.conv(pane).messages[r], &t, pane)
                             }
                             Some(&ListItem::Day { day, row }) => day_chip::jump_row(
-                                day_chip::key(Pane::Channel, s.view_state().messages[row].key()),
+                                pane,
+                                day_chip::key(pane, s.conv(pane).messages[row].key()),
                                 day,
                                 &items[i].chip_label(s.today).unwrap_or_default(),
-                                s.unread_bar_cover(),
+                                s.unread_bar_cover(pane),
                                 &t,
                             ),
                         }
@@ -210,8 +215,8 @@ fn body_content(s: &State, v: &ViewState, t: &Theme) -> (&'static str, El) {
                 )
                 .virtual_sticky_headers(headers)
                 .on_visible_rows(move |s: &mut State, range| {
-                    let shown = shown_rows(&items, &s.view.messages, range);
-                    s.channel_rows_shown(shown)
+                    let shown = shown_rows(&items, &s.conv(pane).messages, range);
+                    s.channel_rows_shown(pane, shown)
                 }),
         )
         .children(clearance);
@@ -244,8 +249,8 @@ pub(super) fn shown_rows(
 /// (`saved_motion.rs`). So the composer's room (`COMPOSER_OVERLAP`) is an element of its own,
 /// except from a saved toggle or a fold until an edit box opens or closes or another conversation
 /// opens. Anything else that ends a list is a row of it.
-pub(super) fn list_end(s: &State) -> (f32, Option<El>) {
-    if !s.open.saved_glide.is_empty() {
+pub(super) fn list_end(s: &State, pane: Pane) -> (f32, Option<El>) {
+    if !s.conv_ui(pane).saved_glide.is_empty() {
         (COMPOSER_LIST_PAD + COMPOSER_OVERLAP, None)
     } else {
         let room = el().key("composer-clearance").w_full().h(COMPOSER_OVERLAP);
@@ -299,7 +304,8 @@ mod tests {
     /// The body keeps touching the banner while the banner appears: same start, curve and duration.
     #[test]
     fn body_moves_with_the_banner() {
-        let view = |s: &State, _: &mut rune::Cx<State>| pane(s, &Theme::new(true), None);
+        let view =
+            |s: &State, _: &mut rune::Cx<State>| pane(s, Pane::Channel, &Theme::new(true), None);
         let state = State::new(None, None, chrono_tz::Tz::UTC);
         let mut rt = Runtime::new(state, view, (800.0, 600.0), Env::new(true, 1.0));
         rt.frame(0.0);

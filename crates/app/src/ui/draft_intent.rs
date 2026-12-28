@@ -3,7 +3,7 @@
 //! happens later than expected. Delete asks first. The unsent recordings go to their core here.
 
 use super::{
-    Pane, State, emoticons, modal, pane_info,
+    Pane, State, emoticons, modal,
     richtext_edit::{doc_from_edit, empty_edit},
     theme::*,
 };
@@ -135,7 +135,9 @@ impl State {
             None => {
                 // A thread covering the message area would hide the box.
                 self.uncover_thread();
-                if self.view.selected.as_deref() == Some(channel.as_str()) && self.files_tab() {
+                if self.view.selected.as_deref() == Some(channel.as_str())
+                    && self.files_tab(Pane::Channel)
+                {
                     self.command(Command::SetChannelTab(ChannelTab::Messages));
                 }
                 // One with no box may be a channel the sidebar lacks.
@@ -188,7 +190,7 @@ impl State {
         let loading = self.view.status == Status::Loading;
         let shows = i.team == self.view.team_id
             && self.view.view.is_none()
-            && pane_info(&self.view, i.pane).is_some_and(|p| p.id == i.key);
+            && self.pane_info(i.pane).is_some_and(|p| p.id == i.key);
         let covered = i.pane == Pane::Channel && !self.conversation_visible();
         if !shows || covered {
             // Not there yet; or it was, and something else took its place.
@@ -213,8 +215,8 @@ impl State {
             return arrives;
         }
         // A thread is there once its messages are.
-        let empty = i.pane == Pane::Thread
-            && pane_info(&self.view, i.pane).is_some_and(|p| p.rows.is_empty());
+        let empty =
+            i.pane == Pane::Thread && self.pane_info(i.pane).is_some_and(|p| p.rows.is_empty());
         if loading || empty || self.awaits_members(&i) {
             return arrives;
         }

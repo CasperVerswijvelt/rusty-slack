@@ -360,7 +360,7 @@ impl State {
     pub(super) fn focus_field(&mut self, pane: Pane, field: &Field) {
         match field {
             Field::Edit | Field::Scheduled => {
-                self.open.msg_focus = None;
+                self.conv_ui_mut(pane).msg_focus = None;
                 if let Some(e) = self.field_mut(field) {
                     e.focused = true;
                 }

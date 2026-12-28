@@ -2,22 +2,26 @@
 //! messages since 09:41" goes to it, "Mark as read" reads the conversation. It takes no room,
 //! so the list never moves. When it shows is `slack_core` (`UnreadBar::sight`).
 
-use super::{State, clickable::clickable, switcher::fade_in_out, theme::*};
+use super::{Pane, State, clickable::clickable, switcher::fade_in_out, theme::*};
 use rune::{El, TextStyle, Tx, col, row, text};
 use slack_core::{BarSight, Command};
 
 pub(super) const BAR_H: f32 = z(28.0);
 
 impl State {
-    fn bar_sight(&self) -> Option<BarSight> {
-        let v = self.view_state();
+    fn bar_sight(&self, pane: Pane) -> Option<BarSight> {
+        let v = self.conv(pane);
         let loaded = |ts: &str| v.messages.iter().rev().any(|m| m.holds(ts));
-        Some(v.unread_bar.as_ref()?.sight(&self.open.shown_rows, loaded))
+        Some(
+            v.unread_bar
+                .as_ref()?
+                .sight(&self.conv_ui(pane).shown_rows, loaded),
+        )
     }
 
     /// The room the bar takes at the top of the list right now.
-    pub(super) fn unread_bar_cover(&self) -> f32 {
-        match self.bar_sight() {
+    pub(super) fn unread_bar_cover(&self, pane: Pane) -> f32 {
+        match self.bar_sight(pane) {
             Some(BarSight::Above) => BAR_H,
             _ => 0.0,
         }
@@ -34,11 +38,11 @@ impl State {
     }
 
     /// The first unread message is on screen in a focused window: the bar has done its work.
-    pub(super) fn see_unread(&mut self) {
-        if self.bar_sight() == Some(BarSight::Seen)
+    pub(super) fn see_unread(&mut self, pane: Pane) {
+        if self.bar_sight(pane) == Some(BarSight::Seen)
             && self.window_focused
             && self.conversation_visible()
-            && let Some(channel) = self.view.selected.clone()
+            && let Some(channel) = self.conv(pane).selected.clone()
         {
             self.command(Command::UnreadSeen { channel });
         }
@@ -69,20 +73,20 @@ impl State {
     }
 
     /// The channel list shows the rows `shown` now. True when the bar comes or goes.
-    pub(super) fn channel_rows_shown(&mut self, shown: Vec<String>) -> bool {
-        let before = self.bar_sight();
-        self.open.shown_rows = shown;
-        let now = self.bar_sight();
-        self.see_unread();
+    pub(super) fn channel_rows_shown(&mut self, pane: Pane, shown: Vec<String>) -> bool {
+        let before = self.bar_sight(pane);
+        self.conv_ui_mut(pane).shown_rows = shown;
+        let now = self.bar_sight(pane);
+        self.see_unread(pane);
         (before == Some(BarSight::Above)) != (now == Some(BarSight::Above))
     }
 }
 
-pub(super) fn bar(s: &State, t: &Theme) -> Option<El> {
-    if s.bar_sight() != Some(BarSight::Above) {
+pub(super) fn bar(s: &State, pane: Pane, t: &Theme) -> Option<El> {
+    if s.bar_sight(pane) != Some(BarSight::Above) {
         return None;
     }
-    let v = s.view_state();
+    let v = s.conv(pane);
     let channel = v.selected.clone()?;
     let label = v.unread_bar.as_ref()?.text(s.today, s.tz, s.settings.clock);
     let ink = t.on_accent;

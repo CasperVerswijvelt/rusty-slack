@@ -17,18 +17,18 @@ pub(super) fn list_key(root: &str) -> String {
 
 /// The pane's content. It stays while the pane closes (the thread that just closed is drawn),
 /// and is empty until the first thread opens.
-pub(super) fn view(s: &State, t: &Theme) -> El {
+pub(super) fn view(s: &State, pane: Pane, t: &Theme) -> El {
     // Mounting in the other place (beside the channel, over it) keeps the reply composer's focus.
     let team = s.view_state().team_id.clone();
-    let pane = col()
+    let column = col()
         .key(scope_key())
         .w_full()
         .h_full()
         .fill(t.pane_bg)
         .on_mount(|s: &mut State, tx: &mut Tx| s.thread_mounted(tx))
         .on_unmount(move |s: &mut State, tx: &mut Tx| s.thread_unmounted(&team, tx.frame_id()));
-    let Some(thread) = s.thread_shown() else {
-        return pane;
+    let Some(thread) = s.thread_shown(pane) else {
+        return column;
     };
     let [bar, rule] = side_pane::header(
         "thread",
@@ -46,20 +46,20 @@ pub(super) fn view(s: &State, t: &Theme) -> El {
             .flatten(),
         t,
     );
-    let pane = pane
+    let column = column
         .child(bar)
         .child(rule)
-        .child(body(s, thread, t))
-        .children(composer::thread_view(s, t));
-    pending_files::drop_target(s, t, Pane::Thread, pane)
+        .child(body(s, pane, thread, t))
+        .children(composer::thread_view(s, pane, t));
+    pending_files::drop_target(s, t, pane, column)
 }
 
 /// The root and the replies. Until the replies are in, the root alone (from the channel list);
 /// the replies fade in when they arrive.
-fn body(s: &State, thread: &ThreadView, t: &Theme) -> El {
+fn body(s: &State, pane: Pane, thread: &ThreadView, t: &Theme) -> El {
     let (id, content) = if thread.rows.is_empty() {
         let root = s
-            .view_state()
+            .conv(pane)
             .messages
             .iter()
             .find(|m| m.ts == thread.root_ts);
@@ -67,23 +67,20 @@ fn body(s: &State, thread: &ThreadView, t: &Theme) -> El {
             // Nothing scrolls yet, so the day's chip is no sticky row but its line is drawn.
             let chip = m
                 .day_label(s.today)
-                .map(|label| day_chip::sticky_row(day_chip::key(Pane::Thread, &m.ts), &label, t));
+                .map(|label| day_chip::sticky_row(day_chip::key(pane, &m.ts), &label, t));
             chip.into_iter()
-                .chain([messages::message(s, m, t, Pane::Thread).key(row_key(&m.ts))])
+                .chain([messages::message(s, m, t, pane).key(row_key(&m.ts))])
         }));
         ("loading".to_string(), rows)
     } else {
         // The swap re-keys its content with this id: the list keeps its own key.
         (
             list_key(&thread.root_ts),
-            list(s, &thread.root_ts, thread.rows.len(), t),
+            list(s, pane, &thread.root_ts, thread.rows.len(), t),
         )
     };
     let slot = fade_through(id, content).w_full().grow(1.0).min_h(0.0);
-    composer_room::top(
-        composer::under_box(slot, THREAD_COMPOSER_MARGIN_TOP),
-        Pane::Thread,
-    )
+    composer_room::top(composer::under_box(slot, THREAD_COMPOSER_MARGIN_TOP), pane)
 }
 
 /// Key of the pane: the scope the jump centres a reply in.
@@ -95,23 +92,26 @@ pub(super) fn row_key(ts: &str) -> String {
     format!("thread-{ts}")
 }
 
-fn list(s: &State, root: &str, count: usize, t: &Theme) -> El {
+fn list(s: &State, pane: Pane, root: &str, count: usize, t: &Theme) -> El {
     let t = *t;
     let growth = GrowthSpec {
         spring: Spring::NONE,
         ..GrowthSpec::default()
     };
-    let rows = s.thread_shown().map(|th| th.rows.as_slice()).unwrap_or(&[]);
+    let rows = s
+        .thread_shown(pane)
+        .map(|th| th.rows.as_slice())
+        .unwrap_or(&[]);
     debug_assert_eq!(rows.len(), count);
     let items = Arc::new(list_items(rows));
     let own_reply = s
-        .view_state()
+        .conv(pane)
         .ephemerals
         .iter()
         .any(|r| r.thread.as_deref() == Some(root));
     let owned_root = root.to_string();
     let bottom_root = root.to_string();
-    let (end_pad, clearance) = messages::list_end(s);
+    let (end_pad, clearance) = messages::list_end(s, pane);
     let headers = header_items(&items);
     col()
         .w_full()
@@ -119,18 +119,19 @@ fn list(s: &State, root: &str, count: usize, t: &Theme) -> El {
         .key(list_key(root))
         .role("feed")
         .label(feed_label(
-            s.thread_shown().map_or("", |th| th.title.as_str()),
+            s.thread_shown(pane).map_or("", |th| th.title.as_str()),
             true,
         ))
-        .on_layout(|s: &mut State, r: [f32; 4]| s.list_moved(Pane::Thread, r))
+        .on_layout(move |s: &mut State, r: [f32; 4]| s.list_moved(pane, r))
         .scroll_margin(day_chip::CLEAR_OF_CHIP)
         .scroll(ScrollSpec::stick_bottom())
-        .on_mount(|s: &mut State, tx: &mut Tx| s.flash_list_mounted(Pane::Thread, tx))
+        .on_mount(move |s: &mut State, tx: &mut Tx| s.flash_list_mounted(pane, tx))
         // Reports on a change only, and never rebuilds the view. Kept by root: a list that comes
         // back during its exit fade does not report again.
         .on_at_bottom_if(move |s: &mut State, at| {
-            s.open.thread_bottoms.insert(bottom_root.clone(), at);
-            s.report_thread_seen();
+            let bottoms = &mut s.conv_ui_mut(pane).thread_bottoms;
+            bottoms.insert(bottom_root.clone(), at);
+            s.report_thread_seen(pane);
             false
         })
         .child(
@@ -146,16 +147,16 @@ fn list(s: &State, root: &str, count: usize, t: &Theme) -> El {
                     {
                         let items = items.clone();
                         move |s: &State, i| {
-                            let Some(th) = s.thread_shown() else {
+                            let Some(th) = s.thread_shown(pane) else {
                                 return Cow::Borrowed("");
                             };
                             let Some(&item) = items.get(i) else {
-                                return Cow::Owned(ephemeral::key(Pane::Thread));
+                                return Cow::Owned(ephemeral::key(pane));
                             };
                             match item {
                                 ListItem::Message(r) => Cow::Owned(row_key(&th.rows[r].ts)),
                                 ListItem::Day { row, .. } => {
-                                    Cow::Owned(day_chip::key(Pane::Thread, &th.rows[row].ts))
+                                    Cow::Owned(day_chip::key(pane, &th.rows[row].ts))
                                 }
                             }
                         }
@@ -163,20 +164,20 @@ fn list(s: &State, root: &str, count: usize, t: &Theme) -> El {
                     {
                         let items = items.clone();
                         move |s: &State, i| {
-                            let Some(th) = s.thread_shown() else {
+                            let Some(th) = s.thread_shown(pane) else {
                                 return el();
                             };
                             let Some(&item) = items.get(i) else {
-                                return ephemeral::rows(s, &t, Pane::Thread, Some(&owned_root));
+                                return ephemeral::rows(s, &t, pane, Some(&owned_root));
                             };
                             match item {
                                 ListItem::Day { row, .. } => day_chip::sticky_row(
-                                    day_chip::key(Pane::Thread, &th.rows[row].ts),
+                                    day_chip::key(pane, &th.rows[row].ts),
                                     &items[i].chip_label(s.today).unwrap_or_default(),
                                     &t,
                                 ),
                                 ListItem::Message(r) => {
-                                    let row = messages::message(s, &th.rows[r], &t, Pane::Thread);
+                                    let row = messages::message(s, &th.rows[r], &t, pane);
                                     // The count of replies sits between the root and them.
                                     if r == 0 && th.rows.len() > 1 {
                                         let c = col()
@@ -184,7 +185,7 @@ fn list(s: &State, root: &str, count: usize, t: &Theme) -> El {
                                             .child(row)
                                             .child(separator(th.rows.len() as u32 - 1, &t));
                                         // The list eases its own rows, not one inside them.
-                                        if s.open.saved_glide.contains(&th.rows[r].ts) {
+                                        if s.conv_ui(pane).saved_glide.contains(&th.rows[r].ts) {
                                             c.fold_glide(Motion::row_growth())
                                         } else {
                                             c
@@ -199,8 +200,9 @@ fn list(s: &State, root: &str, count: usize, t: &Theme) -> El {
                 )
                 .virtual_sticky_headers(headers)
                 .on_visible_rows(move |s: &mut State, range| {
-                    let rows = s.thread_shown().map(|th| th.rows.as_slice());
-                    s.open.shown_replies = messages::shown_rows(&items, rows.unwrap_or(&[]), range);
+                    let rows = s.thread_shown(pane).map(|th| th.rows.as_slice());
+                    let shown = messages::shown_rows(&items, rows.unwrap_or(&[]), range);
+                    s.conv_ui_mut(pane).shown_replies = shown;
                     false
                 }),
         )

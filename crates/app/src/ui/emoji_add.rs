@@ -83,7 +83,7 @@ impl State {
         let here = self.view.selected == from.conversation;
         let stands = match &from.target {
             Target::Message { pane, ts } => here && self.message_in(*pane, ts).is_some(),
-            Target::Composer(pane) => here && super::pane_info(&self.view, *pane).is_some(),
+            Target::Composer(pane) => here && self.pane_info(*pane).is_some(),
             Target::Field(..) => here,
             Target::Status => self.status_modal.is_some(),
             Target::Form => self.form.is_some(),

@@ -1,7 +1,7 @@
 //! The focused message and the real keyboard focus: which one a screen reader is on, the Tab
 //! into the row and when the message is let go.
 
-use super::{Pane, State, keys, message_actions, pane_info, right_click};
+use super::{Pane, State, keys, message_actions, right_click};
 use rune::{KeyEvent, Tx};
 use slack_core::shortcuts::{Chord, Key};
 
@@ -27,10 +27,10 @@ impl State {
 
     /// The real focus entered or left the focused message's row. Not let go for what the row
     /// opened over the window.
-    pub(super) fn row_focus_within(&mut self, within: bool, tx: &mut Tx) {
+    pub(super) fn row_focus_within(&mut self, pane: Pane, within: bool, tx: &mut Tx) {
         self.focus_in_row = within;
         if !within && tx.focused().is_some() && !self.overlay_open() {
-            self.open.msg_focus = None;
+            self.conv_ui_mut(pane).msg_focus = None;
         } else {
             tx.live_only();
         }
@@ -44,7 +44,7 @@ impl State {
             return false;
         }
         let pane = Pane::Channel;
-        if tx.focused().is_none() && self.focused().is_some_and(|(p, _)| p == pane) {
+        if tx.focused().is_none() && self.focused(pane).is_some_and(|(p, _)| p == pane) {
             if !back {
                 self.leave_for_box(pane, tx);
                 return true;
@@ -65,14 +65,14 @@ impl State {
                 p.contains("/sidebar-pane/") || (!self.sidebar_shown() && p.contains("/rail/"))
             }
         });
-        if !enters || !self.conversation_drawn() || self.files_tab() {
+        if !enters || !self.conversation_drawn() || self.files_tab(Pane::Channel) {
             return false;
         }
-        let last = (self.open.last_message.as_ref())
-            .filter(|(channel, _)| self.view.selected.as_ref() == Some(channel))
+        let last = (self.conv_ui(pane).last_message.as_ref())
+            .filter(|(channel, _)| self.conv(pane).selected.as_ref() == Some(channel))
             // Its row, when it is a hidden line of a run since.
             .and_then(|(_, ts)| {
-                let rows = pane_info(&self.view, pane)?.rows;
+                let rows = self.pane_info(pane)?.rows;
                 let row = rows.iter().find(|m| m.holds(ts))?;
                 self.message_in(pane, &row.ts).map(|m| m.ts.clone())
             });

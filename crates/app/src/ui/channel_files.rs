@@ -5,7 +5,7 @@
 use super::{
     Pane, State, empty,
     file_actions::{Listed, item_key, joined, row_with_actions},
-    icons, messages, pane_info, switcher,
+    icons, messages, switcher,
     theme::*,
     views::files::{DOT, NEAR_END, file_row, more_error, row_key, row_look, under_buttons},
 };
@@ -31,14 +31,14 @@ pub(super) struct ChannelUi {
 
 impl State {
     /// The open conversation shows its files and links, not its messages.
-    pub(super) fn files_tab(&self) -> bool {
-        self.view.channel_tab == ChannelTab::Files
+    pub(super) fn files_tab(&self, pane: Pane) -> bool {
+        self.conv(pane).channel_tab == ChannelTab::Files
     }
 
     /// A header tab, Cmd+J, or a press on the open conversation.
-    pub(super) fn show_channel_tab(&mut self, tab: ChannelTab) {
-        self.open.pins_open = None;
-        if self.view.channel_tab != tab {
+    pub(super) fn show_channel_tab(&mut self, pane: Pane, tab: ChannelTab) {
+        self.conv_ui_mut(pane).pins_open = None;
+        if self.conv(pane).channel_tab != tab {
             self.command(Command::SetChannelTab(tab));
         }
     }
@@ -48,7 +48,7 @@ impl State {
         // Its command does not pass `command`.
         self.leave_list();
         if self.view.selected.as_deref() == Some(id) {
-            self.show_channel_tab(ChannelTab::Messages);
+            self.show_channel_tab(Pane::Channel, ChannelTab::Messages);
         }
         self.open_channel(id);
     }
@@ -66,12 +66,12 @@ impl State {
             }
             return;
         }
-        if self.files_tab() {
+        if self.files_tab(Pane::Channel) {
             self.open.channel_ui = ChannelUi::default();
             self.open.msg_focus = None;
             self.ac.clear();
             // Hidden fields take no keys.
-            if let Some(id) = pane_info(&self.view, Pane::Channel).map(|p| p.id)
+            if let Some(id) = self.pane_info(Pane::Channel).map(|p| p.id)
                 && let Some(edit) = self.composers.get_mut(&id)
             {
                 edit.focused = false;
@@ -105,23 +105,23 @@ impl State {
 
     /// Asks for the next rows when the end is near, or none came yet and there is more. Core
     /// drops a second ask while one runs.
-    pub(super) fn channel_files_page_if_needed(&mut self) {
+    pub(super) fn channel_files_page_if_needed(&mut self, pane: Pane) {
         if self.taking_hidden || self.view_shown() {
             return;
         }
-        let Some(files) = &self.view.channel_files else {
+        let Some(files) = &self.conv(pane).channel_files else {
             return;
         };
         if files.status != ViewStatus::Ready || !files.more || files.loading_more {
             return;
         }
-        if self.open.channel_ui.seen_end + NEAR_END >= files.rows.len() {
+        if self.conv_ui(pane).channel_ui.seen_end + NEAR_END >= files.rows.len() {
             self.command(Command::LoadMoreChannelFiles);
         }
     }
 
     pub(super) fn channel_tab_poll(&mut self, tx: &mut Tx) {
-        if self.open.channel_ui.to_divider && !self.files_tab() {
+        if self.open.channel_ui.to_divider && !self.files_tab(Pane::Channel) {
             self.open.channel_ui.to_divider = false;
             self.scroll_shown_to_divider(tx);
         }
@@ -129,16 +129,16 @@ impl State {
 }
 
 /// The tab, under the channel header.
-pub(super) fn pane(s: &State, t: &Theme) -> El {
+pub(super) fn pane(s: &State, pane: Pane, t: &Theme) -> El {
     let tab = col().key("channel-files").w_full().h_full().min_h(0.0);
-    let Some(files) = s.view_state().channel_files.as_deref() else {
+    let Some(files) = s.conv(pane).channel_files.as_deref() else {
         return tab;
     };
     // In the tree before it opens and with its words until it is shut, so the list glides.
     let failed = |i: usize, now: Option<&'static str>, slug: &str, retry| {
         let again = (!files.loading_more).then_some(Command::RetryChannelFiles);
         let line = now
-            .or(s.open.channel_ui.lines[i])
+            .or(s.conv_ui(pane).channel_ui.lines[i])
             .map(|msg| more_error(msg, "tab-lost-line", retry, again, t).py(SEARCH_RETRY_PAD_Y));
         let line = col().w_full().children(line);
         switcher::fold(format!("tab-{slug}-error"), now.is_some(), line)
@@ -153,7 +153,7 @@ pub(super) fn pane(s: &State, t: &Theme) -> El {
             .py(SEARCH_RETRY_PAD_Y)
             .child(line)
     });
-    let (id, content) = body(files, t);
+    let (id, content) = body(files, pane, t);
     let body = switcher::fade_through(id, content);
     tab.child(files_error)
         .child(links_error)
@@ -166,7 +166,7 @@ fn secondary(copy: &str, t: &Theme) -> El {
 }
 
 /// What the tab shows and its id: another id fades through.
-fn body(files: &ChannelFilesView, t: &Theme) -> (&'static str, El) {
+fn body(files: &ChannelFilesView, pane: Pane, t: &Theme) -> (&'static str, El) {
     if files.rows.is_empty() {
         return match &files.status {
             ViewStatus::Loading => ("tab-loading", messages::placeholders(t)),
@@ -220,18 +220,18 @@ fn body(files: &ChannelFilesView, t: &Theme) -> (&'static str, El) {
         .virtual_rows(
             files.rows.len(),
             FILE_ROW_H,
-            |s: &State, i| Cow::Owned(row_at(s, i).map_or_else(String::new, key_of)),
-            move |s: &State, i| match row_at(s, i) {
+            move |s: &State, i| Cow::Owned(row_at(s, pane, i).map_or_else(String::new, key_of)),
+            move |s: &State, i| match row_at(s, pane, i) {
                 Some(ChannelFileRow::File(f)) => {
-                    file_row(s, f, s.view_state().selected.as_deref(), &t)
+                    file_row(s, f, s.conv(pane).selected.as_deref(), &t)
                 }
                 Some(ChannelFileRow::Link(l)) => link_row(s, l, &t),
                 None => el(),
             },
         )
-        .on_visible_rows(|s: &mut State, range| {
-            s.open.channel_ui.seen_end = range.end;
-            s.channel_files_page_if_needed();
+        .on_visible_rows(move |s: &mut State, range| {
+            s.conv_ui_mut(pane).channel_ui.seen_end = range.end;
+            s.channel_files_page_if_needed(pane);
             false
         });
     let list = col()
@@ -245,8 +245,8 @@ fn body(files: &ChannelFilesView, t: &Theme) -> (&'static str, El) {
     ("tab-rows", col().w_full().grow(1.0).min_h(0.0).child(list))
 }
 
-fn row_at(s: &State, i: usize) -> Option<&ChannelFileRow> {
-    s.view_state().channel_files.as_ref()?.rows.get(i)
+fn row_at(s: &State, pane: Pane, i: usize) -> Option<&ChannelFileRow> {
+    s.conv(pane).channel_files.as_ref()?.rows.get(i)
 }
 
 fn link_key(l: &LinkItem) -> String {

@@ -109,7 +109,7 @@ fn new_clip<'a>(
     large: bool,
 ) -> Clip<'a> {
     // A thread whose rows are still loading has no channel of its own: the open one is it.
-    let channel = s.pane_channel(pane).or(s.view_state().selected.as_deref());
+    let channel = s.pane_channel(pane).or(s.conv(pane).selected.as_deref());
     let key = ClipKey {
         channel: channel.unwrap_or_default().to_string(),
         ts: m.ts.clone(),

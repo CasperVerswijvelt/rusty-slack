@@ -1,6 +1,34 @@
 //! What the UI keeps for the shown conversation and its thread.
 
 use super::*;
+use rune::TextEdit;
+
+impl State {
+    /// The conversation `pane` shows, and in [`State::conv_ui`] what the UI keeps of it. These
+    /// are the only place that knows which conversation a pane shows: a pane of another window
+    /// will answer with its own.
+    pub(super) fn conv(&self, _: Pane) -> &ConvView {
+        &self.view.open
+    }
+
+    pub(super) fn conv_ui(&self, _: Pane) -> &ConvUi {
+        &self.open
+    }
+
+    pub(super) fn conv_ui_mut(&mut self, _: Pane) -> &mut ConvUi {
+        &mut self.open
+    }
+
+    /// What `pane`'s list and composer are about, in the published view.
+    pub(super) fn pane_info(&self, pane: Pane) -> Option<PaneInfo<'_>> {
+        pane_info_in(self.conv(pane), pane)
+    }
+
+    /// The box of `pane`'s composer.
+    pub(super) fn composer_of(&self, pane: Pane) -> Option<&TextEdit> {
+        self.composers.get(&self.pane_info(pane)?.id)
+    }
+}
 
 /// The shown conversation's part of [`WsUi`].
 pub(super) struct ConvUi {
@@ -95,6 +123,14 @@ pub(super) struct ConvUi {
 }
 
 impl ConvUi {
+    /// The messages in sight in `pane`'s list.
+    pub(super) fn shown(&self, pane: Pane) -> &[String] {
+        match pane {
+            Pane::Channel => &self.shown_rows,
+            Pane::Thread => &self.shown_replies,
+        }
+    }
+
     pub(super) fn new() -> ConvUi {
         ConvUi {
             edit_reveal: None,

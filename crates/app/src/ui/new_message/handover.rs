@@ -17,7 +17,7 @@ impl State {
         self.new_msg_stash = None;
         self.snippet = Default::default();
         if self.new_msg.take().is_some() {
-            self.report_seen();
+            self.report_seen(Pane::Channel);
             if self.browser.is_none() {
                 self.focus_composer(Pane::Channel);
             }
@@ -73,7 +73,7 @@ impl State {
         self.slash_seq = asked.seq;
         self.command(Command::LeaveNewMessage { to: to.clone() });
         if view.selected == self.view.selected {
-            self.report_seen();
+            self.report_seen(Pane::Channel);
             if self.browser.is_none() {
                 self.composer_with(to, view).focused = true;
             }

@@ -2,7 +2,8 @@
 //! notifications, or has a status that ends (`slack_core::DmNotice`).
 
 use super::{
-    State, icons, profile, switcher::fade_through_slot, theme::*, tooltip, window::status_fades,
+    Pane, State, icons, profile, switcher::fade_through_slot, theme::*, tooltip,
+    window::status_fades,
 };
 use rune::{El, LiveRegion, TextStyle, Tx, col, icon, row, text};
 use slack_core::{DmNotice, NoticeIcon, NoticeId, ViewState};
@@ -20,8 +21,8 @@ pub(super) fn key(n: &DmNotice) -> String {
 }
 
 /// The notice in its slot, which grows from nothing and back; one notice fades to the next.
-pub(super) fn slot(s: &State, t: &Theme) -> El {
-    let notice = s.view_state().dm_notice.as_ref();
+pub(super) fn slot(s: &State, pane: Pane, t: &Theme) -> El {
+    let notice = s.conv(pane).dm_notice.as_ref();
     let line = notice.map(|n| (key(n), col().w_full().child(line(s, n, t))));
     fade_through_slot(line).w_full()
 }

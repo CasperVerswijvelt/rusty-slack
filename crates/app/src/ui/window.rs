@@ -316,7 +316,9 @@ fn main_window(
     let pane = new_message::pane(s, t)
         .or_else(|| search_results::pane(s, t))
         .or_else(|| views::pane(s, t))
-        .unwrap_or_else(|| messages::pane(s, t, composer::view(s, t)));
+        .unwrap_or_else(|| {
+            messages::pane(s, Pane::Channel, t, composer::view(s, Pane::Channel, t))
+        });
     let label = s
         .pane_name()
         .map_or_else(|| s.view_state().pane_label.clone(), str::to_string);
@@ -332,7 +334,7 @@ fn main_window(
                 tx.instant();
             }
             // A thread that covered the list may have stopped: no view says so.
-            s.recheck_top(tx);
+            s.recheck_top(Pane::Channel, tx);
         })
         .w_full()
         .h_full()
@@ -479,14 +481,14 @@ fn main_window(
             .chain(group::view(s, t))
             .chain(add_people::view(s, t))
             .chain(size.and_then(|size| viewer::view(s, t, size)))
-            .chain(day_jump::calendar(s, t, dark))
+            .chain(day_jump::calendar(s, t, Pane::Channel, dark))
             .chain(status_modal::calendar(s, t, dark, window_h))
             .chain(search_pickers::view(s, t, dark))
             .chain(views::files_picker(s, t))
             .chain(reaction_tip::view(s, t))
             .chain(emoji_picker::popover(s, t, false))
             .chain(autocomplete::popover(s, t))
-            .chain(pins::popover(s, t))
+            .chain(pins::popover(s, t, Pane::Channel))
             .chain(profile::popover(s, t, window_h))
             .chain(modal::delete_confirm(s, t))
             .chain(super::file_delete::confirm(s, t))

@@ -69,7 +69,7 @@ fn chip(label: &str, t: &Theme, ghost: bool) -> El {
 }
 
 /// The pill of a chip that opens the jump menu: the label and a chevron, hover, focus, a name.
-fn button(key: String, day: NaiveDate, label: &str, t: &Theme) -> El {
+fn button(pane: Pane, key: String, day: NaiveDate, label: &str, t: &Theme) -> El {
     let anchor = key.clone();
     let pill = chip(label, t, false)
         .key(key)
@@ -81,7 +81,7 @@ fn button(key: String, day: NaiveDate, label: &str, t: &Theme) -> El {
     clickable(
         pill,
         t.hover_pane,
-        Some(move |s: &mut State| s.open_day_menu(anchor.clone(), day)),
+        Some(move |s: &mut State| s.open_day_menu(pane, anchor.clone(), day)),
     )
 }
 
@@ -120,6 +120,7 @@ pub(super) fn sticky_row(key: String, label: &str, t: &Theme) -> El {
 /// pointer: the room around it, above and below too, is inert and passes to the messages under
 /// the row.
 pub(super) fn jump_row(
+    pane: Pane,
     key: String,
     day: NaiveDate,
     label: &str,
@@ -142,8 +143,8 @@ pub(super) fn jump_row(
                 .h_full()
                 .child(pass().w_full())
                 .child(reports(
-                    button(format!("jump-{key}"), day, label, t),
-                    Pane::Channel,
+                    button(pane, format!("jump-{key}"), day, label, t),
+                    pane,
                 ))
                 .child(pass().w_full()),
         )

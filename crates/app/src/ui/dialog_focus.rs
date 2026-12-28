@@ -52,7 +52,7 @@ impl State {
                 // A composer or an edit box has its own way back.
                 Some(k) => (!k.ends_with("-input")).then(|| At::Control(k.to_string())),
                 None => self
-                    .focused()
+                    .focused(Pane::Channel)
                     .map(|(pane, ts)| At::Message(pane, ts.to_string())),
             };
             let at = at.filter(|_| tx.focus_visible());

@@ -2,7 +2,7 @@
 //! rotate and zoom. What opens it, what closes it and what it draws in the viewer's stage.
 
 use super::clip_player::{gone, video_key};
-use super::{Pane, State, clips, pane_info, theme::*};
+use super::{Pane, State, clips, theme::*};
 use rune::{El, SurfaceFit, Tx, col, el};
 use slack_core::{ClipKey, ImageViewer, MessageRow, SendState, ViewState};
 use std::sync::Arc;
@@ -32,7 +32,7 @@ fn key_of(v: &ImageViewer) -> ClipKey {
 impl State {
     /// Opens video `key` of `pane` large, with the focus on its Play.
     pub(super) fn open_clip(&mut self, pane: Pane, key: &ClipKey, tx: &mut Tx) {
-        let Some(info) = pane_info(&self.view, pane) else {
+        let Some(info) = self.pane_info(pane) else {
             return;
         };
         let thread = info.thread_ts.map(str::to_string);
@@ -124,7 +124,7 @@ pub(super) fn video(s: &State, v: &ImageViewer, image: El) -> El {
 
 /// The bar of video `v`, for the place rotate and zoom have under a picture.
 pub(super) fn controls(s: &State, v: &ImageViewer, t: &Theme) -> Option<El> {
-    let info = pane_info(&s.view, s.viewer_pane)?;
+    let info = s.pane_info(s.viewer_pane)?;
     let (m, f) = find(info.rows, &v.ts, &v.file_id)?;
     let c = f.clip.as_ref()?;
     let bar = clips::large_bar(s, m, f, c, t, s.viewer_pane);

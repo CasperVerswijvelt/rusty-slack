@@ -72,7 +72,13 @@ pub(super) fn typing_row(pre: &str, line: Option<String>, h: f32, t: &Theme) -> 
 
 /// The "Also send ..." checkbox row of a reply composer (slack-ui.md "Thread reply composer and
 /// checkbox row"). The label comes from `slack-core`; the channel name after it is bold.
-pub(super) fn also_send_row(checked: bool, label: &str, target: Option<&str>, t: &Theme) -> El {
+pub(super) fn also_send_row(
+    pane: Pane,
+    checked: bool,
+    label: &str,
+    target: Option<&str>,
+    t: &Theme,
+) -> El {
     let full = format!("{label}{}", target.unwrap_or_default());
     let bold = target.map(|_| Span::new(label.len(), full.len()).bold());
     let boxed = checkbox::checkbox(checked, CHECKBOX, t);
@@ -94,9 +100,10 @@ pub(super) fn also_send_row(checked: bool, label: &str, target: Option<&str>, t:
         CHECKBOX_RADIUS,
         t.hover_pane,
         // The focus goes back to the reply field, so Enter still sends. Files go along (#54).
-        Some(|s: &mut State| {
-            s.open.thread_broadcast = !s.open.thread_broadcast;
-            s.focus_composer(Pane::Thread);
+        Some(move |s: &mut State| {
+            let ui = s.conv_ui_mut(pane);
+            ui.thread_broadcast = !ui.thread_broadcast;
+            s.focus_composer(pane);
         }),
     );
     row()

@@ -5,9 +5,9 @@ use slack_core::NoticeCommand;
 
 impl State {
     /// The list reached or left its bottom.
-    pub(super) fn list_at_bottom(&mut self, at: bool) {
-        self.open.at_bottom = Some(at);
-        self.report_read();
+    pub(super) fn list_at_bottom(&mut self, pane: Pane, at: bool) {
+        self.conv_ui_mut(pane).at_bottom = Some(at);
+        self.report_read(pane);
     }
 
     pub(super) fn window_focus(&mut self, focused: bool) {
@@ -17,9 +17,9 @@ impl State {
             self.prefs_focused();
         }
         self.sync_focus();
-        self.report_read();
+        self.report_read(Pane::Channel);
         // What came while away may be on screen already: no new rows report it.
-        self.see_unread();
+        self.see_unread(Pane::Channel);
     }
 
     /// Tells every core whether the window shows it: only the active workspace's core counts as
@@ -36,18 +36,19 @@ impl State {
 
     /// Tells `Core` whether the open conversation shows its newest message: only when that
     /// changes, and never "viewing" while the window is not focused (D9).
-    pub(super) fn report_read(&mut self) {
-        self.report_seen();
-        self.report_thread_seen();
+    pub(super) fn report_read(&mut self, pane: Pane) {
+        self.report_seen(pane);
+        self.report_thread_seen(Pane::Thread);
         // A view covers the conversation: it is not seen.
         if self.taking_hidden || self.view_shown() {
             return;
         }
-        let (Some(channel), Some(at)) = (self.view.selected.clone(), self.open.at_bottom) else {
+        let at_bottom = self.conv_ui(pane).at_bottom;
+        let (Some(channel), Some(at)) = (self.conv(pane).selected.clone(), at_bottom) else {
             return;
         };
         let latest = self
-            .view
+            .conv(pane)
             .messages
             .iter()
             .rev()
@@ -59,10 +60,10 @@ impl State {
             return;
         }
         let state = (channel.clone(), viewing.then_some(latest).flatten());
-        if self.open.reported.as_ref() == Some(&state) {
+        if self.conv_ui(pane).reported.as_ref() == Some(&state) {
             return;
         }
-        self.open.reported = Some(state);
+        self.conv_ui_mut(pane).reported = Some(state);
         self.command(if viewing {
             Command::ViewedLatest { channel }
         } else {
@@ -72,23 +73,24 @@ impl State {
 
     /// Tells `Core` how far the open thread is seen: up to its newest reply at its bottom, else
     /// to the reply a jump flashed. Sent on a change, and again once focus returns.
-    pub(super) fn report_thread_seen(&mut self) {
+    pub(super) fn report_thread_seen(&mut self, pane: Pane) {
         if self.taking_hidden {
             return;
         }
-        let at_bottom = self.thread_at_bottom();
-        let seen = (self.view.thread.as_ref().filter(|_| self.window_focused)).and_then(|th| {
+        let at_bottom = self.thread_at_bottom(pane);
+        let v = self.conv(pane);
+        let seen = (v.thread.as_ref().filter(|_| self.window_focused)).and_then(|th| {
             let ts = match at_bottom {
                 Some(true) => th.latest_ts.as_ref(),
-                Some(false) => self.view.thread_highlight.as_ref(),
-                None => (self.view.thread_highlight.as_ref()).or(th.latest_ts.as_ref()),
+                Some(false) => v.thread_highlight.as_ref(),
+                None => (v.thread_highlight.as_ref()).or(th.latest_ts.as_ref()),
             };
             Some((th.channel.clone(), th.root_ts.clone(), ts?.clone()))
         });
-        if self.open.thread_seen_sent == seen {
+        if self.conv_ui(pane).thread_seen_sent == seen {
             return;
         }
-        self.open.thread_seen_sent = seen.clone();
+        self.conv_ui_mut(pane).thread_seen_sent = seen.clone();
         if let Some((channel, root, ts)) = seen {
             let seen = NoticeCommand::ThreadSeen { channel, root, ts };
             self.command(Command::Notices(seen));
@@ -97,28 +99,28 @@ impl State {
 
     /// Tells `Core` which conversation is in the user's sight, wherever its list stands: none
     /// while the window is not focused or something covers it. Call when either may change.
-    pub(super) fn report_seen(&mut self) {
+    pub(super) fn report_seen(&mut self, pane: Pane) {
         // A hidden workspace was told when it left.
         if self.taking_hidden {
             return;
         }
         let in_sight = self.conversation_drawn() && self.window_focused;
-        let seen = self.view.selected.clone().filter(|_| in_sight);
-        self.tell_seen(seen);
+        let seen = self.conv(pane).selected.clone().filter(|_| in_sight);
+        self.tell_seen(pane, seen);
     }
 
     /// Sent on a change only.
-    pub(super) fn tell_seen(&mut self, seen: Option<String>) {
-        if self.open.seen_sent != seen {
-            self.open.seen_sent = seen.clone();
+    pub(super) fn tell_seen(&mut self, pane: Pane, seen: Option<String>) {
+        if self.conv_ui(pane).seen_sent != seen {
+            self.conv_ui_mut(pane).seen_sent = seen.clone();
             self.command(Command::ConversationSeen(seen));
         }
     }
 
     /// Esc outside a field with text and with nothing open: marks the conversation read.
-    pub(super) fn mark_read_on_esc(&mut self) -> bool {
+    pub(super) fn mark_read_on_esc(&mut self, pane: Pane) -> bool {
         let Some(channel) = self
-            .view
+            .conv(pane)
             .selected
             .clone()
             .filter(|_| self.conversation_visible())

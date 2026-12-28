@@ -1,14 +1,14 @@
 //! The line over a reply also sent to the channel: what its thread's parent says. It opens the
 //! thread.
 
-use super::{State, clickable::clickable, theme::*};
+use super::{Pane, State, clickable::clickable, theme::*};
 use rune::{Color, El, TextStyle, row, text};
 use slack_core::MessageRow;
 
 /// The least a press target is high: 24 pt.
 const LINE_H: f32 = 24.0;
 
-pub(super) fn line(m: &MessageRow, t: &Theme) -> El {
+pub(super) fn line(m: &MessageRow, pane: Pane, t: &Theme) -> El {
     let root = m.thread_root().to_string();
     let words = |w: &str, color: Color| {
         text(w.to_string())
@@ -43,6 +43,6 @@ pub(super) fn line(m: &MessageRow, t: &Theme) -> El {
     row().w_full().min_w(0.0).child(clickable(
         target,
         t.hover_pane,
-        Some(move |s: &mut State| s.open_thread(&root)),
+        Some(move |s: &mut State| s.open_thread(pane, &root)),
     ))
 }

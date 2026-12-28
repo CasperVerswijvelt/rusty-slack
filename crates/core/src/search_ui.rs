@@ -5,7 +5,7 @@ use crate::autocomplete::{AcData, AcPerson};
 use crate::jump::{JumpItem, JumpKind, jump_results};
 use crate::media::MediaKey;
 use crate::search::{date, during};
-use crate::sync::ViewState;
+use crate::sync::{ConvView, ViewState};
 use chrono::NaiveDate;
 use std::sync::Arc;
 use values::values;
@@ -57,6 +57,18 @@ pub struct SearchHint {
     pub tile: String,
 }
 
+impl ConvView {
+    /// The list of a jumped window shows its end (`at_end`) with newer messages on Slack: the
+    /// channel and its last loaded ts to load newer for, unless that page was `asked` already.
+    pub fn wants_newer(&self, at_end: bool, asked: Option<&str>) -> Option<(String, String)> {
+        let last = self.messages.last()?.ts.as_str();
+        if !(at_end && self.has_newer) || asked == Some(last) {
+            return None;
+        }
+        Some((self.selected.clone()?, last.to_owned()))
+    }
+}
+
 impl ViewState {
     /// What Cmd+F puts in the field: `in:#channel ` or `in:@person ` for the open conversation,
     /// empty when there is none or it is a group DM.
@@ -66,16 +78,6 @@ impl ViewState {
         };
         let item = self.jump_items().into_iter().find(|i| i.id == id);
         item.map_or_else(String::new, |i| prefill_of(&i))
-    }
-
-    /// The list of a jumped window shows its end (`at_end`) with newer messages on Slack: the
-    /// channel and its last loaded ts to load newer for, unless that page was `asked` already.
-    pub fn wants_newer(&self, at_end: bool, asked: Option<&str>) -> Option<(String, String)> {
-        let last = self.messages.last()?.ts.as_str();
-        if !(at_end && self.has_newer) || asked == Some(last) {
-            return None;
-        }
-        Some((self.selected.clone()?, last.to_owned()))
     }
 }
 

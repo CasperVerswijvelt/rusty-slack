@@ -1,7 +1,7 @@
 //! Folding pictures and previews away: the caret, `/collapse` and `/expand`, and the setting.
 //! Core decides what is folded ([`slack_core::Folds`]); this eases the rows and stops clips.
 
-use super::{Pane, State, pane_info};
+use super::{Pane, State};
 use rune::Tx;
 use slack_core::ViewState;
 use std::collections::HashSet;
@@ -17,7 +17,7 @@ impl State {
     fn fold_channel(&self, pane: Pane) -> &str {
         match pane {
             Pane::Channel => self.pane_channel(pane),
-            Pane::Thread => self.thread_shown().map(|t| t.channel.as_str()),
+            Pane::Thread => self.thread_shown(pane).map(|t| t.channel.as_str()),
         }
         .unwrap_or_default()
     }
@@ -69,7 +69,7 @@ impl State {
             ),
             (
                 Pane::Thread,
-                self.thread_at_bottom() != Some(false),
+                self.thread_at_bottom(Pane::Thread) != Some(false),
                 &self.open.shown_replies,
             ),
         ] {
@@ -83,7 +83,7 @@ impl State {
             glide.extend(rows.iter().cloned());
             // The second row: the first may start above the list, and its picture going would
             // take what is being read with it.
-            let drawn = pane_info(&self.view, pane).into_iter().flat_map(|p| p.rows);
+            let drawn = self.pane_info(pane).into_iter().flat_map(|p| p.rows);
             let mut drawn = drawn.filter(|m| rows.contains(&m.ts));
             let first = drawn.next();
             if let Some(row) = drawn.next().or(first).filter(|_| !pinned) {

@@ -26,7 +26,8 @@ impl DerefMut for Workspace {
 }
 
 /// The UI state of one workspace. [`State`] derefs to the active one (or an empty one while there
-/// is none), so code about "the open conversation" reads `self.view`, `self.composers` and so on.
+/// is none), so code about "the open conversation" reads `self.view`, `self.open`,
+/// `self.composers` and so on.
 pub struct WsUi {
     /// The last view published by the workspace's core: rows borrow from it while the UI draws.
     pub(super) view: Arc<ViewState>,

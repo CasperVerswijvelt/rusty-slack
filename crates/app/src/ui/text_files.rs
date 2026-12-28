@@ -132,7 +132,7 @@ fn controls(
                 // A thread whose rows are still loading has no channel of its own.
                 channel: s
                     .pane_channel(pane)
-                    .or(s.view_state().selected.as_deref())
+                    .or(s.conv(pane).selected.as_deref())
                     .unwrap_or_default()
                     .to_string(),
                 ts: m.ts.clone(),

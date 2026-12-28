@@ -5,7 +5,7 @@
 use super::{ADD_KEY, MORE_KEY, chip_key, open_link};
 pub(super) use crate::ui::menu::Anchor;
 use crate::ui::{
-    State,
+    Pane, State,
     channel_header::KEBAB_KEY,
     header_tabs::add_bookmark_items,
     icons,
@@ -46,32 +46,32 @@ fn under(key: String) -> Anchor {
 
 impl State {
     /// Slack takes changes of the open conversation's bookmarks.
-    pub(in crate::ui) fn bookmarks_change(&self) -> bool {
-        let channel = self.view.selected.as_deref();
-        channel.is_some_and(|c| !self.view.is_archived(c))
+    pub(in crate::ui) fn bookmarks_change(&self, pane: Pane) -> bool {
+        let channel = self.conv(pane).selected.as_deref();
+        channel.is_some_and(|c| !self.conv(pane).is_archived(c))
     }
 
     /// A press on a bookmark's chip: a folder opens its links, a link opens in the browser and
     /// anything else opens its own menu. `anchor` is the key the menu hangs from.
-    pub(super) fn press_bookmark(&mut self, id: &str, anchor: String, tx: &mut Tx) {
-        let Some(b) = bookmark_find(&self.view.bookmarks, id) else {
+    pub(super) fn press_bookmark(&mut self, pane: Pane, id: &str, anchor: String, tx: &mut Tx) {
+        let Some(b) = bookmark_find(&self.conv(pane).bookmarks, id) else {
             return;
         };
         match (b.kind, b.link.clone()) {
-            (BookmarkKind::Folder, _) => self.open_folder_links(id, under(anchor)),
+            (BookmarkKind::Folder, _) => self.open_folder_links(pane, id, under(anchor)),
             (_, Some(url)) => open_link(&url, tx),
-            _ => self.open_bookmark_menu(id, under(anchor)),
+            _ => self.open_bookmark_menu(pane, id, under(anchor)),
         }
     }
 
     /// The bookmark's own menu: what a right click opens.
-    pub(super) fn open_bookmark_menu(&mut self, id: &str, anchor: Anchor) {
-        let rows = self.view.bookmarks.clone();
+    pub(super) fn open_bookmark_menu(&mut self, pane: Pane, id: &str, anchor: Anchor) {
+        let rows = self.conv(pane).bookmarks.clone();
         let Some(b) = bookmark_find(&rows, id) else {
             return;
         };
         let folder = b.kind == BookmarkKind::Folder;
-        let live = self.bookmarks_change();
+        let live = self.bookmarks_change(pane);
         let inside = !rows.iter().any(|r| r.id == id);
         let mut items = Vec::new();
         if let Some(url) = b.link.clone() {
@@ -94,14 +94,14 @@ impl State {
             };
             items.push(
                 Item::new("bookmark-edit", label)
-                    .on_if(live, move |s, tx| s.open_edit_bookmark(&edit, tx)),
+                    .on_if(live, move |s, tx| s.open_edit_bookmark(pane, &edit, tx)),
             );
         }
         if folder {
             let into = id.to_string();
             items.push(
                 Item::new("bookmark-add-in", "Add a bookmark").on_if(live, move |s, tx| {
-                    s.open_add_bookmark(Some(into.clone()), tx)
+                    s.open_add_bookmark(pane, Some(into.clone()), tx)
                 }),
             );
         }
@@ -120,7 +120,7 @@ impl State {
                 Some((anchor, side)) => {
                     let id = id.to_string();
                     item.on(move |s: &mut State, _: &mut Tx| {
-                        s.send_bookmark(|channel| BookmarkCommand::Move {
+                        s.send_bookmark(pane, |channel| BookmarkCommand::Move {
                             channel,
                             id: id.clone(),
                             anchor: anchor.clone(),
@@ -141,26 +141,26 @@ impl State {
         items.push(
             Item::new("bookmark-remove", label)
                 .danger()
-                .on_if(live, move |s, tx| s.ask_remove_bookmark(&remove, tx)),
+                .on_if(live, move |s, tx| s.ask_remove_bookmark(pane, &remove, tx)),
         );
         let keyed = matches!(anchor, Anchor::Element { .. });
         let mut menu = Menu::new(ITEM_MENU_KEY, anchor, items).target(id);
         if keyed {
             menu = menu.keyed();
         }
-        self.open_bookmarks_menu(menu);
+        self.open_bookmarks_menu(pane, menu);
     }
 
     /// The folder's links, with "Add a bookmark" at the end.
-    fn open_folder_links(&mut self, id: &str, anchor: Anchor) {
-        let rows = self.view.bookmarks.clone();
+    fn open_folder_links(&mut self, pane: Pane, id: &str, anchor: Anchor) {
+        let rows = self.conv(pane).bookmarks.clone();
         let Some(folder) = bookmark_find(&rows, id) else {
             return;
         };
         let mut items: Vec<Item> = folder
             .children
             .iter()
-            .map(|b| listed(b, format!("bookmark-folder-{}", b.id), None))
+            .map(|b| listed(pane, b, format!("bookmark-folder-{}", b.id), None))
             .collect();
         if !items.is_empty() {
             items.push(Item::separator());
@@ -169,58 +169,65 @@ impl State {
         items.push(
             Item::new("bookmark-folder-add", "Add a bookmark")
                 .icon(&icons::PLUS_14)
-                .on_if(self.bookmarks_change(), move |s, tx| {
-                    s.open_add_bookmark(Some(into.clone()), tx)
+                .on_if(self.bookmarks_change(pane), move |s, tx| {
+                    s.open_add_bookmark(pane, Some(into.clone()), tx)
                 }),
         );
         let menu = Menu::new(FOLDER_MENU_KEY, anchor, items).target(id);
-        self.open_bookmarks_menu(menu.max_height(MENU_MAX_H));
+        self.open_bookmarks_menu(pane, menu.max_height(MENU_MAX_H));
     }
 
     /// The "More" menu: the chips the bar hides, each opening as its chip does.
-    pub(super) fn open_bookmark_more(&mut self) {
-        let rows = self.view.bookmarks.clone();
-        let hidden = &rows[self.open.bookmark_bar.visible(&rows)..];
+    pub(super) fn open_bookmark_more(&mut self, pane: Pane) {
+        let rows = self.conv(pane).bookmarks.clone();
+        let hidden = &rows[self.conv_ui(pane).bookmark_bar.visible(&rows)..];
         let items = hidden
             .iter()
-            .map(|b| listed(b, format!("bookmark-more-{}", b.id), Some(MORE_KEY)))
+            .map(|b| listed(pane, b, format!("bookmark-more-{}", b.id), Some(MORE_KEY)))
             .collect();
         let menu = Menu::new(MORE_MENU_KEY, under(MORE_KEY.into()), items);
-        self.open_bookmarks_menu(menu.max_height(MENU_MAX_H));
+        self.open_bookmarks_menu(pane, menu.max_height(MENU_MAX_H));
     }
 
     /// The header menu's way to the bookmarks while a low window folds their bar.
-    pub(in crate::ui) fn folded_bookmarks_item(&self) -> Option<Item> {
-        let rows = &self.view.bookmarks;
+    pub(in crate::ui) fn folded_bookmarks_item(&self, pane: Pane) -> Option<Item> {
+        let rows = &self.conv(pane).bookmarks;
         let items: Vec<Item> = rows
             .iter()
-            .map(|b| listed(b, format!("header-bookmark-{}", b.id), Some(KEBAB_KEY)))
+            .map(|b| {
+                listed(
+                    pane,
+                    b,
+                    format!("header-bookmark-{}", b.id),
+                    Some(KEBAB_KEY),
+                )
+            })
             .collect();
         (!items.is_empty()).then(|| Item::new("header-menu-bookmarks", "Bookmarks").submenu(items))
     }
 
-    pub(super) fn open_bookmark_add_menu(&mut self) {
-        let items = add_bookmark_items(self.bookmarks_change()).into();
+    pub(super) fn open_bookmark_add_menu(&mut self, pane: Pane) {
+        let items = add_bookmark_items(pane, self.bookmarks_change(pane)).into();
         self.open_menu(Menu::new(ADD_MENU_KEY, under(ADD_KEY.into()), items));
     }
 
-    fn open_bookmarks_menu(&mut self, menu: Menu) {
-        self.open.bookmark_bar.menu_from = Some(self.view.bookmarks.clone());
+    fn open_bookmarks_menu(&mut self, pane: Pane, menu: Menu) {
+        self.conv_ui_mut(pane).bookmark_bar.menu_from = Some(self.conv(pane).bookmarks.clone());
         self.open_menu(menu);
     }
 
     /// Sends what `command` builds for the open channel.
-    fn send_bookmark(&mut self, command: impl FnOnce(String) -> BookmarkCommand) {
-        if let Some(channel) = self.view.selected.clone() {
+    fn send_bookmark(&mut self, pane: Pane, command: impl FnOnce(String) -> BookmarkCommand) {
+        if let Some(channel) = self.conv(pane).selected.clone() {
             self.command(Command::Bookmark(command(channel)));
         }
     }
 
-    fn ask_remove_bookmark(&mut self, id: &str, tx: &mut Tx) {
-        let Some(channel) = self.view.selected.clone() else {
+    fn ask_remove_bookmark(&mut self, pane: Pane, id: &str, tx: &mut Tx) {
+        let Some(channel) = self.conv(pane).selected.clone() else {
             return;
         };
-        let Some(b) = bookmark_find(&self.view.bookmarks, id) else {
+        let Some(b) = bookmark_find(&self.conv(pane).bookmarks, id) else {
             return;
         };
         self.open.bookmark_bar.confirm = Some(Removal {
@@ -269,7 +276,7 @@ impl State {
 /// A bookmark as an item of a folder or of "More": picking it does what its chip does, and a
 /// right click or Shift+F10 opens its own menu. `from` is the chip the list hangs from; a
 /// folder's links hang from the folder's.
-fn listed(b: &BookmarkRow, key: String, from: Option<&'static str>) -> Item {
+fn listed(pane: Pane, b: &BookmarkRow, key: String, from: Option<&'static str>) -> Item {
     let glyph = match (b.kind, &b.link) {
         (BookmarkKind::Folder, _) => &icons::FOLDER_16,
         (_, Some(_)) => &icons::LINK_LINE,
@@ -280,9 +287,11 @@ fn listed(b: &BookmarkRow, key: String, from: Option<&'static str>) -> Item {
         .icon(glyph)
         .on(move |s: &mut State, tx: &mut Tx| {
             let anchor = from.map_or_else(|| chip_key(&press), str::to_string);
-            s.press_bookmark(&press, anchor, tx)
+            s.press_bookmark(pane, &press, anchor, tx)
         })
-        .secondary(move |s: &mut State, anchor, _: &mut Tx| s.open_bookmark_menu(&menu, anchor))
+        .secondary(move |s: &mut State, anchor, _: &mut Tx| {
+            s.open_bookmark_menu(pane, &menu, anchor)
+        })
 }
 
 /// The removal question and its scrim, while asked.

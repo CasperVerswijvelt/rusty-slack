@@ -6,7 +6,6 @@ use super::{
     Pane, State,
     absent_confirm::Answered,
     modal::{self, Kind},
-    pane_info,
     theme::*,
 };
 use rune::{El, Tx};
@@ -53,7 +52,7 @@ impl State {
         let Some(p) = self.confirm_broadcast.take() else {
             return;
         };
-        if pane_info(&self.view, p.pane).is_some_and(|i| i.id == p.composer) {
+        if self.pane_info(p.pane).is_some_and(|i| i.id == p.composer) {
             self.answered = Some(Answered {
                 composer: p.composer,
                 doc: p.doc,

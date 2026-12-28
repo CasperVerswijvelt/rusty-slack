@@ -60,8 +60,7 @@ impl State {
         if let Some((pane, ..)) = &self.open.msg_focus {
             return *pane;
         }
-        let thread = super::pane_info(&self.view, Pane::Thread)
-            .is_some_and(|p| self.composers.get(&p.id).is_some_and(|c| c.focused));
+        let thread = self.composer_of(Pane::Thread).is_some_and(|c| c.focused);
         // A thread over the channel is the only composer in sight.
         if thread || self.thread_full() {
             Pane::Thread
@@ -81,10 +80,10 @@ impl State {
         }
         // The join bar stands where the box would be, and the "Files and links" tab hides
         // both: nothing goes into it.
-        if self.composer_bar(pane).is_some() || (pane == Pane::Channel && self.files_tab()) {
+        if self.composer_bar(pane).is_some() || (pane == Pane::Channel && self.files_tab(pane)) {
             return None;
         }
-        super::pane_info(&self.view, pane).map(|p| p.id)
+        self.pane_info(pane).map(|p| p.id)
     }
 
     /// Cmd+O: the file dialog for the focused composer. False when there is none.
@@ -172,7 +171,7 @@ impl State {
 
     /// Files dropped on `pane`.
     pub(super) fn files_dropped(&mut self, pane: Pane, paths: &[PathBuf]) {
-        self.open.drop_hover = None;
+        self.conv_ui_mut(pane).drop_hover = None;
         if let Some(key) = self.upload_key(pane) {
             self.attach_paths(key, paths.to_vec());
         }
@@ -181,9 +180,9 @@ impl State {
     /// A file drag entered or left `pane`.
     pub(super) fn drop_hovered(&mut self, pane: Pane, on: bool) {
         if on {
-            self.open.drop_hover = self.upload_key(pane).map(|_| pane);
-        } else if self.open.drop_hover == Some(pane) {
-            self.open.drop_hover = None;
+            self.conv_ui_mut(pane).drop_hover = self.upload_key(pane).map(|_| pane);
+        } else if self.conv_ui(pane).drop_hover == Some(pane) {
+            self.conv_ui_mut(pane).drop_hover = None;
         }
     }
 
@@ -634,10 +633,10 @@ pub(super) fn drop_target(s: &State, t: &Theme, pane: Pane, e: El) -> El {
 fn overlay(s: &State, t: &Theme, pane: Pane) -> El {
     let label = match pane {
         Pane::Channel if s.new_msg.is_some() => "Upload to new message".to_string(),
-        Pane::Channel => format!("Upload to {}", s.view_state().channel_title),
+        Pane::Channel => format!("Upload to {}", s.conv(pane).channel_title),
         Pane::Thread => "Upload to thread".to_string(),
     };
-    let on = s.open.drop_hover == Some(pane);
+    let on = s.conv_ui(pane).drop_hover == Some(pane);
     el().key(format!("{}drop-overlay", pane.prefix()))
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
         .inert()

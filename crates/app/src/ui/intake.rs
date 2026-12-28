@@ -71,7 +71,7 @@ impl State {
             self.drop_app_popups();
             self.menu = None;
             self.picker = None;
-            self.close_day_calendar();
+            self.close_day_calendar(Pane::Channel);
             self.day_scroll_dropped();
             self.ac.clear();
             self.confirm_delete = None;
@@ -162,19 +162,19 @@ impl State {
         self.track_profile_edit();
         self.check_shown_boxes(&before);
         self.layout_swapped();
-        self.report_read();
-        self.load_older_if_needed();
+        self.report_read(Pane::Channel);
+        self.load_older_if_needed(Pane::Channel);
         self.search_view_taken();
         self.threads_page_if_needed();
         self.files_page_if_needed();
-        self.channel_files_page_if_needed();
+        self.channel_files_page_if_needed(Pane::Channel);
     }
 
     /// An edit, menu, picker or confirm whose message left the rows (a delete by someone else)
     /// closes with it, so Esc belongs to the list again.
     pub(super) fn drop_stale(&mut self, next: &ViewState) {
         let gone = |pane: Pane, ts: &str| {
-            pane_info(next, pane).is_none_or(|p| !p.rows.iter().any(|m| m.ts == ts))
+            pane_info_in(next, pane).is_none_or(|p| !p.rows.iter().any(|m| m.ts == ts))
         };
         let left = self.editing.as_ref().filter(|e| gone(e.pane, &e.ts));
         if let Some((pane, focused)) = left.map(|e| (e.pane, e.edit.focused)) {
@@ -200,7 +200,7 @@ impl State {
         // The box that waits for the broadcast confirm is gone: the confirm goes with it, and
         // the box now in front gets the focus.
         let box_gone = |p: &mut super::broadcast_confirm::PendingSend| {
-            pane_info(next, p.pane).is_none_or(|i| i.id != p.composer)
+            pane_info_in(next, p.pane).is_none_or(|i| i.id != p.composer)
         };
         if self.confirm_broadcast.take_if(box_gone).is_some() {
             let pane = if next.thread.is_some() {
@@ -208,7 +208,7 @@ impl State {
             } else {
                 Pane::Channel
             };
-            if let Some(p) = pane_info(next, pane) {
+            if let Some(p) = pane_info_in(next, pane) {
                 self.composer_with(&p.id, next).focused = true;
             }
         }
@@ -226,7 +226,7 @@ impl State {
         // Whether the control keyed `key` of message `ts` is still as `stamp` says. It left
         // with its message, which can be an ephemeral one, or by an update of it.
         let stands = |pane: Pane, ts: &str, key: &str, stamp| {
-            let rows = pane_info(next, pane).into_iter().flat_map(|p| p.rows);
+            let rows = pane_info_in(next, pane).into_iter().flat_map(|p| p.rows);
             let rows = rows.map(|m| &**m);
             let own = next.ephemerals.iter().map(|r| &r.message);
             rows.chain(own).any(|m| {
@@ -337,15 +337,16 @@ impl State {
     }
 
     /// The list came within, or left, one screen of its top.
-    pub(super) fn list_near_top(&mut self, near: bool) {
+    pub(super) fn list_near_top(&mut self, pane: Pane, near: bool) {
         // A jump scrolls the list to its row first: the offset it mounts at is not the user's.
-        let near = near && !self.flash_centring();
-        self.open.near_top = near;
-        self.open.top_reports += 1;
+        let near = near && !self.flash_centring(pane);
+        let ui = self.conv_ui_mut(pane);
+        ui.near_top = near;
+        ui.top_reports += 1;
         if !near {
-            self.open.older_asked = None;
+            ui.older_asked = None;
         }
-        self.load_older_if_needed();
+        self.load_older_if_needed(pane);
     }
 
     /// Whether the sign-in helper is running. For tests.
@@ -378,15 +379,16 @@ impl State {
 
     /// Near the top with older messages out there: asks for the page, once per oldest loaded
     /// message (D20). Not per row count: a page of join lines can add no row.
-    pub(super) fn load_older_if_needed(&mut self) {
-        if !self.open.near_top || !self.view.has_older {
+    pub(super) fn load_older_if_needed(&mut self, pane: Pane) {
+        if !self.conv_ui(pane).near_top || !self.conv(pane).has_older {
             return;
         }
-        let Some(oldest) = self.view.messages.first().map(|m| m.oldest_ts()) else {
+        let Some(oldest) = self.conv(pane).messages.first().map(|m| m.oldest_ts()) else {
             return;
         };
-        if self.open.older_asked.as_deref() != Some(oldest) {
-            self.open.older_asked = Some(oldest.to_string());
+        if self.conv_ui(pane).older_asked.as_deref() != Some(oldest) {
+            let oldest = Some(oldest.to_string());
+            self.conv_ui_mut(pane).older_asked = oldest;
             self.command(Command::LoadOlder);
         }
     }
@@ -395,22 +397,22 @@ impl State {
     /// rows that still do not fill the window) brings no scroll report: the list is still
     /// near its top, so the next page is asked for. A list that is not drawn reports nothing:
     /// the question waits until it is, for the next view or layout of the message area.
-    pub(super) fn recheck_top(&mut self, tx: &mut Tx) {
+    pub(super) fn recheck_top(&mut self, pane: Pane, tx: &mut Tx) {
         if !self.conversation_drawn() {
             return;
         }
-        let Some(reports) = self.open.top_recheck.take() else {
+        let Some(reports) = self.conv_ui_mut(pane).top_recheck.take() else {
             return;
         };
         tx.after_presented(move |s: &mut State, _, _| {
-            if s.open.top_reports != reports {
+            if s.conv_ui(pane).top_reports != reports {
                 return;
             }
             if s.conversation_drawn() {
-                s.open.near_top = true;
-                s.load_older_if_needed();
+                s.conv_ui_mut(pane).near_top = true;
+                s.load_older_if_needed(pane);
             } else {
-                s.open.top_recheck = Some(reports);
+                s.conv_ui_mut(pane).top_recheck = Some(reports);
             }
         });
     }
@@ -464,7 +466,7 @@ impl State {
     ) {
         let before = std::mem::discriminant(&self.view.status);
         let modals = self.modal_kinds();
-        let lists = (self.browser_list_id(), self.pins_list_id());
+        let lists = (self.browser_list_id(), self.pins_list_id(Pane::Channel));
         let document = self.document_stage();
         let gifs_id = self.gif_list_id();
         let bodies = (self.group_list_id(), self.full_profile_body_id());
@@ -475,7 +477,7 @@ impl State {
         let held = self.hold.rows.clone();
         let side_held = self.side_held();
         take(self);
-        self.recheck_top(tx);
+        self.recheck_top(Pane::Channel, tx);
         self.announce_emoji_picture(&before_view, tx);
         self.answer_rows_asked(tx);
         // Also with no window to draw: what was sent must not come back at the next launch.
@@ -501,7 +503,7 @@ impl State {
         // The channel browser, the pinned list and the large view of a text or a PDF fade from
         // loading to content (or a failure, and back), unless that lands while the surface is still appearing. A surface opening or closing is no swap:
         // closing the pins with the channel must not animate the whole commit.
-        let (browser, pins) = (self.browser_list_id(), self.pins_list_id());
+        let (browser, pins) = (self.browser_list_id(), self.pins_list_id(Pane::Channel));
         let list_swapped = (list_swap(lists.0, browser)
             || list_swap(lists.1, pins)
             || list_swap(document, self.document_stage()))

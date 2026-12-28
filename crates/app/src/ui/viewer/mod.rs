@@ -86,7 +86,7 @@ impl State {
         };
         self.open_steps(&[list]);
         if pane == Pane::Thread {
-            self.viewer_thread = self.view.thread.as_ref().map(|t| t.root_ts.clone());
+            self.viewer_thread = self.conv(pane).thread.as_ref().map(|t| t.root_ts.clone());
         }
         match self.viewer.clone() {
             Some(v) if matches!(v.kind, ViewerKind::Text | ViewerKind::Pdf) => {

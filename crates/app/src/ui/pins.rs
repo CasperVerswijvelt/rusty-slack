@@ -56,23 +56,27 @@ impl State {
     }
 
     /// The Pins tab: opens the list (and loads it again), or closes it.
-    pub(super) fn toggle_pins_popover(&mut self, tx: &mut Tx) {
-        let Some(channel) = self.view.selected.clone() else {
+    pub(super) fn toggle_pins_popover(&mut self, pane: Pane, tx: &mut Tx) {
+        let Some(channel) = self.conv(pane).selected.clone() else {
             return;
         };
-        if self.open.pins_open.as_deref() == Some(channel.as_str()) {
-            self.open.pins_open = None;
+        if self.conv_ui(pane).pins_open.as_deref() == Some(channel.as_str()) {
+            self.conv_ui_mut(pane).pins_open = None;
         } else {
-            self.open.pins_open = Some(channel.clone());
+            self.conv_ui_mut(pane).pins_open = Some(channel.clone());
             self.list_opened = tx.clock();
             self.command(Command::LoadPins { channel });
         }
     }
 
     /// What the open pinned list shows: another id fades through (loading, failed or empty, rows).
-    pub(super) fn pins_list_id(&self) -> Option<&'static str> {
-        let channel = self.open.pins_open.as_deref()?;
-        let pins = self.view.pins.as_ref().filter(|p| p.channel == channel);
+    pub(super) fn pins_list_id(&self, pane: Pane) -> Option<&'static str> {
+        let channel = self.conv_ui(pane).pins_open.as_deref()?;
+        let pins = self
+            .conv(pane)
+            .pins
+            .as_ref()
+            .filter(|p| p.channel == channel);
         Some(match pins {
             Some(p) if !p.rows.is_empty() => "rows",
             Some(p) => match p.status {
@@ -111,20 +115,20 @@ pub(super) fn pinned_label(
 }
 
 /// The popover under the pin button, while it is open.
-pub(super) fn popover(s: &State, t: &Theme) -> Option<El> {
-    let channel = s.open.pins_open.as_deref()?;
-    if s.view.selected.as_deref() != Some(channel) {
+pub(super) fn popover(s: &State, t: &Theme, pane: Pane) -> Option<El> {
+    let channel = s.conv_ui(pane).pins_open.as_deref()?;
+    if s.conv(pane).selected.as_deref() != Some(channel) {
         return None;
     }
-    let pins = s.view.pins.as_ref().filter(|p| p.channel == channel);
+    let pins = s.conv(pane).pins.as_ref().filter(|p| p.channel == channel);
     let rows: &[_] = pins.map_or(&[], |p| &p.rows);
     let status = pins.map_or(PinsStatus::Loading, |p| p.status);
-    let id = s.pins_list_id().unwrap_or("loading");
+    let id = s.pins_list_id(pane).unwrap_or("loading");
     let (content, units) = if !rows.is_empty() {
         let list = col().w_full().children(
             rows.iter()
                 .enumerate()
-                .map(|(i, m)| pin_row(s, channel, m, i > 0, t)),
+                .map(|(i, m)| pin_row(s, pane, channel, m, i > 0, t)),
         );
         (list, rows.len())
     } else {
@@ -177,8 +181,10 @@ pub(super) fn popover(s: &State, t: &Theme) -> Option<El> {
         .child(hairline(t.divider).w_full())
         .child(list)
         // Esc and a press outside close it.
-        .modal(true, |s: &mut State| s.open.pins_open = None);
-    let (anchor, placement) = s.pins_anchor();
+        .modal(true, move |s: &mut State| {
+            s.conv_ui_mut(pane).pins_open = None
+        });
+    let (anchor, placement) = s.pins_anchor(pane);
     let placed = FloatingPlacement::new(placement)
         .gap(4.0)
         .apply(surface, anchor);
@@ -190,7 +196,7 @@ const AVATAR_GROW: f32 = z(2.0);
 const NAME_GROW: f32 = z(3.0);
 
 /// One pinned message: sender and time, then its text on one line. A press jumps to it.
-fn pin_row(s: &State, channel: &str, m: &MessageRow, rule: bool, t: &Theme) -> El {
+fn pin_row(s: &State, pane: Pane, channel: &str, m: &MessageRow, rule: bool, t: &Theme) -> El {
     let (channel, ts) = (channel.to_string(), m.ts.clone());
     // The sender's picture and name open their card over the list, as in the message list.
     let opens = |what: &str, grow: (f32, f32), e: El| match m.author_id.clone() {
@@ -266,7 +272,7 @@ fn pin_row(s: &State, channel: &str, m: &MessageRow, rule: bool, t: &Theme) -> E
             }),
         t.hover_pane,
         Some(move |s: &mut State, _: &mut Tx| {
-            s.open.pins_open = None;
+            s.conv_ui_mut(pane).pins_open = None;
             s.command(Command::JumpToMessage {
                 channel: channel.clone(),
                 ts: ts.clone(),
