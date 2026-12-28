@@ -8,7 +8,7 @@ use super::{
     emoji_picker::{Picker, Tab, Target, search_box},
     empty,
     motion::Motion,
-    pane_info,
+    pane_info_in,
     switcher::fade_through,
     theme::*,
 };
@@ -67,7 +67,7 @@ impl State {
         self.gif_seq = open.seq;
         let pane = [Pane::Channel, Pane::Thread]
             .into_iter()
-            .find(|p| pane_info(view, *p).is_some_and(|i| i.id == open.key));
+            .find(|p| pane_info_in(view, *p).is_some_and(|i| i.id == open.key));
         if let Some(pane) = pane.filter(|_| !self.taking_hidden) {
             let anchor = format!("{}composer-emoji", pane.prefix());
             self.open_gif_picker(pane, anchor, open.query.clone());
@@ -120,7 +120,7 @@ impl State {
         let key = self
             .picker
             .as_ref()
-            .and_then(|p| pane_info(&self.view, p.pane()))
+            .and_then(|p| self.pane_info(p.pane()))
             .map(|i| i.id);
         self.close_picker();
         if let Some(key) = key {

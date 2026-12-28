@@ -4,8 +4,8 @@
 
 use super::edit_flow::Return;
 use super::{
-    Pane, State, list_counts, motion::Motion, nav_bar, pane_info, search_controls::Controls,
-    search_menu, search_results::Paging, theme::*,
+    Pane, State, list_counts, motion::Motion, nav_bar, search_controls::Controls, search_menu,
+    search_results::Paging, theme::*,
 };
 use rune::{
     Color, El, Icon, InputPress, Key, KeyEvent, Mods, TextEdit, TextStyle, Tx, col,
@@ -222,7 +222,7 @@ impl State {
         let channel = Return::Composer(Pane::Channel);
         let mut from = std::mem::replace(&mut self.search.from, channel);
         if let Return::Composer(pane) = from
-            && pane_info(&self.view, pane).is_none()
+            && self.pane_info(pane).is_none()
         {
             from = channel;
         }
@@ -243,7 +243,7 @@ impl State {
 
     /// A composer is being edited: its pane gets the focus back when a menu opened later closes.
     pub(super) fn composer_pane_focused(&mut self, id: &str) {
-        let thread = pane_info(&self.view, Pane::Thread).is_some_and(|p| p.id == id);
+        let thread = self.pane_info(Pane::Thread).is_some_and(|p| p.id == id);
         let pane = if thread { Pane::Thread } else { Pane::Channel };
         self.search.from = Return::Composer(pane);
     }
@@ -299,12 +299,7 @@ impl State {
             Pane::Channel => channel,
             Pane::Thread => self.view.thread.is_some(),
         };
-        let composer = |pane| {
-            drawn(pane)
-                && pane_info(&self.view, pane)
-                    .and_then(|p| self.composers.get(&p.id))
-                    .is_some_and(|c| c.focused)
-        };
+        let composer = |pane| drawn(pane) && self.composer_of(pane).is_some_and(|c| c.focused);
         // A covering thread hides whatever the main pane holds.
         let main = !self.pane_full();
         let new_msg = self.new_msg.as_ref();
@@ -519,7 +514,7 @@ pub(super) fn workspace_mark(s: &State) -> El {
                 }
                 tx.blur();
                 // A request for a composer that is not there would replace the blur.
-                if s.channel_drawn() && pane_info(&s.view, Pane::Channel).is_some() {
+                if s.channel_drawn() && s.pane_info(Pane::Channel).is_some() {
                     tx.focus(COMPOSER_KEY, false);
                 }
             }

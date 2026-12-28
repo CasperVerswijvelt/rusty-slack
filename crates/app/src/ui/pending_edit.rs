@@ -19,7 +19,6 @@ use slack_core::{
     Command, DESCRIPTION_MAX, FilesCommand, PendingFileRow, PendingStrip, description_left,
     description_problem,
 };
-use std::rc::Rc;
 use std::sync::Arc;
 
 const EDIT_GLYPH: f32 = 12.0;
@@ -199,14 +198,14 @@ fn drag_list(id: &str) -> ListDrag {
     ListDrag {
         axis: Axis::Horizontal,
         name: format!("files-{id}"),
-        order: Rc::new(|s| {
+        order: |s| {
             let strips = s.view_state().pending_files.values();
             let ids = strips.flat_map(|p| p.files.iter().map(|f| f.local_id.to_string()));
             ids.collect()
-        }),
+        },
         gap: TILE_GAP,
         color: |t| t.accent_blue,
-        drop: Rc::new(|s, id, anchor, side| {
+        drop: |s, id, anchor, side| {
             let (Ok(id), Ok(anchor)) = (id.parse(), anchor.parse()) else {
                 return;
             };
@@ -214,7 +213,7 @@ fn drag_list(id: &str) -> ListDrag {
             if let Some(m) = moved.and_then(|(p, _)| p.move_beside(id, anchor, side)) {
                 s.command(m.command);
             }
-        }),
+        },
     }
 }
 

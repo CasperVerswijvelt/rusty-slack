@@ -26,7 +26,6 @@ use slack_core::{
     BookmarkCommand, BookmarkIcon, BookmarkKind, BookmarkRow, Command, split_visible,
 };
 use std::collections::HashMap;
-use std::rc::Rc;
 use std::sync::Arc;
 
 /// Pixels at 100% (slack-ui.md "Bookmarks bar").
@@ -131,18 +130,18 @@ fn chip_key(id: &str) -> String {
 
 /// The chips of the open channel as a list to drag along. Its name holds the channel, so no
 /// chip lands in another channel's bar.
-fn drag_list(pane: Pane, team: &str, channel: &str) -> ListDrag {
+fn drag_list(team: &str, channel: &str) -> ListDrag {
     ListDrag {
         axis: Axis::Horizontal,
         name: format!("bookmarks-{team}-{channel}"),
-        order: Rc::new(move |s| {
-            let rows = s.conv(pane).bookmarks.iter();
+        order: |s| {
+            let rows = s.conv(Pane::Channel).bookmarks.iter();
             rows.map(|b| b.id.clone()).collect()
-        }),
+        },
         gap: CHIP_GAP,
         color: |t| t.accent_blue,
-        drop: Rc::new(move |s, id, anchor, side| {
-            if let Some(channel) = s.conv(pane).selected.clone() {
+        drop: |s, id, anchor, side| {
+            if let Some(channel) = s.conv(Pane::Channel).selected.clone() {
                 s.command(Command::Bookmark(BookmarkCommand::Move {
                     channel,
                     id,
@@ -150,7 +149,7 @@ fn drag_list(pane: Pane, team: &str, channel: &str) -> ListDrag {
                     side,
                 }));
             }
-        }),
+        },
     }
 }
 
@@ -228,7 +227,7 @@ fn chip(s: &State, pane: Pane, b: &BookmarkRow, t: &Theme) -> El {
     let Some(channel) = channel else {
         return e;
     };
-    let list = drag_list(pane, &v.team_id, channel);
+    let list = drag_list(&v.team_id, channel);
     let dragged = b.id.clone();
     let e = list.source(s, e, &b.id, move |s, t| {
         let rows = &s.conv(pane).bookmarks;

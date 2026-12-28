@@ -5,7 +5,7 @@
 use super::{
     Pane, State,
     modal::{self, Kind, MEDIUM},
-    pane_info,
+    pane_info_in,
     richtext_edit::doc_from_edit,
     theme::*,
 };
@@ -60,7 +60,7 @@ impl State {
     /// Composer `id` holds a mention of a person: core reads the member list if it should.
     pub(super) fn check_members(&mut self, id: &str) {
         let channel = [Pane::Channel, Pane::Thread].into_iter().find_map(|pane| {
-            let p = pane_info(&self.view, pane)?;
+            let p = self.pane_info(pane)?;
             (p.id == id).then(|| p.channel.to_string())
         });
         let Some((conversation, edit)) = channel.zip(self.composers.get(id)) else {
@@ -78,7 +78,7 @@ impl State {
     /// A box came on screen, or its channel's size became known: a kept draft is checked.
     pub(super) fn check_shown_boxes(&mut self, before: &ViewState) {
         let shown = |view: &ViewState, pane| {
-            pane_info(view, pane).map(|p| {
+            pane_info_in(view, pane).map(|p| {
                 let sized = view.audiences.get(p.channel).is_some_and(|a| a.members > 0);
                 (p.id.to_string(), sized)
             })
@@ -95,7 +95,7 @@ impl State {
     /// The box that waits is gone: the question goes with it.
     pub(super) fn drop_stale_absent(&mut self, next: &ViewState) {
         let gone =
-            |p: &mut PendingAbsent| pane_info(next, p.pane).is_none_or(|i| i.id != p.composer);
+            |p: &mut PendingAbsent| pane_info_in(next, p.pane).is_none_or(|i| i.id != p.composer);
         self.confirm_absent.take_if(gone);
     }
 
@@ -114,7 +114,7 @@ impl State {
 
     /// Sends what was asked about, if the same box still holds it.
     fn send_asked(&mut self, p: PendingAbsent, tx: &mut Tx) {
-        let held = pane_info(&self.view, p.pane).is_some_and(|i| i.id == p.composer);
+        let held = self.pane_info(p.pane).is_some_and(|i| i.id == p.composer);
         let emoticons = self.settings.emoticons;
         let same = held
             && self

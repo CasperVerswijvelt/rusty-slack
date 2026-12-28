@@ -3,7 +3,7 @@
 use super::format_strip::Field;
 use super::richtext_edit::{doc_from_edit, edit_from_doc};
 use super::richtext_words::Opened;
-use super::{Editing, Pane, State, emoji_picker::Target, modal, pane_info};
+use super::{Editing, Pane, State, emoji_picker::Target, modal, pane_info_in};
 use rune::{TextEdit, Tx};
 use slack_core::{Command, Doc, KeptEdit, MessageRow, ViewState};
 use std::sync::Arc;
@@ -46,7 +46,7 @@ impl State {
     /// an earlier run or a refused edit of it typed, else `doc`. A box open before is parked.
     fn open_edit(&mut self, pane: Pane, ts: &str, doc: Doc, focused: bool) {
         self.park_edit(false);
-        let Some(at) = pane_info(self.conv(pane), pane).map(|p| p.channel.to_string()) else {
+        let Some(at) = self.pane_info(pane).map(|p| p.channel.to_string()) else {
             return;
         };
         // The list ends as an edit box needs it (`messages::list_end`).
@@ -195,7 +195,7 @@ impl State {
             return;
         }
         let has = |v: &ViewState, (channel, pane, ts): &(String, Pane, String)| {
-            pane_info(v, *pane).is_some_and(|p| {
+            pane_info_in(v, *pane).is_some_and(|p| {
                 let row = |m: &Arc<MessageRow>| m.ts == *ts && m.edit_doc.is_some();
                 p.channel == channel && p.rows.iter().any(row)
             })
@@ -272,7 +272,7 @@ impl State {
             if self.editing.is_some() || self.confirm_delete.is_some() || covered {
                 continue;
             }
-            let composer = pane_info(&view, pane).map(|p| p.id);
+            let composer = self.pane_info(pane).map(|p| p.id);
             let idle = composer.as_ref().is_some_and(|id| {
                 (self.composers.get(id)).is_some_and(|c| c.focused && c.text.is_empty())
             }) && !self.overlay_open()
@@ -302,7 +302,7 @@ impl State {
             Pane::Channel => self.conv_ui(pane).at_bottom,
             Pane::Thread => self.thread_at_bottom(pane),
         } == Some(true);
-        match pane_info(self.conv(pane), pane) {
+        match self.pane_info(pane) {
             Some(p) if pinned => tx.scroll_center_unless_visible_in(p.list_key, key),
             _ => tx.scroll_into_view(key),
         }
@@ -311,7 +311,9 @@ impl State {
     /// Up in an empty composer: edits your newest editable message there. False when there is
     /// none, or it is not among the rows shown.
     pub(super) fn edit_last_own(&mut self, pane: Pane, tx: &mut Tx) -> bool {
-        let ts = pane_info(self.conv(pane), pane).and_then(|p| p.last_own_ts.map(str::to_string));
+        let ts = self
+            .pane_info(pane)
+            .and_then(|p| p.last_own_ts.map(str::to_string));
         ts.is_some_and(|ts| {
             self.start_edit(pane, &ts, tx);
             self.editing.as_ref().is_some_and(|e| e.ts == ts)
@@ -410,8 +412,7 @@ impl State {
         self.open.msg_focus = None;
         // A search menu open under it has nothing to come back to.
         self.menu_closed();
-        let thread_focused = pane_info(&self.view, Pane::Thread)
-            .is_some_and(|p| self.composers.get(&p.id).is_some_and(|c| c.focused));
+        let thread_focused = self.composer_of(Pane::Thread).is_some_and(|c| c.focused);
         for c in self.composers.values_mut() {
             c.focused = false;
         }
@@ -552,7 +553,7 @@ impl State {
         if self.composer_bar(pane).is_some() {
             return self.ask_bar(pane);
         }
-        if let Some(p) = pane_info(self.conv(pane), pane) {
+        if let Some(p) = self.pane_info(pane) {
             let id = p.id;
             self.composer_mut(&id).focused = true;
         }

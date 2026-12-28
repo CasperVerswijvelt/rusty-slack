@@ -248,10 +248,7 @@ impl State {
             glide.insert(ts.to_string());
             // "Show less" sits under the lines: with the row's top out of sight, what follows
             // the row stays, not its top.
-            let shown = match pane {
-                Pane::Channel => &self.open.shown_rows,
-                Pane::Thread => &self.open.shown_replies,
-            };
+            let shown = self.open.shown(pane);
             if shrank && shown.first().is_some_and(|first| first == ts) {
                 let below = match pane {
                     Pane::Channel => view.messages.iter().skip_while(|m| m.ts != ts).nth(1),

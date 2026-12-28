@@ -3,7 +3,7 @@
 
 use super::{
     Pane, State, compact_row, day_chip, message_parts::new_divider, message_row, motion::Motion,
-    pane_info, right_click, theme::*, tooltip,
+    pane_info_in, right_click, theme::*, tooltip,
 };
 use rune::{Color, El, TextStyle, col, el, row, text};
 use slack_core::{JoinRun, MessageLayout, MessageRow};
@@ -13,7 +13,7 @@ impl State {
     /// The focused message joined a run, or its run grew: the focus is on that row now.
     pub(super) fn follow_runs(&mut self, next: &slack_core::ViewState) {
         if let Some((pane, _, ts)) = &mut self.open.msg_focus
-            && let Some(p) = pane_info(next, *pane)
+            && let Some(p) = pane_info_in(next, *pane)
             && let Some(m) = p.rows.iter().find(|m| m.run.is_some() && m.holds(ts))
         {
             ts.clone_from(&m.ts);
@@ -22,7 +22,7 @@ impl State {
 
     /// What the elements of the row showing message `ts` of `pane` are keyed by.
     pub(super) fn element_ts(&self, pane: Pane, ts: &str) -> String {
-        let rows = pane_info(self.conv(pane), pane).map(|p| p.rows);
+        let rows = self.pane_info(pane).map(|p| p.rows);
         let row = rows.and_then(|rows| rows.iter().find(|m| m.holds(ts)));
         row.map_or(ts, |m| m.key()).to_string()
     }

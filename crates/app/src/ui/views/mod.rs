@@ -27,8 +27,8 @@ pub(super) use side::column as side_column;
 pub(super) use side_hold::SideHold;
 
 use super::{
-    Pane, State, avatar, compact_row, empty, fit, icons, messages, modal, motion::Motion,
-    pane_info, switcher, theme::*, toast,
+    Pane, State, avatar, compact_row, empty, fit, icons, messages, modal, motion::Motion, switcher,
+    theme::*, toast,
 };
 use rune::{
     El, ElementInfo, Key, KeyEvent, Mods, ScrollSpec, TextStyle, Tx, col, el, icon, row, spacer,
@@ -245,7 +245,7 @@ impl State {
 
     /// The thread pane's composer has the focus: letters are text, not keys.
     fn typing_in_thread(&self) -> bool {
-        pane_info(&self.view, Pane::Thread)
+        self.pane_info(Pane::Thread)
             .is_some_and(|p| self.composers.get(&p.id).is_some_and(|c| c.focused))
     }
 

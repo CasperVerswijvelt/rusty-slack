@@ -2,8 +2,7 @@
 //! and where the view closes to. The sequence itself is `slack_core::Gallery`.
 
 use super::super::{
-    State, clickable::clickable, icons, motion::Motion, pane_info, theme::Theme,
-    views::files::file_row_key,
+    State, clickable::clickable, icons, motion::Motion, theme::Theme, views::files::file_row_key,
 };
 use super::controls::{BUTTON, EDGE, bar_hover, dark_ring, glyph_box};
 use super::{CLOSE_KEY, MENU_KEY, PANEL_KEY};
@@ -225,7 +224,9 @@ impl State {
             return;
         }
         let pane = self.viewer_pane;
-        let list = pane_info(&self.view, pane).map_or_else(String::new, |p| p.list_key);
+        let list = self
+            .pane_info(pane)
+            .map_or_else(String::new, |p| p.list_key);
         // The key to focus, and whether it shows the ring as the keyboard would.
         let focus = |s: &State, v: &ImageViewer| match v.is_video() {
             true => (s.clip_return_key(v), true),
@@ -266,7 +267,9 @@ impl State {
         if !v.is_video() {
             return;
         }
-        let list = pane_info(&self.view, self.viewer_pane).map_or_else(String::new, |p| p.list_key);
+        let list = self
+            .pane_info(self.viewer_pane)
+            .map_or_else(String::new, |p| p.list_key);
         let (file, preview) = (v.file_id.clone(), format!("preview-{}", v.file_id));
         tx.read_elements(move |s: &mut State, elements, _| {
             if !on_screen(elements, &preview, Some(&list)) {

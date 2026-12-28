@@ -33,10 +33,11 @@ First version: header, messages, composer, thread in place. Search, Preferences 
 ## For steps 5 and 6
 
 - What still reads `view.selected` or `open` directly means the main window: new views landing, the channel's file list, the thread pane's layout and width, sidebar, search, navigation, views, workspaces and dialogs.
-- Some reads of the list and composer have no pane yet and follow the main window: `ease_folds`, `change_row_heights`, `upload_pane`, the message keys in `keys.rs`, restored failed edits, the day jump's scroll and calendar state.
+- Some reads of the list and composer have no pane yet and follow the main window: `ease_folds`, `change_row_heights`, `upload_pane`, the keys in `keys.rs` that start with no pane (react, leave the thread), restored failed edits, the day jump's scroll and calendar state.
 - Two panes in one window are assumed by: `Pane::Channel` literals and matches, the pane-indexed arrays (`jump.rs` `slot`, `message_actions.rs` room), element and list keys, `fit` keys (`composer_room.rs`), and the `WsUi` fields both windows would share: `viewer_pane`, `viewer_thread`, `profile_closing`, `folding`, `hovered_picture`, `reaction_tip`, `editing`, `picker`, `menu`, `list_count`.
 - `pane_widths.rs` saves only the main thread pane's width.
 - View switches must keep meaning the main window: `views/` clears `open.msg_focus` and `open.reported`, search and `workspaces.rs` clear `open.msg_focus`.
+- The bookmark bar's drag knows only the main window (`ListDrag` takes plain `fn`s).
 - The bookmark removal dialog keeps its state in the main `open`. `plus_target` (core) still reads the main conversation.
 
 ## Defaults taken

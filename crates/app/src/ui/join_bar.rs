@@ -2,7 +2,7 @@
 //! ([`slack_core::ComposerBar`]), and what that means for the focus. Same place, margins and
 //! width as the message box.
 
-use super::{Pane, State, details::Confirm, icons, modal, pane_info, theme::*};
+use super::{Pane, State, details::Confirm, icons, modal, theme::*};
 use rune::{El, TextStyle, Tx, col, el, icon, row, text};
 use slack_core::{ArchivedBar, ChannelAdminCommand, Command, ComposerBar, JoinBar, ViewState};
 
@@ -287,7 +287,7 @@ impl State {
             if self.composer_bar(pane).is_none() {
                 continue;
             }
-            let Some(id) = pane_info(&self.view, pane).map(|p| p.id) else {
+            let Some(id) = self.pane_info(pane).map(|p| p.id) else {
                 continue;
             };
             if let Some(edit) = self.composers.get_mut(&id) {

@@ -203,7 +203,7 @@ impl State {
     /// does nothing. Your own message jumps the list to the bottom, at once (D18). A reply is also
     /// sent to the channel when the "Also send" box is checked; the box is unchecked afterwards.
     pub(super) fn submit(&mut self, pane: Pane, tx: &mut Tx) {
-        let Some(p) = pane_info(self.conv(pane), pane) else {
+        let Some(p) = self.pane_info(pane) else {
             return;
         };
         let (channel, id, thread_ts, key) = (
@@ -354,7 +354,7 @@ impl State {
                 || self.open.thread_blurred.is_some_and(|b| frame - b <= 1));
         self.open.thread_input_focus = swap;
         // The field's own memory of the focus brings it back on the next mount: only a swap keeps it.
-        if !swap && let Some(p) = pane_info(&self.view, Pane::Thread) {
+        if !swap && let Some(p) = self.pane_info(Pane::Thread) {
             let id = p.id;
             self.composer_mut(&id).focused = false;
         }
@@ -398,7 +398,7 @@ impl State {
 
     /// The conversation `pane` shows.
     pub(super) fn pane_channel(&self, pane: Pane) -> Option<&str> {
-        pane_info(self.conv(pane), pane).map(|p| p.channel)
+        self.pane_info(pane).map(|p| p.channel)
     }
 
     /// The text in the open thread's reply composer.
@@ -520,7 +520,7 @@ impl State {
     /// Fills the open conversation's composer with `doc` and focuses it, as typing it would.
     #[cfg(feature = "test-support")]
     pub fn set_composer_doc(&mut self, doc: &Doc) {
-        if let Some(id) = pane_info(&self.view, Pane::Channel).map(|p| p.id) {
+        if let Some(id) = self.pane_info(Pane::Channel).map(|p| p.id) {
             let mut edit = edit_from_doc(doc, &self.view.pill_names);
             edit.focused = true;
             self.composers.insert(id, edit);
@@ -545,19 +545,19 @@ impl State {
 
     /// The sent message `ts` of `pane`'s list.
     pub(super) fn message_in(&self, pane: Pane, ts: &str) -> Option<&MessageRow> {
-        pane_info(self.conv(pane), pane)?
+        self.pane_info(pane)?
             .rows
             .iter()
             .map(|m| &**m)
             .find(|m| m.ts == ts && m.send_state == SendState::Sent)
     }
 
-    /// The message with keyboard focus and its pane: set while its row is there, no edit box,
-    /// no composer and not the search field holds the focus and the list is shown (no
-    /// search results over it).
+    /// The message with keyboard focus in the conversation `pane` shows, in either of its panes,
+    /// with the pane it is in: set while its row is there, no edit box, composer or search field
+    /// has the focus and the list is shown (no search results over it).
     pub(super) fn focused(&self, pane: Pane) -> Option<(Pane, &str)> {
         let (pane, id, ts) = self.conv_ui(pane).msg_focus.as_ref()?;
-        let p = pane_info(self.conv(*pane), *pane)?;
+        let p = self.pane_info(*pane)?;
         let list_shown = self.view.search.is_none() && !self.search.field.focused;
         let typing = self.composers.values().any(|c| c.focused);
         let tabbed = *pane == Pane::Channel && self.files_tab(*pane);
@@ -585,7 +585,7 @@ impl State {
 
     /// Gives message `ts` of `pane` the keyboard focus and brings it into view at once.
     pub(super) fn focus_message(&mut self, pane: Pane, ts: &str, tx: &mut Tx) {
-        let Some(p) = pane_info(self.conv(pane), pane) else {
+        let Some(p) = self.pane_info(pane) else {
             return;
         };
         let (scope, key) = jump::centre_target(pane, p.channel, &self.element_ts(pane, ts));
@@ -603,7 +603,8 @@ impl State {
 
     /// Up in an empty composer: focuses the newest message of `pane`. False when there is none.
     pub(super) fn focus_newest_message(&mut self, pane: Pane, tx: &mut Tx) -> bool {
-        let ts = pane_info(self.conv(pane), pane)
+        let ts = self
+            .pane_info(pane)
             .and_then(|p| slack_core::newest_message(p.rows).map(str::to_string));
         ts.is_some_and(|ts| {
             self.focus_message(pane, &ts, tx);
@@ -614,9 +615,7 @@ impl State {
     /// Whether the open conversation's composer holds the focus.
     #[cfg(feature = "test-support")]
     pub fn composer_focused(&self) -> bool {
-        pane_info(&self.view, Pane::Channel)
-            .and_then(|p| self.composers.get(&p.id))
-            .is_some_and(|e| e.focused)
+        self.composer_of(Pane::Channel).is_some_and(|e| e.focused)
     }
 
     /// The text in the open conversation's composer.
@@ -627,23 +626,19 @@ impl State {
     /// The document in the open conversation's composer.
     #[cfg(feature = "test-support")]
     pub fn composer_doc(&self) -> Doc {
-        pane_info(&self.view, Pane::Channel)
-            .and_then(|p| self.composers.get(&p.id))
+        self.composer_of(Pane::Channel)
             .map_or_else(Doc::default, doc_from_edit)
     }
 
     /// The document in the open thread's reply composer.
     #[cfg(feature = "test-support")]
     pub fn thread_composer_doc(&self) -> Doc {
-        pane_info(&self.view, Pane::Thread)
-            .and_then(|p| self.composers.get(&p.id))
+        self.composer_of(Pane::Thread)
             .map_or_else(Doc::default, doc_from_edit)
     }
 
     pub(super) fn composer_text_of(&self, pane: Pane) -> &str {
-        pane_info(&self.view, pane)
-            .and_then(|p| self.composers.get(&p.id))
-            .map_or("", |e| e.text.as_str())
+        self.composer_of(pane).map_or("", |e| e.text.as_str())
     }
 
     /// Asks `Core` to open a channel; the result arrives through the wake-up.

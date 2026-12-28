@@ -1,7 +1,7 @@
 //! The focused message and the real keyboard focus: which one a screen reader is on, the Tab
 //! into the row and when the message is let go.
 
-use super::{Pane, State, keys, message_actions, pane_info, right_click};
+use super::{Pane, State, keys, message_actions, right_click};
 use rune::{KeyEvent, Tx};
 use slack_core::shortcuts::{Chord, Key};
 
@@ -72,7 +72,7 @@ impl State {
             .filter(|(channel, _)| self.conv(pane).selected.as_ref() == Some(channel))
             // Its row, when it is a hidden line of a run since.
             .and_then(|(_, ts)| {
-                let rows = pane_info(self.conv(pane), pane)?.rows;
+                let rows = self.pane_info(pane)?.rows;
                 let row = rows.iter().find(|m| m.holds(ts))?;
                 self.message_in(pane, &row.ts).map(|m| m.ts.clone())
             });

@@ -174,7 +174,7 @@ impl State {
     /// closes with it, so Esc belongs to the list again.
     pub(super) fn drop_stale(&mut self, next: &ViewState) {
         let gone = |pane: Pane, ts: &str| {
-            pane_info(next, pane).is_none_or(|p| !p.rows.iter().any(|m| m.ts == ts))
+            pane_info_in(next, pane).is_none_or(|p| !p.rows.iter().any(|m| m.ts == ts))
         };
         let left = self.editing.as_ref().filter(|e| gone(e.pane, &e.ts));
         if let Some((pane, focused)) = left.map(|e| (e.pane, e.edit.focused)) {
@@ -200,7 +200,7 @@ impl State {
         // The box that waits for the broadcast confirm is gone: the confirm goes with it, and
         // the box now in front gets the focus.
         let box_gone = |p: &mut super::broadcast_confirm::PendingSend| {
-            pane_info(next, p.pane).is_none_or(|i| i.id != p.composer)
+            pane_info_in(next, p.pane).is_none_or(|i| i.id != p.composer)
         };
         if self.confirm_broadcast.take_if(box_gone).is_some() {
             let pane = if next.thread.is_some() {
@@ -208,7 +208,7 @@ impl State {
             } else {
                 Pane::Channel
             };
-            if let Some(p) = pane_info(next, pane) {
+            if let Some(p) = pane_info_in(next, pane) {
                 self.composer_with(&p.id, next).focused = true;
             }
         }
@@ -226,7 +226,7 @@ impl State {
         // Whether the control keyed `key` of message `ts` is still as `stamp` says. It left
         // with its message, which can be an ephemeral one, or by an update of it.
         let stands = |pane: Pane, ts: &str, key: &str, stamp| {
-            let rows = pane_info(next, pane).into_iter().flat_map(|p| p.rows);
+            let rows = pane_info_in(next, pane).into_iter().flat_map(|p| p.rows);
             let rows = rows.map(|m| &**m);
             let own = next.ephemerals.iter().map(|r| &r.message);
             rows.chain(own).any(|m| {

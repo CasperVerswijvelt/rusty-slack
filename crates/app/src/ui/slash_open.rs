@@ -4,7 +4,6 @@
 
 use super::{
     Pane, State, details::Confirm, edit_flow::Return, menu::Menu, notify_menu::HEADER_BELL,
-    pane_info,
 };
 use rune::Tx;
 use rune_kit::Placement;
@@ -79,7 +78,7 @@ impl State {
         } = asked.clone();
         self.slash_seq = seq;
         let key = composer_key(&conversation, thread.as_deref());
-        let in_thread = pane_info(&self.view, Pane::Thread).is_some_and(|p| p.id == key);
+        let in_thread = self.pane_info(Pane::Thread).is_some_and(|p| p.id == key);
         let pane = if in_thread {
             Pane::Thread
         } else {

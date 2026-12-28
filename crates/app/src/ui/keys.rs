@@ -2,7 +2,7 @@
 
 use super::edit_flow::Return;
 use super::workspace_menu::WhichMenu;
-use super::{Pane, State, emoji_picker, files, pane_info, saving, window};
+use super::{Pane, State, emoji_picker, files, saving, window};
 use rune::{Key, KeyEvent, Mods, PhysicalKeyCode, Tx};
 use slack_core::UpArrow;
 use slack_core::shortcuts::{
@@ -146,7 +146,7 @@ impl State {
         ts: &str,
         tx: &mut Tx,
     ) {
-        let Some(p) = pane_info(&self.view, pane) else {
+        let Some(p) = self.pane_info(pane) else {
             return;
         };
         let (prev, next) = slack_core::message_neighbours(p.rows, ts);
@@ -232,7 +232,7 @@ impl State {
                 }
             }
             MessageAction::Remind => {
-                self.open.msg_focus = None;
+                self.conv_ui_mut(pane).msg_focus = None;
                 let menu = saving::remind_menu(self, pane, &channel, &ts);
                 self.open_menu(menu);
             }
@@ -253,11 +253,8 @@ impl State {
 impl State {
     /// Home, End and the page and day keys: the focus goes further than a neighbour.
     fn focus_far(&mut self, action: MessageAction, pane: Pane, ts: &str, tx: &mut Tx) {
-        let shown = match pane {
-            Pane::Channel => &self.open.shown_rows,
-            Pane::Thread => &self.open.shown_replies,
-        };
-        let Some(rows) = pane_info(&self.view, pane).map(|p| p.rows) else {
+        let shown = self.conv_ui(pane).shown(pane);
+        let Some(rows) = self.pane_info(pane).map(|p| p.rows) else {
             return;
         };
         // Rows, not messages: a run's row is in sight once, with all of its ts.
@@ -301,10 +298,7 @@ impl State {
 
     /// The message box (or the New message To field) with the focus.
     fn focused_box(&self) -> Option<Return> {
-        let focused = |pane| {
-            pane_info(&self.view, pane)
-                .is_some_and(|p| self.composers.get(&p.id).is_some_and(|c| c.focused))
-        };
+        let focused = |pane| self.composer_of(pane).is_some_and(|c| c.focused);
         if self.edit_focused() {
             Some(Return::Edit)
         } else if let Some(n) = self
@@ -337,11 +331,10 @@ impl State {
         pane: Pane,
         fits: impl Fn(&slack_core::MessageRow) -> bool,
     ) -> Option<String> {
-        let shown = match pane {
-            Pane::Channel if !self.conversation_drawn() => return None,
-            Pane::Channel => &self.open.shown_rows,
-            Pane::Thread => &self.open.shown_replies,
-        };
+        if pane == Pane::Channel && !self.conversation_drawn() {
+            return None;
+        }
+        let shown = self.conv_ui(pane).shown(pane);
         // The row being edited has no toolbar to hang the picker from.
         let edited =
             |ts: &str| (self.editing.as_ref()).is_some_and(|e| e.pane == pane && e.ts == ts);

@@ -1,7 +1,7 @@
 //! Sending a recording as a file of a message, and what core says came of it. The files go only
 //! on an `Ok`.
 
-use super::super::{Pane, State, pane_info};
+use super::super::{Pane, State};
 use super::pane_of;
 use rune::Tx;
 use slack_core::record::{RecordEvent, ScreenFlags};
@@ -110,8 +110,10 @@ impl State {
             ..
         } = outcome;
         let target = self.record_target(&key);
-        let in_front =
-            shown && pane_info(&self.view, pane_of(&target)).is_some_and(|p| p.id == key.as_str());
+        let in_front = shown
+            && self
+                .pane_info(pane_of(&target))
+                .is_some_and(|p| p.id == key.as_str());
         let held = in_front && self.card_focused(&target, tx);
         let before = self.phase_of(&target);
         match result {

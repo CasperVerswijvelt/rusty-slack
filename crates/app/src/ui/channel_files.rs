@@ -5,7 +5,7 @@
 use super::{
     Pane, State, empty,
     file_actions::{Listed, item_key, joined, row_with_actions},
-    icons, messages, pane_info, switcher,
+    icons, messages, switcher,
     theme::*,
     views::files::{DOT, NEAR_END, file_row, more_error, row_key, row_look, under_buttons},
 };
@@ -71,7 +71,7 @@ impl State {
             self.open.msg_focus = None;
             self.ac.clear();
             // Hidden fields take no keys.
-            if let Some(id) = pane_info(&self.view, Pane::Channel).map(|p| p.id)
+            if let Some(id) = self.pane_info(Pane::Channel).map(|p| p.id)
                 && let Some(edit) = self.composers.get_mut(&id)
             {
                 edit.focused = false;

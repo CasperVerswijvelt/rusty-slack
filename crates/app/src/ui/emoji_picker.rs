@@ -13,7 +13,7 @@ use super::{
     Pane, State, bounds,
     clickable::clickable,
     format_strip::Field,
-    gif_picker, icons, modal, pane_info,
+    gif_picker, icons, modal,
     pick_list::active_option,
     reactions,
     switcher::{appear_now, fade_through},
@@ -192,8 +192,9 @@ impl State {
     /// Opens the picker with an empty, focused search field.
     pub(super) fn open_picker(&mut self, target: Target, anchor: String, tx: &mut Tx) {
         self.menu = None;
-        self.open.msg_focus = None;
-        self.picker = Some(Picker::new(target, anchor, &self.view));
+        let picker = Picker::new(target, anchor, &self.view);
+        self.conv_ui_mut(picker.pane()).msg_focus = None;
+        self.picker = Some(picker);
         tx.focus(SEARCH_KEY, true);
     }
 
@@ -250,7 +251,7 @@ impl State {
                 self.toggle_reaction(*pane, ts, mine.as_deref().unwrap_or(name))
             }
             Target::Composer(pane) => {
-                if let Some(id) = pane_info(&self.view, *pane).map(|p| p.id) {
+                if let Some(id) = self.pane_info(*pane).map(|p| p.id) {
                     let (pill, label) = emoji_pill(e);
                     let edit = self.composer_mut(&id);
                     let (a, b) = edit.range();

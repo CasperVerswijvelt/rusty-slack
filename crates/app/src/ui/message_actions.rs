@@ -15,7 +15,7 @@ use super::{
     menu::{Anchor, Item, Menu},
     messages,
     motion::Motion,
-    pane_info, reactions, right_click,
+    reactions, right_click,
     saving::{remind_items, save_item},
     theme::*,
     thread,
@@ -310,7 +310,8 @@ impl State {
     }
 
     fn ends_day(&self, pane: Pane, ts: &str) -> bool {
-        pane_info(self.conv(pane), pane).is_some_and(|p| slack_core::ends_day(p.rows, ts))
+        self.pane_info(pane)
+            .is_some_and(|p| slack_core::ends_day(p.rows, ts))
     }
 }
 

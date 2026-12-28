@@ -12,7 +12,7 @@ use posters::Posters;
 
 use super::files::fallback_key;
 use super::motion::Motion;
-use super::{Pane, State, pane_info};
+use super::{Pane, State};
 use rune::{Player, Tx, WakeKey, Waker};
 use slack_core::clip::{SEEK_STEP, clip_of, clip_still_shown, next_speed};
 use slack_core::{ClipKey, ClipKind, ClipLoadState, Command, FILES_FOLD_ID, Status, ViewState};
@@ -207,7 +207,7 @@ impl State {
         if self.mic_busy() || self.toggle_playing(&at) {
             return;
         }
-        let Some(info) = pane_info(&self.view, pane).filter(|i| i.channel == key.channel) else {
+        let Some(info) = self.pane_info(pane).filter(|i| i.channel == key.channel) else {
             return;
         };
         let Some(clip) = clip_of(info.rows, &key.ts, &key.file_id) else {
@@ -393,7 +393,8 @@ impl State {
 
     pub(super) fn seek_source(&mut self, pane: Pane, source: &ClipSource, seconds: f64) {
         let length = match source {
-            ClipSource::Message(key) => pane_info(&self.view, pane)
+            ClipSource::Message(key) => self
+                .pane_info(pane)
                 .and_then(|i| clip_of(i.rows, &key.ts, &key.file_id)?.duration),
             ClipSource::Recording(id) => self.recording_length(id),
         };

@@ -238,8 +238,9 @@ struct PaneInfo<'a> {
     list_key: String,
 }
 
-/// `None` while the pane has no conversation or thread.
-fn pane_info(v: &ConvView, pane: Pane) -> Option<PaneInfo<'_>> {
+/// [`State::pane_info`] of `v`, a view before or after the published one. `None` while the pane
+/// has no conversation or thread.
+fn pane_info_in(v: &ConvView, pane: Pane) -> Option<PaneInfo<'_>> {
     Some(match pane {
         Pane::Channel => {
             let channel = v.selected.as_deref()?;

@@ -60,8 +60,7 @@ impl State {
         if let Some((pane, ..)) = &self.open.msg_focus {
             return *pane;
         }
-        let thread = super::pane_info(&self.view, Pane::Thread)
-            .is_some_and(|p| self.composers.get(&p.id).is_some_and(|c| c.focused));
+        let thread = self.composer_of(Pane::Thread).is_some_and(|c| c.focused);
         // A thread over the channel is the only composer in sight.
         if thread || self.thread_full() {
             Pane::Thread
@@ -84,7 +83,7 @@ impl State {
         if self.composer_bar(pane).is_some() || (pane == Pane::Channel && self.files_tab(pane)) {
             return None;
         }
-        super::pane_info(self.conv(pane), pane).map(|p| p.id)
+        self.pane_info(pane).map(|p| p.id)
     }
 
     /// Cmd+O: the file dialog for the focused composer. False when there is none.
