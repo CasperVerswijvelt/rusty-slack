@@ -32,10 +32,12 @@ Fifth beta of 0.2.0, with voice messages, a much larger Preferences, custom them
 - People who join or leave one after another take one line.
 - Type `- ` or `1. ` to start a list. Send `+:emoji:` to react to the latest message.
 - A very long paste can be sent as a text snippet.
+- Tables from apps show as real tables, with more rows on request.
 - Editing a message or a draft keeps the dates in it.
 
 **Pictures and files**
 - Go to the next or previous picture in the large view with the buttons or the arrow keys.
+- Pictures in link previews and app messages open in the large view too.
 - Download all files of a message at once.
 - Give a file a name and a description before sending, and change the order.
 - Delete your own files.
@@ -156,6 +158,9 @@ Fifth beta of 0.2.0, with voice messages, a much larger Preferences, custom them
 - A forward that is refused keeps the note you typed with it.
 - Switching workspace with Cmd or Ctrl+1 to 9 works on French and Belgian keyboards.
 - Jumping to a message puts it exactly in the middle.
+- A "Pinned" label that loads late no longer moves the message you are reading.
+- Quitting while the disk is full asks first when something you typed is not saved.
+- In a small window or at 200% zoom, the channel list can be shown over the messages.
 - A new section no longer shows twice for a moment.
 - A page that fails to load says so and has a Try again button everywhere.
 - In a narrow window the message toolbar no longer covers the date at the top.
