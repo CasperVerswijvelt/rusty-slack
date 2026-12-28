@@ -209,9 +209,10 @@ fn opened_on_title_button(rt: &Runtime<State>) -> Option<String> {
     other.then(|| key.to_string())
 }
 
-fn audit(part: usize) {
+fn audit(wanted: impl Fn(usize, &str) -> bool) {
     let mut failures = Vec::new();
-    for (name, setup) in SCENES.iter().skip(part).step_by(PARTS) {
+    let scenes = SCENES.iter().enumerate();
+    for (_, (name, setup)) in scenes.filter(|(i, (name, _))| wanted(*i, name)) {
         // Shown with a failure: a setup that panics does not name its scene.
         eprintln!("scene {name}");
         let mut moving = Vec::new();
@@ -301,40 +302,48 @@ fn every_known_issue_names_a_scene() {
 
 #[test]
 fn audit_1() {
-    audit(0);
+    audit(|i, _| i % PARTS == 0);
 }
 
 #[test]
 fn audit_2() {
-    audit(1);
+    audit(|i, _| i % PARTS == 1);
 }
 
 #[test]
 fn audit_3() {
-    audit(2);
+    audit(|i, _| i % PARTS == 2);
 }
 
 #[test]
 fn audit_4() {
-    audit(3);
+    audit(|i, _| i % PARTS == 3);
 }
 
 #[test]
 fn audit_5() {
-    audit(4);
+    audit(|i, _| i % PARTS == 4);
 }
 
 #[test]
 fn audit_6() {
-    audit(5);
+    audit(|i, _| i % PARTS == 5);
 }
 
 #[test]
 fn audit_7() {
-    audit(6);
+    audit(|i, _| i % PARTS == 6);
 }
 
 #[test]
 fn audit_8() {
-    audit(7);
+    audit(|i, _| i % PARTS == 7);
+}
+
+/// Windows CI leaves `audit_*` out (`.config/nextest.toml`): the tree is the same as on Linux,
+/// but for the taskbar flash switch in these scenes.
+#[test]
+#[cfg_attr(not(windows), ignore = "audit_* cover these scenes")]
+fn audit_windows_controls() {
+    audit(|_, name| name.starts_with("prefs_notifications"));
 }

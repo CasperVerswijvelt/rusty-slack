@@ -276,7 +276,9 @@ async fn a_new_section_takes_no_choice_of_an_older_pending_one() {
     let file = File::new();
     {
         let s = file.open();
-        let ids = (0..1000).map(|n| format!("pending:{n}"));
+        // Past every number this run can give. Each id is two disk commits, here and when the
+        // next start drops it, so no more than that: 1000 took two minutes on Windows.
+        let ids = (0..100).map(|n| format!("pending:{n}"));
         let show: Vec<String> = ids
             .clone()
             .map(|id| format!("\"{id}\":\"unreads\""))

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Usage: scripts/gate fast|full|slow [ms]. Agents wrap the whole command in heavy-slot.
+# RUSTY_SLACK_TEST_PART=m/n (CI): that part of the tests. Parts after the first run nothing else.
 # slow: the tests with a core that waits `ms` (300) before each command and each publish.
 # Runs on macOS, Linux and Git Bash on Windows.
 set -euo pipefail
@@ -34,10 +35,12 @@ run_tests() {
   local version
   version="$(cargo nextest --version)"
   echo "scripts/gate: tests run with ${version%%$'\n'*}"
-  local failed=""
-  cargo nextest run --workspace --no-fail-fast || failed=1
+  local failed="" part="${RUSTY_SLACK_TEST_PART:-}"
+  cargo nextest run --workspace --no-fail-fast ${part:+--partition "count:$part"} || failed=1
   # nextest runs no doctests.
-  cargo test --workspace --doc --no-fail-fast || failed=1
+  case "$part" in
+    "" | 1/*) cargo test --workspace --doc --no-fail-fast || failed=1 ;;
+  esac
   # cargo test's exit code for a failed test or build.
   [ -z "$failed" ] || exit 101
 }
@@ -46,6 +49,13 @@ case "${1:-}" in
   fast) fast ;;
   full)
     need_nextest
+    case "${RUSTY_SLACK_TEST_PART:-}" in
+      "" | 1/*) ;;
+      *)
+        run_tests
+        exit 0
+        ;;
+    esac
     fast
     run_tests
     if [ "${RUSTY_SLACK_SKIP_SNAP:-}" = "1" ]; then

@@ -40,3 +40,8 @@ filter = """
 """
 threads-required = "num-test-threads"
 priority = 100
+
+# The Windows CI jobs (.github/workflows/ci.yml, NEXTEST_PROFILE). The accessibility audit is
+# half an hour of test time over a UI tree Linux audits too; `audit_windows_controls` stays.
+[profile.ci-windows]
+default-filter = "not (package(rusty-slack) & binary(scenes) & test(/^a11y::audit_[0-9]+$/))"
