@@ -6,7 +6,7 @@ Goal: a conversation can be opened in its own window. Work continues over severa
 
 - Rune: `Tx::open_shared_window(SharedWindowSpec::new(key, title, size, view))` opens a second native window on the same app state. `view` is a plain `fn(&S, &mut Cx<S>) -> El` and cannot capture: it finds its conversation by `cx.window_key()`, handlers by `tx.window_key()`. The spec has `on_close_request`, `on_close` and `on_focus`, none of which is given the key; whether `tx.window_key()` is set in them is not checked yet. `--snap --window KEY` draws it headless.
 - Core: `Model::view` (`model/view.rs`) is the only builder of `ViewState`. The commands without a channel that act on the open conversation: `LoadOlder`, `SetChannelTab`, `LoadMoreChannelFiles`, `RetryChannelFiles`, `CloseThread`, `HighlightSeen`, `RowsShown`. The others carry one, but core applies many only when it is the selected one (`sync/history.rs`, `sync/serve.rs`, `views/build.rs`).
-- App: `Pane` (`Channel`, `Thread`) is a slot, not a conversation. `pane_info` turns it into the channel, composer key and rows; `State::pane_channel` wraps it. 96 production reads of `view.selected`: 21 draw a piece of the conversation, 52 are its actions and bookkeeping, 23 are what the main window shows.
+- App: `Pane` (`Channel`, `Thread`) is a slot, not a conversation. Since step 3 `ui/conv_ui.rs` turns it into its conversation, and `State::pane_info` into the channel, composer key and rows.
 
 ## Steps
 
@@ -33,7 +33,7 @@ First version: header, messages, composer, thread in place. Search, Preferences 
 ## For steps 5 and 6
 
 - What still reads `view.selected` or `open` directly means the main window: new views landing, the channel's file list, the thread pane's layout and width, sidebar, search, navigation, views, workspaces and dialogs.
-- Some reads of the list and composer have no pane yet and follow the main window: `ease_folds`, `change_row_heights`, `upload_pane`, the keys in `keys.rs` that start with no pane (react, leave the thread), restored failed edits, the day jump's scroll and calendar state.
+- Some reads of the list and composer still follow the main window: `ease_folds`, `ease_texts`, `restore_focus` (it sets `edit_reveal`), `file_delete.rs`, `change_row_heights`, `upload_pane`, the keys in `keys.rs` that start with no pane (react, leave the thread), restored failed edits, the day jump's scroll and calendar state.
 - Two panes in one window are assumed by: `Pane::Channel` literals and matches, the pane-indexed arrays (`jump.rs` `slot`, `message_actions.rs` room), element and list keys, `fit` keys (`composer_room.rs`), and the `WsUi` fields both windows would share: `viewer_pane`, `viewer_thread`, `profile_closing`, `folding`, `hovered_picture`, `reaction_tip`, `editing`, `picker`, `menu`, `list_count`.
 - `pane_widths.rs` saves only the main thread pane's width.
 - View switches must keep meaning the main window: `views/` clears `open.msg_focus` and `open.reported`, search and `workspaces.rs` clear `open.msg_focus`.
