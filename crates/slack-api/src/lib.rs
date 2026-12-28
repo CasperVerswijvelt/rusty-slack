@@ -56,7 +56,8 @@ pub use types::{
     PostedMessage, ProfileChange, ProfileSection, Reaction, RichTextBlock, RichTextElement,
     RichTextInline, Root, SavedFilter, SavedItem, SavedPage, SavedUpdate, ScheduledMessage,
     SearchMatch, SearchPage, SearchSort, SectionKind, SectionsPage, SelectElement, SelectSource,
-    SlashCommand, StarsPage, SubmitReply, Team, TeamProfile, TextInput, TextInputKind, TextStyle,
-    ThreadCounts, ThreadSummary, ThreadsView, UploadSlot, User, UserBoot, UserGroup, View,
-    ViewBlock, ViewClose, ViewOpened, ViewSubmit, ViewUpdated, muted_in_pref,
+    SlashCommand, StarsPage, SubmitReply, Table, TableAlign, TableCell, TableColumn, Team,
+    TeamProfile, TextInput, TextInputKind, TextStyle, ThreadCounts, ThreadSummary, ThreadsView,
+    UploadSlot, User, UserBoot, UserGroup, View, ViewBlock, ViewClose, ViewOpened, ViewSubmit,
+    ViewUpdated, muted_in_pref,
 };

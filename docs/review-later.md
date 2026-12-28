@@ -769,7 +769,12 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - A message with nothing to show says "This message can't be shown here.", without a link: no action opens a message in Slack yet · alt: "This message has no text the app can show."
 - An app's message of only rich text shows that text, not the `text` sent for notifications, also in notifications and previews.
 - A `markdown` block shows as written, marks included · alt: read it as markdown · cost: a second parser for message text.
-- A table is a line per row, cells between " | " · alt: a real table · cost: new layout.
+- A table shows its header and 10 rows, then 50 more a press; a data table has no sorting or pages · alt: Slack's pages and sorting · cost: state per table and controls in the header.
+- A column is 60 to 280 pt, estimated from its longest text, and a narrow table stays narrow · alt: measured text, stretched to the message · cost: Rune has no text measure in core.
+- A wide table scrolls without a scroll bar, by swipe, Shift+wheel or its keys, and its first column does not stay · alt: a bar, a pinned first column · cost: small for the bar, a second layout for the column.
+- A table's text for search, copy and notifications is a line per row, cells between " | ", a data table's caption first; a number is as written ("$12.50") · alt: tab separated · cost: one line.
+- An action cell is its fallback or its button's label as text, not a button · alt: a real button · cost: app interaction from a cell.
+- A forwarded message with a table is drawn as blocks, as one with pictures · alt: its lines as text · cost: none.
 - A video block is its title as a link and its description, without a picture.
 - Beside a block nothing is known of, the lines of the message's `text` show whose words are mostly not in the other blocks.
 - A picture in an attachment with no size from Slack (large image, thumbnail, image block) does not open and is not in Previous and Next · alt: take the size from the decoded picture · cost: the app would have to tell core the sizes.

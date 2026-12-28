@@ -4,10 +4,12 @@
 
 use super::element_records::element_record;
 use super::users::{drop_token as drop_slack_token, file_record};
-use slack_api::{Attachment, Block, BlockImage, BlockText, ContextElement};
+use slack_api::{
+    Attachment, Block, BlockImage, BlockText, ContextElement, Table, TableAlign, TableCell,
+};
 use slack_store::{
     AttachmentFieldRecord, AttachmentRecord, BlockImageRecord, BlockRecord, BlockTextRecord,
-    ContextElementRecord,
+    ContextElementRecord, TableAlignRecord, TableCellRecord, TableColumnRecord, TableRecord,
 };
 
 /// `u` without Slack's file token when it is a Slack URL.
@@ -122,6 +124,7 @@ fn block_record(b: Block) -> BlockRecord {
                 .collect(),
         },
         Block::Divider => BlockRecord::Divider,
+        Block::Table(t) => BlockRecord::Table(Box::new(table_record(*t))),
         Block::Image {
             url,
             alt,
@@ -139,5 +142,33 @@ fn block_record(b: Block) -> BlockRecord {
             serde_json::to_value(b).map_or(BlockRecord::Other, BlockRecord::RichText)
         }
         Block::Other => BlockRecord::Other,
+    }
+}
+
+fn table_record(t: Table) -> TableRecord {
+    let cell = |c| match c {
+        TableCell::Text(t) => TableCellRecord::Text(t),
+        TableCell::Mrkdwn(t) => TableCellRecord::Mrkdwn(t),
+        TableCell::Rich(b) => serde_json::to_value(b).map_or_else(
+            |_| TableCellRecord::Text(String::new()),
+            TableCellRecord::Rich,
+        ),
+    };
+    let columns = t.columns.into_iter().map(|c| TableColumnRecord {
+        align: match c.align {
+            TableAlign::Left => TableAlignRecord::Left,
+            TableAlign::Center => TableAlignRecord::Center,
+            TableAlign::Right => TableAlignRecord::Right,
+        },
+        wrapped: c.wrapped,
+    });
+    TableRecord {
+        words: t.words,
+        caption: t.caption,
+        columns: columns.collect(),
+        rows: (t.rows.into_iter())
+            .map(|r| r.into_iter().map(cell).collect())
+            .collect(),
+        row_header: t.row_header,
     }
 }

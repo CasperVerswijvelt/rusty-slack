@@ -292,7 +292,10 @@ pub(crate) fn extend(data: &mut Data) {
     c.is_private = false;
     // The cards with pictures are older than the controls, which stay at the end.
     let count = families().len() as i64;
-    let mut top = super::cards::messages(end - (count + 1) * 420);
+    let cards = end - (count + 1) * 420;
+    // The tables are older than the five cards.
+    let mut top = super::tables::messages(cards - 5 * 420);
+    top.extend(super::cards::messages(cards));
     top.extend(app_messages(end));
     place(&mut c, &top, &[], 0, MAIN.self_id());
     data.messages.extend(top);

@@ -127,6 +127,7 @@ mod status_modal;
 mod switch;
 mod switcher;
 mod system_row;
+mod table;
 mod tabs;
 mod take_back;
 #[cfg(feature = "test-support")]

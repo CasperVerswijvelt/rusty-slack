@@ -300,6 +300,7 @@ pub use rows::content::{
     AccessoryImage, AttachmentKind, AttachmentRow, BlockRow, ContextItem, ControlPress, ControlRow,
     ControlStyle, FieldRow, ForwardCard, IconLabel, Picture,
 };
+pub use rows::table::{TableAlign, TableColumnView, TableFold, TableLine, TableView, table_fold};
 pub use saved::{LaterList, SavedItem};
 pub use schedule::{
     Purpose, ScheduleOption, check_custom_now, custom_default, custom_default_now, date_choices,

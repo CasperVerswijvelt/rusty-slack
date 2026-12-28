@@ -29,6 +29,7 @@ mod share;
 mod slack;
 mod slash;
 mod source;
+mod tables;
 #[cfg(test)]
 mod tests;
 mod texts;

@@ -8,6 +8,8 @@ use crate::{BlockRow, ContextItem};
 use serde_json::{Value, json};
 use std::cell::Cell;
 
+mod tables;
+
 struct Names;
 
 impl NameLookup for Names {
@@ -60,6 +62,10 @@ fn shown(m: Value) -> Vec<String> {
                 BlockRow::Image { .. } => out.push("(image)".into()),
                 BlockRow::Actions(_) => out.push("(buttons)".into()),
                 BlockRow::Divider => {}
+                BlockRow::Table(table) => out.extend(table.rows.iter().map(|r| {
+                    let cells: Vec<String> = r.cells.iter().map(|c| text(c)).collect();
+                    cells.join(" | ")
+                })),
             }
         }
     };

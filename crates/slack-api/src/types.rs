@@ -30,6 +30,7 @@ mod rich_text;
 mod saved;
 mod search;
 mod sections;
+mod table;
 mod upload;
 mod value;
 mod views;
@@ -76,6 +77,7 @@ pub use rich_text::{
 pub use saved::{SavedFilter, SavedItem, SavedPage, SavedUpdate};
 pub use search::{SearchMatch, SearchPage, SearchSort};
 pub use sections::{ChannelSection, SectionKind, SectionsPage, StarsPage};
+pub use table::{Table, TableAlign, TableCell, TableColumn};
 pub use upload::{CompletedUpload, FilesShare, UploadSlot};
 pub(crate) use value::{
     bool_at, flag_at, int_at, items, items_at, list_of, need_obj, need_str, need_ts, needed,

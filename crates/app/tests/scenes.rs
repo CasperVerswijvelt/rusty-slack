@@ -90,6 +90,8 @@ mod snippet_dialog;
 #[path = "scenes/snippets.rs"]
 mod snippets;
 mod support;
+#[path = "scenes/tables.rs"]
+mod tables;
 #[path = "scenes/unreads.rs"]
 mod unreads;
 #[cfg(target_os = "macos")]
@@ -124,6 +126,8 @@ const SCENES: &[(&str, Scene)] = &[
     ("people-search", people::search),
     ("people-groups", people::groups),
     ("composer-empty", |_| {}),
+    ("tables", tables::top),
+    ("tables-long", tables::long),
     ("list-over", list_over::list),
     ("list-over-row-menu", list_over::row_menu),
     ("list-over-add-channels", list_over::add_channels),
