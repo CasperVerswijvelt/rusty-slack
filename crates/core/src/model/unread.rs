@@ -147,8 +147,9 @@ impl Model {
     /// No conversation is shown any more.
     pub(crate) fn deselect(&mut self) {
         self.open.selected = None;
-        self.open.dm_pause.left();
-        self.open.channel_files.reset(String::new(), false);
+        self.open.dm_pause.left(&mut self.seqs);
+        let seq = self.seqs.next();
+        (self.open.channel_files).reset(String::new(), false, seq);
         self.open.open_mark = None;
         // Another conversation closes the right pane (D38), none does too.
         self.close_right_pane();

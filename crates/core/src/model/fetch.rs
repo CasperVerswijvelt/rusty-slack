@@ -89,7 +89,8 @@ impl Model {
             .find(|c| c.id == id)
             .and_then(|c| c.last_read.clone());
         if self.open.channel_files.channel != id {
-            self.open.channel_files.reset(String::new(), false);
+            let seq = self.seqs.next();
+            (self.open.channel_files).reset(String::new(), false, seq);
         }
         self.open.selected = Some(id);
         self.open.messages.set(msgs);

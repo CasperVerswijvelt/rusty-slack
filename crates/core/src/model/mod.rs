@@ -2,6 +2,7 @@
 
 mod ac;
 mod channel_admin;
+mod conv_view;
 mod dialog;
 mod fetch;
 mod local_changes;
@@ -19,7 +20,7 @@ pub(crate) use channel_admin::Settled;
 pub(crate) use local_changes::{Change, LEGACY_MUTES, LocalChanges};
 pub(crate) use menu::takes_public;
 pub(crate) use names::Names;
-pub(crate) use open::OpenConv;
+pub(crate) use open::{OpenConv, Seqs};
 
 use crate::bookmarks::{BookmarkAdd, Bookmarks};
 use crate::compose::Outgoing;
@@ -29,7 +30,7 @@ use crate::drafts::composer_key;
 use crate::media::{DownloadState, MediaKey};
 use crate::mrkdwn::NameLookup;
 use crate::pins::{Pins, PinsView};
-use crate::rows::{EntryRows, Messages, RowKey};
+use crate::rows::{Messages, RowKey};
 use crate::search_state::SearchState;
 use crate::sync::{Status, ViewState};
 use crate::typing::{Typing, TypingEntry};
@@ -78,6 +79,10 @@ pub(crate) struct Model {
     pub display_gen: u64,
     /// The open conversation.
     pub open: OpenConv,
+    /// Numbers what a late answer or the app tells apart in an open conversation.
+    pub seqs: Seqs,
+    /// The gateway has connected before.
+    pub linked: bool,
     /// The signed-in user (D28).
     pub self_id: Option<String>,
     /// The reminders of saved messages already told.
@@ -102,8 +107,6 @@ pub(crate) struct Model {
     pub connected: bool,
     /// Bumped at each connection change; a pending banner timer checks it.
     pub link_gen: u64,
-    /// Numbers the asks of [`crate::ConvView::rows_asked`].
-    pub rows_ask: u64,
     /// Disconnected for 3 s (D21).
     pub connecting_banner: bool,
     /// Refetches in flight, with the messages that arrived meanwhile (D29).
@@ -191,8 +194,6 @@ pub(crate) struct Model {
     pub search_closed: Option<SearchState>,
     /// Numbers search requests: a tab shows only its newest one's answer.
     pub search_seq: u64,
-    /// Numbers jumps: a second jump to the same message starts its flash again.
-    pub jump_seq: u64,
     /// Counts the commands that go somewhere, so a late answer can tell you went elsewhere.
     pub nav_seq: u64,
     /// The link being looked up.
@@ -202,13 +203,6 @@ pub(crate) struct Model {
     pub entering: Option<ConversationRecord>,
     /// The previews opened, so Back and Forward can open them again.
     pub previewed: HashSet<String>,
-    /// Numbers day jumps: each one scrolls, also to the same row.
-    pub day_seq: u64,
-    /// Numbers thread opens: a fetch that ends after a newer open leaves the highlight alone.
-    pub thread_seq: u64,
-    /// History requests by conversation, bumped on open, refresh and jump: an answer to an
-    /// earlier one is dropped (#5).
-    pub history_gen: HashMap<String, u64>,
     /// Mark unread holds and the undoable mark all read.
     pub reads: crate::read_state::ReadMarks,
     /// Back and forward (D15).
@@ -247,9 +241,8 @@ pub(crate) struct Model {
     pub details: crate::details::Details,
     /// You are a workspace admin or owner.
     pub self_admin: bool,
-    /// Pins per channel, and the rows of the pinned list.
+    /// Pins per channel.
     pub pins: Pins,
-    pub pin_rows: EntryRows<(String, String)>,
     /// Bookmarks per channel, and the last add's result for the form.
     pub bookmarks: Bookmarks,
     pub bookmark_add: Option<BookmarkAdd>,
@@ -276,7 +269,6 @@ pub(crate) struct Model {
     pub presence_gen: u64,
     /// The last composer people search answer.
     pub ac_search: Option<Arc<crate::autocomplete::AcSearchResult>>,
-    pub ac_cache: ac::AcCache,
     /// The GIF picker's results, and a count of its searches: only the newest one's answer
     /// shows.
     pub gifs: Option<Arc<crate::gifs::GifResults>>,

@@ -366,10 +366,9 @@ impl Model {
         if self.unfocused || !loaded {
             return self.start_unread(cursor);
         }
-        self.rows_ask += 1;
         self.open.missed = Some(Missed {
             cursor,
-            ask: self.rows_ask,
+            ask: self.seqs.next(),
         });
     }
 }

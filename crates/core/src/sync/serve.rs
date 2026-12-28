@@ -501,8 +501,8 @@ pub(super) fn open_thread_pane<S: SlackSource + 'static>(
         if !m.open.thread.as_ref().is_some_and(|t| t.is(&channel, &ts)) {
             m.open.window.thread_highlight = None;
         }
-        m.thread_seq += 1;
-        m.thread_seq
+        m.open.thread_seq = m.seqs.next();
+        m.open.thread_seq
     };
     tokio::spawn(open_thread(ctx.clone(), channel, ts, seq));
 }

@@ -303,7 +303,7 @@ pub(crate) async fn open_thread<S: SlackSource + 'static>(
         ctx.known_users(authors(&msgs))?;
         let mut m = ctx.model.lock().unwrap();
         // A later open, of a thread or a profile, took the pane.
-        if m.thread_seq != seq {
+        if m.open.thread_seq != seq {
             return Ok(false);
         }
         // In one lock: no view has both, or neither on the way.
