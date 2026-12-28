@@ -122,15 +122,16 @@ fn list(s: &State, pane: Pane, root: &str, count: usize, t: &Theme) -> El {
             s.thread_shown(pane).map_or("", |th| th.title.as_str()),
             true,
         ))
-        .on_layout(|s: &mut State, r: [f32; 4]| s.list_moved(Pane::Thread, r))
+        .on_layout(move |s: &mut State, r: [f32; 4]| s.list_moved(pane, r))
         .scroll_margin(day_chip::CLEAR_OF_CHIP)
         .scroll(ScrollSpec::stick_bottom())
-        .on_mount(|s: &mut State, tx: &mut Tx| s.flash_list_mounted(Pane::Thread, tx))
+        .on_mount(move |s: &mut State, tx: &mut Tx| s.flash_list_mounted(pane, tx))
         // Reports on a change only, and never rebuilds the view. Kept by root: a list that comes
         // back during its exit fade does not report again.
         .on_at_bottom_if(move |s: &mut State, at| {
-            s.open.thread_bottoms.insert(bottom_root.clone(), at);
-            s.report_thread_seen();
+            let bottoms = &mut s.conv_ui_mut(pane).thread_bottoms;
+            bottoms.insert(bottom_root.clone(), at);
+            s.report_thread_seen(pane);
             false
         })
         .child(
@@ -199,8 +200,9 @@ fn list(s: &State, pane: Pane, root: &str, count: usize, t: &Theme) -> El {
                 )
                 .virtual_sticky_headers(headers)
                 .on_visible_rows(move |s: &mut State, range| {
-                    let rows = s.thread_shown(Pane::Thread).map(|th| th.rows.as_slice());
-                    s.open.shown_replies = messages::shown_rows(&items, rows.unwrap_or(&[]), range);
+                    let rows = s.thread_shown(pane).map(|th| th.rows.as_slice());
+                    let shown = messages::shown_rows(&items, rows.unwrap_or(&[]), range);
+                    s.conv_ui_mut(pane).shown_replies = shown;
                     false
                 }),
         )

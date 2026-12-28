@@ -45,7 +45,7 @@ impl State {
     /// Retry: Send again, to the channel too if the failed send was.
     pub(in crate::ui) fn resend_recording(&mut self, pane: Pane, id: &str, tx: &mut Tx) {
         if pane == Pane::Thread && self.recordings.broadcast.contains(id) {
-            self.open.thread_broadcast = true;
+            self.conv_ui_mut(pane).thread_broadcast = true;
         }
         self.submit(pane, tx);
     }

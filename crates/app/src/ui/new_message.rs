@@ -161,7 +161,7 @@ impl State {
             // A pane closed while its Send waited comes back as it was.
             let stashed = self.new_msg_stash.take();
             self.new_msg = Some(stashed.unwrap_or_else(NewMessage::empty));
-            self.report_seen();
+            self.report_seen(Pane::Channel);
             self.new_message_shown();
         }
         tx.focus(TO_KEY, true);
@@ -208,7 +208,7 @@ impl State {
     /// Closes the pane, its draft dropped; the open conversation's composer gets the focus.
     pub(super) fn close_new_message(&mut self) {
         if self.drop_new_message() {
-            self.report_seen();
+            self.report_seen(Pane::Channel);
             // The browser over it keeps the keys.
             if self.browser.is_none() {
                 self.focus_composer(Pane::Channel);

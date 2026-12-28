@@ -105,7 +105,7 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
         });
     }
     if broadcast {
-        text_col = text_col.child(thread_line::line(m, t));
+        text_col = text_col.child(thread_line::line(m, pane, t));
     }
     let tint = list.and_then(|p| super::jump::tint(s, p, m, t));
     let hits = keyword_ranges(m);
@@ -163,7 +163,7 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
     }
     // In a thread the root's count is the separator row under it instead.
     if m.reply_count > 0 && list == Some(Pane::Channel) {
-        text_col = text_col.child(reply_bar::bar(s, m, t));
+        text_col = text_col.child(reply_bar::bar(s, m, pane, t));
     }
     if let (SendState::Failed, Some(id), Some(_)) = (m.send_state, m.local_id, list) {
         let place = match (pane, s.thread_shown(pane)) {
@@ -293,7 +293,9 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
     if list.is_some()
         && (s.conv_ui(pane).msg_focus.as_ref()).is_some_and(|(p, _, ts)| *p == pane && *ts == m.ts)
     {
-        line = line.on_focus_within_change(State::row_focus_within);
+        line = line.on_focus_within_change(move |s: &mut State, within, tx| {
+            s.row_focus_within(pane, within, tx)
+        });
     }
     if let Some(pane) = menu.filter(|_| focused || s.reader_on.get()) {
         line = message_actions::reader_actions(s, m, pane, line);

@@ -163,7 +163,7 @@ impl State {
                 self.app_dialog.from = Some(from.unwrap_or(Return::Composer(Pane::Channel)));
                 self.open.pins_open = None;
                 self.close_profile_from(false);
-                self.close_day_calendar();
+                self.close_day_calendar(Pane::Channel);
                 self.rail_menu = None;
                 self.recent_open = false;
             } else {

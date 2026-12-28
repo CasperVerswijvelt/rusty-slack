@@ -69,7 +69,7 @@ impl State {
             ),
             (
                 Pane::Thread,
-                self.thread_at_bottom() != Some(false),
+                self.thread_at_bottom(Pane::Thread) != Some(false),
                 &self.open.shown_replies,
             ),
         ] {

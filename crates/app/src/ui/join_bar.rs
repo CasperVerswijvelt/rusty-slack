@@ -221,7 +221,7 @@ impl State {
             return self.focus_composer(pane);
         }
         if let Some(button) = self.working_button(pane) {
-            self.open.msg_focus = None;
+            self.conv_ui_mut(pane).msg_focus = None;
             // A thread that covers the channel is still closing: its bar shows a frame later.
             tx.focus_when_shown(button, true);
         }
@@ -254,13 +254,16 @@ impl State {
             return;
         }
         if let Some(channel) = self.composer_bar(pane).and_then(bar_channel) {
-            self.open.bar_ask = Some((pane, channel.to_string()));
-            self.open.bar_asks += 1;
+            let ask = Some((pane, channel.to_string()));
+            let ui = self.conv_ui_mut(pane);
+            ui.bar_ask = ask;
+            ui.bar_asks += 1;
         }
     }
 
     fn bar_asked(&mut self, pane: Pane, tx: &mut Tx) {
-        let asked = self.open.bar_ask.take_if(|(p, _)| *p == pane).is_some();
+        let ask = &mut self.conv_ui_mut(pane).bar_ask;
+        let asked = ask.take_if(|(p, _)| *p == pane).is_some();
         if asked
             && !self.overlay_open()
             && let Some(button) = self.working_button(pane)
@@ -333,7 +336,7 @@ impl State {
             if !bar_busy(bar) {
                 let failed = bar.is_some();
                 self.open.bar_wait = None;
-                if failed && held.is_none() && self.focused().is_none() {
+                if failed && held.is_none() && self.focused(Pane::Channel).is_none() {
                     tx.focus(button_key(pane), true);
                 }
             }
@@ -344,7 +347,7 @@ impl State {
             .find(|p| match &held {
                 // Without "Unarchive", "Close channel" has the focus when someone else unarchives.
                 Some(k) => *k == button_key(*p) || *k == close_key(*p),
-                None => self.focused().is_none(),
+                None => self.focused(Pane::Channel).is_none(),
             });
         if let Some(pane) = to {
             self.focus_composer(pane);

@@ -128,7 +128,7 @@ impl ViewState {
             .join(" - ")
     }
 
-    /// The sidebar row of the open conversation.
+    /// The sidebar row of conversation `c`.
     fn open_row(&self, c: &ConvView) -> Option<&ChannelRow> {
         let id = c.selected.as_deref()?;
         self.sections
@@ -136,7 +136,7 @@ impl ViewState {
             .find_map(|s| s.rows.iter().find(|r| r.id == id))
     }
 
-    /// The kind of the open conversation.
+    /// The kind of conversation `c`.
     fn open_kind(&self, c: &ConvView) -> ChannelKind {
         c.selected_kind
             .or_else(|| self.open_row(c).map(|r| r.kind))

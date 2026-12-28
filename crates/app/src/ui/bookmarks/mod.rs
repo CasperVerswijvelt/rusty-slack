@@ -26,6 +26,7 @@ use slack_core::{
     BookmarkCommand, BookmarkIcon, BookmarkKind, BookmarkRow, Command, split_visible,
 };
 use std::collections::HashMap;
+use std::rc::Rc;
 use std::sync::Arc;
 
 /// Pixels at 100% (slack-ui.md "Bookmarks bar").
@@ -102,7 +103,7 @@ fn content(s: &State, pane: Pane, t: &Theme) -> El {
         .gap(CHIP_GAP)
         .center_y()
         .children(rows[..shown].iter().map(|b| chip(s, pane, b, t)))
-        .children((shown < rows.len()).then(|| more_chip(t)))
+        .children((shown < rows.len()).then(|| more_chip(pane, t)))
         .child(add_chip(s, pane, t));
     // The hairline sits inside the bar's height, over the chips' box: a sibling under it was lost
     // in the size-animated slot.
@@ -111,8 +112,10 @@ fn content(s: &State, pane: Pane, t: &Theme) -> El {
         .min_w(0.0)
         .h(BOOKMARKS_BAR_H)
         .clip_soft(0.0)
-        .on_layout(|s: &mut State, r: [f32; 4]| s.open.bookmark_bar.bar_w = r[2])
-        .on_focus_within_change(|s: &mut State, within, _: &mut Tx| s.focus_left_header(within))
+        .on_layout(move |s: &mut State, r: [f32; 4]| s.conv_ui_mut(pane).bookmark_bar.bar_w = r[2])
+        .on_focus_within_change(move |s: &mut State, within, _: &mut Tx| {
+            s.focus_left_header(pane, within)
+        })
         .child(chips)
         .child(el().key(DIVIDER_KEY).h(BAR_DIVIDER).fill(t.divider).pin(
             Some(0.0),
@@ -128,18 +131,18 @@ fn chip_key(id: &str) -> String {
 
 /// The chips of the open channel as a list to drag along. Its name holds the channel, so no
 /// chip lands in another channel's bar.
-fn drag_list(team: &str, channel: &str) -> ListDrag {
+fn drag_list(pane: Pane, team: &str, channel: &str) -> ListDrag {
     ListDrag {
         axis: Axis::Horizontal,
         name: format!("bookmarks-{team}-{channel}"),
-        order: |s| {
-            let rows = s.view_state().bookmarks.iter();
+        order: Rc::new(move |s| {
+            let rows = s.conv(pane).bookmarks.iter();
             rows.map(|b| b.id.clone()).collect()
-        },
+        }),
         gap: CHIP_GAP,
         color: |t| t.accent_blue,
-        drop: |s, id, anchor, side| {
-            if let Some(channel) = s.view_state().selected.clone() {
+        drop: Rc::new(move |s, id, anchor, side| {
+            if let Some(channel) = s.conv(pane).selected.clone() {
                 s.command(Command::Bookmark(BookmarkCommand::Move {
                     channel,
                     id,
@@ -147,7 +150,7 @@ fn drag_list(team: &str, channel: &str) -> ListDrag {
                     side,
                 }));
             }
-        },
+        }),
     }
 }
 
@@ -188,7 +191,7 @@ fn chip(s: &State, pane: Pane, b: &BookmarkRow, t: &Theme) -> El {
     let mut e = face(s, b, t)
         .key(chip_key(&b.id))
         .on_layout(move |s: &mut State, r: [f32; 4]| {
-            s.open
+            s.conv_ui_mut(pane)
                 .bookmark_bar
                 .chips
                 .insert(id.clone(), (title.clone(), r[2]));
@@ -213,17 +216,19 @@ fn chip(s: &State, pane: Pane, b: &BookmarkRow, t: &Theme) -> El {
     let e = clickable(
         e,
         t.hover_pane,
-        Some(move |s: &mut State, tx: &mut Tx| s.press_bookmark(&press, chip_key(&press), tx)),
+        Some(move |s: &mut State, tx: &mut Tx| {
+            s.press_bookmark(pane, &press, chip_key(&press), tx)
+        }),
     )
     .on_secondary_press(move |s: &mut State, p, _: &mut Tx| {
-        s.open_bookmark_menu(&menu, menus::Anchor::Point(p.x, p.y))
+        s.open_bookmark_menu(pane, &menu, menus::Anchor::Point(p.x, p.y))
     });
     let order = v.switches.bookmark_order && s.bookmarks_change(pane);
     let channel = s.conv(pane).selected.as_deref().filter(|_| order);
     let Some(channel) = channel else {
         return e;
     };
-    let list = drag_list(&v.team_id, channel);
+    let list = drag_list(pane, &v.team_id, channel);
     let dragged = b.id.clone();
     let e = list.source(s, e, &b.id, move |s, t| {
         let rows = &s.conv(pane).bookmarks;
@@ -245,7 +250,7 @@ fn mark(glyph: &'static rune::Icon, t: &Theme) -> El {
 }
 
 /// "More" with a chevron, before the add chip: opens the hidden chips.
-fn more_chip(t: &Theme) -> El {
+fn more_chip(pane: Pane, t: &Theme) -> El {
     clickable(
         row()
             .key(MORE_KEY)
@@ -253,7 +258,9 @@ fn more_chip(t: &Theme) -> El {
             .label("More bookmarks")
             .help("More bookmarks")
             .has_popup(rune::HasPopup::Menu)
-            .on_layout(|s: &mut State, r: [f32; 4]| s.open.bookmark_bar.more_w = r[2])
+            .on_layout(move |s: &mut State, r: [f32; 4]| {
+                s.conv_ui_mut(pane).bookmark_bar.more_w = r[2]
+            })
             .h(CHIP_H)
             .px(8.0)
             .gap(6.0)
@@ -266,7 +273,7 @@ fn more_chip(t: &Theme) -> El {
             )
             .child(icon(&icons::CHEVRON_DOWN_11, CHIP_ICON - 4.0).color(t.text_secondary)),
         t.hover_pane,
-        Some(|s: &mut State, _: &mut Tx| s.open_bookmark_more()),
+        Some(move |s: &mut State, _: &mut Tx| s.open_bookmark_more(pane)),
     )
 }
 
@@ -275,7 +282,9 @@ fn add_chip(s: &State, pane: Pane, t: &Theme) -> El {
     clickable(
         row()
             .key(ADD_KEY)
-            .on_layout(|s: &mut State, r: [f32; 4]| s.open.bookmark_bar.add_w = r[2])
+            .on_layout(move |s: &mut State, r: [f32; 4]| {
+                s.conv_ui_mut(pane).bookmark_bar.add_w = r[2]
+            })
             .role("button")
             .label("Add a bookmark")
             .help("Add a bookmark")
@@ -292,6 +301,6 @@ fn add_chip(s: &State, pane: Pane, t: &Theme) -> El {
                     .color(t.text_secondary),
             ),
         t.hover_pane,
-        (s.bookmarks_change(pane)).then_some(|s: &mut State| s.open_bookmark_add_menu()),
+        (s.bookmarks_change(pane)).then_some(move |s: &mut State| s.open_bookmark_add_menu(pane)),
     )
 }

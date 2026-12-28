@@ -1,6 +1,6 @@
 //! The bar under a thread's parent: who replied, how often and when last. It opens the thread.
 
-use super::{State, avatar, clickable::clickable, motion::Motion, theme::*};
+use super::{Pane, State, avatar, clickable::clickable, motion::Motion, theme::*};
 use rune::{Color, El, TextStyle, col, row, text};
 use slack_core::{MessageRow, reply_label};
 use std::time::Duration;
@@ -20,7 +20,7 @@ const MAX_W: f32 = z(600.0);
 /// Under the pointer or the keyboard focus it gets a box, and "View thread" takes the place of
 /// the last reply's time: both lie in one slot, so nothing moves. In a narrow column the faces
 /// give way first, then the words after the count are cut; the count stays whole.
-pub(super) fn bar(s: &State, m: &MessageRow, t: &Theme) -> El {
+pub(super) fn bar(s: &State, m: &MessageRow, pane: Pane, t: &Theme) -> El {
     let ts = m.ts.clone();
     let fade = Motion::fade(Motion::SHORT, Duration::ZERO);
     let faces = m.repliers.iter().map(|r| {
@@ -100,6 +100,6 @@ pub(super) fn bar(s: &State, m: &MessageRow, t: &Theme) -> El {
     clickable(
         target,
         Color::TRANSPARENT,
-        Some(move |s: &mut State| s.open_thread(&ts)),
+        Some(move |s: &mut State| s.open_thread(pane, &ts)),
     )
 }

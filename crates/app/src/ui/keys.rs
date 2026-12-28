@@ -122,7 +122,10 @@ pub(super) fn window_action(ev: &KeyEvent) -> Option<WindowAction> {
 impl State {
     /// A key while a message has the focus. Keys that do not apply do nothing.
     fn message_key(&mut self, ev: &KeyEvent, tx: &mut Tx) -> bool {
-        let Some((pane, ts)) = self.focused().map(|(pane, ts)| (pane, ts.to_string())) else {
+        let Some((pane, ts)) = self
+            .focused(Pane::Channel)
+            .map(|(pane, ts)| (pane, ts.to_string()))
+        else {
             return false;
         };
         if self.message_tab(pane, &ts, ev, tx) {
@@ -240,7 +243,7 @@ impl State {
                     let root = self
                         .message_in(pane, &ts)
                         .map_or(ts, |m| m.thread_root().to_string());
-                    self.open_thread(&root);
+                    self.open_thread(pane, &root);
                 }
             }
         }
@@ -356,7 +359,9 @@ impl State {
             return false;
         }
         let back = self.focused_box();
-        let focused = self.focused().map(|(pane, ts)| (pane, ts.to_string()));
+        let focused = self
+            .focused(Pane::Channel)
+            .map(|(pane, ts)| (pane, ts.to_string()));
         let found = focused.or_else(|| {
             let in_thread = self.thread_full()
                 || self.open.composer_within == Some(Pane::Thread)
@@ -569,7 +574,7 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         return true;
     }
     if box_action(ev, tx) == Some(BoxAction::MarkRead) {
-        return s.esc_closes_results() || s.mark_read_on_esc();
+        return s.esc_closes_results() || s.mark_read_on_esc(Pane::Channel);
     }
     // Rune skips the window's key preview while nothing has focus: the global keys run here too.
     if hide_right_sidebar(s, ev) || global_keys(s, ev, tx) {

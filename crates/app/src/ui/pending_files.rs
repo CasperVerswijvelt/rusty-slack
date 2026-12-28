@@ -172,7 +172,7 @@ impl State {
 
     /// Files dropped on `pane`.
     pub(super) fn files_dropped(&mut self, pane: Pane, paths: &[PathBuf]) {
-        self.open.drop_hover = None;
+        self.conv_ui_mut(pane).drop_hover = None;
         if let Some(key) = self.upload_key(pane) {
             self.attach_paths(key, paths.to_vec());
         }
@@ -181,9 +181,9 @@ impl State {
     /// A file drag entered or left `pane`.
     pub(super) fn drop_hovered(&mut self, pane: Pane, on: bool) {
         if on {
-            self.open.drop_hover = self.upload_key(pane).map(|_| pane);
-        } else if self.open.drop_hover == Some(pane) {
-            self.open.drop_hover = None;
+            self.conv_ui_mut(pane).drop_hover = self.upload_key(pane).map(|_| pane);
+        } else if self.conv_ui(pane).drop_hover == Some(pane) {
+            self.conv_ui_mut(pane).drop_hover = None;
         }
     }
 

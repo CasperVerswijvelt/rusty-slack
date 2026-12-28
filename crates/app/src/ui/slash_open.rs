@@ -160,8 +160,8 @@ impl State {
     /// The conversation's notification menu, by the header's bell; by the box when a thread
     /// covers the header.
     fn open_bell_from_box(&mut self, pane: Pane) {
-        let (Some(channel), Some(bell)) = (self.view.selected.clone(), self.view.bell.clone())
-        else {
+        let v = self.conv(pane);
+        let (Some(channel), Some(bell)) = (v.selected.clone(), v.bell.clone()) else {
             return;
         };
         if self.pane_full() {

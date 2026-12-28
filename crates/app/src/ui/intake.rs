@@ -71,7 +71,7 @@ impl State {
             self.drop_app_popups();
             self.menu = None;
             self.picker = None;
-            self.close_day_calendar();
+            self.close_day_calendar(Pane::Channel);
             self.day_scroll_dropped();
             self.ac.clear();
             self.confirm_delete = None;
@@ -162,12 +162,12 @@ impl State {
         self.track_profile_edit();
         self.check_shown_boxes(&before);
         self.layout_swapped();
-        self.report_read();
-        self.load_older_if_needed();
+        self.report_read(Pane::Channel);
+        self.load_older_if_needed(Pane::Channel);
         self.search_view_taken();
         self.threads_page_if_needed();
         self.files_page_if_needed();
-        self.channel_files_page_if_needed();
+        self.channel_files_page_if_needed(Pane::Channel);
     }
 
     /// An edit, menu, picker or confirm whose message left the rows (a delete by someone else)
@@ -337,15 +337,16 @@ impl State {
     }
 
     /// The list came within, or left, one screen of its top.
-    pub(super) fn list_near_top(&mut self, near: bool) {
+    pub(super) fn list_near_top(&mut self, pane: Pane, near: bool) {
         // A jump scrolls the list to its row first: the offset it mounts at is not the user's.
-        let near = near && !self.flash_centring();
-        self.open.near_top = near;
-        self.open.top_reports += 1;
+        let near = near && !self.flash_centring(pane);
+        let ui = self.conv_ui_mut(pane);
+        ui.near_top = near;
+        ui.top_reports += 1;
         if !near {
-            self.open.older_asked = None;
+            ui.older_asked = None;
         }
-        self.load_older_if_needed();
+        self.load_older_if_needed(pane);
     }
 
     /// Whether the sign-in helper is running. For tests.
@@ -378,15 +379,16 @@ impl State {
 
     /// Near the top with older messages out there: asks for the page, once per oldest loaded
     /// message (D20). Not per row count: a page of join lines can add no row.
-    pub(super) fn load_older_if_needed(&mut self) {
-        if !self.open.near_top || !self.view.has_older {
+    pub(super) fn load_older_if_needed(&mut self, pane: Pane) {
+        if !self.conv_ui(pane).near_top || !self.conv(pane).has_older {
             return;
         }
-        let Some(oldest) = self.view.messages.first().map(|m| m.oldest_ts()) else {
+        let Some(oldest) = self.conv(pane).messages.first().map(|m| m.oldest_ts()) else {
             return;
         };
-        if self.open.older_asked.as_deref() != Some(oldest) {
-            self.open.older_asked = Some(oldest.to_string());
+        if self.conv_ui(pane).older_asked.as_deref() != Some(oldest) {
+            let oldest = Some(oldest.to_string());
+            self.conv_ui_mut(pane).older_asked = oldest;
             self.command(Command::LoadOlder);
         }
     }
@@ -395,22 +397,22 @@ impl State {
     /// rows that still do not fill the window) brings no scroll report: the list is still
     /// near its top, so the next page is asked for. A list that is not drawn reports nothing:
     /// the question waits until it is, for the next view or layout of the message area.
-    pub(super) fn recheck_top(&mut self, tx: &mut Tx) {
+    pub(super) fn recheck_top(&mut self, pane: Pane, tx: &mut Tx) {
         if !self.conversation_drawn() {
             return;
         }
-        let Some(reports) = self.open.top_recheck.take() else {
+        let Some(reports) = self.conv_ui_mut(pane).top_recheck.take() else {
             return;
         };
         tx.after_presented(move |s: &mut State, _, _| {
-            if s.open.top_reports != reports {
+            if s.conv_ui(pane).top_reports != reports {
                 return;
             }
             if s.conversation_drawn() {
-                s.open.near_top = true;
-                s.load_older_if_needed();
+                s.conv_ui_mut(pane).near_top = true;
+                s.load_older_if_needed(pane);
             } else {
-                s.open.top_recheck = Some(reports);
+                s.conv_ui_mut(pane).top_recheck = Some(reports);
             }
         });
     }
@@ -475,7 +477,7 @@ impl State {
         let held = self.hold.rows.clone();
         let side_held = self.side_held();
         take(self);
-        self.recheck_top(tx);
+        self.recheck_top(Pane::Channel, tx);
         self.announce_emoji_picture(&before_view, tx);
         self.answer_rows_asked(tx);
         // Also with no window to draw: what was sent must not come back at the next launch.

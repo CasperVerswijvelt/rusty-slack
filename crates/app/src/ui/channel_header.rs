@@ -137,9 +137,9 @@ fn controls(s: &State, pane: Pane, h: &ChannelHeader, t: &Theme) -> (TitleRoom, 
     );
     all.extend(people_button(s, h, t).map(|e| (people, e)));
     all.push(("header-huddle".into(), huddle_button(t)));
-    all.extend(bell_button(s.conv(pane), t).map(|e| (HEADER_BELL.into(), e)));
+    all.extend(bell_button(s.conv(pane), pane, t).map(|e| (HEADER_BELL.into(), e)));
     all.push(("header-search".into(), search_button(t)));
-    all.push((KEBAB_KEY.into(), kebab_button(t)));
+    all.push((KEBAB_KEY.into(), kebab_button(pane, t)));
     let row_w = s.fit.get(TITLE_ROW_KEY);
     let widths = all.iter().map(|c| s.fit.get(&c.0) + BUTTON_GAP);
     let whole = widths.sum::<f32>() - BUTTON_GAP;
@@ -436,7 +436,7 @@ fn huddle_button(t: &Theme) -> El {
 }
 
 /// The bell: opens the conversation's notification menu. Shown once its bell is known.
-fn bell_button(c: &ConvView, t: &Theme) -> Option<El> {
+fn bell_button(c: &ConvView, pane: Pane, t: &Theme) -> Option<El> {
     let bell = c.bell.as_ref()?;
     let said = slack_core::bell_label(bell.choice(), bell.temp_muted_until_label.as_deref());
     let glyph = match bell.choice() {
@@ -454,7 +454,11 @@ fn bell_button(c: &ConvView, t: &Theme) -> Option<El> {
         .radius(MODAL_BUTTON_RADIUS)
         .center()
         .child(icon(glyph, GLYPH).color(t.toolbar_glyph));
-    let bell = clickable(el, t.hover_pane, Some(|s: &mut State| s.open_header_bell()));
+    let bell = clickable(
+        el,
+        t.hover_pane,
+        Some(move |s: &mut State| s.open_header_bell(pane)),
+    );
     Some(bell.press_on_return())
 }
 
@@ -471,7 +475,7 @@ fn search_button(t: &Theme) -> El {
     )
 }
 
-fn kebab_button(t: &Theme) -> El {
+fn kebab_button(pane: Pane, t: &Theme) -> El {
     clickable(
         row()
             .key(KEBAB_KEY)
@@ -484,7 +488,7 @@ fn kebab_button(t: &Theme) -> El {
             .center()
             .child(icon(&icons::KEBAB, GLYPH).color(t.toolbar_glyph)),
         t.hover_pane,
-        Some(|s: &mut State| s.open_channel_menu()),
+        Some(move |s: &mut State| s.open_channel_menu(pane)),
     )
 }
 
@@ -499,15 +503,15 @@ impl State {
     }
 
     /// The kebab: details, mark as read, leave.
-    fn open_channel_menu(&mut self) {
-        let Some(h) = self.view.header() else {
+    fn open_channel_menu(&mut self, pane: Pane) {
+        let Some(h) = self.view.header_of(self.conv(pane)) else {
             return;
         };
         let mut items = vec![
             Item::new("header-menu-details", "Conversation details")
                 .on(|s: &mut State, _: &mut Tx| s.open_details(DetailsTab::About)),
         ];
-        items.extend(self.hidden_tab_items());
+        items.extend(self.hidden_tab_items(pane));
         if h.unread {
             let channel = h.id.clone();
             items.push(Item::new("header-menu-read", "Mark as read").on(

@@ -145,7 +145,7 @@ fn body_content(s: &State, pane: Pane, t: &Theme) -> (&'static str, El) {
         .key(LIST_KEY)
         .role("feed")
         .label(feed_label(&v.channel_title, false))
-        .on_layout(|s: &mut State, r: [f32; 4]| s.list_moved(Pane::Channel, r))
+        .on_layout(move |s: &mut State, r: [f32; 4]| s.list_moved(pane, r))
         // A row revealed by the keyboard stops below the stuck chip (and the unread bar), not
         // under it.
         .scroll_margin(day_chip::CLEAR_OF_CHIP + focus_cover)
@@ -154,22 +154,23 @@ fn body_content(s: &State, pane: Pane, t: &Theme) -> (&'static str, El) {
         .scroll(ScrollSpec {
             stick_bottom: !v.has_newer,
         })
-        .on_mount(|s: &mut State, tx: &mut Tx| {
-            s.flash_list_mounted(Pane::Channel, tx);
+        .on_mount(move |s: &mut State, tx: &mut Tx| {
+            s.flash_list_mounted(pane, tx);
             s.arm_midnight(tx);
         })
         // Reports on a change only, and never rebuilds the view.
-        .on_at_bottom_if(|s: &mut State, at| {
-            s.list_at_bottom(at);
+        .on_at_bottom_if(move |s: &mut State, at| {
+            s.list_at_bottom(pane, at);
             false
         })
         // Near the top is read from the offset, not from Rune's flip report: after an older page
         // lands the offset changes again, so a short page that leaves the list near the top
         // asks for the next one.
-        .on_scroll_offset_state(|s: &mut State, pos: ScrollPos, tx: &mut Tx| {
-            s.open.list_from_end = f64::from(pos.max[1] - pos.offset[1]);
-            s.list_near_top(pos.offset[1] < LOAD_OLDER_DISTANCE);
-            s.list_at_end(pos.max[1] > 0.0 && pos.offset[1] >= pos.max[1] - LOAD_NEWER_DISTANCE);
+        .on_scroll_offset_state(move |s: &mut State, pos: ScrollPos, tx: &mut Tx| {
+            s.conv_ui_mut(pane).list_from_end = f64::from(pos.max[1] - pos.offset[1]);
+            s.list_near_top(pane, pos.offset[1] < LOAD_OLDER_DISTANCE);
+            let end = pos.max[1] - LOAD_NEWER_DISTANCE;
+            s.list_at_end(pane, pos.max[1] > 0.0 && pos.offset[1] >= end);
             tx.live_only();
         })
         .child(
@@ -202,6 +203,7 @@ fn body_content(s: &State, pane: Pane, t: &Theme) -> (&'static str, El) {
                                 message(s, &s.conv(pane).messages[r], &t, pane)
                             }
                             Some(&ListItem::Day { day, row }) => day_chip::jump_row(
+                                pane,
                                 day_chip::key(pane, s.conv(pane).messages[row].key()),
                                 day,
                                 &items[i].chip_label(s.today).unwrap_or_default(),
@@ -213,8 +215,8 @@ fn body_content(s: &State, pane: Pane, t: &Theme) -> (&'static str, El) {
                 )
                 .virtual_sticky_headers(headers)
                 .on_visible_rows(move |s: &mut State, range| {
-                    let shown = shown_rows(&items, &s.view.messages, range);
-                    s.channel_rows_shown(shown)
+                    let shown = shown_rows(&items, &s.conv(pane).messages, range);
+                    s.channel_rows_shown(pane, shown)
                 }),
         )
         .children(clearance);

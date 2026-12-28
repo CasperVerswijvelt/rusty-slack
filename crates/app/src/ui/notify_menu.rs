@@ -4,13 +4,13 @@
 //! they send come from `slack_core`; there is no Advanced settings modal (D13).
 
 use super::{
-    State,
+    Pane, State,
     menu::{Anchor, Item, Menu},
     prefs,
 };
 use rune::Tx;
 use rune_kit::Placement;
-use slack_core::{BellChoice, ChannelBell, Command, ViewState};
+use slack_core::{BellChoice, ChannelBell, Command};
 
 /// The bell menu is 300 wide.
 const WIDTH: f32 = 300.0;
@@ -71,8 +71,8 @@ pub(super) fn bell_items(channel: &str, bell: &ChannelBell) -> (Vec<Item>, Vec<I
 
 impl State {
     /// Opens the bell menu of the open conversation under the header's bell.
-    pub(super) fn open_header_bell(&mut self) {
-        let v: &ViewState = &self.view;
+    pub(super) fn open_header_bell(&mut self, pane: Pane) {
+        let v = self.conv(pane);
         let (Some(channel), Some(bell)) = (v.selected.clone(), v.bell.clone()) else {
             return;
         };

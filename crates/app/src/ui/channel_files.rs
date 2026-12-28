@@ -36,9 +36,9 @@ impl State {
     }
 
     /// A header tab, Cmd+J, or a press on the open conversation.
-    pub(super) fn show_channel_tab(&mut self, tab: ChannelTab) {
-        self.open.pins_open = None;
-        if self.view.channel_tab != tab {
+    pub(super) fn show_channel_tab(&mut self, pane: Pane, tab: ChannelTab) {
+        self.conv_ui_mut(pane).pins_open = None;
+        if self.conv(pane).channel_tab != tab {
             self.command(Command::SetChannelTab(tab));
         }
     }
@@ -48,7 +48,7 @@ impl State {
         // Its command does not pass `command`.
         self.leave_list();
         if self.view.selected.as_deref() == Some(id) {
-            self.show_channel_tab(ChannelTab::Messages);
+            self.show_channel_tab(Pane::Channel, ChannelTab::Messages);
         }
         self.open_channel(id);
     }
@@ -105,17 +105,17 @@ impl State {
 
     /// Asks for the next rows when the end is near, or none came yet and there is more. Core
     /// drops a second ask while one runs.
-    pub(super) fn channel_files_page_if_needed(&mut self) {
+    pub(super) fn channel_files_page_if_needed(&mut self, pane: Pane) {
         if self.taking_hidden || self.view_shown() {
             return;
         }
-        let Some(files) = &self.view.channel_files else {
+        let Some(files) = &self.conv(pane).channel_files else {
             return;
         };
         if files.status != ViewStatus::Ready || !files.more || files.loading_more {
             return;
         }
-        if self.open.channel_ui.seen_end + NEAR_END >= files.rows.len() {
+        if self.conv_ui(pane).channel_ui.seen_end + NEAR_END >= files.rows.len() {
             self.command(Command::LoadMoreChannelFiles);
         }
     }
@@ -229,9 +229,9 @@ fn body(files: &ChannelFilesView, pane: Pane, t: &Theme) -> (&'static str, El) {
                 None => el(),
             },
         )
-        .on_visible_rows(|s: &mut State, range| {
-            s.open.channel_ui.seen_end = range.end;
-            s.channel_files_page_if_needed();
+        .on_visible_rows(move |s: &mut State, range| {
+            s.conv_ui_mut(pane).channel_ui.seen_end = range.end;
+            s.channel_files_page_if_needed(pane);
             false
         });
     let list = col()

@@ -2,7 +2,7 @@
 //! (`ViewState::bookmark_add`) closes the form or shows its error.
 
 use crate::ui::{
-    State,
+    Pane, State,
     form_modal::{Spec, Submit},
 };
 use rune::Tx;
@@ -32,8 +32,13 @@ fn name_field(spec: Spec) -> Spec {
 
 impl State {
     /// Opens the add form for the open channel, into `folder` when given.
-    pub(in crate::ui) fn open_add_bookmark(&mut self, folder: Option<String>, tx: &mut Tx) {
-        let Some(channel) = self.view.selected.clone() else {
+    pub(in crate::ui) fn open_add_bookmark(
+        &mut self,
+        pane: Pane,
+        folder: Option<String>,
+        tx: &mut Tx,
+    ) {
+        let Some(channel) = self.conv(pane).selected.clone() else {
             return;
         };
         let spec = Spec {
@@ -53,8 +58,8 @@ impl State {
         });
     }
 
-    pub(in crate::ui) fn open_add_folder(&mut self, tx: &mut Tx) {
-        let Some(channel) = self.view.selected.clone() else {
+    pub(in crate::ui) fn open_add_folder(&mut self, pane: Pane, tx: &mut Tx) {
+        let Some(channel) = self.conv(pane).selected.clone() else {
             return;
         };
         let spec = Spec {
@@ -72,11 +77,11 @@ impl State {
     }
 
     /// A link's form has Link, Name and emoji, a folder's only its name.
-    pub(super) fn open_edit_bookmark(&mut self, id: &str, tx: &mut Tx) {
-        let Some(channel) = self.view.selected.clone() else {
+    pub(super) fn open_edit_bookmark(&mut self, pane: Pane, id: &str, tx: &mut Tx) {
+        let Some(channel) = self.conv(pane).selected.clone() else {
             return;
         };
-        let Some(b) = bookmark_find(&self.view.bookmarks, id).cloned() else {
+        let Some(b) = bookmark_find(&self.conv(pane).bookmarks, id).cloned() else {
             return;
         };
         let spec = Spec {

@@ -87,7 +87,7 @@ impl State {
             channel,
             ts: ts.to_string(),
             message: Box::new(message),
-            place: self.view.channel_title.clone(),
+            place: self.conv(pane).channel_title.clone(),
         };
         self.open_share_dialog(subject, None, tx);
     }

@@ -87,8 +87,8 @@ impl State {
     }
 
     /// Opens the jump menu under the chip keyed `anchor`, the chip of `day`.
-    pub(super) fn open_day_menu(&mut self, anchor: String, day: NaiveDate) {
-        let Some(channel) = self.view.selected.clone() else {
+    pub(super) fn open_day_menu(&mut self, pane: Pane, anchor: String, day: NaiveDate) {
+        let Some(channel) = self.conv(pane).selected.clone() else {
             return;
         };
         let entry = |key: &str, label: &str, target: JumpTarget| {
@@ -112,7 +112,7 @@ impl State {
             Item::separator(),
             Item::new("day-jump-date", "Jump to a specific date").on({
                 let anchor = anchor.clone();
-                move |s: &mut State, tx: &mut Tx| s.open_day_calendar(anchor.clone(), day, tx)
+                move |s: &mut State, tx: &mut Tx| s.open_day_calendar(pane, anchor.clone(), day, tx)
             }),
         ];
         self.open_menu(
@@ -130,21 +130,22 @@ impl State {
     }
 
     /// Opens the calendar under the chip keyed `anchor`, on the chip's day.
-    fn open_day_calendar(&mut self, anchor: String, day: NaiveDate, tx: &mut Tx) {
+    fn open_day_calendar(&mut self, pane: Pane, anchor: String, day: NaiveDate, tx: &mut Tx) {
         let day = value(day.min(self.today));
-        self.open.day_jump.calendar = DatePickerState::with_focus(Some(day), day);
-        self.open.day_jump.calendar_at = Some(anchor);
+        let jump = &mut self.conv_ui_mut(pane).day_jump;
+        jump.calendar = DatePickerState::with_focus(Some(day), day);
+        jump.calendar_at = Some(anchor);
         tx.focus(cell_key("day-calendar", day), true);
     }
 
-    pub(super) fn close_day_calendar(&mut self) {
-        self.open.day_jump.calendar_at = None;
+    pub(super) fn close_day_calendar(&mut self, pane: Pane) {
+        self.conv_ui_mut(pane).day_jump.calendar_at = None;
     }
 
     /// A day picked in the calendar: close it and jump there.
-    fn day_picked(&mut self, day: DateValue, tx: &mut Tx) {
-        self.close_day_calendar();
-        let (Some(channel), Some(day)) = (self.view.selected.clone(), date(day)) else {
+    fn day_picked(&mut self, pane: Pane, day: DateValue, tx: &mut Tx) {
+        self.close_day_calendar(pane);
+        let (Some(channel), Some(day)) = (self.conv(pane).selected.clone(), date(day)) else {
             return;
         };
         self.command(Command::JumpToDate {
@@ -182,20 +183,20 @@ const CAL_RADIUS: f32 = z(8.0);
 /// The calendar under the chip, while it is open. It shows at once and fades out; Esc or a press
 /// outside closes it. Future days, and days before the channel existed when that is known, are
 /// out of reach.
-pub(super) fn calendar(s: &State, t: &Theme, dark: bool) -> Option<El> {
-    let at = s.open.day_jump.calendar_at.as_deref()?;
+pub(super) fn calendar(s: &State, t: &Theme, pane: Pane, dark: bool) -> Option<El> {
+    let at = s.conv_ui(pane).day_jump.calendar_at.as_deref()?;
     let today = value(s.today);
-    let mut picker = DatePicker::new(&s.open.day_jump.calendar)
+    let mut picker = DatePicker::new(&s.conv_ui(pane).day_jump.calendar)
         .first_day_of_week(week_start())
         .key("day-calendar")
         .label("Jump to a date")
         .today(today)
         .max(today)
-        .on_edit(|s: &mut State| &mut s.open.day_jump.calendar)
-        .on_select_tx(|s: &mut State, d, tx: &mut Tx| s.day_picked(d, tx))
-        .on_escape(|s: &mut State, _: &mut Tx| s.close_day_calendar());
+        .on_edit(move |s: &mut State| &mut s.conv_ui_mut(pane).day_jump.calendar)
+        .on_select_tx(move |s: &mut State, d, tx: &mut Tx| s.day_picked(pane, d, tx))
+        .on_escape(move |s: &mut State, _: &mut Tx| s.close_day_calendar(pane));
     if let Some(created) = s
-        .view_state()
+        .conv(pane)
         .channel_created
         .and_then(|c| DateTime::from_timestamp(c, 0))
     {
@@ -206,7 +207,7 @@ pub(super) fn calendar(s: &State, t: &Theme, dark: bool) -> Option<El> {
         "Jump to a date",
         picker.build(&kit(t, dark)),
         t,
-        |s: &mut State| s.close_day_calendar(),
+        move |s: &mut State| s.close_day_calendar(pane),
     );
     Some(under(surface, at))
 }
@@ -217,7 +218,7 @@ pub(super) fn calendar_surface(
     label: &'static str,
     picker: El,
     t: &Theme,
-    close: fn(&mut State),
+    close: impl Fn(&mut State) + 'static,
 ) -> El {
     bounds::surface(col().key(key))
         .role("dialog")

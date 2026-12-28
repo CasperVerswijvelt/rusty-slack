@@ -69,7 +69,7 @@ fn build(
         let card = match bar {
             ComposerBar::Pending => {
                 let below = also_send
-                    .map(|(l, to)| also_send_row(s.conv_ui(pane).thread_broadcast, l, to, t));
+                    .map(|(l, to)| also_send_row(pane, s.conv_ui(pane).thread_broadcast, l, to, t));
                 join_bar::blank(s, pane, t, below)
             }
             _ => join_bar::card(s, bar, pane, t),
@@ -170,7 +170,7 @@ fn build(
                 let empty = s.composers.get(&key).is_none_or(|e| e.text.is_empty());
                 match super::keys::box_action_up(ev, tx, s.settings.up_arrow) {
                     Some(BoxAction::MarkRead) => {
-                        s.mark_read_on_esc();
+                        s.mark_read_on_esc(pane);
                         true
                     }
                     // `enter_key::field` sends, unless Enter adds a line to an empty code block.
@@ -182,7 +182,7 @@ fn build(
                     Some(BoxAction::TakeBack) => s.take_back(&key, tx),
                 }
             })
-            .on_edit(edit_access(move |s: &mut State| s.composer_edit(&id)))
+            .on_edit(edit_access(move |s: &mut State| s.composer_edit(pane, &id)))
             .on_focus_change(move |s: &mut State, focused: bool, tx: &mut Tx| {
                 if pane == Pane::Thread {
                     s.thread_input_focus_changed(focused, tx.frame_id());
@@ -238,7 +238,7 @@ fn build(
         .child(record::panel(s, t, pane, &key_of_strip))
         .child(pending_files::strip(s, t, pane, &key_of_strip, fit.files_h))
         .children(also_send.map(|(label, target)| {
-            also_send_row(s.conv_ui(pane).thread_broadcast, label, target, t)
+            also_send_row(pane, s.conv_ui(pane).thread_broadcast, label, target, t)
         }))
         .child(bottom_row(
             (s, t),

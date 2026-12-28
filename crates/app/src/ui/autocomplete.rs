@@ -146,8 +146,8 @@ impl State {
         if trig.is_none() && !self.ac.contains_key(id) {
             return;
         }
-        let data = self.view.autocomplete.clone();
-        let channel = self.view.selected.clone();
+        let data = self.conv(pane).autocomplete.clone();
+        let channel = self.conv(pane).selected.clone();
         let u = self.ac.entry(id.to_string()).or_insert_with(|| AcUi {
             ac: Autocomplete::new(id),
             pane,

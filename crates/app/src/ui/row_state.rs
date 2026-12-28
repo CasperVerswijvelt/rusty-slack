@@ -19,9 +19,9 @@ impl State {
 
     /// As `at_bottom`, for the shown thread's list (`None` until it reports: a fresh list sits
     /// at its bottom).
-    pub(super) fn thread_at_bottom(&self) -> Option<bool> {
-        let root = &self.thread_shown(Pane::Thread)?.root_ts;
-        self.open.thread_bottoms.get(root).copied()
+    pub(super) fn thread_at_bottom(&self, pane: Pane) -> Option<bool> {
+        let root = &self.thread_shown(pane)?.root_ts;
+        self.conv_ui(pane).thread_bottoms.get(root).copied()
     }
 
     /// The row of message `ts` in `pane` changes its height in this commit, and eases it. Its
@@ -29,18 +29,18 @@ impl State {
     /// the bottom stays: the row below holds, and with none the list's end does.
     pub(super) fn glide_row(&mut self, ts: &str, pane: Pane, tx: &mut Tx) {
         // Only this row glides, as a saved toggle's does.
-        self.open.saved_glide = HashSet::from([ts.to_string()]);
+        self.conv_ui_mut(pane).saved_glide = HashSet::from([ts.to_string()]);
         let (pinned, own) = match pane {
-            Pane::Channel => (self.open.at_bottom != Some(false), ts.to_string()),
+            Pane::Channel => (self.conv_ui(pane).at_bottom != Some(false), ts.to_string()),
             Pane::Thread => (
-                self.thread_at_bottom() != Some(false),
+                self.thread_at_bottom(pane) != Some(false),
                 super::thread::row_key(ts),
             ),
         };
         let keep = if pinned {
             match pane {
                 Pane::Channel => {
-                    let mut rows = self.view.messages.iter().skip_while(|m| m.ts != ts);
+                    let mut rows = self.conv(pane).messages.iter().skip_while(|m| m.ts != ts);
                     rows.nth(1).map(|m| m.key().to_string())
                 }
                 Pane::Thread => self.thread_shown(pane).and_then(|th| {

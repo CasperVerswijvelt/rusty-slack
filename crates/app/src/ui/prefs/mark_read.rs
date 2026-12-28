@@ -7,7 +7,7 @@ use super::{
     page,
     rows::{radio_row, switch_row},
 };
-use crate::ui::{State, theme::*};
+use crate::ui::{Pane, State, theme::*};
 use rune::El;
 use slack_core::{Command, OnView, Settings};
 
@@ -35,7 +35,7 @@ impl State {
         for w in &mut self.workspaces {
             w.ui.open.reported = None;
         }
-        self.report_read();
+        self.report_read(Pane::Channel);
     }
 }
 

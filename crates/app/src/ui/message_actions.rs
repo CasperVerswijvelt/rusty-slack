@@ -198,7 +198,7 @@ impl State {
     /// the row is, read here for the first frame and then told by the row.
     pub(super) fn hover_row(&mut self, pane: Pane, ts: String, tx: &mut Tx) {
         if self
-            .open
+            .conv_ui(pane)
             .hover_msg
             .as_ref()
             .is_some_and(|(p, t)| (*p, t) == (pane, &ts))
@@ -231,7 +231,8 @@ impl State {
     }
 
     fn take_hover(&mut self, pane: Pane, ts: String) {
-        self.open.hover_prev = self.open.hover_msg.replace((pane, ts));
+        let ui = self.conv_ui_mut(pane);
+        ui.hover_prev = ui.hover_msg.replace((pane, ts));
     }
 
     /// Whether the row of message `ts` builds its toolbar: hovered now or just before, focused,
@@ -250,10 +251,10 @@ impl State {
     }
 
     fn put_row(&mut self, pane: Pane, ts: &str, row: Block) {
-        let mut rows = std::mem::take(&mut self.open.toolbar_room.rows);
+        let mut rows = std::mem::take(&mut self.conv_ui_mut(pane).toolbar_room.rows);
         rows.retain(|(p, t, _)| (*p, t.as_str()) != (pane, ts) && self.has_toolbar(*p, t));
         rows.push((pane, ts.to_string(), row));
-        self.open.toolbar_room.rows = rows;
+        self.conv_ui_mut(pane).toolbar_room.rows = rows;
     }
 
     /// The row of message `ts`, one that builds a toolbar, is at `rect`: a scroll, a new message
@@ -271,7 +272,7 @@ impl State {
 
     /// The message list of `pane` is at `rect`.
     pub(super) fn list_moved(&mut self, pane: Pane, rect: [f32; 4]) {
-        self.open.toolbar_room.lists[pane as usize] = Some(block(rect));
+        self.conv_ui_mut(pane).toolbar_room.lists[pane as usize] = Some(block(rect));
     }
 
     /// A day chip's pill of `pane` is at `rect`. Only one at the list's top, stuck or being
@@ -281,16 +282,17 @@ impl State {
             Pane::Channel => self.unread_bar_cover(pane),
             Pane::Thread => 0.0,
         };
-        let list = self.open.toolbar_room.lists[pane as usize];
+        let list = self.conv_ui(pane).toolbar_room.lists[pane as usize];
         if list.is_none_or(|l| rect[1] > l.y.top + cover + day_chip::STUCK_PILL_TOP + 0.5) {
             return tx.live_only();
         }
         let tops = |s: &State| -> Vec<_> {
-            let rows = s.open.toolbar_room.rows.iter().filter(|r| r.0 == pane);
+            let room = &s.conv_ui(pane).toolbar_room;
+            let rows = room.rows.iter().filter(|r| r.0 == pane);
             rows.map(|r| s.toolbar_place_of(pane, &r.1)).collect()
         };
         let before = tops(self);
-        self.open.toolbar_room.chips[pane as usize] = Some(block(rect));
+        self.conv_ui_mut(pane).toolbar_room.chips[pane as usize] = Some(block(rect));
         if tops(self) == before {
             tx.live_only();
         }
@@ -302,7 +304,7 @@ impl State {
         let rise = self
             .message_in(pane, ts)
             .and_then(|m| toolbar_top(self, m, pane))?;
-        let row = self.open.toolbar_room.row(pane, ts);
+        let row = self.conv_ui(pane).toolbar_room.row(pane, ts);
         let height = row.filter(|_| rise < 0.0).map(|r| r.y.bottom - r.y.top);
         Some((rise, height.unwrap_or_default()))
     }
@@ -381,7 +383,7 @@ pub(super) fn toolbar(s: &State, m: &MessageRow, t: &Theme, pane: Pane) -> Optio
         group = group.child(clickable(
             if mine { b.fill(t.reaction_own_fill) } else { b },
             t.hover_pane,
-            live.then_some(move |s: &mut State| s.toggle_reaction(&ts, &name)),
+            live.then_some(move |s: &mut State| s.toggle_reaction(pane, &ts, &name)),
         ));
     }
     group = group.child(clickable(
@@ -415,7 +417,7 @@ pub(super) fn toolbar(s: &State, m: &MessageRow, t: &Theme, pane: Pane) -> Optio
             Some({
                 // A broadcast reply opens its parent's thread.
                 let root = m.thread_root().to_string();
-                move |s: &mut State| s.open_thread(&root)
+                move |s: &mut State| s.open_thread(pane, &root)
             }),
         ));
     }
@@ -617,7 +619,7 @@ fn more_menu(
         let delete = {
             let ts = ts.to_string();
             move |s: &mut State, tx: &mut Tx| {
-                if let Some(channel) = s.view_state().selected.clone() {
+                if let Some(channel) = s.conv(pane).selected.clone() {
                     s.ask_delete(pane, channel, ts.clone(), tx);
                 }
             }
@@ -672,7 +674,7 @@ impl State {
         copy: Option<String>,
         picture: Option<CopyImage>,
     ) {
-        self.open.msg_focus = None;
+        self.conv_ui_mut(pane).msg_focus = None;
         let menu = more_menu(self, pane, ts, anchor, copy, picture);
         self.open_menu(menu);
     }

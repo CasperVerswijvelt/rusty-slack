@@ -22,7 +22,7 @@ impl State {
 
     /// What the elements of the row showing message `ts` of `pane` are keyed by.
     pub(super) fn element_ts(&self, pane: Pane, ts: &str) -> String {
-        let rows = pane_info(&self.view, pane).map(|p| p.rows);
+        let rows = pane_info(self.conv(pane), pane).map(|p| p.rows);
         let row = rows.and_then(|rows| rows.iter().find(|m| m.holds(ts)));
         row.map_or(ts, |m| m.key()).to_string()
     }
@@ -100,7 +100,9 @@ pub(super) fn system_row(s: &State, m: &MessageRow, run: &JoinRun, t: &Theme, pa
         body = body.a11y_focused();
     }
     if (s.conv_ui(pane).msg_focus.as_ref()).is_some_and(|(p, _, ts)| *p == pane && *ts == m.ts) {
-        body = body.on_focus_within_change(State::row_focus_within);
+        body = body.on_focus_within_change(move |s: &mut State, within, tx| {
+            s.row_focus_within(pane, within, tx)
+        });
     }
     c.child(body.key(right_click::line_key(pane, m.key())))
 }

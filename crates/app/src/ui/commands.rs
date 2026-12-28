@@ -81,9 +81,9 @@ impl State {
 
     /// The composer as the text input reaches it. Once it holds the focus (a click gave it),
     /// a message focus is dropped, so none comes back when the composer blurs again.
-    pub(super) fn composer_edit(&mut self, id: &str) -> &mut TextEdit {
+    pub(super) fn composer_edit(&mut self, pane: Pane, id: &str) -> &mut TextEdit {
         if self.composers.get(id).is_some_and(|c| c.focused) {
-            self.open.msg_focus = None;
+            self.conv_ui_mut(pane).msg_focus = None;
             self.composer_pane_focused(id);
         }
         self.composer_mut(id)
@@ -119,7 +119,7 @@ impl State {
             return;
         }
         let (channel, thread_ts) = match pane {
-            Pane::Channel => (self.view.selected.clone(), None),
+            Pane::Channel => (self.conv(pane).selected.clone(), None),
             Pane::Thread => match self.thread_shown(pane) {
                 Some(t) => (Some(t.channel.clone()), Some(t.root_ts.clone())),
                 None => return,
@@ -203,7 +203,7 @@ impl State {
     /// does nothing. Your own message jumps the list to the bottom, at once (D18). A reply is also
     /// sent to the channel when the "Also send" box is checked; the box is unchecked afterwards.
     pub(super) fn submit(&mut self, pane: Pane, tx: &mut Tx) {
-        let Some(p) = pane_info(&self.view, pane) else {
+        let Some(p) = pane_info(self.conv(pane), pane) else {
             return;
         };
         let (channel, id, thread_ts, key) = (
@@ -234,7 +234,7 @@ impl State {
             || !has_files && recording.is_none() && slack_core::is_slash_command(&doc);
         let how = Sending {
             thread: pane == Pane::Thread,
-            also_to_channel: self.open.thread_broadcast,
+            also_to_channel: self.conv_ui(pane).thread_broadcast,
             command: slash,
         };
         // `+:emoji:` alone, with nothing attached, is a reaction.
@@ -266,7 +266,8 @@ impl State {
             return;
         }
         // A reply with files may go to the channel too: core shares them (#54).
-        let broadcast = pane == Pane::Thread && std::mem::take(&mut self.open.thread_broadcast);
+        let broadcast =
+            pane == Pane::Thread && std::mem::take(&mut self.conv_ui_mut(pane).thread_broadcast);
         if let Some(recording) = recording {
             self.send_recording((pane, id.to_string(), recording), doc, broadcast, tx);
         } else {
@@ -371,7 +372,7 @@ impl State {
         }
         self.open.layout_full = full;
         self.open.layout_swap = true;
-        self.report_read();
+        self.report_read(Pane::Channel);
         true
     }
 
@@ -533,8 +534,8 @@ impl State {
     }
 
     /// Opens the thread with root `ts`.
-    pub(super) fn open_thread(&mut self, ts: &str) {
-        if let Some(channel) = self.view.selected.clone() {
+    pub(super) fn open_thread(&mut self, pane: Pane, ts: &str) {
+        if let Some(channel) = self.conv(pane).selected.clone() {
             self.command(Command::OpenThread {
                 channel,
                 ts: ts.to_string(),
@@ -554,9 +555,9 @@ impl State {
     /// The message with keyboard focus and its pane: set while its row is there, no edit box,
     /// no composer and not the search field holds the focus and the list is shown (no
     /// search results over it).
-    pub(super) fn focused(&self) -> Option<(Pane, &str)> {
-        let (pane, id, ts) = self.open.msg_focus.as_ref()?;
-        let p = pane_info(&self.view, *pane)?;
+    pub(super) fn focused(&self, pane: Pane) -> Option<(Pane, &str)> {
+        let (pane, id, ts) = self.conv_ui(pane).msg_focus.as_ref()?;
+        let p = pane_info(self.conv(*pane), *pane)?;
         let list_shown = self.view.search.is_none() && !self.search.field.focused;
         let typing = self.composers.values().any(|c| c.focused);
         let tabbed = *pane == Pane::Channel && self.files_tab(*pane);
@@ -567,13 +568,13 @@ impl State {
 
     /// Whether message `ts` of `pane` has keyboard focus.
     pub(super) fn is_message_focused(&self, pane: Pane, ts: &str) -> bool {
-        self.focused() == Some((pane, ts))
+        self.focused(pane) == Some((pane, ts))
     }
 
     /// The message with keyboard focus, in either pane.
     #[cfg(feature = "test-support")]
     pub fn focused_message(&self) -> Option<&str> {
-        self.focused().map(|(_, ts)| ts)
+        self.focused(Pane::Channel).map(|(_, ts)| ts)
     }
 
     /// The message the open emoji picker is for.
@@ -584,24 +585,25 @@ impl State {
 
     /// Gives message `ts` of `pane` the keyboard focus and brings it into view at once.
     pub(super) fn focus_message(&mut self, pane: Pane, ts: &str, tx: &mut Tx) {
-        let Some(p) = pane_info(&self.view, pane) else {
+        let Some(p) = pane_info(self.conv(pane), pane) else {
             return;
         };
         let (scope, key) = jump::centre_target(pane, p.channel, &self.element_ts(pane, ts));
         let id = p.id.clone();
         self.composer_mut(&id).focused = false;
         tx.blur();
-        (self.real_focus, self.focus_in_row, self.open.bar_ask) = (false, false, None);
+        (self.real_focus, self.focus_in_row) = (false, false);
+        self.conv_ui_mut(pane).bar_ask = None;
         tx.scroll_center_unless_visible_in_instant(scope, key);
         if pane == Pane::Channel {
-            self.open.last_message = Some((id.clone(), ts.to_string()));
+            self.conv_ui_mut(pane).last_message = Some((id.clone(), ts.to_string()));
         }
-        self.open.msg_focus = Some((pane, id, ts.to_string()));
+        self.conv_ui_mut(pane).msg_focus = Some((pane, id, ts.to_string()));
     }
 
     /// Up in an empty composer: focuses the newest message of `pane`. False when there is none.
     pub(super) fn focus_newest_message(&mut self, pane: Pane, tx: &mut Tx) -> bool {
-        let ts = pane_info(&self.view, pane)
+        let ts = pane_info(self.conv(pane), pane)
             .and_then(|p| slack_core::newest_message(p.rows).map(str::to_string));
         ts.is_some_and(|ts| {
             self.focus_message(pane, &ts, tx);

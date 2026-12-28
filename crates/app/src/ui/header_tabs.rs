@@ -59,9 +59,9 @@ impl State {
     }
 
     /// Focus on a tab or a bookmark that a low window folded goes to the composer.
-    pub(super) fn focus_left_header(&mut self, within: bool) {
-        if !within && self.tabs_folded(Pane::Channel) {
-            self.focus_composer(Pane::Channel);
+    pub(super) fn focus_left_header(&mut self, pane: Pane, within: bool) {
+        if !within && self.tabs_folded(pane) {
+            self.focus_composer(pane);
         }
     }
 
@@ -75,29 +75,31 @@ impl State {
     }
 
     /// The header menu's items for the tabs a narrow pane left out.
-    pub(super) fn hidden_tab_items(&self) -> Vec<Item> {
+    pub(super) fn hidden_tab_items(&self, pane: Pane) -> Vec<Item> {
         let mut items = Vec::new();
         // What the narrow tabs row left out.
-        let shown = self.tabs_shown(Pane::Channel);
+        let shown = self.tabs_shown(pane);
         if shown <= 1 {
             items.push(
                 Item::new("header-menu-files", "Files and links")
                     .icon(&icons::FILES_16)
-                    .on(|s: &mut State, _: &mut Tx| s.show_channel_tab(ChannelTab::Files)),
+                    .on(move |s: &mut State, _: &mut Tx| {
+                        s.show_channel_tab(pane, ChannelTab::Files)
+                    }),
             );
         }
         if shown <= 2 {
             items.push(
                 Item::new("header-menu-pins", "Pins")
                     .icon(&icons::PIN)
-                    .on(|s: &mut State, tx: &mut Tx| s.toggle_pins_popover(tx)),
+                    .on(move |s: &mut State, tx: &mut Tx| s.toggle_pins_popover(pane, tx)),
             );
         }
         if shown <= 3 {
-            items.extend(add_bookmark_items(self.bookmarks_change(Pane::Channel)));
+            items.extend(add_bookmark_items(pane, self.bookmarks_change(pane)));
         }
-        if self.tabs_folded(Pane::Channel) {
-            items.extend(self.folded_bookmarks_item());
+        if self.tabs_folded(pane) {
+            items.extend(self.folded_bookmarks_item(pane));
         }
         items
     }
@@ -111,7 +113,7 @@ pub(super) fn tabs_row(s: &State, pane: Pane, t: &Theme) -> El {
         "Pins",
         &icons::PIN_16,
         None,
-        Some(|s: &mut State, tx: &mut Tx| s.toggle_pins_popover(tx)),
+        Some(move |s: &mut State, tx: &mut Tx| s.toggle_pins_popover(pane, tx)),
         t,
     );
     let tabs = [
@@ -120,7 +122,7 @@ pub(super) fn tabs_row(s: &State, pane: Pane, t: &Theme) -> El {
             "Messages",
             &icons::REPLY_16,
             Some(!files),
-            Some(|s: &mut State| s.show_channel_tab(ChannelTab::Messages)),
+            Some(move |s: &mut State| s.show_channel_tab(pane, ChannelTab::Messages)),
             t,
         ),
         tab(
@@ -128,7 +130,7 @@ pub(super) fn tabs_row(s: &State, pane: Pane, t: &Theme) -> El {
             "Files and links",
             &icons::FILES_16,
             Some(files),
-            Some(|s: &mut State| s.show_channel_tab(ChannelTab::Files)),
+            Some(move |s: &mut State| s.show_channel_tab(pane, ChannelTab::Files)),
             t,
         ),
         if pins_open {
@@ -144,7 +146,9 @@ pub(super) fn tabs_row(s: &State, pane: Pane, t: &Theme) -> El {
         .h(TABS_ROW_H)
         .pl(TAB_LEFT)
         .gap(TAB_GAP)
-        .on_focus_within_change(|s: &mut State, within, _: &mut Tx| s.focus_left_header(within))
+        .on_focus_within_change(move |s: &mut State, within, _: &mut Tx| {
+            s.focus_left_header(pane, within)
+        })
         .children(
             tabs.into_iter()
                 .zip(TAB_KEYS)
@@ -216,24 +220,24 @@ fn add_tab(s: &State, pane: Pane, t: &Theme) -> El {
             .center()
             .child(icon(&icons::PLUS_14, PLUS_GLYPH).color(t.text_secondary)),
         t.hover_pane,
-        (s.bookmarks_change(pane)).then_some(|s: &mut State| s.open_tab_add_menu()),
+        (s.bookmarks_change(pane)).then_some(move |s: &mut State| s.open_tab_add_menu(pane)),
     )
 }
 
 /// What can be added to the bookmarks bar; disabled unless `live`.
-pub(super) fn add_bookmark_items(live: bool) -> [Item; 2] {
+pub(super) fn add_bookmark_items(pane: Pane, live: bool) -> [Item; 2] {
     [
         Item::new("header-add-bookmark", "Add a bookmark")
             .icon(&icons::BOOKMARK)
-            .on_if(live, |s, tx| s.open_add_bookmark(None, tx)),
+            .on_if(live, move |s, tx| s.open_add_bookmark(pane, None, tx)),
         Item::new("header-add-folder", "Add a folder")
             .icon(&icons::FOLDER_16)
-            .on_if(live, |s, tx| s.open_add_folder(tx)),
+            .on_if(live, move |s, tx| s.open_add_folder(pane, tx)),
     ]
 }
 
 impl State {
-    fn open_tab_add_menu(&mut self) {
+    fn open_tab_add_menu(&mut self, pane: Pane) {
         self.open_menu(Menu::new(
             "header-tab-add-menu",
             Anchor::Element {
@@ -241,7 +245,7 @@ impl State {
                 placement: Placement::BottomStart,
                 gap: MENU_GAP,
             },
-            add_bookmark_items(self.bookmarks_change(Pane::Channel)).into(),
+            add_bookmark_items(pane, self.bookmarks_change(pane)).into(),
         ));
     }
 }

@@ -13,6 +13,7 @@ use slack_core::{
     BookmarkCommand, ChannelRow, Command, SectionKind, SidebarSection, ViewState, drop_on,
 };
 use std::cell::Cell;
+use std::rc::Rc;
 use std::time::Duration;
 
 /// A conversation on the move.
@@ -106,6 +107,11 @@ pub(super) enum Axis {
     Horizontal,
 }
 
+/// The items of a [`ListDrag`] as drawn.
+type Order = Rc<dyn Fn(&State) -> Vec<String>>;
+/// Moves an item of a [`ListDrag`].
+type DropTo = Rc<dyn Fn(&mut State, String, String, Side)>;
+
 /// A list whose items the user puts in order by dragging them. A line shows where the
 /// item would land: before or after the hovered one, by its middle, and none where the order
 /// would not change. The item is its own drop target, so [`ListDrag::target`] goes on its
@@ -116,14 +122,14 @@ pub(super) struct ListDrag {
     pub(super) name: String,
     pub(super) axis: Axis,
     /// The items as drawn, in order.
-    pub(super) order: fn(&State) -> Vec<String>,
+    pub(super) order: Order,
     /// The space before each item; the line goes in its middle. In a vertical list the item
     /// starts with it, in a horizontal one it lies between the items.
     pub(super) gap: f32,
     /// The line's colour: one that shows on what the list is drawn on.
     pub(super) color: fn(&Theme) -> Color,
     /// Puts the item on that side of the other: `(state, item, other, side)`.
-    pub(super) drop: fn(&mut State, String, String, Side),
+    pub(super) drop: DropTo,
 }
 
 impl ListDrag {
@@ -338,20 +344,20 @@ fn sections(s: &State) -> ListDrag {
     ListDrag {
         axis: Axis::Vertical,
         name: format!("sections-{}", s.view_state().team_id),
-        order: |s| {
+        order: Rc::new(|s| {
             let sections = s.view_state().sections.iter();
             let movable = sections.filter(|s| s.kind != SectionKind::Vip);
             movable.map(|s| s.id.clone()).collect()
-        },
+        }),
         gap: SECTION_HEADER_GAP,
         color: |t| t.accent_blue,
-        drop: |s, section, anchor, side| {
+        drop: Rc::new(|s, section, anchor, side| {
             s.command(Command::MoveSection {
                 section,
                 anchor,
                 side,
             })
-        },
+        }),
     }
 }
 
@@ -359,10 +365,10 @@ fn workspaces() -> ListDrag {
     ListDrag {
         axis: Axis::Vertical,
         name: "workspaces".to_string(),
-        order: |s| s.team_ids(),
+        order: Rc::new(|s| s.team_ids()),
         gap: rail::TILE_GAP,
         color: |t| t.frame_text,
-        drop: |s, team, anchor, side| s.move_workspace(&team, &anchor, side),
+        drop: Rc::new(|s, team, anchor, side| s.move_workspace(&team, &anchor, side)),
     }
 }
 

@@ -37,7 +37,7 @@ impl State {
             return;
         };
         self.menu = None;
-        self.open.msg_focus = None;
+        self.conv_ui_mut(pane).msg_focus = None;
         self.open_edit(pane, ts, doc, true);
         self.reveal_edit(pane, ts, tx);
     }
@@ -46,11 +46,11 @@ impl State {
     /// an earlier run or a refused edit of it typed, else `doc`. A box open before is parked.
     fn open_edit(&mut self, pane: Pane, ts: &str, doc: Doc, focused: bool) {
         self.park_edit(false);
-        let Some(at) = pane_info(&self.view, pane).map(|p| p.channel.to_string()) else {
+        let Some(at) = pane_info(self.conv(pane), pane).map(|p| p.channel.to_string()) else {
             return;
         };
         // The list ends as an edit box needs it (`messages::list_end`).
-        self.open.saved_glide.clear();
+        self.conv_ui_mut(pane).saved_glide.clear();
         if let Some(mut e) = (self.parked_edits).remove(&(at.clone(), pane, ts.to_string())) {
             e.edit.focused = focused;
             self.editing = Some(e);
@@ -61,8 +61,8 @@ impl State {
                 (all.iter()).position(|(k, _)| k.channel == at && k.ts == ts && in_pane(k) == pane);
             i.map(|i| all.remove(i).0.doc)
         });
-        let kept = self.kept_edit(ts);
-        let channel = self.view.selected.as_ref();
+        let kept = self.kept_edit(pane, ts);
+        let channel = self.conv(pane).selected.as_ref();
         let confirmed =
             kept.is_none() && channel.is_some_and(|c| !self.view.edit_unconfirmed(c, ts));
         let source = kept.unwrap_or_else(|| doc.clone());
@@ -90,8 +90,9 @@ impl State {
     /// The open edit has the focus, in its field or on a control of its box. A box that came
     /// back without it is not being typed in.
     pub(super) fn edit_focused(&self) -> bool {
-        let within = self.open.edit_within == Some(Field::Edit);
-        (self.editing.as_ref()).is_some_and(|e| e.edit.focused || within)
+        (self.editing.as_ref()).is_some_and(|e| {
+            e.edit.focused || self.conv_ui(e.pane).edit_within == Some(Field::Edit)
+        })
     }
 
     /// Closes the open box and keeps it, unless its text did not change. `reopen`: it comes
@@ -100,8 +101,9 @@ impl State {
         let Some(mut e) = self.editing.take() else {
             return;
         };
-        if self.open.edit_within == Some(Field::Edit) {
-            self.open.edit_within = None;
+        let ui = self.conv_ui_mut(e.pane);
+        if ui.edit_within == Some(Field::Edit) {
+            ui.edit_within = None;
         }
         // Left open, it would write into the box of another message.
         self.link_dialog.take_if(|d| d.field == Field::Edit);
@@ -224,15 +226,15 @@ impl State {
         doc_from_edit(&edit_from_doc(doc, &self.view.pill_names))
     }
 
-    fn kept_edit(&self, ts: &str) -> Option<Doc> {
-        let channel = self.view.selected.as_ref()?;
+    fn kept_edit(&self, pane: Pane, ts: &str) -> Option<Doc> {
+        let channel = self.conv(pane).selected.as_ref()?;
         Some(self.view.failed_edit(channel, ts)?.doc.clone())
     }
 
     /// The user is done with what a refused edit of `ts` typed: core forgets it.
-    fn drop_kept_edit(&mut self, ts: &str) {
-        if self.kept_edit(ts).is_some()
-            && let Some(channel) = self.view.selected.clone()
+    fn drop_kept_edit(&mut self, pane: Pane, ts: &str) {
+        if self.kept_edit(pane, ts).is_some()
+            && let Some(channel) = self.conv(pane).selected.clone()
         {
             let ts = ts.to_string();
             self.command(Command::DropFailedEdit { channel, ts });
@@ -297,10 +299,10 @@ impl State {
     pub(super) fn reveal_edit(&mut self, pane: Pane, ts: &str, tx: &mut Tx) {
         let key = format!("{}{ts}", pane.prefix());
         let pinned = match pane {
-            Pane::Channel => self.open.at_bottom,
-            Pane::Thread => self.thread_at_bottom(),
+            Pane::Channel => self.conv_ui(pane).at_bottom,
+            Pane::Thread => self.thread_at_bottom(pane),
         } == Some(true);
-        match pane_info(&self.view, pane) {
+        match pane_info(self.conv(pane), pane) {
             Some(p) if pinned => tx.scroll_center_unless_visible_in(p.list_key, key),
             _ => tx.scroll_into_view(key),
         }
@@ -309,7 +311,7 @@ impl State {
     /// Up in an empty composer: edits your newest editable message there. False when there is
     /// none, or it is not among the rows shown.
     pub(super) fn edit_last_own(&mut self, pane: Pane, tx: &mut Tx) -> bool {
-        let ts = pane_info(&self.view, pane).and_then(|p| p.last_own_ts.map(str::to_string));
+        let ts = pane_info(self.conv(pane), pane).and_then(|p| p.last_own_ts.map(str::to_string));
         ts.is_some_and(|ts| {
             self.start_edit(pane, &ts, tx);
             self.editing.as_ref().is_some_and(|e| e.ts == ts)
@@ -317,18 +319,23 @@ impl State {
     }
 
     /// Closes the edit box; its row keeps easing its height until the next channel.
-    fn close_edit(&mut self) {
-        self.open.edit_glide = self.editing.take().map(|e| e.ts);
-        if self.open.edit_within == Some(Field::Edit) {
-            self.open.edit_within = None;
+    fn close_edit(&mut self, pane: Pane) {
+        let closed = self.editing.take().map(|e| e.ts);
+        let ui = self.conv_ui_mut(pane);
+        ui.edit_glide = closed;
+        if ui.edit_within == Some(Field::Edit) {
+            ui.edit_within = None;
         }
-        self.open.saved_glide.clear();
+        ui.saved_glide.clear();
     }
 
     /// Enter or Save in the edit field. Blank text asks to delete the message (D16); text that
     /// did not change sends nothing; a dropped unsupported pill refuses the save.
     pub(super) fn save_edit(&mut self, tx: &mut Tx) {
-        let (Some(channel), Some(e)) = (self.view.selected.clone(), &self.editing) else {
+        let Some(e) = &self.editing else {
+            return;
+        };
+        let Some(channel) = self.conv(e.pane).selected.clone() else {
             return;
         };
         // Enter bypasses the disabled button.
@@ -360,9 +367,9 @@ impl State {
                 doc,
             });
         } else {
-            self.drop_kept_edit(&ts);
+            self.drop_kept_edit(pane, &ts);
         }
-        self.close_edit();
+        self.close_edit(pane);
         // Parked for the other pane's row, an older text would come back over this one.
         self.forget_edit(channel, ts);
         self.focus_composer(pane);
@@ -373,11 +380,11 @@ impl State {
         if let Some((channel, ts)) =
             (self.editing.as_ref()).map(|e| (e.channel.clone(), e.ts.clone()))
         {
-            self.drop_kept_edit(&ts);
+            self.drop_kept_edit(pane, &ts);
             let keep = self.keep_without(channel, ts, pane);
             self.command(keep);
         }
-        self.close_edit();
+        self.close_edit(pane);
         self.focus_composer(pane);
     }
 
@@ -510,11 +517,11 @@ impl State {
     }
 
     /// The focus entered or left the edit box `field`.
-    pub(super) fn edit_within_changed(&mut self, field: &Field, within: bool) {
+    pub(super) fn edit_within_changed(&mut self, pane: Pane, field: &Field, within: bool) {
         if within {
-            self.open.edit_within = Some(field.clone());
-        } else if self.open.edit_within.as_ref() == Some(field) {
-            self.open.edit_within = None;
+            self.conv_ui_mut(pane).edit_within = Some(field.clone());
+        } else if self.conv_ui(pane).edit_within.as_ref() == Some(field) {
+            self.conv_ui_mut(pane).edit_within = None;
         }
     }
 
@@ -523,15 +530,15 @@ impl State {
     /// and a per-composer id would go stale.
     pub(super) fn composer_within_changed(&mut self, pane: Pane, within: bool) {
         if within {
-            self.open.composer_within = Some(pane);
-        } else if self.open.composer_within == Some(pane) {
-            self.open.composer_within = None;
+            self.conv_ui_mut(pane).composer_within = Some(pane);
+        } else if self.conv_ui(pane).composer_within == Some(pane) {
+            self.conv_ui_mut(pane).composer_within = None;
         }
     }
 
     /// Focuses the composer under `pane`'s list.
     pub(super) fn focus_composer(&mut self, pane: Pane) {
-        self.open.msg_focus = None;
+        self.conv_ui_mut(pane).msg_focus = None;
         // The New message pane covers the channel's composer: it takes the focus.
         if let (Pane::Channel, Some(n)) = (pane, &mut self.new_msg) {
             n.text.focused = true;
@@ -545,7 +552,7 @@ impl State {
         if self.composer_bar(pane).is_some() {
             return self.ask_bar(pane);
         }
-        if let Some(p) = pane_info(&self.view, pane) {
+        if let Some(p) = pane_info(self.conv(pane), pane) {
             let id = p.id;
             self.composer_mut(&id).focused = true;
         }
@@ -557,7 +564,7 @@ impl State {
             return;
         }
         self.menu = None;
-        self.open.msg_focus = None;
+        self.conv_ui_mut(pane).msg_focus = None;
         self.confirm_delete = Some((pane, channel, ts));
         tx.focus(modal::DELETE_KEY, true);
     }

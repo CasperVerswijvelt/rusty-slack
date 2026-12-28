@@ -3,7 +3,7 @@
 use super::*;
 
 impl State {
-    /// The conversation `pane` shows, and in [`State::conv_ui`] what the UI keeps of it. These two
+    /// The conversation `pane` shows, and in [`State::conv_ui`] what the UI keeps of it. These
     /// are the only place that knows which conversation a pane shows: a pane of another window
     /// will answer with its own.
     pub(super) fn conv(&self, _: Pane) -> &ConvView {
@@ -12,6 +12,10 @@ impl State {
 
     pub(super) fn conv_ui(&self, _: Pane) -> &ConvUi {
         &self.open
+    }
+
+    pub(super) fn conv_ui_mut(&mut self, _: Pane) -> &mut ConvUi {
+        &mut self.open
     }
 }
 

@@ -38,11 +38,11 @@ impl State {
     }
 
     /// The first unread message is on screen in a focused window: the bar has done its work.
-    pub(super) fn see_unread(&mut self) {
-        if self.bar_sight(Pane::Channel) == Some(BarSight::Seen)
+    pub(super) fn see_unread(&mut self, pane: Pane) {
+        if self.bar_sight(pane) == Some(BarSight::Seen)
             && self.window_focused
             && self.conversation_visible()
-            && let Some(channel) = self.view.selected.clone()
+            && let Some(channel) = self.conv(pane).selected.clone()
         {
             self.command(Command::UnreadSeen { channel });
         }
@@ -73,11 +73,11 @@ impl State {
     }
 
     /// The channel list shows the rows `shown` now. True when the bar comes or goes.
-    pub(super) fn channel_rows_shown(&mut self, shown: Vec<String>) -> bool {
-        let before = self.bar_sight(Pane::Channel);
-        self.open.shown_rows = shown;
-        let now = self.bar_sight(Pane::Channel);
-        self.see_unread();
+    pub(super) fn channel_rows_shown(&mut self, pane: Pane, shown: Vec<String>) -> bool {
+        let before = self.bar_sight(pane);
+        self.conv_ui_mut(pane).shown_rows = shown;
+        let now = self.bar_sight(pane);
+        self.see_unread(pane);
         (before == Some(BarSight::Above)) != (now == Some(BarSight::Above))
     }
 }

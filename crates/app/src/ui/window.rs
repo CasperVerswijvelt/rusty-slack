@@ -333,7 +333,7 @@ fn main_window(
                 tx.instant();
             }
             // A thread that covered the list may have stopped: no view says so.
-            s.recheck_top(tx);
+            s.recheck_top(Pane::Channel, tx);
         })
         .w_full()
         .h_full()
@@ -480,7 +480,7 @@ fn main_window(
             .chain(group::view(s, t))
             .chain(add_people::view(s, t))
             .chain(size.and_then(|size| viewer::view(s, t, size)))
-            .chain(day_jump::calendar(s, t, dark))
+            .chain(day_jump::calendar(s, t, Pane::Channel, dark))
             .chain(status_modal::calendar(s, t, dark, window_h))
             .chain(search_pickers::view(s, t, dark))
             .chain(views::files_picker(s, t))

@@ -164,7 +164,7 @@ impl State {
                 held.extend(top_row(elements, list, Pane::Channel));
             }
             if let Some(th) = s.thread_shown(Pane::Thread)
-                && s.thread_at_bottom() == Some(false)
+                && s.thread_at_bottom(Pane::Thread) == Some(false)
             {
                 let list = keyed(super::thread::list_key(&th.root_ts));
                 held.extend(top_row(elements, list, Pane::Thread));

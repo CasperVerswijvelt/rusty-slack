@@ -155,7 +155,7 @@ fn pill(s: &State, m: &MessageRow, rr: &ReactionRow, t: &Theme, pane: Pane, at: 
         s.messages_change(pane).then_some(move |s: &mut State| {
             // A press hides a tooltip.
             s.reaction_tip = None;
-            s.toggle_reaction(&ts, &name)
+            s.toggle_reaction(pane, &ts, &name)
         }),
     )
 }
@@ -190,9 +190,9 @@ fn add_pill(s: &State, m: &MessageRow, t: &Theme, pane: Pane) -> El {
 
 impl State {
     /// Adds your reaction `name` to message `ts`, or takes it back when it is yours (`Core` decides).
-    pub(super) fn toggle_reaction(&mut self, ts: &str, name: &str) {
-        let channel = self.view.selected.clone();
-        if let Some(channel) = channel.filter(|c| !self.view.is_archived(c)) {
+    pub(super) fn toggle_reaction(&mut self, pane: Pane, ts: &str, name: &str) {
+        let channel = self.conv(pane).selected.clone();
+        if let Some(channel) = channel.filter(|c| !self.conv(pane).is_archived(c)) {
             self.command(Command::ToggleReaction {
                 channel,
                 ts: ts.to_string(),

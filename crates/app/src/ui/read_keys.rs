@@ -77,7 +77,7 @@ impl State {
     pub(super) fn scroll_to_divider(&mut self, tx: &mut Tx) -> bool {
         if self.files_tab(Pane::Channel) && !self.view_shown() && !self.pane_full() {
             // Its messages first: the scroll follows once they show.
-            self.show_channel_tab(ChannelTab::Messages);
+            self.show_channel_tab(Pane::Channel, ChannelTab::Messages);
             self.open.channel_ui.to_divider = true;
             return true;
         }

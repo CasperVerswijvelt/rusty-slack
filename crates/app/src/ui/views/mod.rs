@@ -163,7 +163,7 @@ impl State {
         }
         let Some(data) = self.view.view.clone() else {
             let activity = matches!(self.side_kind(), Some(ViewKind::Activity(_)));
-            if !activity || self.composer_busy() || self.focused().is_some() {
+            if !activity || self.composer_busy() || self.focused(Pane::Channel).is_some() {
                 return false;
             }
             // Enter and Space act on the control the keyboard is on, if any.

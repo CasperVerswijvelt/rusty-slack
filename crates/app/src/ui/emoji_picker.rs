@@ -247,7 +247,7 @@ impl State {
                 // As the one-click buttons: yours in another skin tone is taken back.
                 let row = self.message_in(*pane, ts);
                 let mine = row.and_then(|m| m.own_reaction(name)).map(str::to_string);
-                self.toggle_reaction(ts, mine.as_deref().unwrap_or(name))
+                self.toggle_reaction(*pane, ts, mine.as_deref().unwrap_or(name))
             }
             Target::Composer(pane) => {
                 if let Some(id) = pane_info(&self.view, *pane).map(|p| p.id) {

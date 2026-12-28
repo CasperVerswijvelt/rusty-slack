@@ -114,7 +114,7 @@ impl State {
             || self.ac_open()
             || self.edit_focused()
             || self.scheduled_edit.is_some()
-            || self.focused().is_some()
+            || self.focused(Pane::Channel).is_some()
             || self.search.field.focused
             || self.new_msg.is_some()
             || (self.people.field.focused && !self.people.field.text.is_empty())

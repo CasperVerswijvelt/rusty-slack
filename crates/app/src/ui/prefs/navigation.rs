@@ -14,6 +14,7 @@ use crate::ui::{
 use rune::{Color, El, Icon, TextStyle, col, icon, row, spacer, text};
 use slack_core::arrange::Side;
 use slack_core::{NavRow, RailTab, nav_rows, set_tab_shown};
+use std::rc::Rc;
 
 pub(super) const SECTION: Section = Section {
     label: "Navigation",
@@ -45,19 +46,19 @@ fn tabs() -> ListDrag {
     ListDrag {
         axis: Axis::Vertical,
         name: "rail-tabs".to_string(),
-        order: |s| {
+        order: Rc::new(|s| {
             let rows = nav_rows(&s.settings).into_iter();
             rows.map(|r| r.tab.id().to_string()).collect()
-        },
+        }),
         gap: ROW_GAP,
         color: |t| t.accent_blue,
-        drop: |s, tab, anchor, side| {
+        drop: Rc::new(|s, tab, anchor, side| {
             let rows = nav_rows(&s.settings);
             let find = |id: &str| rows.iter().map(|r| r.tab).find(|t| t.id() == id);
             if let (Some(tab), Some(anchor)) = (find(&tab), find(&anchor)) {
                 s.move_tab(tab, anchor, side);
             }
-        },
+        }),
     }
 }
 
