@@ -57,6 +57,22 @@ pub fn mark_all_confirm(rt: &mut Runtime<State>) {
     }
 }
 
+/// A quit held by a draft the disk refused.
+pub fn quit_unsaved(rt: &mut Runtime<State>) {
+    rt.state.refuse_writes(true);
+    rt.key(KeyEvent {
+        key: Key::Text("See you at ten".into()),
+        mods: Mods::NONE,
+    });
+    rt.frame(1.0 / 60.0);
+    rt.update(|s, tx| {
+        ui::on_quit_request(s, rune::QuitReason::User, tx);
+    });
+    for _ in 0..10 {
+        rt.frame(0.05);
+    }
+}
+
 pub fn prefs_sidebar(rt: &mut Runtime<State>) {
     prefs_at(rt, "prefs-nav-sidebar");
 }

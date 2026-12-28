@@ -6,7 +6,7 @@ use super::*;
 use slack_core::{Sending, ThemeChoice, VipCommand};
 
 /// How many modals `State::modal_kinds` has a bit for; the details are bit 0, their confirm the last.
-const MODAL_KINDS: usize = 33;
+const MODAL_KINDS: usize = 34;
 
 impl State {
     /// Sends `cmd` to `Core`.
@@ -477,6 +477,7 @@ impl State {
             self.bulk.is_some(),
             self.emoji_add.is_some(),
             self.drafts.confirm.is_some(),
+            self.quit_ask.is_some(),
             self.details_confirm.is_some(),
         ];
         kinds

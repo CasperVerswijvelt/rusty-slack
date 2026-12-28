@@ -311,24 +311,38 @@ impl Unsaved {
     /// Writes every edit not on disk through a connection of its own to the cache file, if
     /// any. The caller holds `disk` (`path` is its value) and checked the team is not signed
     /// out.
-    pub fn write_direct(&self, path: &Option<PathBuf>) {
+    /// How many texts did not fit on a full disk: not those of a file only in use, as by a
+    /// slow core.
+    pub fn write_direct(&self, path: &Option<PathBuf>) -> usize {
         if self.unwritten().is_empty() && !self.new_message.lock().unwrap().waits {
-            return;
+            return 0;
         }
         // Waits out a write of the core thread (the store's busy timeout).
         // A damaged file, or a rebuild that did not end, is carried over first.
-        let store = path.as_deref().and_then(|p| Store::open_repaired(p).ok());
-        if let Some((store, rebuilt)) = store {
+        let done = path.as_deref().map(|p| {
+            let (store, rebuilt) = Store::open_repaired(p)?;
             if rebuilt {
                 self.lost(&store);
             }
-            let _ = self.write_into(&store);
-        }
+            self.write_into(&store)
+        });
+        let full = done.is_some_and(|d| d.is_err_and(|e| e.trouble() == Some(Trouble::Full)));
         let left = self.unwritten().len();
         if left > 0 {
             // The window is gone: only the log can say it.
             eprintln!("slack-core: {left} drafts could not be written at quit");
         }
+        if full { self.texts() } else { 0 }
+    }
+
+    /// The texts the user typed that are not on disk: drafts, edits, messages the core has not
+    /// taken and the New message. A cleared box is none.
+    pub fn texts(&self) -> usize {
+        let typed = |(_, _, left): &(String, String, String)| !left.trim().is_empty();
+        let drafts = self.unwritten().into_iter().filter(typed).count();
+        let pane = self.new_message.lock().unwrap();
+        let held = pane.waits && pane.value.as_ref().is_some_and(|v| !v.is_empty());
+        drafts + usize::from(held)
     }
 }
 

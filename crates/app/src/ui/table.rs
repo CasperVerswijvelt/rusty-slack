@@ -191,8 +191,8 @@ impl State {
         // "Show fewer rows" sits under the table: with the row's top out of sight, what
         // follows the row stays, not its top.
         let shown = match pane {
-            Pane::Channel => &self.shown_rows,
-            Pane::Thread => &self.shown_replies,
+            Pane::Channel => &self.open.shown_rows,
+            Pane::Thread => &self.open.shown_replies,
         };
         if shown.first().is_none_or(|first| first != ts) {
             return;

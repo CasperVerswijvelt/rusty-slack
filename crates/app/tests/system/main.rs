@@ -9,6 +9,7 @@ mod list_focus;
 mod new_keys;
 mod notifications;
 mod notify_menus;
+mod quit;
 mod row_names;
 mod settle;
 mod shortcut_list;

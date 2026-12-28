@@ -10,6 +10,7 @@ use crate::on_view::Prefs;
 use crate::uploads::NEW_MESSAGE_KEY;
 use crate::{FilesCommand, unsent};
 use slack_store::Store;
+use std::sync::atomic::Ordering;
 use tokio::sync::mpsc::UnboundedReceiver;
 
 /// What a core without a session got while it waited.
@@ -121,6 +122,8 @@ pub(super) fn wait_without_session(
             }
             Some(Command::FlushDrafts(FlushTicket(t))) => {
                 write(shared, store.as_deref_mut(), m);
+                let left = store.as_deref().map_or(0, |s| shared.refused_texts(|| s));
+                shared.unwritten.store(left, Ordering::SeqCst);
                 shared.flushed(t);
             }
             Some(Command::SetChoices(c)) => prefs.choices = c,

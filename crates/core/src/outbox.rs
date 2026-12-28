@@ -96,6 +96,17 @@ pub(crate) fn unkept<S>(ctx: &Ctx<S>) -> bool {
     sends.any(|j| j.unkept) || m.local.iter().any(|l| l.unkept.is_some() && !l.unnamed)
 }
 
+/// How many of those have text the user typed.
+pub(crate) fn unkept_texts<S>(ctx: &Ctx<S>) -> usize {
+    let m = ctx.model.lock().unwrap();
+    let typed = |text: &str| !text.trim().is_empty();
+    let sends = m.uploads.composers.values().filter_map(|c| c.send.as_ref());
+    let sends = sends.filter(|j| j.unkept && typed(&j.out.typed()));
+    let local = m.local.iter();
+    let local = local.filter(|l| l.unkept.is_some() && !l.unnamed && typed(&l.rec.text));
+    sends.count() + local.count()
+}
+
 /// The cache was rebuilt: the messages in memory that it lost wait for [`keep_again`].
 pub(crate) fn rewrite(m: &mut Model, store: &Store) {
     let Ok(rows) = store.outbox() else {

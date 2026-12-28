@@ -508,11 +508,12 @@ fn global_keys_inner(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         W::CloseWindow => {
             unless_modal(s, |s| {
                 // What the close button does: keep running, or quit.
-                super::background::on_close_request(s, tx);
-                tx.close_window();
+                if super::background::on_close_request(s, tx) == rune::CloseResponse::Close {
+                    tx.close_window();
+                }
             })
         }
-        W::Quit => unless_modal(s, |_| tx.quit()),
+        W::Quit => unless_modal(s, |_| tx.request_quit()),
         W::FullScreen => unless_modal(s, |_| tx.toggle_full_screen()),
         W::WorkspaceMenu => s.toggle_workspace_menu(tx),
         W::React => s.react_key(tx),

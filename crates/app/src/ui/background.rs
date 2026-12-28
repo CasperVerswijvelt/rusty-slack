@@ -8,9 +8,13 @@ use slack_core::record::ScreenFlags;
 use slack_core::{CloseAction, DockBadge, close_action, dock_badge};
 
 /// The close button (Cmd+W, the native close): the app keeps running when it can be brought back
-/// and there is an account; otherwise it quits. A close is never refused.
+/// and there is an account; otherwise it quits. Only a held quit keeps the window.
 pub fn on_close_request(s: &mut State, tx: &mut Tx) -> CloseResponse {
     if s.close_requested(crate::lifecycle::can_reopen()) == CloseAction::Quit {
+        // The window stays for the question.
+        if s.hold_quit(tx) {
+            return CloseResponse::Defer;
+        }
         tx.quit();
     }
     CloseResponse::Close

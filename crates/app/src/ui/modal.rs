@@ -278,6 +278,18 @@ pub(super) fn dialog_cancel_tx(
     dialog_over(d, t, cancel, Some(ok), None)
 }
 
+/// As [`dialog_with`]; with an empty `d.cancel_label`, `third` stands where Cancel does and Esc
+/// still calls `cancel`.
+pub(super) fn dialog_cancel_third(
+    d: Dialog,
+    t: &Theme,
+    cancel: impl Fn(&mut State) + Copy + 'static,
+    ok: impl Fn(&mut State, &mut Tx) + 'static,
+    third: El,
+) -> El {
+    dialog_over(d, t, move |s, _| cancel(s), Some(ok), Some(third))
+}
+
 fn dialog_over(
     d: Dialog,
     t: &Theme,
@@ -296,14 +308,10 @@ fn dialog_over(
         .w_full()
         .gap(MODAL_BUTTON_GAP)
         .child(spacer())
-        .child(button(
-            &format!("{}-confirm-cancel", d.prefix),
-            &d.cancel_label,
-            Kind::Outline,
-            MEDIUM,
-            t,
-            cancel,
-        ))
+        .children((!d.cancel_label.is_empty()).then(|| {
+            let key = format!("{}-confirm-cancel", d.prefix);
+            button(&key, &d.cancel_label, Kind::Outline, MEDIUM, t, cancel)
+        }))
         .children(third)
         .child(button_opt(d.ok_key, &d.ok_label, d.ok_kind, MEDIUM, t, ok));
     let about = format!("{}-confirm-body", d.prefix);

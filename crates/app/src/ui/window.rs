@@ -519,6 +519,8 @@ fn main_window(
             .chain(controls::popover_view(s, t))
             .chain(controls::picker_view(s, t, dark))
             .chain(controls::confirm_view(s, t))
+            // A held quit asks over everything.
+            .chain(quit_confirm::view(s, t))
             // Last: over every dialog.
             .chain([toast::over_dialog(s, t)]),
     )

@@ -107,6 +107,7 @@ pub(super) async fn watch<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>) {
         };
         repair(&ctx);
         let waited = waits(&ctx);
+        ctx.shared.troubled.store(waited, Ordering::SeqCst);
         // The connection's trouble that the words on the disk replace.
         let mut before = None;
         if waited {
@@ -129,6 +130,7 @@ pub(super) async fn watch<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>) {
             ctx.disk.met.lock().unwrap().take();
             repair(&ctx);
         }
+        ctx.shared.troubled.store(false, Ordering::SeqCst);
         let rebuilt = ctx.disk.rebuilt.swap(false, Ordering::SeqCst);
         if !waited && !rebuilt {
             continue;

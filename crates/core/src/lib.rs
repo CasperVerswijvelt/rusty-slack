@@ -350,6 +350,7 @@ pub use status_dialog::{StatusDialog, StatusSuggestion};
 pub use sync::APP_ACTIONS_AVAILABLE;
 pub use sync::MPIM_MAX;
 pub use sync::SCHEDULING_AVAILABLE;
+pub use sync::quit_question;
 #[cfg(feature = "test-support")]
 pub use sync::team_media_dir;
 pub use sync::{

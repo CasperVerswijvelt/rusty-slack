@@ -28,6 +28,8 @@ pub struct State {
     pub(super) late_toasts: Vec<String>,
     /// The team the sign-out confirm asks about.
     pub(super) confirm_sign_out: Option<String>,
+    /// The question a held quit asks (`quit_confirm.rs`).
+    pub(super) quit_ask: Option<super::quit_confirm::QuitAsk>,
     /// The sidebar rows held in sight (`sidebar_hold.rs`); a workspace switch drops them.
     pub(super) hold: super::sidebar_hold::Hold,
     /// The drags of the sidebar and its moved section (`arrange_drag.rs`).
@@ -98,6 +100,9 @@ pub struct State {
     /// Draft flushes, for tests.
     #[cfg(feature = "test-support")]
     pub(super) flushes: std::cell::Cell<u32>,
+    /// Quits the question made, for tests.
+    #[cfg(feature = "test-support")]
+    pub(super) quits: std::cell::Cell<u32>,
     /// The folder a quit removes instead of the demo's, which the tests of a process share.
     #[cfg(feature = "test-support")]
     pub demo_media: Option<std::path::PathBuf>,
@@ -234,6 +239,7 @@ impl State {
             recent_open: false,
             late_toasts: Vec::new(),
             confirm_sign_out: None,
+            quit_ask: None,
             hold: Default::default(),
             arrange: Default::default(),
             side_hold: Default::default(),
@@ -273,6 +279,8 @@ impl State {
             tray_shown: None,
             #[cfg(feature = "test-support")]
             flushes: std::cell::Cell::new(0),
+            #[cfg(feature = "test-support")]
+            quits: Default::default(),
             #[cfg(feature = "test-support")]
             demo_media: None,
             taking_hidden: false,

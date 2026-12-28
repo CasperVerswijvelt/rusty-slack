@@ -6,7 +6,7 @@ use crate::media::{MediaCache, MediaKey, MediaOptions, MediaState};
 use crate::notify::Notification;
 use crate::seq_list::SeqList;
 use crate::uploads::RecordingOutcome;
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::Duration;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
@@ -23,6 +23,13 @@ pub(super) struct Shared {
     /// The last [`Command::FlushDrafts`] ticket issued, and the last one done.
     pub(super) flush_ticket: AtomicU64,
     pub(super) flushed: (Mutex<u64>, Condvar),
+    /// What the last flush left for a disk that refused it ([`Core::flush_for_quit`]).
+    pub(super) unwritten: AtomicUsize,
+    /// The cache met trouble and something still waits for it.
+    pub(super) troubled: AtomicBool,
+    /// The next command turns writes to the demo cache off or on.
+    #[cfg(feature = "test-support")]
+    pub(super) refuse: Mutex<Option<bool>>,
     /// Behind [`Core::take_notifications`] and [`Core::take_withdrawn`]. A leaf lock.
     pub(super) notices: Mutex<crate::notices::Notices>,
     /// Behind [`Core::take_announcement`]. A leaf lock.
@@ -53,11 +60,12 @@ impl Shared {
 
     /// Writes the unsaved drafts through a connection of its own (the core thread did not
     /// answer a flush).
-    pub(super) fn write_unsaved(&self) {
+    pub(super) fn write_unsaved(&self) -> usize {
         let disk = self.unsaved.lock_disk();
-        if !self.signed_out.load(Ordering::SeqCst) {
-            self.unsaved.write_direct(&disk);
+        if self.signed_out.load(Ordering::SeqCst) {
+            return 0;
         }
+        self.unsaved.write_direct(&disk)
     }
 
     pub(super) fn flushed(&self, ticket: u64) {
@@ -133,6 +141,10 @@ impl Core {
             media: MediaCache::new(media),
             flush_ticket: AtomicU64::new(0),
             flushed: (Mutex::new(0), Condvar::new()),
+            unwritten: AtomicUsize::new(0),
+            troubled: AtomicBool::new(false),
+            #[cfg(feature = "test-support")]
+            refuse: Mutex::default(),
             notices: Default::default(),
             announcements: Mutex::default(),
             unsaved: Unsaved::default(),
@@ -350,6 +362,11 @@ impl Core {
     /// in that time, which tests cannot tell from the drafts on disk.
     #[doc(hidden)]
     pub fn flush_drafts_within(&self, wait: Duration) -> bool {
+        self.flush_within(wait).0
+    }
+
+    /// Whether the core thread answered, and the texts a full disk left when it did not.
+    pub(super) fn flush_within(&self, wait: Duration) -> (bool, usize) {
         let ticket = self.shared.flush_ticket.fetch_add(1, Ordering::SeqCst) + 1;
         let answered = self
             .tx
@@ -361,9 +378,11 @@ impl Core {
                 let (done, _) = cv.wait_timeout_while(guard, wait, |d| *d < ticket).unwrap();
                 *done >= ticket
             };
-        if !answered {
-            self.shared.write_unsaved();
-        }
-        answered
+        let left = if answered {
+            0
+        } else {
+            self.shared.write_unsaved()
+        };
+        (answered, left)
     }
 }

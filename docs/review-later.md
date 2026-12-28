@@ -883,7 +883,9 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 
 - A disk that is full or cannot be written shows the workspace banner once until it is over, tried again every 30 s · alt: a toast · cost: gone after 5 s, and the text is still in memory only.
 - A read mark waiting to be sent does not hide a newer message: until it is sent the mention count is Slack's, which may include read ones.
-- Quit with a full disk does not hold the app back: what could not be written is lost, a count goes to stderr · alt: ask before quitting · cost: a dialog on quit.
+- A quit is held only for typed text (drafts, edits, unsent messages) a disk refuses, and asks "Try again" or "Quit anyway"; other data is lost unasked · alt: ask for choices too · cost: more dialogs.
+- Logout and shutdown are never held: what can be written is, the rest is lost · alt: hold a macOS logout · cost: macOS says the app cancelled it.
+- A quit while the core thread is busy is held only when a direct write finds the disk full, not for a file that is read-only or in use · alt: wait for the core · cost: a slow quit.
 - The damaged cache file stays as one `.damaged` copy until sign-out, and a second damage replaces it · cost: its size on disk.
 - Damage met while running is repaired at once: the file is rebuilt, drafts and unsent messages it lost are written again from memory, and a sync refills the rest. Choices and folds it lost come back only from memory they still wait in · alt: write every choice again · cost: a second write path for each.
 - A repair that fails is tried again every 30 s and at quit; until then nothing is written, and the banner says so.
