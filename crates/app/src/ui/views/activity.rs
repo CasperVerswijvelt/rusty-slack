@@ -8,7 +8,7 @@ use super::side::{self, Line};
 use super::side_controls;
 use super::side_hold::{ACTIVITY, fold_key};
 use super::{State, footer_line, not_ready};
-use crate::ui::{avatar, icons, reactions, theme::*};
+use crate::ui::{avatar, icons, reactions, sidebar::opens_on, theme::*};
 use rune::{El, GrowthSpec, Key, KeyEvent, Spring, TextStyle, Tx, col, el, icon, text};
 use slack_core::{
     ActivityFilter, ActivityItem, ActivityKind, ActivityList, Command, SideChoice, SideEmpty,
@@ -167,7 +167,8 @@ fn line(s: &State, item: &ActivityItem, focused: bool, t: &Theme) -> El {
         }
     };
     let key = item.key.clone();
-    side::line(
+    let open = s.is_opened(&item.key, &item.channel);
+    let row = side::line(
         Line {
             key: item_key(&item.key),
             label: item.a11y_label(),
@@ -182,7 +183,7 @@ fn line(s: &State, item: &ActivityItem, focused: bool, t: &Theme) -> El {
             badge: None,
             unread: item.unread,
             selected: false,
-            open: s.is_opened(&item.key, &item.channel),
+            open,
             focused,
             reader: focused && !s.real_focus,
         },
@@ -193,7 +194,8 @@ fn line(s: &State, item: &ActivityItem, focused: bool, t: &Theme) -> El {
             s.command(Command::OpenActivityItem { key: key.clone() });
         },
         t,
-    )
+    );
+    if open { opens_on(s, row) } else { row }
 }
 
 /// The actor's avatar. A thread has no one actor: the latest replier's avatar, else a thread

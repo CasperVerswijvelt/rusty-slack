@@ -34,14 +34,16 @@ pub(super) fn view(s: &State, pane: Pane, t: &Theme) -> El {
         "thread",
         "Thread",
         Some(&thread.title),
-        "thread-close",
-        "Close thread",
+        ("thread-close", "Close thread"),
         |s: &mut State| {
             s.close_thread();
             // New message stands over the composer `track_thread` focuses: its field takes it.
             s.focus_composer(Pane::Channel);
             s.ask_uncovering_bar(Pane::Channel);
         },
+        s.pane_full()
+            .then(|| super::list_over::button(s, t))
+            .flatten(),
         t,
     );
     let column = column

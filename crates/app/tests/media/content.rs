@@ -30,10 +30,16 @@ fn card(id: i64, kind: AttachmentKind) -> AttachmentRow {
         text: Vec::new(),
         text_long: false,
         fields: Vec::new(),
-        image: Some(ImagePreview {
-            key: MediaKey("demo:image-wide".into()),
-            display_w: 200,
-            display_h: 100,
+        image: Some(Picture {
+            preview: ImagePreview {
+                key: MediaKey("demo:image-wide".into()),
+                display_w: 200,
+                display_h: 100,
+            },
+            natural: Some((400, 200)),
+            title: None,
+            link: None,
+            alt: None,
         }),
         thumb: None,
         footer: None,
@@ -59,6 +65,7 @@ fn forward(channel_id: Option<&str>) -> AttachmentRow {
             text: "The cache is disposable".into(),
             style: TextStyle::default(),
         }],
+        blocks: Vec::new(),
         from_thread: false,
         link: Some("https://example.slack.com/archives/C1/p1".into()),
         channel_id: channel_id.map(str::to_string),
@@ -723,4 +730,25 @@ fn overflow_menu_of_an_ephemeral_stays_until_the_row_goes() {
     v.ephemerals.clear();
     rt.state.publish_view(Arc::new(v));
     assert!(!rt.state.menu_open());
+}
+
+#[test]
+fn a_flat_thumb_is_still_a_target() {
+    let mut a = card(1, AttachmentKind::Unfurl);
+    let mut thumb = a.image.take().expect("picture");
+    // A 300 x 50 logo in the thumbnail's square.
+    (thumb.preview.display_w, thumb.preview.display_h) = (64, 10);
+    thumb.natural = Some((300, 50));
+    a.thumb = Some(thumb);
+    let (rt, ts) = runtime(vec![vec![a]]);
+    let size = |key: String| {
+        let r = info(&rt, &key).unwrap_or_else(|| panic!("no {key}")).rect;
+        (r[2], r[3])
+    };
+    let pic = format!("pic-{}-t1", ts[0]);
+    let target = size(format!("preview-open-{pic}"));
+    assert!(target.0 >= 24.0 && target.1 >= 24.0, "{target:?}");
+    // Drawn at its own size still, in a row as high as the target.
+    assert_eq!(size(format!("preview-image-{pic}")), (80.0, 12.5));
+    assert!(size(format!("thumb-{}-1", ts[0])).1 >= 24.0);
 }

@@ -67,6 +67,10 @@ pub struct AttachmentRecord {
     #[serde(default)]
     pub thumb_url: Option<String>,
     #[serde(default)]
+    pub thumb_width: Option<u32>,
+    #[serde(default)]
+    pub thumb_height: Option<u32>,
+    #[serde(default)]
     pub fields: Vec<AttachmentFieldRecord>,
     #[serde(default)]
     pub is_share: bool,

@@ -274,7 +274,7 @@ pub use notify_prefs::{
 };
 pub use notify_sound::{NotifyChoices, SOUND_RATE, Sound, SoundChoices};
 pub use on_view::{Choices, OnView, Prefs};
-pub use pane_width::{SidePane, pane_widths, saved_width};
+pub use pane_width::{SidePane, list_has_room, list_over_width, pane_widths, saved_width};
 pub use pdf::{PdfDraw, PdfPages, PdfPicture, PdfView};
 pub use people_view::{GroupRow, PeopleTab, PeopleView, PersonHit};
 pub use permalink::{channel_url, permalink};
@@ -295,9 +295,10 @@ pub use richtext::{
     Broadcast, Doc, DocBlock, Inline, MarkdownConversion, PillNames, Style, fence_trigger,
     link_url, list_trigger, markdown_trigger, pasted_url, quote_trigger, unknown_label,
 };
+pub use rows::card_pictures::{card_block_id, card_image_id, card_thumb_id};
 pub use rows::content::{
-    AttachmentKind, AttachmentRow, BlockRow, ContextItem, ControlPress, ControlRow, ControlStyle,
-    FieldRow, ForwardCard, IconLabel, Picture,
+    AccessoryImage, AttachmentKind, AttachmentRow, BlockRow, ContextItem, ControlPress, ControlRow,
+    ControlStyle, FieldRow, ForwardCard, IconLabel, Picture,
 };
 pub use saved::{LaterList, SavedItem};
 pub use schedule::{

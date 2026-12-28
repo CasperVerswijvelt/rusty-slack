@@ -52,6 +52,8 @@ fn attachment_record(a: Attachment) -> AttachmentRecord {
         image_width: a.image_width,
         image_height: a.image_height,
         thumb_url: url(a.thumb_url),
+        thumb_width: a.thumb_width,
+        thumb_height: a.thumb_height,
         fields: a
             .fields
             .into_iter()

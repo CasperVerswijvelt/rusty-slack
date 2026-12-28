@@ -115,7 +115,19 @@ fn mrkdwn(t: &str) -> BlockTextRecord {
 }
 
 fn key(r: &AttachmentRow) -> &str {
-    &r.image.as_ref().unwrap().key.0
+    &r.image.as_ref().unwrap().preview.key.0
+}
+
+fn thumb_key(r: &AttachmentRow) -> &str {
+    &r.thumb.as_ref().unwrap().preview.key.0
+}
+
+/// The row of `a` without its large image, so its thumbnail shows.
+fn thumbed(mut a: AttachmentRecord) -> AttachmentRow {
+    a.image_url = None;
+    let mut m = msg("x");
+    m.attachments = vec![a];
+    row(&m, None).attachments.remove(0)
 }
 
 #[test]
@@ -141,7 +153,7 @@ fn unfurl_attachment_becomes_row() {
         Span::Text { text, style } if text == "changed" && style.bold
     )));
     // 720 x 360 fits inside the preview square at half size, never above it.
-    let img = a.image.as_ref().unwrap();
+    let img = &a.image.as_ref().unwrap().preview;
     assert_eq!((img.display_w, img.display_h), (288, 144));
     assert!(!a.can_hide, "not your message");
     // The message's own text (the URL) still shows.
@@ -160,7 +172,7 @@ fn small_images_are_not_upscaled_and_unsized_get_a_fixed_box() {
     m.attachments = vec![a, b];
     let r = row(&m, None);
     let size = |i: usize| {
-        let p = r.attachments[i].image.as_ref().unwrap();
+        let p = &r.attachments[i].image.as_ref().unwrap().preview;
         (p.display_w, p.display_h)
     };
     // Slack shows the reported px at 100%, which is 0.8 design units each.
@@ -369,7 +381,7 @@ fn block_kit_section_header_context_divider_image() {
     };
     assert!(!spans.is_empty());
     assert_eq!(fields.len(), 2);
-    assert!(image.as_ref().unwrap().0.contains("slack-imgs.com"));
+    assert!(image.as_ref().unwrap().key.0.contains("slack-imgs.com"));
     let BlockRow::Context(items) = &r.blocks[2] else {
         panic!("context")
     };
@@ -643,6 +655,7 @@ fn unfurl_image_goes_through_proxy() {
     a.author_name = Some("Author".into());
     a.footer = Some("Footer".into());
     a.footer_icon = Some("https://example.com/f.png".into());
+    let small = thumbed(a.clone());
     let mut m = msg("x");
     m.attachments = vec![a];
     let a = &row(&m, None).attachments[0];
@@ -651,7 +664,7 @@ fn unfurl_image_goes_through_proxy() {
         "https://slack-imgs.com/?c=1&o1=ro&url=https%3A%2F%2Fexample.com%2Fhero.png"
     );
     assert_eq!(
-        a.thumb.as_ref().unwrap().0,
+        thumb_key(&small),
         "https://slack-imgs.com/?c=1&o1=ro&url=https%3A%2F%2Fimg.example.com%2Ft.jpg%3Fa%3D1%26b%3D2"
     );
     for k in [
@@ -674,14 +687,12 @@ fn allowlisted_image_is_not_proxied() {
     a.image_url = Some("https://files.slack.com/files-pri/T1-F1/pic.png".into());
     a.thumb_url = Some("https://slack-imgs.com/?c=1&o1=ro&url=x".into());
     a.service_icon = Some("demo:image-wide".into());
+    let small = thumbed(a.clone());
     let mut m = msg("x");
     m.attachments = vec![a];
     let a = &row(&m, None).attachments[0];
     assert_eq!(key(a), "https://files.slack.com/files-pri/T1-F1/pic.png");
-    assert_eq!(
-        a.thumb.as_ref().unwrap().0,
-        "https://slack-imgs.com/?c=1&o1=ro&url=x"
-    );
+    assert_eq!(thumb_key(&small), "https://slack-imgs.com/?c=1&o1=ro&url=x");
     assert_eq!(
         a.service.as_ref().unwrap().icon.as_ref().unwrap().0,
         "demo:image-wide"
@@ -697,6 +708,7 @@ fn http_slack_image_url_upgrades_to_https() {
     a.author_icon = Some("http://example.com/a.png".into());
     a.footer = Some("F".into());
     a.footer_icon = Some("http://evilslack.com/f.png".into());
+    let small = thumbed(a.clone());
     let mut m = msg("x");
     m.attachments = vec![a];
     let a = &row(&m, None).attachments[0];
@@ -704,7 +716,7 @@ fn http_slack_image_url_upgrades_to_https() {
     assert_eq!(key(a), "https://files.slack.com/files-pri/T1-F1/pic.png");
     // Other Slack hosts: https, through the proxy.
     assert_eq!(
-        a.thumb.as_ref().unwrap().0,
+        thumb_key(&small),
         "https://slack-imgs.com/?c=1&o1=ro&url=https%3A%2F%2Fa.slack-edge.com%2Ft.png"
     );
     // Any other http host is proxied as it was given.
@@ -738,6 +750,7 @@ fn author_supplied_image_urls_never_reach_the_cookie_hosts_or_local_keys() {
     a.author_icon = Some("https://files.slack-edge.com/a.png".into());
     a.footer = Some("F".into());
     a.footer_icon = Some("https://example.slack-files.com/f.png".into());
+    let small = thumbed(a.clone());
     let mut m = msg("x");
     m.attachments = vec![a];
     let a = &row(&m, None).attachments[0];
@@ -748,7 +761,7 @@ fn author_supplied_image_urls_never_reach_the_cookie_hosts_or_local_keys() {
             .0
             .starts_with("https://slack-imgs.com/?c=1&o1=ro&url=")
     };
-    assert!(proxied(&a.thumb));
+    assert!(proxied(&small.thumb.map(|p| p.preview.key)));
     assert!(proxied(&a.author.as_ref().unwrap().icon));
     assert!(proxied(&a.footer_icon));
 }

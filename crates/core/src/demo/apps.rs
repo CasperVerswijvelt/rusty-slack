@@ -290,7 +290,10 @@ pub(crate) fn extend(data: &mut Data) {
         - 1200 * 60;
     let mut c = conv(APPS, "app-controls", ConversationKind::Channel);
     c.is_private = false;
-    let top = app_messages(end);
+    // The cards with pictures are older than the controls, which stay at the end.
+    let count = families().len() as i64;
+    let mut top = super::cards::messages(end - (count + 1) * 420);
+    top.extend(app_messages(end));
     place(&mut c, &top, &[], 0, MAIN.self_id());
     data.messages.extend(top);
     data.convs.push(c);

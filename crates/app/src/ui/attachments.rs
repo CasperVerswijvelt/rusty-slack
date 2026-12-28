@@ -5,7 +5,7 @@
 
 use super::{
     Pane, State,
-    blocks::Owner,
+    blocks::{Owner, Pictures},
     clickable::{clickable, roomy_line, tall},
     icons,
     inline::{NO_HITS, content},
@@ -32,7 +32,6 @@ const CARD_TOP: f32 = z(3.2);
 const CARD_BOTTOM: f32 = z(6.4);
 const SMALL_ICON: f32 = z(12.8);
 const AVATAR_ICON: f32 = z(16.0);
-const THUMB: f32 = z(64.0);
 pub(super) const IMAGE_RADIUS: f32 = z(6.4);
 const HIDE_BUTTON: f32 = z(19.2);
 const HIDE_GLYPH: f32 = z(11.0);
@@ -47,7 +46,8 @@ pub(super) fn rich(s: &State, m: &MessageRow, t: &Theme, pane: Pane, menu: bool)
         menu,
     };
     let scope = super::blocks::message_scope(&m.ts);
-    let mut out = super::blocks::blocks(s, &m.blocks, &scope, owner, Some(m), t);
+    let pictures = Pictures::Message(m);
+    let mut out = super::blocks::blocks(s, &m.blocks, &scope, owner, pictures, t);
     let links = s.settings.link_previews;
     for a in m.attachments.iter().filter(|a| a.drawn(links)) {
         out.extend(attachment(s, m, a, t, owner));
@@ -430,7 +430,18 @@ fn forward_body(s: &State, m: &MessageRow, a: &AttachmentRow, owner: Owner, t: &
         t,
     );
     let mut out = vec![who];
-    out.extend(owner.spans(s, &f.spans, t));
+    if f.blocks.is_empty() {
+        out.extend(owner.spans(s, &f.spans, t));
+    } else {
+        out.extend(super::blocks::blocks(
+            s,
+            &f.blocks,
+            &super::blocks::attachment_scope(&m.ts, a.id),
+            owner,
+            Pictures::Card(m, a.id),
+            t,
+        ));
+    }
     out.push(forward_footer(m, a, owner, t));
     out
 }
@@ -495,7 +506,7 @@ fn attachment(s: &State, m: &MessageRow, a: &AttachmentRow, t: &Theme, owner: Ow
         body = body.children(forward_body(s, m, a, owner, t));
     } else {
         // The image's caret sits after the card's title.
-        let fold = format!("{}|i{}", m.ts, a.id);
+        let fold = format!("{}|{}", m.ts, slack_core::card_image_id(a.id));
         let image_key = format!("card-{id}");
         if let Some(l) = &a.service {
             let key = format!("service-{id}");
@@ -532,7 +543,7 @@ fn attachment(s: &State, m: &MessageRow, a: &AttachmentRow, t: &Theme, owner: Ow
             &a.blocks,
             &super::blocks::attachment_scope(&m.ts, a.id),
             owner,
-            None,
+            Pictures::Card(m, a.id),
             t,
         ));
         if let Some(p) = &a.image {
@@ -542,7 +553,12 @@ fn attachment(s: &State, m: &MessageRow, a: &AttachmentRow, t: &Theme, owner: Ow
                 ));
             }
             if !s.is_folded(&fold, pane) {
-                body = body.child(preview(s, format!("attachment-image-{id}"), p, None, t));
+                let viewer = slack_core::card_image_id(a.id);
+                let viewer = slack_core::picture_key(&m.ts, &viewer);
+                let frame = fitted(el(), &p.preview)
+                    .key(format!("attachment-image-{id}"))
+                    .mt(z(3.2));
+                body = body.child(super::picture::image(s, m, pane, &viewer, p, frame, t));
             }
         }
         body = body.children(footer(s, a, t));
@@ -570,8 +586,11 @@ fn attachment(s: &State, m: &MessageRow, a: &AttachmentRow, t: &Theme, owner: Ow
                 .gap(z(9.6))
                 .items_start()
                 .child(body)
-                .children(a.thumb.as_ref().map(|k| {
-                    image_box(s, k, THUMB, THUMB, IMAGE_RADIUS, t).key(format!("thumb-{id}"))
+                .children(a.thumb.as_ref().map(|p| {
+                    let viewer = slack_core::card_thumb_id(a.id);
+                    let viewer = slack_core::picture_key(&m.ts, &viewer);
+                    let frame = el().key(format!("thumb-{id}"));
+                    super::picture::thumb(s, m, pane, &viewer, p, frame, t)
                 })),
         );
     if a.can_hide {

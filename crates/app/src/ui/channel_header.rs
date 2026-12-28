@@ -8,7 +8,7 @@ use super::{
     clickable::{DISABLED, clickable},
     fit::measured,
     header_tabs::{self, TABS_ROW_H},
-    icons,
+    icons, list_over,
     menu::{Anchor, Item, Menu},
     notify_menu::HEADER_BELL,
     section_menus::leave_item,
@@ -70,6 +70,8 @@ pub(super) fn header(s: &State, pane: Pane, t: &Theme) -> El {
             .h(HEADER_H)
             .center_y()
             .px(PAD_LEFT)
+            .gap(NAME_PAD)
+            .children(list_over::button(s, t))
             .child(
                 text(c.channel_title.clone())
                     .font(TextStyle::new(NAME_FONT, 700.0))
@@ -105,6 +107,7 @@ fn title_row(s: &State, pane: Pane, h: &ChannelHeader, t: &Theme) -> El {
         .pl(PAD_LEFT)
         .pr(PAD_RIGHT)
         .gap(NAME_PAD)
+        .children(list_over::button(s, t))
         .child(lead(s, h, t))
         .child(name(s, h, t))
         // The topic gives way first: it shrinks far faster than the name, down to nothing, and
@@ -140,7 +143,14 @@ fn controls(s: &State, pane: Pane, h: &ChannelHeader, t: &Theme) -> (TitleRoom, 
     let row_w = s.fit.get(TITLE_ROW_KEY);
     let widths = all.iter().map(|c| s.fit.get(&c.0) + BUTTON_GAP);
     let whole = widths.sum::<f32>() - BUTTON_GAP;
-    let room = slack_core::title_room(row_w, TITLE_FIXED, name_room(s, h), whole);
+    // The button that shows the list takes its room before the name.
+    let fixed = TITLE_FIXED
+        + if s.list_hidden() {
+            COMPOSE_BUTTON + NAME_PAD
+        } else {
+            0.0
+        };
+    let room = slack_core::title_room(row_w, fixed, name_room(s, h), whole);
     if !room.huddle {
         all.retain(|c| c.0 != "header-huddle");
     }
@@ -149,7 +159,7 @@ fn controls(s: &State, pane: Pane, h: &ChannelHeader, t: &Theme) -> (TitleRoom, 
         _ => NAME_MIN_W,
     };
     let avail = if row_w > 0.0 {
-        (row_w - TITLE_FIXED - name).max(0.001)
+        (row_w - fixed - name).max(0.001)
     } else {
         0.0
     };

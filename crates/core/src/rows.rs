@@ -2,6 +2,7 @@
 //! whose message, previous message (grouping, day separator) or "New" divider changed.
 
 mod attached;
+pub(crate) mod card_pictures;
 pub(crate) mod content;
 pub(crate) mod notes;
 pub(crate) mod runs;

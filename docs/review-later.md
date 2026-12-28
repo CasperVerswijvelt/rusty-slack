@@ -772,6 +772,9 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - A table is a line per row, cells between " | " · alt: a real table · cost: new layout.
 - A video block is its title as a link and its description, without a picture.
 - Beside a block nothing is known of, the lines of the message's `text` show whose words are mostly not in the other blocks.
+- A picture in an attachment with no size from Slack (large image, thumbnail, image block) does not open and is not in Previous and Next · alt: take the size from the decoded picture · cost: the app would have to tell core the sizes.
+- A thumbnail sits whole at its own shape inside its square, with no fold caret · alt: crop it to a square.
+- A forwarded message with pictures is drawn as its blocks, without its controls; one without is text as before · alt: blocks always · cost: forwards look different.
 - Files inside an attachment or a forward are a line each, a link to the file's page, without a picture · alt: file cards · cost: a second place for viewer, download and gallery.
 - An attachment's `fallback` shows only when it draws nothing else, not for one with only buttons.
 - Several files of one message gone for one reason share a line. A deleted one counts as one: Slack's mark is not counted.
@@ -850,7 +853,8 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - Up and Down now move between the Preferences sections · alt: Tab only.
 - The rail's gap above Home shrinks when there is no room, so as many workspace tiles show as before · alt: one tile less.
 - The sidebar search placeholder is our own text under the field, so it can end in an ellipsis · alt: a shorter placeholder.
-- Defect, open: at 200% on a 13 inch screen Home's channel list is hidden and Cmd+Shift+D cannot bring it back, so Add channels and a row's menu (VIP rows too) are out of reach and not snapped there · fix: let the message column give way as it does for DMs · cost: a column about 290 pt wide, and in smaller windows one too narrow to keep half a low pane for messages · alt: a toggle that shows the list over the messages.
+- Where the window has no room for the side column's list, Cmd+Shift+D and "Show channel list" on each main header show it over the messages, under the title bar and beside the rail · alt: let the message column give way as it does for DMs · cost: in small windows a column too narrow to read.
+- The list over the messages has no scrim, and a window grown wide enough docks it even where it was closed with Cmd+Shift+D before · alt: dim the messages; keep it closed.
 - At 200% the bookmarks, a folder's links too, are reached through the header menu, as the bar is folded.
 
 ## Pictures

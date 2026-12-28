@@ -143,6 +143,8 @@ impl State {
         if self.shows_signin() || self.modal_open() {
             return;
         }
+        // Also with the pane open already, when no command says so.
+        self.leave_list();
         self.uncover_thread();
         if self.new_msg.is_none() {
             self.stop_channel_clip();
@@ -486,6 +488,8 @@ pub(super) fn pane(s: &State, t: &Theme) -> Option<El> {
         .h(VIEW_HEADER_H)
         .center_y()
         .pl(CHANNEL_TITLE_INSET)
+        .gap(z(8.0))
+        .children(super::list_over::button(s, t))
         .child(
             text(TITLE)
                 .font(TextStyle::new(CHANNEL_TITLE_FONT, 700.0))

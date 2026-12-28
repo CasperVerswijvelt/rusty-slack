@@ -446,6 +446,9 @@ fn global_keys_inner(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if tx.text_focused() && pressed.is_some_and(|c| shortcuts::field_takes(Platform::here(), c)) {
         return false;
     }
+    if acts_behind_list(action) {
+        s.close_list_for_key();
+    }
     match action {
         W::NextWorkspace => !s.modal_open() && s.rail_key(RailKey::Next, tx),
         W::PreviousWorkspace => !s.modal_open() && s.rail_key(RailKey::Prev, tx),
@@ -521,6 +524,24 @@ fn global_keys_inner(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     }
 }
 
+/// The shortcuts that the list over the messages would block, or that work on what it covers.
+/// Others open a view (which closes it) or a dialog or menu above it.
+fn acts_behind_list(action: WindowAction) -> bool {
+    use WindowAction as W;
+    matches!(
+        action,
+        W::PreviousConversation
+            | W::NextConversation
+            | W::PreviousUnread
+            | W::NextUnread
+            | W::NewMessages
+            | W::Upload
+            | W::MarkAllRead
+            | W::WorkspaceMenu
+            | W::React
+    )
+}
+
 /// Runs `act` unless a modal is open; true when it ran.
 fn unless_modal(s: &mut State, act: impl FnOnce(&mut State)) -> bool {
     if s.modal_open() {
@@ -555,7 +576,7 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         return true;
     }
     if window_action(ev) == Some(WindowAction::ToggleSidebar) {
-        s.sidebar.toggle();
+        s.toggle_list();
         return true;
     }
     false

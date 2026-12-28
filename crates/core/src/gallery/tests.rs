@@ -107,6 +107,32 @@ fn pictures_of_blocks_attachments_and_files_list_as_drawn() {
 }
 
 #[test]
+fn card_images_thumbs_and_card_blocks_list_as_drawn() {
+    let block = json!({"type": "image", "image_url": "https://example.com/a.png",
+        "alt_text": "a", "image_width": 100, "image_height": 50});
+    let message = json!({"ts": "20.000100", "user": "U1", "text": "", "attachments": [
+        {"id": 1, "text": "x", "image_url": "https://example.com/b.png",
+            "image_width": 100, "image_height": 50, "blocks": [block.clone()]},
+        {"id": 2, "text": "x", "thumb_url": "https://example.com/t.png",
+            "thumb_width": 75, "thumb_height": 75},
+        {"id": 3, "text": "x", "thumb_url": "https://example.com/unsized.png"},
+        {"id": 4, "is_share": true, "message_blocks": [{"message": {"blocks": [block]}}]}]});
+    let v = view(&[msg(10, &["F1"]), message]);
+    let g = open(&v, 10, "F1");
+    let url =
+        |u: &str| format!("https://slack-imgs.com/?c=1&o1=ro&url=https%3A%2F%2Fexample.com%2F{u}");
+    let block = |id: u32| format!("20:pic-20.000100-a-20.000100-{id}-b{}", url("a.png"));
+    let want = [
+        "10:F1".to_string(),
+        block(1),
+        "20:pic-20.000100-i1".into(),
+        "20:pic-20.000100-t2".into(),
+        block(4),
+    ];
+    assert_eq!(ids(&g), want);
+}
+
+#[test]
 fn a_link_preview_picture_is_no_item_with_link_previews_off() {
     let mut unfurl = json!({"id": 1, "fallback": "u", "image_url": "https://example.com/u.png",
         "image_width": 100, "image_height": 50});

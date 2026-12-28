@@ -51,9 +51,60 @@ pub fn saved_width(width: f32, default: f32, split: Option<(f32, f32)>) -> Optio
     (width != default && !(cut && width < default)).then_some(width as u32)
 }
 
+/// The least the window keeps beside the channel list shown over the messages.
+const LIST_OVER_GAP: f32 = 48.0;
+
+/// Whether the split view docks a list `list` wide in a card `card` wide beside a message column
+/// of at least `main_min`: the rule of Rune's `resolve_effective_panes`, whose flat split has no
+/// frame. A card not laid out yet (0) has room.
+pub fn list_has_room(card: f32, list: f32, main_min: f32) -> bool {
+    card <= 0.0 || card - list >= main_min
+}
+
+/// The width of the channel list shown over the messages, `left` of it from the window's edge: the
+/// saved one, else the default, not the one cut to fit beside the messages. Never past the window
+/// less a strip to press beside it, nor under the list's minimum.
+pub fn list_over_width(list: SidePane, left: f32, window: f32) -> f32 {
+    let room = window - left - LIST_OVER_GAP;
+    // The default too: docked it takes no limit, over the messages it must leave the strip.
+    list.drawn(room).min(room.floor().max(list.min))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_list_has_room_down_to_the_message_columns_minimum() {
+        assert!(list_has_room(592.0, 272.0, 320.0));
+        assert!(!list_has_room(591.0, 272.0, 320.0));
+        // A side list keeps a narrower column beside it.
+        assert!(list_has_room(512.0, 272.0, 240.0));
+        assert!(list_has_room(0.0, 272.0, 320.0));
+    }
+
+    #[test]
+    fn the_list_over_the_messages_takes_the_wished_width_and_leaves_a_strip() {
+        let over = |saved, window| {
+            let list = SidePane {
+                saved,
+                default: 272.5,
+                min: 200.0,
+                max: 400.0,
+                main_min: 320.0,
+            };
+            list_over_width(list, 70.0, window)
+        };
+        // Not the width cut to fit beside the messages: the saved one.
+        assert_eq!(over(Some(340), 580.0), 340.0);
+        assert_eq!(over(None, 580.0), 273.0);
+        assert_eq!(over(Some(9000), 900.0), 400.0);
+        assert_eq!(over(Some(340), 367.0), 249.0);
+        assert_eq!(over(Some(340), 100.0), 200.0);
+        // The default too, where nothing is saved.
+        assert_eq!(over(None, 367.0), 249.0);
+        assert_eq!(over(None, 320.0), 202.0);
+    }
 
     fn widths(card: f32, sidebar: Option<u32>, open: bool, thread: Option<u32>) -> [f32; 2] {
         let s = SidePane {

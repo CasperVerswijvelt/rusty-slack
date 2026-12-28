@@ -45,6 +45,8 @@ impl State {
 
     /// A press on conversation `id` in the sidebar.
     pub(super) fn sidebar_open(&mut self, id: &str) {
+        // Its command does not pass `command`.
+        self.leave_list();
         if self.view.selected.as_deref() == Some(id) {
             self.show_channel_tab(ChannelTab::Messages);
         }

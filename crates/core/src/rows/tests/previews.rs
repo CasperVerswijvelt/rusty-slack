@@ -118,7 +118,7 @@ fn an_image_of_unknown_size_is_drawn_whole() {
             }],
             ..rec(1, "U1", "see https://example.com/a")
         });
-        row.attachments[0].image.clone().expect("an image")
+        row.attachments[0].image.clone().expect("an image").preview
     };
     assert!(image(None, None).draw_whole());
     assert!(image(Some(480), None).draw_whole());

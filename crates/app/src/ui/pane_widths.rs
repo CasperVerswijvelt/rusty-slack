@@ -16,16 +16,21 @@ impl State {
         self.fit_panes();
     }
 
-    /// The widths `[sidebar, thread]` are drawn at in this window.
-    fn pane_targets(&self) -> [f32; 2] {
-        let sidebar = SidePane {
+    /// The sidebar's saved width and its limits.
+    pub(super) fn sidebar_pane(&self) -> SidePane {
+        SidePane {
             saved: self.settings.sidebar_width,
             default: theme::SIDEBAR_W,
             min: theme::SIDEBAR_MIN_W,
             max: theme::SIDEBAR_MAX_W,
             // The split's own minimum, so a dragged sidebar does not jump back.
             main_min: theme::MAIN_MIN_W,
-        };
+        }
+    }
+
+    /// The widths `[sidebar, thread]` are drawn at in this window.
+    fn pane_targets(&self) -> [f32; 2] {
+        let sidebar = self.sidebar_pane();
         let thread = SidePane {
             saved: self.settings.thread_width,
             default: theme::THREAD_W,

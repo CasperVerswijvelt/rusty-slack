@@ -56,17 +56,8 @@ pub fn copy_image_items(m: &crate::MessageRow, link_previews: bool) -> Vec<(Stri
         found.push((name, CopyImage::for_preview(preview)));
     };
     let attached = m.attachments.iter().filter(|a| a.drawn(link_previews));
-    for a in attached {
-        if let Some(p) = &a.picture {
-            add(&p.preview, p.alt.as_deref(), p.title_text());
-        } else {
-            if let Some(p) = &a.image {
-                add(p, None, a.title.as_ref().map(|t| t.0.clone()));
-            }
-            for p in a.blocks.iter().filter_map(crate::BlockRow::picture) {
-                add(&p.preview, p.alt.as_deref(), p.title_text());
-            }
-        }
+    for (_, p) in attached.flat_map(|a| crate::rows::card_pictures::card_pictures(&m.ts, a)) {
+        add(&p.preview, p.alt.as_deref(), p.title_text());
     }
     for p in m.blocks.iter().filter_map(crate::BlockRow::picture) {
         add(&p.preview, p.alt.as_deref(), p.title_text());

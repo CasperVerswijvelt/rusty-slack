@@ -87,14 +87,24 @@ fn accessory_key(block: &str) -> String {
     format!("{block}-accessory")
 }
 
+/// Whose blocks a list is, which decides how its image blocks are drawn and open.
+#[derive(Clone, Copy)]
+pub(super) enum Pictures<'a> {
+    /// A message's own: a picture without a card.
+    Message(&'a MessageRow),
+    /// A card's: the attachment with this id, of this message.
+    Card(&'a MessageRow, i64),
+    /// A dialog's, where nothing opens.
+    Fixed,
+}
+
 /// `scope` keeps the keys of two block lists on one screen apart.
-/// `message` is the message of a top-level list, whose image blocks open in the viewer.
 pub(super) fn blocks(
     s: &State,
     list: &[BlockRow],
     scope: &str,
     owner: Owner,
-    message: Option<&MessageRow>,
+    pictures: Pictures,
     t: &Theme,
 ) -> Vec<El> {
     let mut ids = BlockPictureIds::default();
@@ -109,11 +119,19 @@ pub(super) fn blocks(
             let e = match b.picture() {
                 Some(p) => {
                     let id = ids.id(&p.preview.key.0);
-                    match message {
-                        Some(m) => super::picture::picture(s, m, owner, &id, &p, None, t),
-                        None => {
+                    match pictures {
+                        Pictures::Message(m) => {
+                            super::picture::picture(s, m, owner, &id, &p, None, t)
+                        }
+                        Pictures::Card(m, attachment) => {
                             let fold = format!("{}|{scope}-{id}", owner.ts);
-                            card_image(s, &p, key, &fold, owner, t)
+                            let viewer = slack_core::card_block_id(&m.ts, attachment, &id);
+                            let open = Some((m, slack_core::picture_key(&m.ts, &viewer)));
+                            card_image(s, &p, key, &fold, open, owner, t)
+                        }
+                        Pictures::Fixed => {
+                            let fold = format!("{}|{scope}-{id}", owner.ts);
+                            card_image(s, &p, key, &fold, None, owner, t)
                         }
                     }
                 }
@@ -191,8 +209,17 @@ fn aligned(row: El, list: &[ControlRow]) -> El {
     }
 }
 
-/// The image `p` of a card: its title with the caret that folds it, over the image.
-fn card_image(s: &State, p: &Picture, key: String, fold: &str, owner: Owner, t: &Theme) -> El {
+/// The image `p` of a card: its title with the caret that folds it, over the image. `open`
+/// is its message and viewer key, where it can open.
+fn card_image(
+    s: &State,
+    p: &Picture,
+    key: String,
+    fold: &str,
+    open: Option<(&MessageRow, String)>,
+    owner: Owner,
+    t: &Theme,
+) -> El {
     let pane = owner.pane;
     let line = match p.title.as_deref().zip(p.title_text()) {
         Some((title, plain)) => {
@@ -205,9 +232,27 @@ fn card_image(s: &State, p: &Picture, key: String, fold: &str, owner: Owner, t: 
         }
         None => super::picture::untitled(s, pane, fold, &key, p.alt.as_deref(), t),
     };
-    let image = (!s.is_folded(fold, pane))
-        .then(|| preview(s, format!("{key}-image"), &p.preview, p.alt.as_deref(), t));
+    let image = (!s.is_folded(fold, pane)).then(|| {
+        let at = format!("{key}-image");
+        match open {
+            Some((m, viewer)) => {
+                let frame = super::attachments::fitted(el(), &p.preview)
+                    .key(at)
+                    .mt(z(3.2));
+                super::picture::image(s, m, pane, &viewer, p, frame, t)
+            }
+            None => preview(s, at, &p.preview, p.alt.as_deref(), t),
+        }
+    });
     col().key(key).gap(z(3.2)).child(line).children(image)
+}
+
+/// A small picture as an image a screen reader names by its `alt`.
+fn named(picture: El, key: String, alt: Option<&str>) -> El {
+    picture
+        .key(key)
+        .role("img")
+        .label(slack_core::picture_name(alt, None))
 }
 
 fn block(s: &State, b: &BlockRow, key: String, owner: Owner, t: &Theme) -> El {
@@ -233,12 +278,15 @@ fn block(s: &State, b: &BlockRow, key: String, owner: Owner, t: &Theme) -> El {
         BlockRow::Divider => el().key(key).w_full().h(1.0).my(z(4.8)).fill(t.divider),
         BlockRow::Image { .. } => unreachable!("`blocks` draws images: it names their fold"),
         BlockRow::Context(items) => {
+            let key_ = key.clone();
             let mut r = row().key(key).gap(z(6.4)).center_y().w_full().min_w(0.0);
-            for item in items {
+            for (n, item) in items.iter().enumerate() {
                 r = match item {
-                    ContextItem::Image { key: k, .. } => {
-                        r.child(image_box(s, k, CONTEXT_ICON, CONTEXT_ICON, z(2.4), t))
-                    }
+                    ContextItem::Image { key: k, alt } => r.child(named(
+                        image_box(s, k, CONTEXT_ICON, CONTEXT_ICON, z(2.4), t),
+                        format!("{key_}-image-{n}"),
+                        alt.as_deref(),
+                    )),
                     ContextItem::Text(sp) => {
                         r.children(owner.spans(s, sp, t).into_iter().map(|e| {
                             e.font(TextStyle::new(SECONDARY_FONT, 400.0))
@@ -270,11 +318,13 @@ fn block(s: &State, b: &BlockRow, key: String, owner: Owner, t: &Theme) -> El {
                     let c = control(s, c, accessory_key(&key), Some(owner), t).max_w_frac(0.5);
                     r.center_y().child(main).child(c)
                 }
-                None => r.items_start().child(main).children(
-                    image
-                        .as_ref()
-                        .map(|k| image_box(s, k, ACCESSORY, ACCESSORY, z(4.8), t)),
-                ),
+                None => r
+                    .items_start()
+                    .child(main)
+                    .children(image.as_ref().map(|i| {
+                        let picture = image_box(s, &i.key, ACCESSORY, ACCESSORY, z(4.8), t);
+                        named(picture, format!("{key}-picture"), i.alt.as_deref())
+                    })),
             }
         }
     }

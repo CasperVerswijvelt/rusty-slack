@@ -40,9 +40,11 @@ pub(super) fn header(
     prefix: &str,
     title: &'static str,
     about: Option<&str>,
-    close_key: &'static str,
-    close_label: &'static str,
+    // The close button's key and name.
+    (close_key, close_label): (&'static str, &'static str),
     close: impl Fn(&mut State) + 'static,
+    // "Show channel list", where this pane covers the messages' own header.
+    first: Option<El>,
     t: &Theme,
 ) -> [El; 2] {
     let bar = row()
@@ -52,6 +54,7 @@ pub(super) fn header(
         .px(THREAD_HEADER_PAD_X)
         .gap(z(8.0))
         .center_y()
+        .children(first)
         .child(
             text(title)
                 .font(TextStyle::new(THREAD_TITLE_FONT, 700.0))

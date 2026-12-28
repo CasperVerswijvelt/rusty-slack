@@ -15,6 +15,7 @@ use crate::ui::{
     menu::{Anchor, Menu},
     motion::Motion,
     saving::remind_items,
+    sidebar::opens_on,
     theme::*,
 };
 use rune::{El, GrowthSpec, Spring, TextStyle, col, el, row, text};
@@ -83,7 +84,7 @@ fn item_id(i: &SavedItem) -> String {
     format!("{}-{}", i.channel, i.ts)
 }
 
-fn item_key(i: &SavedItem) -> String {
+pub(super) fn item_key(i: &SavedItem) -> String {
     format!("later-item-{}", item_id(i))
 }
 
@@ -246,11 +247,12 @@ fn item(s: &State, i: &SavedItem, tab: LaterTab, t: &Theme) -> El {
     }
     let (channel, ts) = (i.channel.clone(), i.ts.clone());
     let key = item_key(i);
+    let open = s.is_opened(&key, &i.channel);
     let line = row()
         .key(key.clone())
         .role("button")
         .label(i.a11y_label())
-        .a11y_selected(s.is_opened(&key, &i.channel))
+        .a11y_selected(open)
         .w_full()
         .px(SIDE_ROW_PAD_X)
         .py(z(7.0))
@@ -268,6 +270,10 @@ fn item(s: &State, i: &SavedItem, tab: LaterTab, t: &Theme) -> El {
         }),
     )
     .w_full();
+    let content = match open {
+        true => opens_on(s, content),
+        false => content,
+    };
     let fade = Motion::fade(Motion::SHORT, Duration::ZERO);
     let mut actions = row()
         .key(format!("later-actions-{id}"))
