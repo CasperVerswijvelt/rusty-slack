@@ -3,7 +3,7 @@
 
 use crate::media::MediaKey;
 use crate::model::Model;
-use crate::sync::ViewState;
+use crate::sync::{ConvView, ViewState};
 use crate::view::{ChannelKind, ChannelRow, initial};
 use slack_api::Presence;
 use slack_store::{ConversationKind, UserRecord};
@@ -115,7 +115,7 @@ impl ViewState {
         let shown = match pane {
             Some(p) => p.to_string(),
             None if self.channel_title.is_empty() => String::new(),
-            None if self.open_kind().is_channel() => {
+            None if self.open_kind(&self.open).is_channel() => {
                 let name = self.channel_title.trim_start_matches('#');
                 format!("{name} (Channel)")
             }
@@ -129,56 +129,61 @@ impl ViewState {
     }
 
     /// The sidebar row of the open conversation.
-    fn open_row(&self) -> Option<&ChannelRow> {
-        let id = self.selected.as_deref()?;
+    fn open_row(&self, c: &ConvView) -> Option<&ChannelRow> {
+        let id = c.selected.as_deref()?;
         self.sections
             .iter()
             .find_map(|s| s.rows.iter().find(|r| r.id == id))
     }
 
     /// The kind of the open conversation.
-    fn open_kind(&self) -> ChannelKind {
-        self.selected_kind
-            .or_else(|| self.open_row().map(|r| r.kind))
+    fn open_kind(&self, c: &ConvView) -> ChannelKind {
+        c.selected_kind
+            .or_else(|| self.open_row(c).map(|r| r.kind))
             .unwrap_or(ChannelKind::Channel)
     }
 
     /// The header of the open conversation; `None` when none is open.
     pub fn header(&self) -> Option<ChannelHeader> {
-        let id = self.selected.as_deref()?;
-        let found = self.open_row();
-        let kind = self.open_kind();
+        self.header_of(&self.open)
+    }
+
+    /// The header of conversation `c`; `None` when it has none open.
+    pub fn header_of(&self, c: &ConvView) -> Option<ChannelHeader> {
+        let id = c.selected.as_deref()?;
+        let found = self.open_row(c);
+        let kind = self.open_kind(c);
         let channel = kind.is_channel();
         let dm = kind == ChannelKind::Im;
         Some(ChannelHeader {
             id: id.to_string(),
             // The lock stands for the "#" in a private channel.
             title: match kind {
-                ChannelKind::PrivateChannel => self.channel_title.trim_start_matches('#').into(),
-                _ => self.channel_title.clone(),
+                ChannelKind::PrivateChannel => c.channel_title.trim_start_matches('#').into(),
+                _ => c.channel_title.clone(),
             },
             is_channel: channel,
             private: kind == ChannelKind::PrivateChannel,
             topic: if channel {
-                self.channel_topic.clone()
+                c.channel_topic.clone()
             } else {
                 String::new()
             },
             starred: found.filter(|_| self.sections_editable).map(|r| r.starred),
             member_count: match kind {
                 ChannelKind::Mpim => found.map_or(0, |r| r.member_count),
-                _ if channel => self.header_people.count,
+                _ if channel => c.header_people.count,
                 _ => 0,
             },
             faces: if channel {
-                self.header_people.faces.clone()
+                c.header_people.faces.clone()
             } else {
                 Vec::new()
             },
-            peer: self.selected_peer.clone().filter(|_| dm),
+            peer: c.selected_peer.clone().filter(|_| dm),
             avatar: found.filter(|_| dm).and_then(|r| r.avatar.clone()),
             tile: found.map(|r| r.tile_label()).unwrap_or_default(),
-            presence: self.selected_presence.filter(|_| dm),
+            presence: c.selected_presence.filter(|_| dm),
             status: found.filter(|_| dm).and_then(|r| r.status.clone()),
             can_leave: channel && found.is_some_and(|r| r.can_leave()),
             unread: found.is_some_and(|r| r.unread || r.mentions > 0),

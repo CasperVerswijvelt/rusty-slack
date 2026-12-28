@@ -314,7 +314,9 @@ fn main_window(
     let pane = new_message::pane(s, t)
         .or_else(|| search_results::pane(s, t))
         .or_else(|| views::pane(s, t))
-        .unwrap_or_else(|| messages::pane(s, t, composer::view(s, t)));
+        .unwrap_or_else(|| {
+            messages::pane(s, Pane::Channel, t, composer::view(s, Pane::Channel, t))
+        });
     let label = s
         .pane_name()
         .map_or_else(|| s.view_state().pane_label.clone(), str::to_string);
@@ -473,7 +475,7 @@ fn main_window(
             .chain(reaction_tip::view(s, t))
             .chain(emoji_picker::popover(s, t, false))
             .chain(autocomplete::popover(s, t))
-            .chain(pins::popover(s, t))
+            .chain(pins::popover(s, Pane::Channel, t))
             .chain(profile::popover(s, t, window_h))
             .chain(modal::delete_confirm(s, t))
             .chain(super::file_delete::confirm(s, t))

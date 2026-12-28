@@ -65,7 +65,7 @@ impl State {
                 p.contains("/sidebar-pane/") || (!self.sidebar.is_open() && p.contains("/rail/"))
             }
         });
-        if !enters || !self.conversation_drawn() || self.files_tab() {
+        if !enters || !self.conversation_drawn() || self.files_tab(Pane::Channel) {
             return false;
         }
         let last = (self.open.last_message.as_ref())

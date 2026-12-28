@@ -475,7 +475,7 @@ impl State {
     pub(super) fn composer_active(&self, pane: Pane, edit: &TextEdit) -> bool {
         let prefix = format!("{}composer-", pane.prefix());
         edit.focused
-            || self.open.composer_within == Some(pane)
+            || self.conv_ui(pane).composer_within == Some(pane)
             || self
                 .picker
                 .as_ref()
@@ -492,7 +492,7 @@ impl State {
     pub(super) fn edit_active(&self, pane: Pane, field: &Field, edit: &TextEdit) -> bool {
         let prefix = super::format_strip::scope(pane, field);
         edit.focused
-            || self.open.edit_within.as_ref() == Some(field)
+            || self.conv_ui(pane).edit_within.as_ref() == Some(field)
             || self
                 .picker
                 .as_ref()
@@ -533,7 +533,7 @@ impl State {
             return;
         }
         // Hidden under the "Files and links" tab: nothing typed reaches it.
-        let tabbed = pane == Pane::Channel && self.files_tab();
+        let tabbed = pane == Pane::Channel && self.files_tab(pane);
         if tabbed {
             return;
         }

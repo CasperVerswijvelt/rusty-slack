@@ -193,12 +193,13 @@ impl State {
 /// composer counts as hidden. Only the rows a scroll may ask for have it: the highlighted one,
 /// the one under the "New" divider and the focused one. Nothing is drawn.
 pub(super) fn anchor(s: &State, pane: Pane, m: &MessageRow) -> Option<El> {
-    let p = &s.open.flash.panes[slot(pane)];
+    let p = &s.conv_ui(pane).flash.panes[slot(pane)];
     let flashed = p.ts.as_deref().is_some_and(|ts| m.holds(ts)) && !p.done;
     let divider = pane == Pane::Channel && m.new_divider;
-    let focused = (s.open.msg_focus.as_ref()).is_some_and(|(at, _, ts)| *at == pane && *ts == m.ts);
+    let focused =
+        (s.conv_ui(pane).msg_focus.as_ref()).is_some_and(|(at, _, ts)| *at == pane && *ts == m.ts);
     (flashed || divider || focused).then(|| {
-        let channel = s.view.selected.as_deref().unwrap_or_default();
+        let channel = s.conv(pane).selected.as_deref().unwrap_or_default();
         el().key(centre_target(pane, channel, m.key()).1).pin(
             Some(0.0),
             Some(0.0),
@@ -211,7 +212,7 @@ pub(super) fn anchor(s: &State, pane: Pane, m: &MessageRow) -> Option<El> {
 /// The tint under message `ts` of `pane` while it is the highlighted one: Slack's yellow, drawn
 /// whole from the start and faded out after `Motion::HIGHLIGHT_HOLD`.
 pub(super) fn tint(s: &State, pane: Pane, m: &MessageRow, t: &Theme) -> Option<El> {
-    let p = &s.open.flash.panes[slot(pane)];
+    let p = &s.conv_ui(pane).flash.panes[slot(pane)];
     if !p.ts.as_deref().is_some_and(|ts| m.holds(ts)) || p.done {
         return None;
     }

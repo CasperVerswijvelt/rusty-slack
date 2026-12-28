@@ -38,7 +38,7 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
     let pane = list.unwrap_or(Pane::Channel);
     // Only the rows whose saved toggle or fold plays carry the height glide (a view row sits in no
     // growth stack). A row that changes in a commit that is not animated lands whole.
-    let glide = list.is_some() && s.open.saved_glide.contains(&m.ts);
+    let glide = list.is_some() && s.conv_ui(pane).saved_glide.contains(&m.ts);
     let mut c = col().w_full();
     // Compact: the time in a column of its own, the name in front of the text.
     let compact = s.settings.layout == MessageLayout::Compact;
@@ -57,7 +57,8 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
         .filter(|e| list.is_some() && e.pane == pane && e.ts == m.ts);
     // The edit box opening or closing eases the row's height. Typing in it does not (the field
     // asks for an instant commit). Of the other rows only the last saved or folded ones have the glide.
-    let editing_glide = list.is_some() && s.open.edit_glide.as_deref() == Some(m.ts.as_str());
+    let editing_glide =
+        list.is_some() && s.conv_ui(pane).edit_glide.as_deref() == Some(m.ts.as_str());
     if editing.is_some() || editing_glide || glide {
         c = c.fold_glide(Motion::row_growth());
     }
@@ -165,9 +166,9 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
         text_col = text_col.child(reply_bar::bar(s, m, t));
     }
     if let (SendState::Failed, Some(id), Some(_)) = (m.send_state, m.local_id, list) {
-        let place = match (pane, s.thread_shown()) {
+        let place = match (pane, s.thread_shown(pane)) {
             (Pane::Thread, Some(th)) => format!("Thread in {}", th.title),
-            _ => s.view_state().channel_title.clone(),
+            _ => s.conv(pane).channel_title.clone(),
         };
         let why = s.view_state().send_errors.get(&id).map(String::as_str);
         text_col = text_col.child(failed_line(id, why, &place, t));
@@ -247,7 +248,7 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
     // this row is raised for it, the hovered or focused one only, so that a fading one takes no pointer from the next.
     let follows = list.is_some_and(|p| s.has_toolbar(p, &m.ts) && s.toolbar_follows(p));
     let hovered = || {
-        let h = s.open.hover_msg.as_ref();
+        let h = s.conv_ui(pane).hover_msg.as_ref();
         h.is_some_and(|(p, t)| *p == pane && *t == m.ts)
     };
     let mut strip = None;
@@ -290,7 +291,7 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
         line = line.a11y_focused();
     }
     if list.is_some()
-        && (s.open.msg_focus.as_ref()).is_some_and(|(p, _, ts)| *p == pane && *ts == m.ts)
+        && (s.conv_ui(pane).msg_focus.as_ref()).is_some_and(|(p, _, ts)| *p == pane && *ts == m.ts)
     {
         line = line.on_focus_within_change(State::row_focus_within);
     }

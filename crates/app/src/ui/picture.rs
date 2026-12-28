@@ -204,7 +204,7 @@ fn image(
     t: &Theme,
 ) -> El {
     // A thread whose rows are still loading has no channel of its own: the open one is it.
-    let channel = s.pane_channel(pane).or(s.view_state().selected.as_deref());
+    let channel = s.pane_channel(pane).or(s.conv(pane).selected.as_deref());
     let sent = m.send_state == SendState::Sent;
     let viewer = ImageViewer::for_picture(channel, &m.ts, &m.author, sent, key, p)
         .map(|v| v.from_message(m));

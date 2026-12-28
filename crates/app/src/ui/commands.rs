@@ -117,7 +117,7 @@ impl State {
         }
         let (channel, thread_ts) = match pane {
             Pane::Channel => (self.view.selected.clone(), None),
-            Pane::Thread => match self.thread_shown() {
+            Pane::Thread => match self.thread_shown(pane) {
                 Some(t) => (Some(t.channel.clone()), Some(t.root_ts.clone())),
                 None => return,
             },
@@ -278,11 +278,11 @@ impl State {
     }
 
     /// The open thread, or the one that is closing.
-    pub(super) fn thread_shown(&self) -> Option<&ThreadView> {
-        self.view
+    pub(super) fn thread_shown(&self, pane: Pane) -> Option<&ThreadView> {
+        self.conv(pane)
             .thread
             .as_ref()
-            .or(self.open.thread_closing.as_ref())
+            .or(self.conv_ui(pane).thread_closing.as_ref())
     }
 
     /// [`State::pane_full`] with a thread in the pane.
@@ -312,7 +312,7 @@ impl State {
     /// thread or "Files and links" tab hides it. What is not seen is not read, and the keys of the conversation (Esc,
     /// Cmd+J) leave it alone.
     pub(super) fn conversation_visible(&self) -> bool {
-        !self.view_shown() && !self.pane_full() && !self.files_tab()
+        !self.view_shown() && !self.pane_full() && !self.files_tab(Pane::Channel)
     }
 
     /// The open conversation is drawn: no search results or New message in its place either.
@@ -394,7 +394,7 @@ impl State {
 
     /// The conversation `pane` shows.
     pub(super) fn pane_channel(&self, pane: Pane) -> Option<&str> {
-        pane_info(&self.view, pane).map(|p| p.channel)
+        pane_info(self.conv(pane), pane).map(|p| p.channel)
     }
 
     /// The text in the open thread's reply composer.
@@ -540,7 +540,7 @@ impl State {
 
     /// The sent message `ts` of `pane`'s list.
     pub(super) fn message_in(&self, pane: Pane, ts: &str) -> Option<&MessageRow> {
-        pane_info(&self.view, pane)?
+        pane_info(self.conv(pane), pane)?
             .rows
             .iter()
             .map(|m| &**m)
@@ -555,7 +555,7 @@ impl State {
         let p = pane_info(&self.view, *pane)?;
         let list_shown = self.view.search.is_none() && !self.search.field.focused;
         let typing = self.composers.values().any(|c| c.focused);
-        let tabbed = *pane == Pane::Channel && self.files_tab();
+        let tabbed = *pane == Pane::Channel && self.files_tab(*pane);
         let free = !self.edit_focused() && !typing && !tabbed && !self.overlay_open();
         (p.id == *id && list_shown && free).then_some(())?;
         self.message_in(*pane, ts).map(|m| (*pane, m.ts.as_str()))

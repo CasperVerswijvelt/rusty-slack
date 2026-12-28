@@ -99,7 +99,7 @@ pub(super) fn system_row(s: &State, m: &MessageRow, run: &JoinRun, t: &Theme, pa
     if focused && !s.real_focus {
         body = body.a11y_focused();
     }
-    if (s.open.msg_focus.as_ref()).is_some_and(|(p, _, ts)| *p == pane && *ts == m.ts) {
+    if (s.conv_ui(pane).msg_focus.as_ref()).is_some_and(|(p, _, ts)| *p == pane && *ts == m.ts) {
         body = body.on_focus_within_change(State::row_focus_within);
     }
     c.child(body.key(right_click::line_key(pane, m.key())))

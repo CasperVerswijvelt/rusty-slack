@@ -2,6 +2,19 @@
 
 use super::*;
 
+impl State {
+    /// The conversation `pane` shows, and in [`State::conv_ui`] what the UI keeps of it. These two
+    /// are the only place that knows which conversation a pane shows: a pane of another window
+    /// will answer with its own.
+    pub(super) fn conv(&self, _: Pane) -> &ConvView {
+        &self.view.open
+    }
+
+    pub(super) fn conv_ui(&self, _: Pane) -> &ConvUi {
+        &self.open
+    }
+}
+
 /// The shown conversation's part of [`WsUi`].
 pub(super) struct ConvUi {
     /// An edit box just got the focus unasked (a refused edit reopened, a dialog closed): its row

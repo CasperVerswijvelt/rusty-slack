@@ -39,8 +39,8 @@ const TAB_KEYS: [&str; 4] = [
 impl State {
     /// How many of the tabs (Messages, Files and links, Pins, "+") fit the pane: the rest are in
     /// the header menu. Messages always shows.
-    fn tabs_shown(&self) -> usize {
-        if self.tabs_folded() {
+    fn tabs_shown(&self, pane: Pane) -> usize {
+        if self.tabs_folded(pane) {
             return 0;
         }
         let w = self.fit.get(TABS_ROW_KEY);
@@ -54,20 +54,20 @@ impl State {
 
     /// A low window folds the tabs row and the bookmarks bar, and the header menu holds what
     /// they did. Not under "Files and links": its tab is the way back.
-    pub(super) fn tabs_folded(&self) -> bool {
-        self.low.get().tabs && !self.files_tab()
+    pub(super) fn tabs_folded(&self, pane: Pane) -> bool {
+        self.low.get().tabs && !self.files_tab(pane)
     }
 
     /// Focus on a tab or a bookmark that a low window folded goes to the composer.
     pub(super) fn focus_left_header(&mut self, within: bool) {
-        if !within && self.tabs_folded() {
+        if !within && self.tabs_folded(Pane::Channel) {
             self.focus_composer(Pane::Channel);
         }
     }
 
     /// Where the Pins popover hangs: from the tab, else from the menu button.
-    pub(super) fn pins_anchor(&self) -> (&'static str, Placement) {
-        if self.tabs_shown() > 2 {
+    pub(super) fn pins_anchor(&self, pane: Pane) -> (&'static str, Placement) {
+        if self.tabs_shown(pane) > 2 {
             (pins::BUTTON_KEY, Placement::BottomStart)
         } else {
             (KEBAB_KEY, Placement::BottomEnd)
@@ -78,7 +78,7 @@ impl State {
     pub(super) fn hidden_tab_items(&self) -> Vec<Item> {
         let mut items = Vec::new();
         // What the narrow tabs row left out.
-        let shown = self.tabs_shown();
+        let shown = self.tabs_shown(Pane::Channel);
         if shown <= 1 {
             items.push(
                 Item::new("header-menu-files", "Files and links")
@@ -94,18 +94,18 @@ impl State {
             );
         }
         if shown <= 3 {
-            items.extend(add_bookmark_items(self.bookmarks_change()));
+            items.extend(add_bookmark_items(self.bookmarks_change(Pane::Channel)));
         }
-        if self.tabs_folded() {
+        if self.tabs_folded(Pane::Channel) {
             items.extend(self.folded_bookmarks_item());
         }
         items
     }
 }
 
-pub(super) fn tabs_row(s: &State, t: &Theme) -> El {
-    let files = s.files_tab();
-    let pins_open = s.open.pins_open.is_some();
+pub(super) fn tabs_row(s: &State, pane: Pane, t: &Theme) -> El {
+    let files = s.files_tab(pane);
+    let pins_open = s.conv_ui(pane).pins_open.is_some();
     let pins = tab(
         pins::BUTTON_KEY,
         "Pins",
@@ -136,7 +136,7 @@ pub(super) fn tabs_row(s: &State, t: &Theme) -> El {
         } else {
             pins
         },
-        add_tab(s, t),
+        add_tab(s, pane, t),
     ];
     // A narrow pane builds only the tabs that fit; Pins and "+" are then in the header menu.
     measured(row(), TABS_ROW_KEY)
@@ -148,7 +148,7 @@ pub(super) fn tabs_row(s: &State, t: &Theme) -> El {
         .children(
             tabs.into_iter()
                 .zip(TAB_KEYS)
-                .take(s.tabs_shown())
+                .take(s.tabs_shown(pane))
                 .map(|(e, k)| measured(e, k)),
         )
 }
@@ -203,7 +203,7 @@ fn underline(key: &str, on: bool, t: &Theme) -> El {
 }
 
 /// The "+" tab: its menu holds what can be added here, a bookmark or a folder.
-fn add_tab(s: &State, t: &Theme) -> El {
+fn add_tab(s: &State, pane: Pane, t: &Theme) -> El {
     clickable(
         row()
             .key(TAB_ADD_KEY)
@@ -216,7 +216,7 @@ fn add_tab(s: &State, t: &Theme) -> El {
             .center()
             .child(icon(&icons::PLUS_14, PLUS_GLYPH).color(t.text_secondary)),
         t.hover_pane,
-        (s.bookmarks_change()).then_some(|s: &mut State| s.open_tab_add_menu()),
+        (s.bookmarks_change(pane)).then_some(|s: &mut State| s.open_tab_add_menu()),
     )
 }
 
@@ -241,7 +241,7 @@ impl State {
                 placement: Placement::BottomStart,
                 gap: MENU_GAP,
             },
-            add_bookmark_items(self.bookmarks_change()).into(),
+            add_bookmark_items(self.bookmarks_change(Pane::Channel)).into(),
         ));
     }
 }

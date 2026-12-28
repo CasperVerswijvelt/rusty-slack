@@ -464,7 +464,7 @@ impl State {
     ) {
         let before = std::mem::discriminant(&self.view.status);
         let modals = self.modal_kinds();
-        let lists = (self.browser_list_id(), self.pins_list_id());
+        let lists = (self.browser_list_id(), self.pins_list_id(Pane::Channel));
         let document = self.document_stage();
         let gifs_id = self.gif_list_id();
         let bodies = (self.group_list_id(), self.full_profile_body_id());
@@ -501,7 +501,7 @@ impl State {
         // The channel browser, the pinned list and the large view of a text or a PDF fade from
         // loading to content (or a failure, and back), unless that lands while the surface is still appearing. A surface opening or closing is no swap:
         // closing the pins with the channel must not animate the whole commit.
-        let (browser, pins) = (self.browser_list_id(), self.pins_list_id());
+        let (browser, pins) = (self.browser_list_id(), self.pins_list_id(Pane::Channel));
         let list_swapped = (list_swap(lists.0, browser)
             || list_swap(lists.1, pins)
             || list_swap(document, self.document_stage()))

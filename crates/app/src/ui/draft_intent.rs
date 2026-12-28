@@ -135,7 +135,9 @@ impl State {
             None => {
                 // A thread covering the message area would hide the box.
                 self.uncover_thread();
-                if self.view.selected.as_deref() == Some(channel.as_str()) && self.files_tab() {
+                if self.view.selected.as_deref() == Some(channel.as_str())
+                    && self.files_tab(Pane::Channel)
+                {
                     self.command(Command::SetChannelTab(ChannelTab::Messages));
                 }
                 // One with no box may be a channel the sidebar lacks.

@@ -70,9 +70,13 @@ impl State {
     }
 
     /// What the open pinned list shows: another id fades through (loading, failed or empty, rows).
-    pub(super) fn pins_list_id(&self) -> Option<&'static str> {
-        let channel = self.open.pins_open.as_deref()?;
-        let pins = self.view.pins.as_ref().filter(|p| p.channel == channel);
+    pub(super) fn pins_list_id(&self, pane: Pane) -> Option<&'static str> {
+        let channel = self.conv_ui(pane).pins_open.as_deref()?;
+        let pins = self
+            .conv(pane)
+            .pins
+            .as_ref()
+            .filter(|p| p.channel == channel);
         Some(match pins {
             Some(p) if !p.rows.is_empty() => "rows",
             Some(p) => match p.status {
@@ -111,15 +115,15 @@ pub(super) fn pinned_label(
 }
 
 /// The popover under the pin button, while it is open.
-pub(super) fn popover(s: &State, t: &Theme) -> Option<El> {
-    let channel = s.open.pins_open.as_deref()?;
-    if s.view.selected.as_deref() != Some(channel) {
+pub(super) fn popover(s: &State, pane: Pane, t: &Theme) -> Option<El> {
+    let channel = s.conv_ui(pane).pins_open.as_deref()?;
+    if s.conv(pane).selected.as_deref() != Some(channel) {
         return None;
     }
-    let pins = s.view.pins.as_ref().filter(|p| p.channel == channel);
+    let pins = s.conv(pane).pins.as_ref().filter(|p| p.channel == channel);
     let rows: &[_] = pins.map_or(&[], |p| &p.rows);
     let status = pins.map_or(PinsStatus::Loading, |p| p.status);
-    let id = s.pins_list_id().unwrap_or("loading");
+    let id = s.pins_list_id(pane).unwrap_or("loading");
     let (content, units) = if !rows.is_empty() {
         let list = col().w_full().children(
             rows.iter()
@@ -178,7 +182,7 @@ pub(super) fn popover(s: &State, t: &Theme) -> Option<El> {
         .child(list)
         // Esc and a press outside close it.
         .modal(true, |s: &mut State| s.open.pins_open = None);
-    let (anchor, placement) = s.pins_anchor();
+    let (anchor, placement) = s.pins_anchor(pane);
     let placed = FloatingPlacement::new(placement)
         .gap(4.0)
         .apply(surface, anchor);

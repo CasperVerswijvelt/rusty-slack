@@ -283,7 +283,7 @@ impl State {
         };
         let (channel, root) = (thread.channel.clone(), thread.root_ts.clone());
         let behind = self.view.selected.as_deref() == Some(channel.as_str());
-        if !behind || self.view_shown() || self.files_tab() {
+        if !behind || self.view_shown() || self.files_tab(Pane::Channel) {
             return;
         }
         if self.thread_full() {

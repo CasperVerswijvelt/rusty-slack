@@ -4,7 +4,7 @@
 //! work renders disabled.
 
 use super::{
-    State, avatar,
+    Pane, State, avatar,
     clickable::{DISABLED, clickable},
     fit::measured,
     header_tabs::{self, TABS_ROW_H},
@@ -17,7 +17,7 @@ use super::{
 use rune::{El, Icon, IntoPressHandler, TextStyle, Tx, col, icon, row, text};
 use rune_kit::Placement;
 use slack_core::shortcuts::{self, Action, Platform, WindowAction};
-use slack_core::{BellChoice, ChannelHeader, Command, DetailsTab, TitleRoom, ViewState};
+use slack_core::{BellChoice, ChannelHeader, Command, ConvView, DetailsTab, TitleRoom};
 
 // Pixels at 100%, measured 1:1 in `docs/reference/channel-header.md` (no `z()`).
 const TITLE_ROW_H: f32 = 54.0;
@@ -61,8 +61,9 @@ const STATUS_W: f32 = 26.0;
 const TITLE_FIXED: f32 = PAD_LEFT + PAD_RIGHT + LEAD + 3.0 * NAME_PAD + TOPIC_GAP;
 
 /// The header of the message pane.
-pub(super) fn header(s: &State, v: &ViewState, t: &Theme) -> El {
-    let Some(h) = v.header() else {
+pub(super) fn header(s: &State, pane: Pane, t: &Theme) -> El {
+    let c = s.conv(pane);
+    let Some(h) = s.view_state().header_of(c) else {
         return row()
             .key("channel-header")
             .w_full()
@@ -70,12 +71,12 @@ pub(super) fn header(s: &State, v: &ViewState, t: &Theme) -> El {
             .center_y()
             .px(PAD_LEFT)
             .child(
-                text(v.channel_title.clone())
+                text(c.channel_title.clone())
                     .font(TextStyle::new(NAME_FONT, 700.0))
                     .color(t.text_strong),
             );
     };
-    let tabs = (!s.tabs_folded()).then(|| header_tabs::tabs_row(s, t));
+    let tabs = (!s.tabs_folded(pane)).then(|| header_tabs::tabs_row(s, pane, t));
     col()
         .key("channel-header")
         .w_full()
@@ -84,12 +85,12 @@ pub(super) fn header(s: &State, v: &ViewState, t: &Theme) -> El {
         } else {
             TITLE_ROW_H
         })
-        .child(title_row(s, v, &h, t))
+        .child(title_row(s, pane, &h, t))
         .children(tabs)
 }
 
-fn title_row(s: &State, v: &ViewState, h: &ChannelHeader, t: &Theme) -> El {
-    let (room, controls) = controls(s, v, h, t);
+fn title_row(s: &State, pane: Pane, h: &ChannelHeader, t: &Theme) -> El {
+    let (room, controls) = controls(s, pane, h, t);
     let topic = (!h.topic.is_empty() && room.topic).then(|| {
         text(h.topic.clone())
             .key("header-topic")
@@ -122,7 +123,7 @@ fn title_row(s: &State, v: &ViewState, h: &ChannelHeader, t: &Theme) -> El {
 /// The controls on the right, in reading order. A pane too narrow for all of them builds only the
 /// last ones that fit (people first to go), never fewer than the menu. The huddle button, which
 /// does nothing, goes before any of them, and before the name is cut; the topic before it.
-fn controls(s: &State, v: &ViewState, h: &ChannelHeader, t: &Theme) -> (TitleRoom, El) {
+fn controls(s: &State, pane: Pane, h: &ChannelHeader, t: &Theme) -> (TitleRoom, El) {
     let mut all: Vec<(String, El)> = Vec::new();
     // The people button's width follows its faces and the digits of its count, and a width is
     // kept while the button is left out: a key per shape, so another channel's is not borrowed.
@@ -133,7 +134,7 @@ fn controls(s: &State, v: &ViewState, h: &ChannelHeader, t: &Theme) -> (TitleRoo
     );
     all.extend(people_button(s, h, t).map(|e| (people, e)));
     all.push(("header-huddle".into(), huddle_button(t)));
-    all.extend(bell_button(v, t).map(|e| (HEADER_BELL.into(), e)));
+    all.extend(bell_button(s.conv(pane), t).map(|e| (HEADER_BELL.into(), e)));
     all.push(("header-search".into(), search_button(t)));
     all.push((KEBAB_KEY.into(), kebab_button(t)));
     let row_w = s.fit.get(TITLE_ROW_KEY);
@@ -425,8 +426,8 @@ fn huddle_button(t: &Theme) -> El {
 }
 
 /// The bell: opens the conversation's notification menu. Shown once its bell is known.
-fn bell_button(v: &ViewState, t: &Theme) -> Option<El> {
-    let bell = v.bell.as_ref()?;
+fn bell_button(c: &ConvView, t: &Theme) -> Option<El> {
+    let bell = c.bell.as_ref()?;
     let said = slack_core::bell_label(bell.choice(), bell.temp_muted_until_label.as_deref());
     let glyph = match bell.choice() {
         BellChoice::AllNewPosts => &icons::BELL_20,

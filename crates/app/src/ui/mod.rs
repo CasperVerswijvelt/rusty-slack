@@ -160,9 +160,9 @@ use rune_kit::root;
 use rune_kit::shell::{PaneState, SplitView};
 use slack_auth::{SessionStore, data_dir};
 use slack_core::{
-    Command, Core, Doc, DownloadFolder, Folds, FullProfileView, MediaKey, MediaState, MessageRow,
-    RailPolicy, SendState, Settings, Source, Status, ThreadView, UpdateChecker, ViewState,
-    bookmarks_bar_change, composer_key, rail_policy,
+    Command, ConvView, Core, Doc, DownloadFolder, Folds, FullProfileView, MediaKey, MediaState,
+    MessageRow, RailPolicy, SendState, Settings, Source, Status, ThreadView, UpdateChecker,
+    ViewState, bookmarks_bar_change, composer_key, rail_policy,
 };
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
@@ -238,7 +238,7 @@ struct PaneInfo<'a> {
 }
 
 /// `None` while the pane has no conversation or thread.
-fn pane_info(v: &ViewState, pane: Pane) -> Option<PaneInfo<'_>> {
+fn pane_info(v: &ConvView, pane: Pane) -> Option<PaneInfo<'_>> {
     Some(match pane {
         Pane::Channel => {
             let channel = v.selected.as_deref()?;

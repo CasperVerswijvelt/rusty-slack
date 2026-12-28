@@ -70,7 +70,7 @@ pub(super) fn follow_up(
         || s.is_message_focused(pane, &m.ts);
     // Built for the hovered row only, as the toolbar is.
     let hovered = || {
-        [&s.open.hover_msg, &s.open.hover_prev]
+        [&s.conv_ui(pane).hover_msg, &s.conv_ui(pane).hover_prev]
             .into_iter()
             .flatten()
             .any(|(p, ts)| *p == pane && *ts == m.ts)
@@ -163,7 +163,7 @@ impl State {
                 let list = keyed(messages::LIST_KEY.into());
                 held.extend(top_row(elements, list, Pane::Channel));
             }
-            if let Some(th) = s.thread_shown()
+            if let Some(th) = s.thread_shown(Pane::Thread)
                 && s.thread_at_bottom() == Some(false)
             {
                 let list = keyed(super::thread::list_key(&th.root_ts));

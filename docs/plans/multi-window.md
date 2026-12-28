@@ -15,7 +15,8 @@ Each lands on main by itself, green, with main releasable. 1 to 3 change no beha
 - [x] 1a. Core: `Model.open: OpenConv` holds the open conversation. Read as `model.open.messages`, so each use says so. `Model: opus`
 - [x] 1b. `ViewState.open: ConvView` holds the published fields of the open conversation. `ViewState` derefs to it, as `State` does to `WsUi`: about 2,000 reads in tests and the app stay as they are.
 - [x] 2. App: `WsUi.open: ConvUi` holds what the UI keeps for the shown conversation and its thread.
-- [ ] 3. The drawing functions of header, message list, composer and thread take the conversation; their handlers get its id from what was drawn or from `pane_info`, not from `view.selected`.
+- [x] 3a. Drawing: header, tabs, bookmarks, message list, unread bar, composer and thread take a `Pane` and ask `State::conv(pane)` and `State::conv_ui(pane)` for their conversation, the only place that knows which one it is. Step 6 lets `Pane` name a window; nothing that draws changes then.
+- [ ] 3b. The handlers and bookkeeping of those pieces do the same, in place of `view.selected` and `open`. What still reads those afterwards means the main window.
 - [ ] 4. Core opens and closes extra conversations: loading, live events, read marks, typing, drafts, jumps. `Model: opus`
 - [ ] 5. Focus, notifications, Dock count and sounds per window.
 - [ ] 6. The window: "Open in new window" in the menus as in Slack, the modifier click if Slack has it, close, title, keyboard, screen reader. README, decisions, this file deleted.
@@ -32,3 +33,4 @@ First version: header, messages, composer, thread in place. Search, Preferences 
 ## Defaults taken
 
 - `ViewState` derefs to `ConvView`, `Model` does not · alt: write `.open.` at every read · cost: a rename of about 2,000 test lines. In `Model` the plain field is needed anyway, to borrow it beside the rest.
+- The conversation argument is the `Pane`, not a reference to the conversation · alt: pass `&ConvView` and `&ConvUi` · why: rows and handlers have the pane already, and a handler cannot hold a reference.

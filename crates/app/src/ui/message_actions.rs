@@ -76,7 +76,7 @@ pub(super) fn toolbar_top(s: &State, m: &MessageRow, pane: Pane) -> Option<f32> 
     if !s.may_meet_chip(pane) {
         return Some(top);
     }
-    let room = &s.open.toolbar_room;
+    let room = &s.conv_ui(pane).toolbar_room;
     let list = room.lists[pane as usize];
     let known = room.row(pane, &m.ts).zip(room.chips[pane as usize]);
     let Some(((row, chip), list)) = known.zip(list) else {
@@ -84,7 +84,7 @@ pub(super) fn toolbar_top(s: &State, m: &MessageRow, pane: Pane) -> Option<f32> 
     };
     let ceiling = list.y.top
         + match pane {
-            Pane::Channel => s.unread_bar_cover(),
+            Pane::Channel => s.unread_bar_cover(pane),
             Pane::Thread => 0.0,
         };
     // What is out of sight above the list, or under the unread bar, is cleared as a chip is.
@@ -128,7 +128,7 @@ pub(super) fn toolbar_top(s: &State, m: &MessageRow, pane: Pane) -> Option<f32> 
 pub(super) fn bridge(s: &State, m: &MessageRow, pane: Pane) -> Option<El> {
     let (rise, row) = (
         toolbar_top(s, m, pane)?,
-        s.open.toolbar_room.row(pane, &m.ts)?,
+        s.conv_ui(pane).toolbar_room.row(pane, &m.ts)?,
     );
     let gap = slack_core::bridge(rise, row.y, COMPACT_FOLLOW_PAD_Y)?;
     let [left, right] = bar_x(s, pane, row.x[1]);
@@ -160,14 +160,14 @@ fn layout_top(s: &State, m: &MessageRow, pane: Pane) -> Option<f32> {
             TOOLBAR_TOP_CONTINUATION
         });
     }
-    let list = s.open.toolbar_room.lists[pane as usize];
-    let row = s.open.toolbar_room.row(pane, &m.ts);
+    let list = s.conv_ui(pane).toolbar_room.lists[pane as usize];
+    let row = s.conv_ui(pane).toolbar_room.row(pane, &m.ts);
     let Some((row, list)) = row.zip(list) else {
         return Some(TOOLBAR_RISE);
     };
     // The unread bar lies over the channel list's top, the message box over a list's bottom.
     let cover = match pane {
-        Pane::Channel => s.unread_bar_cover(),
+        Pane::Channel => s.unread_bar_cover(pane),
         Pane::Thread => 0.0,
     };
     let area = VSpan {
@@ -181,7 +181,8 @@ impl State {
     /// Whether `pane` is so narrow that a toolbar and the stuck day chip can overlap across. A
     /// row spans its list.
     fn may_meet_chip(&self, pane: Pane) -> bool {
-        self.open.toolbar_room.lists[pane as usize].is_some_and(|l| {
+        let room = &self.conv_ui(pane).toolbar_room;
+        room.lists[pane as usize].is_some_and(|l| {
             slack_core::may_meet_chip(bar_x(self, pane, l.x[1]), l.x, day_chip::MAX_PILL_W)
         })
     }
@@ -207,7 +208,7 @@ impl State {
         let list = match pane {
             Pane::Channel => messages::LIST_KEY.to_string(),
             Pane::Thread => self
-                .thread_shown()
+                .thread_shown(pane)
                 .map(|t| thread::list_key(&t.root_ts))
                 .unwrap_or_default(),
         };
@@ -237,7 +238,8 @@ impl State {
     /// or with its menu or picker open. Every row building a hidden one costs about 40% of a
     /// scroll frame.
     pub(super) fn has_toolbar(&self, pane: Pane, ts: &str) -> bool {
-        let hovered = [&self.open.hover_msg, &self.open.hover_prev]
+        let ui = self.conv_ui(pane);
+        let hovered = [&ui.hover_msg, &ui.hover_prev]
             .into_iter()
             .flatten()
             .any(|(p, t)| *p == pane && t == ts);
@@ -276,7 +278,7 @@ impl State {
     /// pushed off it, is kept. The view runs again only when that moves a toolbar.
     pub(super) fn chip_moved(&mut self, pane: Pane, rect: [f32; 4], tx: &mut Tx) {
         let cover = match pane {
-            Pane::Channel => self.unread_bar_cover(),
+            Pane::Channel => self.unread_bar_cover(pane),
             Pane::Thread => 0.0,
         };
         let list = self.open.toolbar_room.lists[pane as usize];
@@ -306,7 +308,7 @@ impl State {
     }
 
     fn ends_day(&self, pane: Pane, ts: &str) -> bool {
-        pane_info(&self.view, pane).is_some_and(|p| slack_core::ends_day(p.rows, ts))
+        pane_info(self.conv(pane), pane).is_some_and(|p| slack_core::ends_day(p.rows, ts))
     }
 }
 
@@ -639,8 +641,10 @@ impl State {
     /// pane that is closing still goes by its own.
     pub(super) fn messages_change(&self, pane: Pane) -> bool {
         match pane {
-            Pane::Channel => (self.pane_channel(pane)).is_some_and(|c| !self.view.is_archived(c)),
-            Pane::Thread => self.thread_shown().is_some_and(|t| {
+            Pane::Channel => {
+                (self.pane_channel(pane)).is_some_and(|c| !self.conv(pane).is_archived(c))
+            }
+            Pane::Thread => self.thread_shown(pane).is_some_and(|t| {
                 let bar = t.composer_bar.as_ref();
                 bar.and_then(ComposerBar::archived).is_none()
             }),

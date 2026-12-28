@@ -31,7 +31,7 @@ impl Hovered {
     }
 
     fn reaction<'a>(&self, s: &'a State) -> Option<&'a ReactionRow> {
-        let rows = pane_info(&s.view, self.pane)?.rows;
+        let rows = pane_info(s.conv(self.pane), self.pane)?.rows;
         let m = rows.iter().rev().find(|m| m.ts == self.ts)?;
         m.reactions.iter().find(|r| r.emoji.name == self.name)
     }

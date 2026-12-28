@@ -51,11 +51,15 @@ pub(super) fn card_key(bar: &ComposerBar) -> &'static str {
 
 /// Nothing to see: it mounts anew for each ask of this bar's focus ([`State::ask_bar`]).
 fn mark(s: &State, bar: &ComposerBar, pane: Pane) -> Option<El> {
-    let (at, channel) = s.open.bar_ask.as_ref()?;
+    let (at, channel) = s.conv_ui(pane).bar_ask.as_ref()?;
     let here = *at == pane && bar_channel(bar) == Some(channel.as_str());
     here.then(|| {
-        el().key(format!("{}bar-ask-{}", pane.prefix(), s.open.bar_asks))
-            .on_mount(move |s: &mut State, tx: &mut Tx| s.bar_asked(pane, tx))
+        el().key(format!(
+            "{}bar-ask-{}",
+            pane.prefix(),
+            s.conv_ui(pane).bar_asks
+        ))
+        .on_mount(move |s: &mut State, tx: &mut Tx| s.bar_asked(pane, tx))
     })
 }
 
@@ -246,7 +250,7 @@ impl State {
     /// Also for a bar still under what is closing now, a thread or the search results: core's
     /// answer to the close draws it. Not under a pane view or the files tab, which stay.
     pub(super) fn ask_uncovering_bar(&mut self, pane: Pane) {
-        if pane == Pane::Channel && (self.view_shown() || self.files_tab()) {
+        if pane == Pane::Channel && (self.view_shown() || self.files_tab(pane)) {
             return;
         }
         if let Some(channel) = self.composer_bar(pane).and_then(bar_channel) {
@@ -269,8 +273,8 @@ impl State {
     pub(super) fn composer_bar(&self, pane: Pane) -> Option<&ComposerBar> {
         match pane {
             Pane::Channel if self.new_msg.is_some() => None,
-            Pane::Channel => self.view.composer_bar.as_ref(),
-            Pane::Thread => self.thread_shown()?.composer_bar.as_ref(),
+            Pane::Channel => self.conv(pane).composer_bar.as_ref(),
+            Pane::Thread => self.thread_shown(pane)?.composer_bar.as_ref(),
         }
     }
 

@@ -17,7 +17,7 @@ impl State {
     fn fold_channel(&self, pane: Pane) -> &str {
         match pane {
             Pane::Channel => self.pane_channel(pane),
-            Pane::Thread => self.thread_shown().map(|t| t.channel.as_str()),
+            Pane::Thread => self.thread_shown(pane).map(|t| t.channel.as_str()),
         }
         .unwrap_or_default()
     }

@@ -30,9 +30,9 @@ use slack_core::shortcuts::BoxAction;
 use slack_core::{ComposerBar, NEW_MESSAGE_KEY as NEW_KEY, composer_key};
 
 /// The composer of the open conversation, `None` while none is open.
-pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
-    let id = s.view_state().selected.clone()?;
-    Some(build(s, t, Pane::Channel, id, None, false))
+pub(super) fn view(s: &State, pane: Pane, t: &Theme) -> Option<El> {
+    let id = s.conv(pane).selected.clone()?;
+    Some(build(s, t, pane, id, None, false))
 }
 
 /// The composer under the New message pane's To field, `None` while the pane is closed.
@@ -43,14 +43,14 @@ pub(super) fn new_message_view(s: &State, t: &Theme) -> Option<El> {
 
 /// The reply composer of the thread pane: the same box with the "Also send" row, `None` while no
 /// thread was opened.
-pub(super) fn thread_view(s: &State, t: &Theme) -> Option<El> {
-    let thread = s.thread_shown()?;
+pub(super) fn thread_view(s: &State, pane: Pane, t: &Theme) -> Option<El> {
+    let thread = s.thread_shown(pane)?;
     let id = composer_key(&thread.channel, Some(&thread.root_ts));
     let also_send = (
         thread.broadcast_label.as_str(),
         thread.broadcast_target.as_deref(),
     );
-    Some(build(s, t, Pane::Thread, id, Some(also_send), false))
+    Some(build(s, t, pane, id, Some(also_send), false))
 }
 
 /// One composer. `id` keys its text in `State`; `also_send` is the label of the broadcast
@@ -64,12 +64,12 @@ fn build(
     also_send: Option<(&str, Option<&str>)>,
     new: bool,
 ) -> El {
-    let v = s.view_state();
+    let (v, c) = (s.view_state(), s.conv(pane));
     if let Some(bar) = s.composer_bar(pane).filter(|_| !new) {
         let card = match bar {
             ComposerBar::Pending => {
-                let below =
-                    also_send.map(|(l, to)| also_send_row(s.open.thread_broadcast, l, to, t));
+                let below = also_send
+                    .map(|(l, to)| also_send_row(s.conv_ui(pane).thread_broadcast, l, to, t));
                 join_bar::blank(s, pane, t, below)
             }
             _ => join_bar::card(s, bar, pane, t),
@@ -107,8 +107,8 @@ fn build(
     let (placeholder, label) = match pane {
         Pane::Channel if new => ("Start a new message".to_string(), "New message".to_string()),
         Pane::Channel => (
-            v.composer_placeholder.clone(),
-            format!("Message {}", v.channel_title),
+            c.composer_placeholder.clone(),
+            format!("Message {}", c.channel_title),
         ),
         Pane::Thread => ("Reply...".to_string(), "Reply in thread".to_string()),
     };
@@ -237,10 +237,9 @@ fn build(
         .child(composer_room::input(input, pane))
         .child(record::panel(s, t, pane, &key_of_strip))
         .child(pending_files::strip(s, t, pane, &key_of_strip, fit.files_h))
-        .children(
-            also_send
-                .map(|(label, target)| also_send_row(s.open.thread_broadcast, label, target, t)),
-        )
+        .children(also_send.map(|(label, target)| {
+            also_send_row(s.conv_ui(pane).thread_broadcast, label, target, t)
+        }))
         .child(bottom_row(
             (s, t),
             s.strip_shown(),
@@ -256,14 +255,14 @@ fn build(
 
 /// `boxed` in its place: the margins, the notes above and the typing line under it.
 fn around(s: &State, t: &Theme, pane: Pane, new: bool, boxed: El) -> El {
-    let v = s.view_state();
+    let (v, c) = (s.view_state(), s.conv(pane));
     let pre = pane.prefix();
     // The typing line lives in the gap under the box: its row is always there.
     let line = match pane {
         Pane::Channel if new => None,
-        Pane::Channel => v.selected.as_deref().and_then(|c| v.typing_line(c, None)),
+        Pane::Channel => c.selected.as_deref().and_then(|c| v.typing_line(c, None)),
         Pane::Thread => s
-            .thread_shown()
+            .thread_shown(pane)
             .and_then(|t| v.typing_line(&t.channel, Some(&t.root_ts))),
     };
     let outer = match pane {
@@ -271,10 +270,10 @@ fn around(s: &State, t: &Theme, pane: Pane, new: bool, boxed: El) -> El {
             .w_full()
             .px(COMPOSER_MARGIN)
             .child(scheduled_note(
-                if new { 0 } else { v.scheduled_in_channel },
+                if new { 0 } else { c.scheduled_in_channel },
                 t,
             ))
-            .children((!new).then(|| super::dm_notice::slot(s, t)))
+            .children((!new).then(|| super::dm_notice::slot(s, pane, t)))
             .child(super::long_paste::slot(s, t, pane))
             .child(boxed)
             .child(typing_row(pre, line, TYPING_ROW_H + COMPOSER_MARGIN, t)),
@@ -292,14 +291,18 @@ fn around(s: &State, t: &Theme, pane: Pane, new: bool, boxed: El) -> El {
 /// The composer block of `pane`. `kind` names what it holds, the box or the join bar: one
 /// fades through to the other, the bottom edge staying put.
 fn framed(s: &State, pane: Pane, new: bool, kind: &str, outer: El) -> El {
-    let v = s.view_state();
     let pre = pane.prefix();
     // Another conversation brings its own composer, whole, with no swap.
     let which = match pane {
         Pane::Channel if new => NEW_KEY.to_string(),
-        Pane::Channel => v.selected.as_deref().unwrap_or_default().to_string(),
+        Pane::Channel => s
+            .conv(pane)
+            .selected
+            .as_deref()
+            .unwrap_or_default()
+            .to_string(),
         Pane::Thread => s
-            .thread_shown()
+            .thread_shown(pane)
             .map(|t| t.root_ts.clone())
             .unwrap_or_default(),
     };

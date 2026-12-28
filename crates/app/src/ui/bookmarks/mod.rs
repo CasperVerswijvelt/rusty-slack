@@ -12,7 +12,7 @@ mod menus;
 pub(super) use menus::confirm;
 
 use super::{
-    State,
+    Pane, State,
     arrange_drag::{Axis, ListDrag},
     attachments,
     clickable::clickable,
@@ -79,10 +79,10 @@ impl Measured {
 /// The bar under the header divider. Opening another channel swaps it at once; the bar of one
 /// channel appearing or going changes the size over `MEDIUM`, except over rows already drawn:
 /// that wake-up is instant, so they never move (`State::wake_refresh`).
-pub(super) fn bar(s: &State, t: &Theme) -> El {
-    let v = s.view_state();
-    let shown = !v.bookmarks.is_empty() && !s.tabs_folded();
-    let content = shown.then(|| ("bookmarks-bar".to_string(), content(s, t)));
+pub(super) fn bar(s: &State, pane: Pane, t: &Theme) -> El {
+    let v = s.conv(pane);
+    let shown = !v.bookmarks.is_empty() && !s.tabs_folded(pane);
+    let content = shown.then(|| ("bookmarks-bar".to_string(), content(s, pane, t)));
     instant(
         format!("bookmarks-{}", v.selected.as_deref().unwrap_or("none")),
         fade_through_slot(content).w_full().min_w(0.0),
@@ -91,9 +91,9 @@ pub(super) fn bar(s: &State, t: &Theme) -> El {
     .min_w(0.0)
 }
 
-fn content(s: &State, t: &Theme) -> El {
-    let rows = &s.view_state().bookmarks;
-    let shown = s.open.bookmark_bar.visible(rows);
+fn content(s: &State, pane: Pane, t: &Theme) -> El {
+    let rows = &s.conv(pane).bookmarks;
+    let shown = s.conv_ui(pane).bookmark_bar.visible(rows);
     // The chips sit out of flow in a clipped box: their width never widens the pane.
     let chips = row()
         .absolute(0.0, 0.0)
@@ -101,9 +101,9 @@ fn content(s: &State, t: &Theme) -> El {
         .px(BAR_PAD_X)
         .gap(CHIP_GAP)
         .center_y()
-        .children(rows[..shown].iter().map(|b| chip(s, b, t)))
+        .children(rows[..shown].iter().map(|b| chip(s, pane, b, t)))
         .children((shown < rows.len()).then(|| more_chip(t)))
-        .child(add_chip(s, t));
+        .child(add_chip(s, pane, t));
     // The hairline sits inside the bar's height, over the chips' box: a sibling under it was lost
     // in the size-animated slot.
     row()
@@ -182,7 +182,7 @@ fn face(s: &State, b: &BookmarkRow, t: &Theme) -> El {
 }
 
 /// A chip on the bar.
-fn chip(s: &State, b: &BookmarkRow, t: &Theme) -> El {
+fn chip(s: &State, pane: Pane, b: &BookmarkRow, t: &Theme) -> El {
     let v = s.view_state();
     let (id, title) = (b.id.clone(), b.title.clone());
     let mut e = face(s, b, t)
@@ -218,15 +218,15 @@ fn chip(s: &State, b: &BookmarkRow, t: &Theme) -> El {
     .on_secondary_press(move |s: &mut State, p, _: &mut Tx| {
         s.open_bookmark_menu(&menu, menus::Anchor::Point(p.x, p.y))
     });
-    let order = v.switches.bookmark_order && s.bookmarks_change();
-    let channel = v.selected.as_deref().filter(|_| order);
+    let order = v.switches.bookmark_order && s.bookmarks_change(pane);
+    let channel = s.conv(pane).selected.as_deref().filter(|_| order);
     let Some(channel) = channel else {
         return e;
     };
     let list = drag_list(&v.team_id, channel);
     let dragged = b.id.clone();
     let e = list.source(s, e, &b.id, move |s, t| {
-        let rows = &s.view_state().bookmarks;
+        let rows = &s.conv(pane).bookmarks;
         let b = rows.iter().find(|b| b.id == dragged)?;
         Some(face(s, b, t).fill(t.pane_bg).border(1.0, t.popup_ring))
     });
@@ -271,7 +271,7 @@ fn more_chip(t: &Theme) -> El {
 }
 
 /// "+ Add a bookmark" at the end of the bar: its menu adds a bookmark or a folder.
-fn add_chip(s: &State, t: &Theme) -> El {
+fn add_chip(s: &State, pane: Pane, t: &Theme) -> El {
     clickable(
         row()
             .key(ADD_KEY)
@@ -292,6 +292,6 @@ fn add_chip(s: &State, t: &Theme) -> El {
                     .color(t.text_secondary),
             ),
         t.hover_pane,
-        (s.bookmarks_change()).then_some(|s: &mut State| s.open_bookmark_add_menu()),
+        (s.bookmarks_change(pane)).then_some(|s: &mut State| s.open_bookmark_add_menu()),
     )
 }

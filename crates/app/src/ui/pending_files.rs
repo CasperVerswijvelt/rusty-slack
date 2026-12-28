@@ -81,10 +81,10 @@ impl State {
         }
         // The join bar stands where the box would be, and the "Files and links" tab hides
         // both: nothing goes into it.
-        if self.composer_bar(pane).is_some() || (pane == Pane::Channel && self.files_tab()) {
+        if self.composer_bar(pane).is_some() || (pane == Pane::Channel && self.files_tab(pane)) {
             return None;
         }
-        super::pane_info(&self.view, pane).map(|p| p.id)
+        super::pane_info(self.conv(pane), pane).map(|p| p.id)
     }
 
     /// Cmd+O: the file dialog for the focused composer. False when there is none.
@@ -634,10 +634,10 @@ pub(super) fn drop_target(s: &State, t: &Theme, pane: Pane, e: El) -> El {
 fn overlay(s: &State, t: &Theme, pane: Pane) -> El {
     let label = match pane {
         Pane::Channel if s.new_msg.is_some() => "Upload to new message".to_string(),
-        Pane::Channel => format!("Upload to {}", s.view_state().channel_title),
+        Pane::Channel => format!("Upload to {}", s.conv(pane).channel_title),
         Pane::Thread => "Upload to thread".to_string(),
     };
-    let on = s.open.drop_hover == Some(pane);
+    let on = s.conv_ui(pane).drop_hover == Some(pane);
     el().key(format!("{}drop-overlay", pane.prefix()))
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
         .inert()

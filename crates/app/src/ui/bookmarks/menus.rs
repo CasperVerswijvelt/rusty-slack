@@ -5,7 +5,7 @@
 use super::{ADD_KEY, MORE_KEY, chip_key, open_link};
 pub(super) use crate::ui::menu::Anchor;
 use crate::ui::{
-    State,
+    Pane, State,
     channel_header::KEBAB_KEY,
     header_tabs::add_bookmark_items,
     icons,
@@ -46,9 +46,9 @@ fn under(key: String) -> Anchor {
 
 impl State {
     /// Slack takes changes of the open conversation's bookmarks.
-    pub(in crate::ui) fn bookmarks_change(&self) -> bool {
-        let channel = self.view.selected.as_deref();
-        channel.is_some_and(|c| !self.view.is_archived(c))
+    pub(in crate::ui) fn bookmarks_change(&self, pane: Pane) -> bool {
+        let channel = self.conv(pane).selected.as_deref();
+        channel.is_some_and(|c| !self.conv(pane).is_archived(c))
     }
 
     /// A press on a bookmark's chip: a folder opens its links, a link opens in the browser and
@@ -71,7 +71,7 @@ impl State {
             return;
         };
         let folder = b.kind == BookmarkKind::Folder;
-        let live = self.bookmarks_change();
+        let live = self.bookmarks_change(Pane::Channel);
         let inside = !rows.iter().any(|r| r.id == id);
         let mut items = Vec::new();
         if let Some(url) = b.link.clone() {
@@ -169,7 +169,7 @@ impl State {
         items.push(
             Item::new("bookmark-folder-add", "Add a bookmark")
                 .icon(&icons::PLUS_14)
-                .on_if(self.bookmarks_change(), move |s, tx| {
+                .on_if(self.bookmarks_change(Pane::Channel), move |s, tx| {
                     s.open_add_bookmark(Some(into.clone()), tx)
                 }),
         );
@@ -200,7 +200,7 @@ impl State {
     }
 
     pub(super) fn open_bookmark_add_menu(&mut self) {
-        let items = add_bookmark_items(self.bookmarks_change()).into();
+        let items = add_bookmark_items(self.bookmarks_change(Pane::Channel)).into();
         self.open_menu(Menu::new(ADD_MENU_KEY, under(ADD_KEY.into()), items));
     }
 

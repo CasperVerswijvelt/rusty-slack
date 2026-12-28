@@ -20,7 +20,7 @@ impl State {
     /// As `at_bottom`, for the shown thread's list (`None` until it reports: a fresh list sits
     /// at its bottom).
     pub(super) fn thread_at_bottom(&self) -> Option<bool> {
-        let root = &self.thread_shown()?.root_ts;
+        let root = &self.thread_shown(Pane::Thread)?.root_ts;
         self.open.thread_bottoms.get(root).copied()
     }
 
@@ -43,7 +43,7 @@ impl State {
                     let mut rows = self.view.messages.iter().skip_while(|m| m.ts != ts);
                     rows.nth(1).map(|m| m.key().to_string())
                 }
-                Pane::Thread => self.thread_shown().and_then(|th| {
+                Pane::Thread => self.thread_shown(pane).and_then(|th| {
                     let mut rows = th.rows.iter().skip_while(|m| m.ts != ts);
                     rows.nth(1).map(|m| super::thread::row_key(m.key()))
                 }),
