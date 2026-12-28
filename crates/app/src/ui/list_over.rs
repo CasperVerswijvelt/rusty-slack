@@ -82,7 +82,7 @@ impl State {
     }
 
     fn open_list(&mut self) {
-        let message = self.msg_focus.clone();
+        let message = self.open.msg_focus.clone();
         let typing = self.composers.values().any(|c| c.focused)
             || self.editing.as_ref().is_some_and(|e| e.edit.focused)
             || self.new_msg.as_ref().is_some_and(|n| n.to_focused());
@@ -124,7 +124,7 @@ impl State {
         let Some(over) = self.list_over.take() else {
             return;
         };
-        self.msg_focus = over.message;
+        self.open.msg_focus = over.message;
         if let Some(field) = over.field {
             self.restore_focus(field);
         }
