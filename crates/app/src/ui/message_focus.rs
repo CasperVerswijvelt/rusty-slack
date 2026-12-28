@@ -10,7 +10,7 @@ impl State {
     pub(super) fn window_focus_within(&mut self, within: bool, tx: &mut Tx) {
         let changed = self.real_focus != within;
         self.real_focus = within;
-        if self.msg_focus.is_none() {
+        if self.open.msg_focus.is_none() {
             // A list's arrow cursor gives the reader up to the real focus.
             if changed && (self.view_ui.keyed || self.side_ui.keyed) {
                 return;
@@ -19,7 +19,7 @@ impl State {
         }
         // Landed outside the message's row (F6 too): the message is let go.
         if within && !self.focus_in_row && !self.overlay_open() {
-            self.msg_focus = None;
+            self.open.msg_focus = None;
         } else if !changed {
             tx.live_only();
         }
@@ -30,7 +30,7 @@ impl State {
     pub(super) fn row_focus_within(&mut self, within: bool, tx: &mut Tx) {
         self.focus_in_row = within;
         if !within && tx.focused().is_some() && !self.overlay_open() {
-            self.msg_focus = None;
+            self.open.msg_focus = None;
         } else {
             tx.live_only();
         }
@@ -68,7 +68,7 @@ impl State {
         if !enters || !self.conversation_drawn() || self.files_tab() {
             return false;
         }
-        let last = (self.last_message.as_ref())
+        let last = (self.open.last_message.as_ref())
             .filter(|(channel, _)| self.view.selected.as_ref() == Some(channel))
             // Its row, when it is a hidden line of a run since.
             .and_then(|(_, ts)| {

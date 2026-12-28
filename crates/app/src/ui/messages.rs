@@ -130,7 +130,11 @@ fn body_content(s: &State, v: &ViewState, t: &Theme) -> (&'static str, El) {
     let headers = header_items(&items);
     let (end_pad, clearance) = list_end(s);
     // Only keyboard focus: a jump or an edit box keeps its place as without the bar.
-    let focus_cover = s.msg_focus.as_ref().map_or(0.0, |_| s.unread_bar_cover());
+    let focus_cover = s
+        .open
+        .msg_focus
+        .as_ref()
+        .map_or(0.0, |_| s.unread_bar_cover());
     let list = col()
         .w_full()
         .grow(1.0)
@@ -159,7 +163,7 @@ fn body_content(s: &State, v: &ViewState, t: &Theme) -> (&'static str, El) {
         // lands the offset changes again, so a short page that leaves the list near the top
         // asks for the next one.
         .on_scroll_offset_state(|s: &mut State, pos: ScrollPos, tx: &mut Tx| {
-            s.list_from_end = f64::from(pos.max[1] - pos.offset[1]);
+            s.open.list_from_end = f64::from(pos.max[1] - pos.offset[1]);
             s.list_near_top(pos.offset[1] < LOAD_OLDER_DISTANCE);
             s.list_at_end(pos.max[1] > 0.0 && pos.offset[1] >= pos.max[1] - LOAD_NEWER_DISTANCE);
             tx.live_only();
@@ -241,7 +245,7 @@ pub(super) fn shown_rows(
 /// except from a saved toggle or a fold until an edit box opens or closes or another conversation
 /// opens. Anything else that ends a list is a row of it.
 pub(super) fn list_end(s: &State) -> (f32, Option<El>) {
-    if !s.saved_glide.is_empty() {
+    if !s.open.saved_glide.is_empty() {
         (COMPOSER_LIST_PAD + COMPOSER_OVERLAP, None)
     } else {
         let room = el().key("composer-clearance").w_full().h(COMPOSER_OVERLAP);

@@ -63,11 +63,11 @@ impl State {
             if self.view.selected.is_some() {
                 self.drop_new_message();
             }
-            self.saved_glide.clear();
+            self.open.saved_glide.clear();
             // An edit, menu or confirm belongs to the conversation it was opened in. The
             // edit waits there.
             self.park_edit(true);
-            self.edit_glide = None;
+            self.open.edit_glide = None;
             self.drop_app_popups();
             self.menu = None;
             self.picker = None;
@@ -79,14 +79,14 @@ impl State {
             self.confirm_broadcast = None;
             self.confirm_absent = None;
             self.confirm_mark_all = None;
-            self.pins_open = None;
+            self.open.pins_open = None;
             self.close_profile_from(false);
             // The list is a new one: it reports again.
-            self.at_bottom = None;
-            self.reported = None;
-            self.near_top = false;
-            self.older_asked = None;
-            self.top_recheck = None;
+            self.open.at_bottom = None;
+            self.open.reported = None;
+            self.open.near_top = false;
+            self.open.older_asked = None;
+            self.open.top_recheck = None;
             // Rune no longer draws the old composers, so none may keep the typing focus.
             for c in self.composers.values_mut() {
                 c.focused = false;
@@ -101,10 +101,10 @@ impl State {
         let oldest = |v: &ViewState| v.messages.first().map(|m| m.oldest_ts().to_string());
         if oldest(&self.view) != oldest(&view)
             && self.view.selected == view.selected
-            && self.near_top
+            && self.open.near_top
         {
-            self.top_recheck = Some(self.top_reports);
-            self.near_top = false;
+            self.open.top_recheck = Some(self.open.top_reports);
+            self.open.near_top = false;
         }
         self.restore_new_message(&view);
         self.apply_restore(&view);
@@ -215,6 +215,7 @@ impl State {
         self.drop_stale_absent(next);
         // The focused message was deleted: the focus goes back to its composer.
         if let Some(pane) = self
+            .open
             .msg_focus
             .as_ref()
             .filter(|f| gone(f.0, &f.2))
@@ -273,7 +274,7 @@ impl State {
                 .map(|t| (t.channel.clone(), t.root_ts.clone()))
         };
         if id(next) != id(&self.view) {
-            self.thread_dismissed = false;
+            self.open.thread_dismissed = false;
             // A picker in the old thread goes with it (its messages: `drop_stale`).
             if self
                 .picker
@@ -283,8 +284,8 @@ impl State {
                 self.picker = None;
             }
             self.close_profile_from(true);
-            self.thread_broadcast = false;
-            self.thread_closing = if next.thread.is_none() {
+            self.open.thread_broadcast = false;
+            self.open.thread_closing = if next.thread.is_none() {
                 self.view.thread.clone()
             } else {
                 None
@@ -302,7 +303,7 @@ impl State {
             }
         }
         self.track_profile_pane(next);
-        self.thread_pane.set_open(right_pane_open(next));
+        self.open.thread_pane.set_open(right_pane_open(next));
     }
 
     /// The profile in the right pane: a closed one is drawn while the pane closes, and its
@@ -310,7 +311,7 @@ impl State {
     fn track_profile_pane(&mut self, next: &ViewState) {
         let id = |v: &ViewState| v.full_profile.as_ref().map(|p| p.user_id.clone());
         if id(next) != id(&self.view) {
-            self.thread_dismissed = false;
+            self.open.thread_dismissed = false;
         }
         if right_pane_open(next) {
             self.profile_closing = None;
@@ -339,10 +340,10 @@ impl State {
     pub(super) fn list_near_top(&mut self, near: bool) {
         // A jump scrolls the list to its row first: the offset it mounts at is not the user's.
         let near = near && !self.flash_centring();
-        self.near_top = near;
-        self.top_reports += 1;
+        self.open.near_top = near;
+        self.open.top_reports += 1;
         if !near {
-            self.older_asked = None;
+            self.open.older_asked = None;
         }
         self.load_older_if_needed();
     }
@@ -378,14 +379,14 @@ impl State {
     /// Near the top with older messages out there: asks for the page, once per oldest loaded
     /// message (D20). Not per row count: a page of join lines can add no row.
     pub(super) fn load_older_if_needed(&mut self) {
-        if !self.near_top || !self.view.has_older {
+        if !self.open.near_top || !self.view.has_older {
             return;
         }
         let Some(oldest) = self.view.messages.first().map(|m| m.oldest_ts()) else {
             return;
         };
-        if self.older_asked.as_deref() != Some(oldest) {
-            self.older_asked = Some(oldest.to_string());
+        if self.open.older_asked.as_deref() != Some(oldest) {
+            self.open.older_asked = Some(oldest.to_string());
             self.command(Command::LoadOlder);
         }
     }
@@ -398,18 +399,18 @@ impl State {
         if !self.conversation_drawn() {
             return;
         }
-        let Some(reports) = self.top_recheck.take() else {
+        let Some(reports) = self.open.top_recheck.take() else {
             return;
         };
         tx.after_presented(move |s: &mut State, _, _| {
-            if s.top_reports != reports {
+            if s.open.top_reports != reports {
                 return;
             }
             if s.conversation_drawn() {
-                s.near_top = true;
+                s.open.near_top = true;
                 s.load_older_if_needed();
             } else {
-                s.top_recheck = Some(reports);
+                s.open.top_recheck = Some(reports);
             }
         });
     }
@@ -518,7 +519,7 @@ impl State {
         // line, band and height; the same rows loading or a channel opening stay instant.
         let saved = saved_toggled(&before_view, &self.view);
         if let Some((ts, _)) = &saved {
-            self.saved_glide = HashSet::from([ts.clone()]);
+            self.open.saved_glide = HashSet::from([ts.clone()]);
         }
         for below in saved.iter().flat_map(|(_, below)| below) {
             // The rows below stay where they are on screen (a list at its bottom stays there):
@@ -538,20 +539,20 @@ impl State {
             let by = f64::from(BOOKMARKS_BAR_H);
             if jumped {
                 // The jump places the list itself.
-            } else if came && self.at_bottom != Some(false) && !self.view.has_newer {
+            } else if came && self.open.at_bottom != Some(false) && !self.view.has_newer {
                 // A list at its end goes to its new end. A step would let go of it when
                 // something else grows in this same commit, such as a saved line.
                 tx.scroll_to_bottom_instant(messages::LIST_KEY);
             } else if came {
                 // This step replaces a saved toggle's hold of the rows below, so it takes the
                 // saved line's height too.
-                let line = saved_line_change(&saved, &self.view, &self.shown_rows);
+                let line = saved_line_change(&saved, &self.view, &self.open.shown_rows);
                 tx.scroll_by_f64(messages::LIST_KEY, None, Some(by + line));
-            } else if self.at_bottom == Some(false) {
+            } else if self.open.at_bottom == Some(false) {
                 // The bar going gives its room back. A list at its end stays there by itself (a
                 // step would let go of it). Nearer the end than the bar's height, Rune has
                 // already clamped the list to its new end by the rest.
-                let step = by.min(self.list_from_end);
+                let step = by.min(self.open.list_from_end);
                 tx.scroll_by_f64(messages::LIST_KEY, None, Some(-step));
             }
             // Nothing may ease under the rows: the whole commit lands at once.

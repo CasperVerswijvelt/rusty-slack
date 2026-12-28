@@ -75,7 +75,7 @@ impl State {
     /// A side list takes the keys: no composer keeps the focus.
     pub(super) fn open_view(&mut self, kind: ViewKind) {
         self.search_closed_by_view();
-        self.msg_focus = None;
+        self.open.msg_focus = None;
         self.view_ui = ViewUi::default();
         if kind.is_side_list() || kind == ViewKind::Home {
             self.side_ui = ViewUi::default();
@@ -122,12 +122,12 @@ impl State {
         if kind(next).is_some_and(|k| !k.is_side_list()) {
             self.uncover_thread();
         }
-        self.msg_focus = None;
+        self.open.msg_focus = None;
         self.view_ui.at_end = false;
         self.view_ui.asked = None;
         // The conversation's list mounts again when the view closes: it reports afresh.
-        self.at_bottom = None;
-        self.reported = None;
+        self.open.at_bottom = None;
+        self.open.reported = None;
     }
 
     /// Keys of a shown pane view, else of the Activity list while the composer is empty and not

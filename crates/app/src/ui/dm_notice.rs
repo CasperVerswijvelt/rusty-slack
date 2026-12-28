@@ -67,17 +67,17 @@ impl State {
     /// Says a notice that is new since the DM opened, once its DM is drawn. Every frame.
     pub(super) fn say_dm_notice(&mut self, tx: &mut Tx) {
         let v = self.view.clone();
-        if self.dm_told.channel != v.selected {
-            self.dm_told = Told {
+        if self.open.dm_told.channel != v.selected {
+            self.open.dm_told = Told {
                 channel: v.selected.clone(),
                 notices: Vec::new(),
             };
         }
         if let Some(n) = &v.dm_notice
-            && !self.dm_told.notices.contains(&n.about)
+            && !self.open.dm_told.notices.contains(&n.about)
             && self.conversation_drawn()
         {
-            self.dm_told.notices.push(n.about.clone());
+            self.open.dm_told.notices.push(n.about.clone());
             tx.announce(n.text.clone(), LiveRegion::Polite);
         }
     }

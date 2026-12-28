@@ -206,7 +206,7 @@ impl State {
         if self.rail_menu == Some(WhichMenu::Profile) {
             self.rail_menu = None;
         } else {
-            self.msg_focus = None;
+            self.open.msg_focus = None;
             self.rail_menu = Some(WhichMenu::Profile);
         }
     }

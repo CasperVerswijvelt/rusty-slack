@@ -256,7 +256,7 @@ pub(super) fn controls(s: &State, t: &Theme) -> El {
         .on_focus_change(|s: &mut State, focused: bool, _: &mut Tx| {
             // Keys typed here are not a focused message's.
             if focused {
-                s.msg_focus = None;
+                s.open.msg_focus = None;
             }
         })
         .on_input_change(|s: &mut State, tx: &mut Tx| s.files_typed(tx))

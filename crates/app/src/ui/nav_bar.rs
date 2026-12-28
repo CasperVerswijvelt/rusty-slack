@@ -56,7 +56,7 @@ impl State {
     }
 
     fn open_recent(&mut self) {
-        self.msg_focus = None;
+        self.open.msg_focus = None;
         self.recent_open = true;
     }
 

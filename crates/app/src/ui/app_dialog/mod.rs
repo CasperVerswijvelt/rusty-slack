@@ -161,7 +161,7 @@ impl State {
                 // It goes over a modal that is open, which stays.
                 let from = self.begin_modal_unless(false);
                 self.app_dialog.from = Some(from.unwrap_or(Return::Composer(Pane::Channel)));
-                self.pins_open = None;
+                self.open.pins_open = None;
                 self.close_profile_from(false);
                 self.close_day_calendar();
                 self.rail_menu = None;

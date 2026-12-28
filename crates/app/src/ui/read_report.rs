@@ -6,7 +6,7 @@ use slack_core::NoticeCommand;
 impl State {
     /// The list reached or left its bottom.
     pub(super) fn list_at_bottom(&mut self, at: bool) {
-        self.at_bottom = Some(at);
+        self.open.at_bottom = Some(at);
         self.report_read();
     }
 
@@ -43,7 +43,7 @@ impl State {
         if self.taking_hidden || self.view_shown() {
             return;
         }
-        let (Some(channel), Some(at)) = (self.view.selected.clone(), self.at_bottom) else {
+        let (Some(channel), Some(at)) = (self.view.selected.clone(), self.open.at_bottom) else {
             return;
         };
         let latest = self
@@ -59,10 +59,10 @@ impl State {
             return;
         }
         let state = (channel.clone(), viewing.then_some(latest).flatten());
-        if self.reported.as_ref() == Some(&state) {
+        if self.open.reported.as_ref() == Some(&state) {
             return;
         }
-        self.reported = Some(state);
+        self.open.reported = Some(state);
         self.command(if viewing {
             Command::ViewedLatest { channel }
         } else {
@@ -85,10 +85,10 @@ impl State {
             };
             Some((th.channel.clone(), th.root_ts.clone(), ts?.clone()))
         });
-        if self.thread_seen_sent == seen {
+        if self.open.thread_seen_sent == seen {
             return;
         }
-        self.thread_seen_sent = seen.clone();
+        self.open.thread_seen_sent = seen.clone();
         if let Some((channel, root, ts)) = seen {
             let seen = NoticeCommand::ThreadSeen { channel, root, ts };
             self.command(Command::Notices(seen));
@@ -109,8 +109,8 @@ impl State {
 
     /// Sent on a change only.
     pub(super) fn tell_seen(&mut self, seen: Option<String>) {
-        if self.seen_sent != seen {
-            self.seen_sent = seen.clone();
+        if self.open.seen_sent != seen {
+            self.open.seen_sent = seen.clone();
             self.command(Command::ConversationSeen(seen));
         }
     }

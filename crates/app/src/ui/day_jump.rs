@@ -40,33 +40,33 @@ impl State {
         if let Some(d) = next
             .day_scroll
             .as_ref()
-            .filter(|d| d.seq != self.day_jump.seen)
+            .filter(|d| d.seq != self.open.day_jump.seen)
         {
-            self.day_jump.seen = d.seq;
-            self.day_jump.pending = (!self.taking_hidden).then(|| (d.to.clone(), d.row));
+            self.open.day_jump.seen = d.seq;
+            self.open.day_jump.pending = (!self.taking_hidden).then(|| (d.to.clone(), d.row));
         }
     }
 
     /// Another conversation opened: a scroll still waiting was for the old one.
     pub(super) fn day_scroll_dropped(&mut self) {
-        self.day_jump.pending = None;
+        self.open.day_jump.pending = None;
     }
 
     /// Whether a day scroll waits for its commit.
     #[cfg(feature = "test-support")]
     pub fn day_scroll_pending(&self) -> bool {
-        self.day_jump.pending.is_some()
+        self.open.day_jump.pending.is_some()
     }
 
     /// Whether the day calendar is open.
     pub(super) fn day_calendar_open(&self) -> bool {
-        self.day_jump.calendar_at.is_some()
+        self.open.day_jump.calendar_at.is_some()
     }
 
     /// Does the scroll the last view asked for. The jumped rows are in this commit, so the chip
     /// lands at the top in the frame that first draws them, at once. True when it scrolled.
     pub(super) fn apply_day_scroll(&mut self, tx: &mut Tx) -> bool {
-        let pending = self.day_jump.pending.take();
+        let pending = self.open.day_jump.pending.take();
         let jumped = pending.is_some();
         match pending {
             Some((Some(ts), row)) => {
@@ -132,13 +132,13 @@ impl State {
     /// Opens the calendar under the chip keyed `anchor`, on the chip's day.
     fn open_day_calendar(&mut self, anchor: String, day: NaiveDate, tx: &mut Tx) {
         let day = value(day.min(self.today));
-        self.day_jump.calendar = DatePickerState::with_focus(Some(day), day);
-        self.day_jump.calendar_at = Some(anchor);
+        self.open.day_jump.calendar = DatePickerState::with_focus(Some(day), day);
+        self.open.day_jump.calendar_at = Some(anchor);
         tx.focus(cell_key("day-calendar", day), true);
     }
 
     pub(super) fn close_day_calendar(&mut self) {
-        self.day_jump.calendar_at = None;
+        self.open.day_jump.calendar_at = None;
     }
 
     /// A day picked in the calendar: close it and jump there.
@@ -183,15 +183,15 @@ const CAL_RADIUS: f32 = z(8.0);
 /// outside closes it. Future days, and days before the channel existed when that is known, are
 /// out of reach.
 pub(super) fn calendar(s: &State, t: &Theme, dark: bool) -> Option<El> {
-    let at = s.day_jump.calendar_at.as_deref()?;
+    let at = s.open.day_jump.calendar_at.as_deref()?;
     let today = value(s.today);
-    let mut picker = DatePicker::new(&s.day_jump.calendar)
+    let mut picker = DatePicker::new(&s.open.day_jump.calendar)
         .first_day_of_week(week_start())
         .key("day-calendar")
         .label("Jump to a date")
         .today(today)
         .max(today)
-        .on_edit(|s: &mut State| &mut s.day_jump.calendar)
+        .on_edit(|s: &mut State| &mut s.open.day_jump.calendar)
         .on_select_tx(|s: &mut State, d, tx: &mut Tx| s.day_picked(d, tx))
         .on_escape(|s: &mut State, _: &mut Tx| s.close_day_calendar());
     if let Some(created) = s

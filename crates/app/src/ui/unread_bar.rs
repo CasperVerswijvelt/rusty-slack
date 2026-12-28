@@ -12,7 +12,7 @@ impl State {
     fn bar_sight(&self) -> Option<BarSight> {
         let v = self.view_state();
         let loaded = |ts: &str| v.messages.iter().rev().any(|m| m.holds(ts));
-        Some(v.unread_bar.as_ref()?.sight(&self.shown_rows, loaded))
+        Some(v.unread_bar.as_ref()?.sight(&self.open.shown_rows, loaded))
     }
 
     /// The room the bar takes at the top of the list right now.
@@ -46,11 +46,11 @@ impl State {
 
     /// Core asks which messages are on screen: told once the frame with its rows is out.
     pub(super) fn answer_rows_asked(&mut self, tx: &mut Tx) {
-        if self.view.rows_asked == self.rows_asked {
+        if self.view.rows_asked == self.open.rows_asked {
             return;
         }
-        self.rows_asked = self.view.rows_asked;
-        let Some(ask) = self.rows_asked else {
+        self.open.rows_asked = self.view.rows_asked;
+        let Some(ask) = self.open.rows_asked else {
             return;
         };
         tx.after_presented(move |s: &mut State, _, _| {
@@ -62,7 +62,7 @@ impl State {
             let shown = if hidden {
                 Vec::new()
             } else {
-                s.shown_rows.clone()
+                s.open.shown_rows.clone()
             };
             s.command(Command::RowsShown { ask, shown });
         });
@@ -71,7 +71,7 @@ impl State {
     /// The channel list shows the rows `shown` now. True when the bar comes or goes.
     pub(super) fn channel_rows_shown(&mut self, shown: Vec<String>) -> bool {
         let before = self.bar_sight();
-        self.shown_rows = shown;
+        self.open.shown_rows = shown;
         let now = self.bar_sight();
         self.see_unread();
         (before == Some(BarSight::Above)) != (now == Some(BarSight::Above))

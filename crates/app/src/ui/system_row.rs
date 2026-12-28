@@ -12,7 +12,7 @@ use std::time::Duration;
 impl State {
     /// The focused message joined a run, or its run grew: the focus is on that row now.
     pub(super) fn follow_runs(&mut self, next: &slack_core::ViewState) {
-        if let Some((pane, _, ts)) = &mut self.msg_focus
+        if let Some((pane, _, ts)) = &mut self.open.msg_focus
             && let Some(p) = pane_info(next, *pane)
             && let Some(m) = p.rows.iter().find(|m| m.run.is_some() && m.holds(ts))
         {
@@ -99,7 +99,7 @@ pub(super) fn system_row(s: &State, m: &MessageRow, run: &JoinRun, t: &Theme, pa
     if focused && !s.real_focus {
         body = body.a11y_focused();
     }
-    if (s.msg_focus.as_ref()).is_some_and(|(p, _, ts)| *p == pane && *ts == m.ts) {
+    if (s.open.msg_focus.as_ref()).is_some_and(|(p, _, ts)| *p == pane && *ts == m.ts) {
         body = body.on_focus_within_change(State::row_focus_within);
     }
     c.child(body.key(right_click::line_key(pane, m.key())))

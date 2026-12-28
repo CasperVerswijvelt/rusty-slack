@@ -78,7 +78,7 @@ impl State {
         if self.files_tab() && !self.view_shown() && !self.pane_full() {
             // Its messages first: the scroll follows once they show.
             self.show_channel_tab(ChannelTab::Messages);
-            self.channel_ui.to_divider = true;
+            self.open.channel_ui.to_divider = true;
             return true;
         }
         self.scroll_shown_to_divider(tx)

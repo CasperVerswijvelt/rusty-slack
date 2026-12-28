@@ -249,8 +249,8 @@ impl State {
             // "Show less" sits under the lines: with the row's top out of sight, what follows
             // the row stays, not its top.
             let shown = match pane {
-                Pane::Channel => &self.shown_rows,
-                Pane::Thread => &self.shown_replies,
+                Pane::Channel => &self.open.shown_rows,
+                Pane::Thread => &self.open.shown_replies,
             };
             if shrank && shown.first().is_some_and(|first| first == ts) {
                 let below = match pane {
@@ -271,7 +271,7 @@ impl State {
         if glide.is_empty() {
             return false;
         }
-        self.saved_glide = glide;
+        self.open.saved_glide = glide;
         true
     }
 }

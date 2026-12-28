@@ -192,7 +192,7 @@ impl State {
     /// Opens the picker with an empty, focused search field.
     pub(super) fn open_picker(&mut self, target: Target, anchor: String, tx: &mut Tx) {
         self.menu = None;
-        self.msg_focus = None;
+        self.open.msg_focus = None;
         self.picker = Some(Picker::new(target, anchor, &self.view));
         tx.focus(SEARCH_KEY, true);
     }

@@ -50,7 +50,7 @@ pub(in crate::ui) fn item(
 impl State {
     fn ask_file_delete(&mut self, id: &str, name: &str, at: AskedAt, tx: &mut Tx) {
         self.menu = None;
-        self.msg_focus = None;
+        self.open.msg_focus = None;
         // A page that arrives now would step the view behind the confirm.
         self.stop_step_wait();
         self.confirm_file = Some(FileConfirm {

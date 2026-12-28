@@ -1,5 +1,6 @@
 //! What the UI keeps for each signed-in workspace.
 
+use super::conv_ui::ConvUi;
 use super::edit_flow::Return;
 use super::richtext_words::Opened;
 use super::*;
@@ -50,36 +51,10 @@ pub struct WsUi {
     pub(super) failed_edit_seen: u64,
     /// The `seq` of the newest recording send taken (`ViewState::recordings_sent`).
     pub(super) recording_seen: u64,
-    /// An edit box just got the focus unasked (a refused edit reopened, a dialog closed): its row
-    /// is to be brought into view.
-    pub(super) edit_reveal: Option<(Pane, String)>,
-    /// The row whose edit box just closed: it eases its height back (the open one always does).
-    pub(super) edit_glide: Option<String>,
-    /// The message with keyboard focus: `(pane, composer id of the pane's conversation, ts)`.
-    /// See [`State::focused_message`].
-    pub(super) msg_focus: Option<(Pane, String, String)>,
-    /// The conversation and ts of the channel message focused last: where F6 goes back to.
-    pub(super) last_message: Option<(String, String)>,
-    /// The pane and channel of a join or unarchive that took the focus from its button.
-    pub(super) bar_wait: Option<(Pane, String)>,
-    /// The pane and channel of a bar asked to take the focus, and the count of asks.
-    pub(super) bar_ask: Option<(Pane, String)>,
-    pub(super) bar_asks: u64,
-    /// The last message row the pointer entered: only it builds its hover toolbar, which the
-    /// row's hover group shows and hides (`message_actions::toolbar`).
-    pub(super) hover_msg: Option<(Pane, String)>,
-    /// The row hovered before `hover_msg`: its toolbar stays built to fade out.
-    pub(super) hover_prev: Option<(Pane, String)>,
-    /// Where those two rows and the message lists are on screen: what places a compact toolbar.
-    pub(super) toolbar_room: message_actions::Room,
+    /// The shown conversation and its thread.
+    pub(super) open: ConvUi,
     /// The autocomplete lists, one per composer that had a trigger.
     pub(super) ac: HashMap<String, autocomplete::AcUi>,
-    /// The composer the focus is inside of (its box, any control in it), kept by the box's
-    /// focus-within change: a click on one of its controls moves the focus off the text field
-    /// for a moment, but not out of the box.
-    pub(super) composer_within: Option<Pane>,
-    /// The edit box the focus is inside of, as `composer_within` for the composer.
-    pub(super) edit_within: Option<super::format_strip::Field>,
     /// The emoji picker, while one is open.
     pub(super) picker: Option<emoji_picker::Picker>,
     /// The "Add emoji" dialog, while open.
@@ -135,7 +110,6 @@ pub struct WsUi {
     pub(super) control_popover: Option<super::controls::Popover>,
     /// What the list under the focused field last said (`list_counts`).
     pub(super) list_count: slack_core::ListCount,
-    pub(super) dm_told: super::dm_notice::Told,
     pub(super) long_paste: super::long_paste::LongPaste,
     #[cfg(feature = "test-support")]
     pub(super) list_said: Option<String>,
@@ -143,58 +117,10 @@ pub struct WsUi {
     pub(super) app_dialog: super::app_dialog::DialogUi,
     /// The scheduled message being edited in place.
     pub(super) scheduled_edit: Option<views::ScheduledEdit>,
-    /// The thread pane: right of the channel, opens with the thread and closes with it.
-    pub(super) thread_pane: PaneState,
-    /// The rows whose saved toggle or fold is easing their height. Only they glide: rows that
-    /// arrive or load land whole.
-    pub(super) saved_glide: HashSet<String>,
-    /// The messages in sight in the message list and in the thread's, top to bottom, as the lists
-    /// last reported them.
-    pub(super) shown_rows: Vec<String>,
-    pub(super) shown_replies: Vec<String>,
-    /// The last [`ViewState::rows_asked`] taken.
-    pub(super) rows_asked: Option<u64>,
     /// Folds on the move and when each turned, `None` until it has mounted (`folds.rs`).
     pub(super) folding: HashMap<String, Option<f64>>,
-    /// A pane opened over the covering thread and its close is on the way: the thread no longer
-    /// covers, so the pane shows (and takes the focus) in this very frame.
-    pub(super) thread_dismissed: bool,
-    /// Whether the reply composer's field has the focus (reported by the field itself), or lost it
-    /// to the thread's unmount.
-    pub(super) thread_input_focus: bool,
-    /// The frame in which the reply composer lost the focus.
-    pub(super) thread_blurred: Option<u64>,
-    /// `thread_full` changed and the thread has not unmounted since.
-    pub(super) layout_swap: bool,
-    /// What `thread_full` was when the layout last reported (`layout_swapped`).
-    pub(super) layout_full: bool,
-    /// The thread that just closed, drawn while the pane closes.
-    pub(super) thread_closing: Option<ThreadView>,
     /// The profile that just closed, drawn while the pane closes.
     pub(super) profile_closing: Option<FullProfileView>,
-    /// The "Also send" checkbox of the reply composer.
-    pub(super) thread_broadcast: bool,
-    /// Whether the message list shows its bottom, as the list last reported it.
-    pub(super) at_bottom: Option<bool>,
-    /// The same for each thread's reply list, by root (`State::thread_at_bottom`).
-    pub(super) thread_bottoms: HashMap<String, bool>,
-    /// What the open conversation was last told: `Some(ts)` for viewing the latest, `None` for
-    /// away from it. Each is sent on a change only.
-    pub(super) reported: Option<(String, Option<String>)>,
-    /// The conversation core was last told is in sight.
-    pub(super) seen_sent: Option<String>,
-    /// The thread, and how far in it, last told as seen.
-    pub(super) thread_seen_sent: Option<(String, String, String)>,
-    /// The message list is within one screen of its top.
-    pub(super) near_top: bool,
-    /// Scroll reports of the channel list near its top, or away from it.
-    pub(super) top_reports: u64,
-    /// Set while an older page waits to be drawn: [`State::top_reports`] as it landed.
-    pub(super) top_recheck: Option<u64>,
-    /// How far the message list is from its end, as it last reported it.
-    pub(super) list_from_end: f64,
-    /// The oldest loaded ts an older page was last asked for: one request per page.
-    pub(super) older_asked: Option<String>,
     /// Avatars and previews: key to decoded image. Per workspace, so keys of two teams never mix.
     pub(super) media: media::Media,
     /// The New message pane (Cmd+N), while open.
@@ -209,25 +135,18 @@ pub struct WsUi {
     pub(super) new_msg_restored: bool,
     /// The title bar search field and the paging of its results.
     pub(super) search: search::SearchUi,
-    /// The jump to a message: its flash and the newer page asked.
-    pub(super) flash: jump::Flash,
-    /// The scroll after a day jump (the day chip's menu).
-    pub(super) day_jump: day_jump::DayJump,
     /// What the shown view (Unreads, Threads) keeps: focus, folds and paging.
     pub(super) view_ui: views::ViewUi,
     /// The same for the side list (DMs, Activity; D21).
     pub(super) side_ui: views::ViewUi,
     /// The Files view's filters, search field and picker.
     pub(super) files_ui: views::FilesUi,
-    pub(super) channel_ui: super::channel_files::ChannelUi,
     /// Attachments whose long text is expanded: `(message ts, attachment id)`.
     pub(super) shown_more: HashSet<(String, i64)>,
     /// Which pictures are folded away (`media_fold.rs`).
     pub(super) folds: Folds,
     /// The picture under the pointer, which plays while animations are off.
     pub(super) hovered_picture: Option<MediaKey>,
-    /// The pane a file drag hovers: its "Upload to" tint shows.
-    pub(super) drop_hover: Option<Pane>,
     /// The `seq` of the newest composer restore applied (`ViewState::composer_restores`).
     pub(super) restored: u64,
     /// The set-status modal (Cmd+Shift+Y), while open.
@@ -256,8 +175,6 @@ pub struct WsUi {
     pub(super) profile_anchor_rect: Option<[f32; 4]>,
     /// The forward modal, while open.
     pub(super) forward: Option<forward::Forward>,
-    /// The channel whose pinned list popover is open.
-    pub(super) pins_open: Option<String>,
     /// The clock when the channel browser or the pinned list last opened: its list fades from
     /// loading to content only once that surface has finished appearing.
     pub(super) list_opened: f64,
@@ -289,8 +206,6 @@ pub struct WsUi {
     pub(super) bulk: Option<bulk_manage::BulkManage>,
     /// The add-bookmark form waits for core's answer: the `bookmark_add.seq` it was sent after.
     pub(super) bookmark_wait: Option<u64>,
-    /// Measured chip widths of the bookmarks bar, for its "More" split.
-    pub(super) bookmark_bar: bookmarks::Measured,
     /// Widths layout reported of the controls that are left out when they do not fit.
     pub(super) fit: fit::Fit,
 }
@@ -328,18 +243,8 @@ impl WsUi {
             saved_edit_panes: HashMap::new(),
             failed_edit_seen: 0,
             recording_seen: 0,
-            edit_reveal: None,
-            msg_focus: None,
-            last_message: None,
-            bar_wait: None,
-            bar_ask: None,
-            bar_asks: 0,
-            hover_msg: None,
-            hover_prev: None,
-            toolbar_room: Default::default(),
+            open: ConvUi::new(),
             ac: HashMap::new(),
-            composer_within: None,
-            edit_within: None,
             picker: None,
             emoji_add: None,
             reaction_tip: None,
@@ -370,41 +275,12 @@ impl WsUi {
             app_picker: Default::default(),
             control_popover: None,
             list_count: Default::default(),
-            dm_told: Default::default(),
             #[cfg(feature = "test-support")]
             list_said: None,
             app_dialog: Default::default(),
             scheduled_edit: None,
-            // Closed until a thread opens. Dragging stops at the limits; the edge snaps to the
-            // default (`thread_width_changed`).
-            thread_pane: PaneState::new(theme::THREAD_W)
-                .range(theme::THREAD_MIN_W, theme::THREAD_MAX_W)
-                .auto_collapse(false)
-                .collapsed(),
-            saved_glide: HashSet::new(),
-            shown_rows: Vec::new(),
-            rows_asked: None,
-            shown_replies: Vec::new(),
             folding: HashMap::new(),
-            thread_dismissed: false,
-            thread_input_focus: false,
-            layout_full: false,
-            thread_blurred: None,
-            layout_swap: false,
-            thread_closing: None,
             profile_closing: None,
-            edit_glide: None,
-            thread_broadcast: false,
-            at_bottom: None,
-            thread_bottoms: HashMap::new(),
-            reported: None,
-            seen_sent: None,
-            thread_seen_sent: None,
-            near_top: false,
-            top_reports: 0,
-            top_recheck: None,
-            list_from_end: 0.0,
-            older_asked: None,
             media: media::Media::new(cache),
             new_msg: None,
             new_msg_stash: None,
@@ -412,16 +288,12 @@ impl WsUi {
             new_msg_seq: 0,
             new_msg_restored: false,
             search: search::SearchUi::new(),
-            flash: jump::Flash::default(),
-            day_jump: day_jump::DayJump::default(),
             view_ui: views::ViewUi::default(),
             side_ui: views::ViewUi::default(),
             files_ui: Default::default(),
-            channel_ui: Default::default(),
             shown_more: HashSet::new(),
             folds: Folds::default(),
             hovered_picture: None,
-            drop_hover: None,
             restored: 0,
             status_modal: None,
             status_calendar: Default::default(),
@@ -435,7 +307,6 @@ impl WsUi {
             profile_anchor: None,
             profile_anchor_rect: None,
             forward: None,
-            pins_open: None,
             list_opened: 0.0,
             details_confirm: None,
             details_confirm_for: None,
@@ -451,7 +322,6 @@ impl WsUi {
             add_people: None,
             bulk: None,
             bookmark_wait: None,
-            bookmark_bar: bookmarks::Measured::default(),
             fit: fit::Fit::default(),
         }
     }

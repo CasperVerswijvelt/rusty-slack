@@ -92,7 +92,7 @@ impl State {
     /// Runs `query` in `sort` on the shown tab. It is not a recent search.
     fn search_refine(&mut self, query: String, sort: SearchSort) {
         self.search.paging.reset();
-        self.msg_focus = None;
+        self.open.msg_focus = None;
         self.command(Command::RefineSearch { query, sort });
     }
 

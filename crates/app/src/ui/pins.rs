@@ -1,5 +1,5 @@
 //! Pins (D13): the "Pinned by" line above a pinned message, the Pins tab of the channel header,
-//! and the pinned list popover. The popover draws `ViewState::pins`; it shows at
+//! and the pinned list popover. The popover draws `ConvView::pins`; it shows at
 //! once and fades out over `Motion::SHORT`. Esc or a press outside closes it.
 
 use super::{
@@ -60,10 +60,10 @@ impl State {
         let Some(channel) = self.view.selected.clone() else {
             return;
         };
-        if self.pins_open.as_deref() == Some(channel.as_str()) {
-            self.pins_open = None;
+        if self.open.pins_open.as_deref() == Some(channel.as_str()) {
+            self.open.pins_open = None;
         } else {
-            self.pins_open = Some(channel.clone());
+            self.open.pins_open = Some(channel.clone());
             self.list_opened = tx.clock();
             self.command(Command::LoadPins { channel });
         }
@@ -71,7 +71,7 @@ impl State {
 
     /// What the open pinned list shows: another id fades through (loading, failed or empty, rows).
     pub(super) fn pins_list_id(&self) -> Option<&'static str> {
-        let channel = self.pins_open.as_deref()?;
+        let channel = self.open.pins_open.as_deref()?;
         let pins = self.view.pins.as_ref().filter(|p| p.channel == channel);
         Some(match pins {
             Some(p) if !p.rows.is_empty() => "rows",
@@ -112,7 +112,7 @@ pub(super) fn pinned_label(
 
 /// The popover under the pin button, while it is open.
 pub(super) fn popover(s: &State, t: &Theme) -> Option<El> {
-    let channel = s.pins_open.as_deref()?;
+    let channel = s.open.pins_open.as_deref()?;
     if s.view.selected.as_deref() != Some(channel) {
         return None;
     }
@@ -177,7 +177,7 @@ pub(super) fn popover(s: &State, t: &Theme) -> Option<El> {
         .child(hairline(t.divider).w_full())
         .child(list)
         // Esc and a press outside close it.
-        .modal(true, |s: &mut State| s.pins_open = None);
+        .modal(true, |s: &mut State| s.open.pins_open = None);
     let (anchor, placement) = s.pins_anchor();
     let placed = FloatingPlacement::new(placement)
         .gap(4.0)
@@ -266,7 +266,7 @@ fn pin_row(s: &State, channel: &str, m: &MessageRow, rule: bool, t: &Theme) -> E
             }),
         t.hover_pane,
         Some(move |s: &mut State, _: &mut Tx| {
-            s.pins_open = None;
+            s.open.pins_open = None;
             s.command(Command::JumpToMessage {
                 channel: channel.clone(),
                 ts: ts.clone(),

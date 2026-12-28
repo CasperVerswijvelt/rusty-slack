@@ -31,6 +31,7 @@ mod composer;
 mod composer_parts;
 mod composer_room;
 mod controls;
+mod conv_ui;
 mod copy_image;
 mod day_chip;
 mod day_jump;

@@ -14,7 +14,7 @@ Each lands on main by itself, green, with main releasable. 1 to 3 change no beha
 
 - [x] 1a. Core: `Model.open: OpenConv` holds the open conversation. Read as `model.open.messages`, so each use says so. `Model: opus`
 - [x] 1b. `ViewState.open: ConvView` holds the published fields of the open conversation. `ViewState` derefs to it, as `State` does to `WsUi`: about 2,000 reads in tests and the app stay as they are.
-- [ ] 2. App: `WsUi.open: ConvUi` holds what the UI keeps for the shown conversation and its thread.
+- [x] 2. App: `WsUi.open: ConvUi` holds what the UI keeps for the shown conversation and its thread.
 - [ ] 3. The drawing functions of header, message list, composer and thread take the conversation; their handlers get its id from what was drawn or from `pane_info`, not from `view.selected`.
 - [ ] 4. Core opens and closes extra conversations: loading, live events, read marks, typing, drafts, jumps. `Model: opus`
 - [ ] 5. Focus, notifications, Dock count and sounds per window.

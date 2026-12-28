@@ -64,13 +64,13 @@ impl State {
         for (pane, pinned, rows) in [
             (
                 Pane::Channel,
-                self.at_bottom != Some(false),
-                &self.shown_rows,
+                self.open.at_bottom != Some(false),
+                &self.open.shown_rows,
             ),
             (
                 Pane::Thread,
                 self.thread_at_bottom() != Some(false),
-                &self.shown_replies,
+                &self.open.shown_replies,
             ),
         ] {
             let changed = self.pane_channel(pane).is_some_and(|c| match command {
@@ -92,7 +92,7 @@ impl State {
         }
         let shown = !glide.is_empty();
         if shown {
-            self.saved_glide = glide;
+            self.open.saved_glide = glide;
         }
         shown
     }

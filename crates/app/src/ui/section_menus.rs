@@ -472,7 +472,7 @@ impl State {
     /// Opens the delete confirm, with Delete focused so Enter confirms.
     fn ask_delete_section(&mut self, id: &str, tx: &mut Tx) {
         self.menu = None;
-        self.msg_focus = None;
+        self.open.msg_focus = None;
         self.confirm_section = Some(id.to_string());
         tx.focus(modal::DELETE_SECTION_KEY, true);
     }

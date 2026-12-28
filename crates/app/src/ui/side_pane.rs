@@ -83,7 +83,7 @@ impl State {
     /// Whether the pane is open: a closed one still holds what it showed.
     #[cfg(feature = "test-support")]
     pub fn right_pane_is_open(&self) -> bool {
-        self.thread_pane.is_open()
+        self.open.thread_pane.is_open()
     }
 
     /// Closes the thread or the profile (Cmd+., a new search, a view over a covering pane).
@@ -106,7 +106,7 @@ impl State {
             || ev.mods != Mods::NONE
             || self.overlay_open()
             || self.view.profile.is_some()
-            || self.pins_open.is_some()
+            || self.open.pins_open.is_some()
             || self.ac_open()
             || self.edit_focused()
             || self.scheduled_edit.is_some()
