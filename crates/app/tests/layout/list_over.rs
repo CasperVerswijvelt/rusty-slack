@@ -3,6 +3,7 @@
 use crate::support;
 use rune::{Env, Key, Mods, Runtime};
 use rusty_slack::ui::{self, State};
+use slack_core::{ActivityFilter, ViewKind};
 use support::{demo_state, focused_key, has_key, press, settle};
 
 const NARROW: (f32, f32) = (600.0, 500.0);
@@ -235,4 +236,21 @@ fn the_dms_list_opens_on_its_row_and_find_a_dm_closes_it() {
     press(&mut rt, Key::Enter, Mods::NONE);
     settle(&mut rt);
     assert!(!open(&rt));
+}
+
+#[test]
+fn another_tab_of_the_list_keeps_it() {
+    let mut rt = narrow();
+    rt.set_viewport((540.0, 500.0), 1.0);
+    command(&mut rt, 'm', true);
+    shortcut(&mut rt);
+    rt.click("activity-tab-mentions");
+    let mentions = ViewKind::Activity(ActivityFilter::Mentions);
+    support::wait(&mut rt, "mentions", move |s| {
+        s.view_state().side.as_ref().map(|d| d.kind) == Some(mentions)
+    });
+    settle(&mut rt);
+    assert!(open(&rt));
+    let tab = support::info(&rt, "activity-tab-mentions").expect("the tab");
+    assert!(tab.path.contains(PANEL), "{}", tab.path);
 }

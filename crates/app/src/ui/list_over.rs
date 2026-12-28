@@ -8,21 +8,36 @@ use super::{
     Pane, State, clickable::clickable, edit_flow::Return, icons, sidebar, switcher, theme::*,
 };
 use rune::{El, Tx, col, icon};
-use slack_core::ViewKind;
 use slack_core::shortcuts::{self, Action, Platform, WindowAction};
+use slack_core::{Command, ViewKind};
+use std::mem::{Discriminant, discriminant};
 
 pub(super) const BUTTON_KEY: &str = "list-show";
 const PANEL_KEY: &str = "list-over";
 const PANEL_NAME: &str = "Channels and direct messages";
 
 /// What shows in the window: a change of it is a choice made in the list.
-#[derive(PartialEq)]
 struct Shown {
     team: String,
     channel: Option<String>,
     view: Option<ViewKind>,
+    /// Which list the side column holds, whatever its tab.
+    side: Option<Discriminant<ViewKind>>,
     search: bool,
     new_message: bool,
+}
+
+impl Shown {
+    /// `now` shows something chosen since. What only went away (another tab of the list closes
+    /// the search or the New message pane) is no choice.
+    fn left_for(&self, now: &Shown) -> bool {
+        self.team != now.team
+            || self.channel != now.channel
+            || self.side != now.side
+            || (now.view.is_some() && self.view != now.view)
+            || (now.search && !self.search)
+            || (now.new_message && !self.new_message)
+    }
 }
 
 pub(super) struct ListOver {
@@ -59,7 +74,8 @@ impl State {
         Shown {
             team: v.team_id.clone(),
             channel: v.selected.clone(),
-            view: v.view.as_ref().map(|d| d.kind).or(self.side_kind()),
+            view: v.view.as_ref().map(|d| d.kind),
+            side: self.side_kind().map(|k| discriminant(&k)),
             search: v.search.is_some(),
             new_message: self.new_msg.is_some(),
         }
@@ -80,6 +96,15 @@ impl State {
             field: typing.then_some(from),
             message,
         });
+    }
+
+    /// `cmd` shows another tab of the list itself, or loads it again.
+    pub(super) fn stays_in_list(&self, cmd: &Command) -> bool {
+        let Command::OpenView(kind) = cmd else {
+            return false;
+        };
+        self.side_kind()
+            .is_some_and(|side| discriminant(&side) == discriminant(kind))
     }
 
     /// Something was chosen: the list goes, and the focus follows the choice.
@@ -115,10 +140,16 @@ impl State {
             self.close_list();
             self.sidebar.set_open(true);
             tx.instant();
-        } else if over.shown != self.shown() {
-            self.leave_list();
         } else {
-            return false;
+            let now = self.shown();
+            if over.shown.left_for(&now) {
+                self.leave_list();
+            } else {
+                if let Some(over) = &mut self.list_over {
+                    over.shown = now;
+                }
+                return false;
+            }
         }
         true
     }

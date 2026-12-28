@@ -65,7 +65,9 @@ pub fn list_has_room(card: f32, list: f32, main_min: f32) -> bool {
 /// saved one, else the default, not the one cut to fit beside the messages. Never past the window
 /// less a strip to press beside it, nor under the list's minimum.
 pub fn list_over_width(list: SidePane, left: f32, window: f32) -> f32 {
-    list.drawn(window - left - LIST_OVER_GAP)
+    let room = window - left - LIST_OVER_GAP;
+    // The default too: docked it takes no limit, over the messages it must leave the strip.
+    list.drawn(room).min(room.floor().max(list.min))
 }
 
 #[cfg(test)]
@@ -99,6 +101,9 @@ mod tests {
         assert_eq!(over(Some(9000), 900.0), 400.0);
         assert_eq!(over(Some(340), 367.0), 249.0);
         assert_eq!(over(Some(340), 100.0), 200.0);
+        // The default too, where nothing is saved.
+        assert_eq!(over(None, 367.0), 249.0);
+        assert_eq!(over(None, 320.0), 202.0);
     }
 
     fn widths(card: f32, sidebar: Option<u32>, open: bool, thread: Option<u32>) -> [f32; 2] {
