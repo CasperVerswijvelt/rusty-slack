@@ -103,15 +103,19 @@ fn said(v: &Value, depth: usize) -> String {
         }
         "action_cell" => action_shown(v).map(|s| said(s, depth - 1)),
         "table" | "data_table" => {
-            let cells = |row: &Value| {
+            let cells = |row: &Value| -> Vec<String> {
                 let cells = list_of(row).unwrap_or_default().into_iter();
-                let cells: Vec<String> =
-                    (cells.map(|c| said(c, depth - 1).replace('\n', " "))).collect();
-                cells.join(" | ")
+                (cells.map(|c| said(c, depth - 1).replace('\n', " "))).collect()
             };
-            let caption = v.get("caption").map(|c| said(c, depth - 1));
-            let rows = list_at(v, "rows").into_iter().map(cells);
-            Some(lines(caption.into_iter().chain(rows)))
+            let rows: Vec<_> = list_at(v, "rows").into_iter().map(cells).collect();
+            // Else the separators alone would hide the message's `text`.
+            if rows.iter().flatten().all(|c| c.trim().is_empty()) {
+                Some(String::new())
+            } else {
+                let caption = v.get("caption").map(|c| said(c, depth - 1));
+                let rows = rows.iter().map(|cells| cells.join(" | "));
+                Some(lines(caption.into_iter().chain(rows)))
+            }
         }
         _ => None,
     };

@@ -107,6 +107,8 @@ fn an_unknown_shape_is_text_as_before() {
 fn a_table_without_words_is_no_block() {
     let empty = json!({"type": "table", "rows": [[]]});
     assert_eq!(block(empty), Block::Other);
+    let blank = json!({"type": "table", "rows": [[raw(""), raw(" ")], [raw(""), raw("")]]});
+    assert_eq!(block(blank), Block::Other);
 }
 
 #[test]

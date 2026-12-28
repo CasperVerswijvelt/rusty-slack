@@ -6,10 +6,11 @@ use crate::outbox;
 use slack_store::Store;
 use std::ops::Deref;
 use std::sync::atomic::Ordering;
+use std::time::Duration;
 
 /// The title and the sentences of the question before a quit that would lose `count` texts.
-/// `again` once "Try again" found the disk still refusing.
-pub fn quit_question(count: usize, again: bool) -> (&'static str, String, Option<&'static str>) {
+/// `tries` counts the "Try again" presses that could not save them: each says something new.
+pub fn quit_question(count: usize, tries: u32) -> (&'static str, String, Option<String>) {
     let texts = match count {
         1 => "1 text you typed isn't".to_string(),
         n => format!("{n} texts you typed aren't"),
@@ -17,7 +18,11 @@ pub fn quit_question(count: usize, again: bool) -> (&'static str, String, Option
     (
         "Some text isn't saved",
         format!("{texts} saved yet: the disk is full or can't be written."),
-        again.then_some("Tried again: it still can't be saved."),
+        match tries {
+            0 => None,
+            1 => Some("Tried again: it still can't be saved.".into()),
+            n => Some(format!("Tried {n} times: it still can't be saved.")),
+        },
     )
 }
 
@@ -29,12 +34,35 @@ impl Core {
     }
 
     /// [`Core::flush_drafts`], then how many texts the disk refused. A core thread that does
-    /// not answer counts only what a full disk refused the direct write.
+    /// not answer counts only what the disk refused the direct write.
     pub fn flush_for_quit(&self) -> usize {
-        match self.flush_within(FLUSH_WAIT) {
+        match self.flush_within(self.quit_wait()) {
             (true, _) => self.shared.unwritten.load(Ordering::SeqCst),
             (false, left) => left,
         }
+    }
+
+    /// [`Core::flush_for_quit`] after "Try again". `None` when the core thread did not answer:
+    /// then nothing says that all is written.
+    pub fn flush_for_retry(&self) -> Option<usize> {
+        let (answered, _) = self.flush_within(self.quit_wait());
+        answered.then(|| self.shared.unwritten.load(Ordering::SeqCst))
+    }
+
+    /// How long a quit waits for the core thread.
+    fn quit_wait(&self) -> Duration {
+        #[cfg(feature = "test-support")]
+        if let Some(wait) = *self.shared.quit_wait.lock().unwrap() {
+            return wait;
+        }
+        FLUSH_WAIT
+    }
+
+    /// Quits wait `wait` for the core thread, so that a slow runner answers in time.
+    #[cfg(feature = "test-support")]
+    #[doc(hidden)]
+    pub fn set_quit_wait(&self, wait: Duration) {
+        *self.shared.quit_wait.lock().unwrap() = Some(wait);
     }
 
     /// The demo cache takes no write from the next command on, as a disk that refuses.

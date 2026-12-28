@@ -179,12 +179,10 @@ pub(super) async fn post<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, id: u64) {
         &channel,
         &[rec].into_iter().chain(parent).collect::<Vec<_>>(),
     );
-    // The store guard above is gone: `sent` takes the drafts lock first.
-    let stored = stored.and_then(|()| match draft {
-        Some(draft) => drafts::sent(&ctx, &key, draft),
-        None => Ok(()),
-    });
-    match stored {
+    // The store guard above is gone: `sent` takes the drafts lock first. It runs when the row
+    // did not fit too: the text is on Slack, so it is no draft any more.
+    let gone = draft.map_or(Ok(()), |draft| drafts::sent(&ctx, &key, draft));
+    match stored.and(gone) {
         // Never shown as sent: it goes at once.
         Ok(()) if asked.is_some() => {}
         Ok(()) => ctx.publish(),

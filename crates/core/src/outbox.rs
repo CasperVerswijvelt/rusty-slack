@@ -96,15 +96,29 @@ pub(crate) fn unkept<S>(ctx: &Ctx<S>) -> bool {
     sends.any(|j| j.unkept) || m.local.iter().any(|l| l.unkept.is_some() && !l.unnamed)
 }
 
-/// How many of those have text the user typed.
+/// How many of those have text the user typed that no waiting draft holds: a text still in
+/// its composer's draft is counted there.
 pub(crate) fn unkept_texts<S>(ctx: &Ctx<S>) -> usize {
-    let m = ctx.model.lock().unwrap();
-    let typed = |text: &str| !text.trim().is_empty();
-    let sends = m.uploads.composers.values().filter_map(|c| c.send.as_ref());
-    let sends = sends.filter(|j| j.unkept && typed(&j.out.typed()));
-    let local = m.local.iter();
-    let local = local.filter(|l| l.unkept.is_some() && !l.unnamed && typed(&l.rec.text));
-    sends.count() + local.count()
+    // Each with its composer and the draft generation it went from.
+    let unkept: Vec<(String, Option<u64>)> = {
+        let m = ctx.model.lock().unwrap();
+        let typed = |text: &str| !text.trim().is_empty();
+        let sends = m.uploads.composers.values().filter_map(|c| c.send.as_ref());
+        let sends = sends.filter(|j| j.unkept && typed(&j.out.typed()));
+        let sends = sends.map(|j| (composer_key(&j.channel, j.thread_ts.as_deref()), j.draft));
+        let local = m.local.iter().filter(|l| !l.unnamed && typed(&l.rec.text));
+        let local = local.filter_map(|l| {
+            let key = composer_key(&l.rec.channel, l.rec.thread_ts.as_deref());
+            Some((key, l.unkept?.draft()))
+        });
+        sends.chain(local).collect()
+    };
+    // Lock order: drafts before the model.
+    let drafts = ctx.drafts.lock().unwrap();
+    let in_draft = |(key, draft): &(String, Option<u64>)| {
+        draft.is_some_and(|d| drafts.generation(key) == d) && ctx.unsaved().holds(key)
+    };
+    unkept.iter().filter(|u| !in_draft(u)).count()
 }
 
 /// The cache was rebuilt: the messages in memory that it lost wait for [`keep_again`].

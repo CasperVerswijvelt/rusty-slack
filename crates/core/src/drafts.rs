@@ -311,8 +311,8 @@ impl Unsaved {
     /// Writes every edit not on disk through a connection of its own to the cache file, if
     /// any. The caller holds `disk` (`path` is its value) and checked the team is not signed
     /// out.
-    /// How many texts did not fit on a full disk: not those of a file only in use, as by a
-    /// slow core.
+    /// How many texts a full, read-only or failing disk refused: not those of a file only in
+    /// use, as by a slow core.
     pub fn write_direct(&self, path: &Option<PathBuf>) -> usize {
         if self.unwritten().is_empty() && !self.new_message.lock().unwrap().waits {
             return 0;
@@ -326,13 +326,18 @@ impl Unsaved {
             }
             self.write_into(&store)
         });
-        let full = done.is_some_and(|d| d.is_err_and(|e| e.trouble() == Some(Trouble::Full)));
+        let refused = done.is_some_and(|d| d.is_err_and(|e| e.refuses_writes()));
         let left = self.unwritten().len();
         if left > 0 {
             // The window is gone: only the log can say it.
             eprintln!("slack-core: {left} drafts could not be written at quit");
         }
-        if full { self.texts() } else { 0 }
+        if refused { self.texts() } else { 0 }
+    }
+
+    /// Whether a draft of `key` with text is still to be written.
+    pub fn holds(&self, key: &str) -> bool {
+        self.waiting(key).is_some_and(|t| !t.trim().is_empty())
     }
 
     /// The texts the user typed that are not on disk: drafts, edits, messages the core has not
@@ -660,6 +665,16 @@ mod tests {
                 ("C2".into(), "typed since".into())
             ]
         );
+    }
+
+    /// A file that takes no write holds a quit that the core did not answer, as a full disk
+    /// does. A folder in its place cannot be opened.
+    #[test]
+    fn a_quit_write_counts_what_a_dead_file_refused() {
+        let tmp = tempfile::tempdir().unwrap();
+        let unsaved = Unsaved::default();
+        unsaved.edited("C1", "typed");
+        assert_eq!(unsaved.write_direct(&Some(tmp.path().to_path_buf())), 1);
     }
 
     /// The same text typed again after a post, before the core saw it, is kept.

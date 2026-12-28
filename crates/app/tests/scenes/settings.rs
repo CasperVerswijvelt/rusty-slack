@@ -59,6 +59,8 @@ pub fn mark_all_confirm(rt: &mut Runtime<State>) {
 
 /// A quit held by a draft the disk refused.
 pub fn quit_unsaved(rt: &mut Runtime<State>) {
+    // A slow runner answers in time.
+    rt.state.set_quit_wait(std::time::Duration::from_secs(60));
     rt.state.refuse_writes(true);
     rt.key(KeyEvent {
         key: Key::Text("See you at ten".into()),

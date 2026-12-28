@@ -30,6 +30,9 @@ pub(super) struct Shared {
     /// The next command turns writes to the demo cache off or on.
     #[cfg(feature = "test-support")]
     pub(super) refuse: Mutex<Option<bool>>,
+    /// In place of [`FLUSH_WAIT`] for a quit.
+    #[cfg(feature = "test-support")]
+    pub(super) quit_wait: Mutex<Option<Duration>>,
     /// Behind [`Core::take_notifications`] and [`Core::take_withdrawn`]. A leaf lock.
     pub(super) notices: Mutex<crate::notices::Notices>,
     /// Behind [`Core::take_announcement`]. A leaf lock.
@@ -145,6 +148,8 @@ impl Core {
             troubled: AtomicBool::new(false),
             #[cfg(feature = "test-support")]
             refuse: Mutex::default(),
+            #[cfg(feature = "test-support")]
+            quit_wait: Mutex::default(),
             notices: Default::default(),
             announcements: Mutex::default(),
             unsaved: Unsaved::default(),

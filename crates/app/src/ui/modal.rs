@@ -257,7 +257,8 @@ pub(super) fn dialog_with(
     dialog_full(d, t, cancel, Some(ok), None)
 }
 
-/// As [`dialog_with`]; with no `ok` its button is disabled, and `third` stands before it.
+/// As [`dialog_with`]; with no `ok` its button is disabled, and `third` stands before it. With
+/// an empty `d.cancel_label`, `third` stands where Cancel does and Esc still calls `cancel`.
 pub(super) fn dialog_full(
     d: Dialog,
     t: &Theme,
@@ -276,18 +277,6 @@ pub(super) fn dialog_cancel_tx(
     ok: impl Fn(&mut State, &mut Tx) + 'static,
 ) -> El {
     dialog_over(d, t, cancel, Some(ok), None)
-}
-
-/// As [`dialog_with`]; with an empty `d.cancel_label`, `third` stands where Cancel does and Esc
-/// still calls `cancel`.
-pub(super) fn dialog_cancel_third(
-    d: Dialog,
-    t: &Theme,
-    cancel: impl Fn(&mut State) + Copy + 'static,
-    ok: impl Fn(&mut State, &mut Tx) + 'static,
-    third: El,
-) -> El {
-    dialog_over(d, t, move |s, _| cancel(s), Some(ok), Some(third))
 }
 
 fn dialog_over(

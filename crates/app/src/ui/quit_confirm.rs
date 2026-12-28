@@ -16,8 +16,8 @@ const RETRY_KEY: &str = "quit-confirm-retry";
 /// The question while it is open.
 pub(super) struct QuitAsk {
     count: usize,
-    /// "Try again" found the disk still refusing.
-    again: bool,
+    /// How often "Try again" could not save.
+    tries: u32,
     back: Option<Return>,
 }
 
@@ -43,7 +43,7 @@ impl State {
             let back = self.begin_modal_unless(false);
             self.quit_ask = Some(QuitAsk {
                 count,
-                again: false,
+                tries: 0,
                 back,
             });
             tx.animated();
@@ -61,13 +61,18 @@ impl State {
         at_risk.map(Core::flush_for_quit).sum()
     }
 
+    /// Quits only when every core says its text is written.
     fn quit_tried_again(&mut self, tx: &mut Tx) {
-        let count = self.unwritten_texts();
-        if count == 0 {
+        let cores = self.workspaces.iter().map(|w| &w.core);
+        let at_risk = cores.filter(|c| c.text_at_risk());
+        // Each is tried, also after one that did not answer.
+        let tried: Vec<_> = at_risk.map(Core::flush_for_retry).collect();
+        let left: Option<usize> = tried.into_iter().sum();
+        if left == Some(0) {
             self.quit_now(tx);
         } else if let Some(ask) = &mut self.quit_ask {
-            ask.count = count;
-            ask.again = true;
+            ask.count = left.unwrap_or(ask.count);
+            ask.tries += 1;
         }
     }
 
@@ -99,16 +104,29 @@ impl State {
             w.core.refuse_writes(on);
         }
     }
+
+    /// Quits wait `wait` for each core.
+    #[cfg(feature = "test-support")]
+    pub fn set_quit_wait(&self, wait: std::time::Duration) {
+        for w in &self.workspaces {
+            w.core.set_quit_wait(wait);
+        }
+    }
 }
 
 pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
     let ask = s.quit_ask.as_ref()?;
-    let (title, body, again) = quit_question(ask.count, ask.again);
+    let (title, body, tried) = quit_question(ask.count, ask.tries);
     let body = col()
         .w_full()
         .gap(z(8.0))
         .child(body_line(body, t.text_strong))
-        .children(again.map(|line| body_line(line, t.text_strong).role("alert")));
+        // A new element for each try, so it is spoken again.
+        .children(tried.map(|line| {
+            body_line(line, t.text_strong)
+                .key(format!("quit-tried-{}", ask.tries))
+                .role("alert")
+        }));
     let anyway = modal::button(
         "quit-confirm-anyway",
         "Quit anyway",
@@ -117,7 +135,7 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
         t,
         State::quit_now,
     );
-    let dialog = modal::dialog_cancel_third(
+    let dialog = modal::dialog_full(
         modal::Dialog {
             prefix: "quit",
             title: title.into(),
@@ -130,8 +148,8 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
         },
         t,
         State::quit_dropped,
-        State::quit_tried_again,
-        anyway,
+        Some(State::quit_tried_again),
+        Some(anyway),
     );
     Some(dialog.on_mount(|_: &mut State, tx: &mut Tx| tx.focus(RETRY_KEY, true)))
 }
