@@ -351,6 +351,7 @@ pub(super) async fn send_delete<S: SlackSource + 'static>(
         .and_then(|h| m.pending_edits.delete_answered(&mut h.rec, r.is_err()));
     match r {
         Ok(()) => {
+            m.views.threads.confirm_removed(channel, ts);
             drop(m);
             // The store guard ends here: `publish` locks the model.
             let deleted = ctx.store.lock().unwrap().delete_message(channel, ts);

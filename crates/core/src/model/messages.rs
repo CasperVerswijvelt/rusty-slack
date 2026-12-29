@@ -368,8 +368,7 @@ impl Model {
         for f in &mut self.fetches {
             f.arrived.retain(|r| r.channel != channel || r.ts != ts);
         }
-        let me = self.self_id.as_deref();
-        let mut found = self.views.remove_listed(channel, ts, me);
+        let mut found = self.views.remove_listed(channel, ts);
         let mut from = Vec::new();
         let mut take = |rows: &mut Messages, place| {
             if let Some(at) = rows.iter().position(|m| m.ts == ts) {

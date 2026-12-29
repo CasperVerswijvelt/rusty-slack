@@ -56,8 +56,7 @@ pub(super) fn mark_read<S: SlackSource + 'static>(
 ) {
     let marked = {
         let mut m = ctx.model.lock().unwrap();
-        let me = m.self_id.clone();
-        m.views.read_thread(channel, root, upto, me.as_deref())
+        m.views.read_thread(channel, root, upto)
     };
     let Some((ts, before)) = marked else { return };
     ctx.publish();
@@ -67,7 +66,7 @@ pub(super) fn mark_read<S: SlackSource + 'static>(
         let r = ctx.source.thread_mark(&channel, &root, &ts, true).await;
         let Err(e) = r else { return };
         let mut m = ctx.model.lock().unwrap();
-        m.views.thread_not_read(&channel, &root, before);
+        m.views.thread_not_read(&channel, &root, &ts, before);
         drop(m);
         let other = "Couldn't mark the thread as read. Try again.";
         let text = say.then(|| refusal(&e, "mark this as read", other));
