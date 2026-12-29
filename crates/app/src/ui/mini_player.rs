@@ -3,7 +3,8 @@
 
 use super::{
     State,
-    clip_player::{BAR_H, Strip},
+    attachments::long_side,
+    clip_player::{BAR_H, ClipBar, Strip},
     clips::{PLAY, Transport},
     files::{card_button, overlay_dark},
     icons,
@@ -33,8 +34,24 @@ pub(super) fn view(s: &State, t: &Theme, window_w: f32) -> Option<El> {
     Some(super::switcher::fold(FOLD_KEY, open, content))
 }
 
+/// A video's still frame, as its message shows it.
+fn poster(s: &State, bar: &ClipBar) -> Option<El> {
+    let p = bar.poster.as_ref()?;
+    let at = s
+        .workspaces
+        .iter()
+        .position(|w| w.view.team_id == bar.team)?;
+    let img = s.image_in(at, &p.key, long_side(p.display_w, p.display_h))?;
+    Some(
+        el().key("clip-bar-poster")
+            .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+            .pixels_fit(img.pixels(), SurfaceFit::Fit),
+    )
+}
+
 fn bar(s: &State, t: &Theme, strip: Strip<'_>, window_w: f32) -> El {
     let (kind, sender) = (strip.bar.kind, strip.bar.sender.clone());
+    let poster = poster(s, &strip.bar);
     let transport = Transport::of_bar(s, t, strip);
     let view = &transport.view;
     let picture = (kind == ClipKind::Video).then(|| {
@@ -46,7 +63,9 @@ fn bar(s: &State, t: &Theme, strip: Strip<'_>, window_w: f32) -> El {
             .radius(z(4.0))
             .clip_rounded(z(4.0))
             .fill(overlay_dark())
-            .a11y_hidden();
+            .a11y_hidden()
+            // The video draws nothing until its first frame.
+            .children(poster);
         match &view.player {
             Some(player) => b.child(
                 el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))

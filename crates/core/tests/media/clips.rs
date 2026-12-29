@@ -264,5 +264,7 @@ async fn a_player_away_shows_the_rows_sender_and_the_files_title() {
     let info = clip_info(&view.messages, TS, "F1").unwrap();
     assert_eq!(info.sender, view.messages[0].author);
     assert_eq!(info.title, "Standup note");
+    let file = &view.messages[0].files[0];
+    assert_eq!(info.poster, file.clip.as_ref().unwrap().poster);
     assert_eq!(clip_info(&view.messages, "4.0", "F1"), None);
 }

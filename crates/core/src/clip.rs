@@ -182,12 +182,15 @@ pub fn clip_gone(v: &ViewState, thread_root: Option<&str>, key: &ClipKey) -> boo
 fn in_shown(v: &ViewState, thread_root: Option<&str>, key: &ClipKey) -> Option<bool> {
     let (rows, older, newer) = match thread_root {
         None if v.selected.as_deref() == Some(key.channel.as_str()) => {
+            // After a page that did not arrive, the list still has more beyond that end.
+            let older = v.has_older || v.older.failed;
+            let newer = v.has_newer || v.newer.failed;
             // Loaded and empty, with nothing beyond: its last message is gone.
-            let loaded = v.status == Status::Ready && !v.has_older && !v.has_newer;
+            let loaded = v.status == Status::Ready && !older && !newer;
             if v.messages.is_empty() && loaded {
                 return Some(false);
             }
-            (&v.messages, v.has_older, v.has_newer)
+            (&v.messages, older, newer)
         }
         None => return None,
         Some(root) => match &v.thread {
@@ -203,10 +206,12 @@ fn in_shown(v: &ViewState, thread_root: Option<&str>, key: &ClipKey) -> Option<b
 }
 
 /// What a player away from the clip's message shows of it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct ClipInfo {
     pub sender: String,
     pub title: String,
+    /// A video's still frame, shown until the video draws.
+    pub poster: Option<ImagePreview>,
 }
 
 /// Of clip `file_id` of message `ts` among `rows`: the sender as its row names them
@@ -215,10 +220,11 @@ pub struct ClipInfo {
 pub fn clip_info(rows: &[Arc<MessageRow>], ts: &str, file_id: &str) -> Option<ClipInfo> {
     let row = rows.iter().find(|m| m.ts == ts)?;
     let file = row.files.iter().find(|f| f.id == file_id)?;
-    file.clip.as_ref()?;
+    let clip = file.clip.as_ref()?;
     Some(ClipInfo {
         sender: row.author.clone(),
         title: file.name.clone(),
+        poster: clip.poster.clone(),
     })
 }
 

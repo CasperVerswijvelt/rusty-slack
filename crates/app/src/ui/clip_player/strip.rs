@@ -3,9 +3,10 @@
 
 use super::{ClipBar, ClipPhase, ClipSource, ClipView, Place, control_key};
 use crate::ui::motion::Motion;
+use crate::ui::side_pane::profile_shown;
 use crate::ui::{Pane, State};
 use rune::Tx;
-use slack_core::ClipKey;
+use slack_core::{ClipKey, MessageRow};
 
 /// The fold the bar opens and shuts with.
 const FOLD: &str = "clip-bar";
@@ -23,6 +24,16 @@ pub(in crate::ui) struct Strip<'a> {
     pub(in crate::ui) going: bool,
 }
 
+/// A "Go to message" pressed with the focus in the bar, until the jump is over.
+struct GoingTo {
+    ring: bool,
+    key: ClipKey,
+    /// The jumps counted before it.
+    seq: u64,
+    /// Core took it: its conversation, or thread, is on its way.
+    taken: bool,
+}
+
 #[derive(Default)]
 pub(super) struct BarState {
     open: bool,
@@ -36,7 +47,7 @@ pub(super) struct BarState {
     focus: Option<bool>,
     /// The same, kept over "Go to message": opening the conversation takes the focus before the
     /// bar has gone.
-    going_to: Option<(bool, ClipKey)>,
+    going_to: Option<GoingTo>,
     /// A thread root to bring into view once its thread lists it ("Go to message").
     reveal: Option<ClipKey>,
 }
@@ -73,6 +84,8 @@ impl State {
         let live = state.open.then(|| self.clip_bar()).flatten();
         let going = live.is_none();
         let bar = live.unwrap_or_else(|| ClipBar {
+            team: last.team.clone(),
+            poster: last.poster.clone(),
             sender: last.sender.clone(),
             title: last.title.clone(),
             kind: last.kind,
@@ -115,9 +128,11 @@ impl State {
                 self.fold_flips(FOLD, tx);
             }
             if !open {
-                self.focus_after_bar();
+                self.focus_after_bar(tx);
             }
         }
+        // After the above: a jump that brought the message back has used it.
+        self.follow_jump();
         if self.clips.bar.at_once && self.clip_away().is_some() {
             self.clips.bar.at_once = false;
         }
@@ -126,16 +141,16 @@ impl State {
     }
 
     /// The bar goes with the focus in it: to the message's play button when the message came
-    /// into view, else to the message box.
-    fn focus_after_bar(&mut self) {
+    /// into view, else to the message box, else to the first control of what stands there.
+    fn focus_after_bar(&mut self, tx: &mut Tx) {
         let playing = self.clips.playing.as_ref();
         let going_to = self
             .clips
             .bar
             .going_to
             .take()
-            .filter(|(_, key)| playing.is_some_and(|p| p.at.source.message() == Some(key)));
-        let Some(ring) = self.clips.bar.focus.take().or(going_to.map(|g| g.0)) else {
+            .filter(|g| playing.is_some_and(|p| p.at.source.message() == Some(&g.key)));
+        let Some(ring) = self.clips.bar.focus.take().or(going_to.map(|g| g.ring)) else {
             return;
         };
         let shown = self.clips.playing.as_ref().filter(|p| {
@@ -151,13 +166,16 @@ impl State {
                 self.clips.focus_next = Some((key, ring));
             }
             None => {
-                let pane = if self.pane_full() {
-                    Pane::Thread
+                let thread = self.pane_full()
+                    && profile_shown(self).is_none()
+                    && self.pane_info(Pane::Thread).is_some();
+                if thread {
+                    self.focus_composer(Pane::Thread);
+                } else if self.new_msg.is_some() || self.conversation_drawn() {
+                    self.focus_composer(Pane::Channel);
                 } else {
-                    Pane::Channel
-                };
-                if pane == Pane::Thread || self.conversation_drawn() {
-                    self.focus_composer(pane);
+                    // A view, the search results or the files tab: no message box.
+                    tx.focus_next_in("main-pane", ring);
                 }
             }
         }
@@ -173,7 +191,63 @@ impl State {
 
     /// "Go to message" was pressed: the focus still goes to the message once the bar has gone.
     pub(super) fn keep_bar_focus(&mut self, key: ClipKey) {
-        self.clips.bar.going_to = self.clips.bar.focus.map(|ring| (ring, key));
+        let team = self.clips.playing.as_ref().map(|p| p.at.team.as_str());
+        let there = self
+            .workspaces
+            .iter()
+            .find(|w| Some(w.view.team_id.as_str()) == team);
+        let seq = match there {
+            Some(w) if w.view.team_id != self.view.team_id => w.view.highlight_seq,
+            _ => self.view.highlight_seq,
+        };
+        self.clips.bar.going_to = self.clips.bar.focus.map(|ring| GoingTo {
+            ring,
+            key,
+            seq,
+            taken: false,
+        });
+    }
+
+    /// Forgets "Go to message" once its jump ended without the message, or the user is
+    /// somewhere else: a later return of the message takes the focus from nobody.
+    fn follow_jump(&mut self) {
+        let Some(g) = &self.clips.bar.going_to else {
+            return;
+        };
+        let playing = self.clips.playing.as_ref();
+        let Some(p) = playing.filter(|p| p.at.source.message() == Some(&g.key)) else {
+            self.clips.bar.going_to = None;
+            return;
+        };
+        let view = &self.view;
+        let root = p.thread.as_deref();
+        let thread = view
+            .thread
+            .as_ref()
+            .filter(|t| t.channel == g.key.channel && Some(t.root_ts.as_str()) == root);
+        let selected = view.selected.as_deref() == Some(g.key.channel.as_str());
+        // A root in its thread opens as a conversation does: no jump is counted.
+        let taken = g.taken
+            || match root {
+                Some(root) if root == g.key.ts => thread.is_some(),
+                _ => view.highlight_seq != g.seq,
+            };
+        let elsewhere = p.at.team != view.team_id
+            || !selected
+            || view.view.is_some()
+            || view.search.is_some()
+            || self.new_msg.is_some();
+        let has = |rows: &[std::sync::Arc<MessageRow>]| rows.iter().any(|m| m.ts == g.key.ts);
+        let missed = match root {
+            None => !view.newer.loading && !has(&view.messages),
+            // Its replies are in.
+            Some(_) => thread.is_some_and(|t| t.latest_ts.is_some() && !has(&t.rows)),
+        };
+        if taken && (elsewhere || missed) {
+            self.clips.bar.going_to = None;
+        } else if let Some(g) = &mut self.clips.bar.going_to {
+            g.taken = taken;
+        }
     }
 
     /// The clip's thread root is to be brought into view: opening a thread that is open already,

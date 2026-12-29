@@ -121,7 +121,7 @@ pub(super) fn slot(s: &State, t: &Theme, composer: Option<&str>) -> El {
             Some(0.0),
             None,
             Some(0.0),
-            Some((s.window_h - TOAST_LOW_H).clamp(TOAST_LOW_BOTTOM, TOAST_BOTTOM)),
+            Some((s.card_bottom() - TOAST_LOW_H).clamp(TOAST_LOW_BOTTOM, TOAST_BOTTOM)),
         ),
     }
 }

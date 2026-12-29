@@ -574,9 +574,11 @@ impl State {
     }
 
     fn cant_play(&mut self) {
-        let Some((at, away)) = self.clips.playing.as_ref().map(|p| (p.at.clone(), p.bar)) else {
+        let Some((at, bar)) = self.clips.playing.as_ref().map(|p| (p.at.clone(), p.bar)) else {
             return;
         };
+        // An answer may land as you leave, before the bar was looked at.
+        let away = self.clip_away().unwrap_or(bar);
         // No card is in sight to say it.
         if away {
             self.toast_on_screen("Can't play this clip here".to_string());

@@ -5,10 +5,13 @@ use super::{ClipSource, ClipView, fold_key, gone};
 use crate::ui::side_pane::profile_shown;
 use crate::ui::{Pane, State};
 use slack_core::clip::{clip_gone, clip_info};
-use slack_core::{ClipKey, ClipKind, ClipLoadState, NoticeTarget, Status};
+use slack_core::{ClipKey, ClipKind, ClipLoadState, ImagePreview, NoticeTarget, Status};
 
 /// What the bar of an away clip shows.
 pub struct ClipBar {
+    /// The workspace of the clip, whose pictures `poster` is among.
+    pub team: String,
+    pub poster: Option<ImagePreview>,
     pub sender: String,
     pub title: String,
     pub kind: ClipKind,
@@ -204,6 +207,8 @@ impl State {
         let p = self.clips.playing.as_ref().filter(|p| p.bar)?;
         let info = p.info.as_ref()?;
         Some(ClipBar {
+            team: p.at.team.clone(),
+            poster: info.poster.clone(),
             sender: info.sender.clone(),
             title: info.title.clone(),
             kind: p.kind,

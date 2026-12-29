@@ -293,6 +293,45 @@ fn an_emptied_channel_is_not_a_loading_one() {
     assert!(clip_still_shown(&v, None, &key));
 }
 
+/// A page that did not arrive leaves `has_older` false with more on Slack.
+#[test]
+fn a_list_with_a_failed_page_is_not_complete() {
+    let key = ClipKey {
+        channel: "C1".into(),
+        ts: "5.0".into(),
+        file_id: "F1".into(),
+    };
+    let failed = || crate::PageState {
+        failed: true,
+        ..Default::default()
+    };
+    let view = |ts: &[&str]| {
+        let mut m = crate::model::Model::default();
+        m.open.selected = Some("C1".into());
+        let message =
+            |ts: &&str| serde_json::from_value(serde_json::json!({"ts": ts, "text": "x"})).unwrap();
+        let messages = ts.iter().map(message).collect();
+        m.open.messages.set(crate::sync::records("C1", messages));
+        let mut v = m.view(chrono_tz::UTC);
+        v.status = Status::Ready;
+        v
+    };
+    for (row, older_end) in [("9.0", true), ("1.0", false)] {
+        let mut v = view(&[row]);
+        assert!(clip_gone(&v, None, &key), "nothing failed");
+        if older_end {
+            v.older = failed();
+        } else {
+            v.newer = failed();
+            v.has_newer = false;
+        }
+        assert!(!clip_gone(&v, None, &key), "older end: {older_end}");
+    }
+    let mut v = view(&[]);
+    v.older = failed();
+    assert!(!clip_gone(&v, None, &key), "no rows, and a failed page");
+}
+
 #[test]
 fn not_shown_is_not_gone() {
     let key = ClipKey {
