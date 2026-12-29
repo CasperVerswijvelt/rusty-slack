@@ -46,7 +46,7 @@ impl State {
 
     /// The details form a command asked for, once its details are loaded.
     fn poll_slash_edit(&mut self, tx: &mut Tx) -> bool {
-        let Some((conversation, description)) = self.slash_edit.clone() else {
+        let Some((conversation, description, _)) = self.slash_edit.clone() else {
             return false;
         };
         let loaded = self.view.details.as_ref().filter(|d| d.loaded);
@@ -77,15 +77,16 @@ impl State {
             thread,
         } = asked.clone();
         self.slash_seq = seq;
+        // The box it was typed in. One that is gone still says which conversation is meant.
         let key = composer_key(&conversation, thread.as_deref());
-        let in_thread = self
-            .pane_info(self.pane(Slot::Thread))
-            .is_some_and(|p| p.id == key);
-        let pane = if in_thread {
-            self.pane(Slot::Thread)
-        } else {
-            self.pane(Slot::Channel)
-        };
+        let typed_in = self
+            .box_panes()
+            .into_iter()
+            .find(|p| self.pane_info(*p).is_some_and(|i| i.id == key));
+        let pane = typed_in.unwrap_or_else(|| match &thread {
+            Some(root) if self.view_shown() => self.card_pane(&conversation, root),
+            _ => self.pane(Slot::Channel),
+        });
         match open {
             SlashOpen::ConfirmArchive { name } => {
                 self.ask_slash(seq, Confirm::Archive, &conversation, &name, tx);
@@ -106,9 +107,9 @@ impl State {
     }
 
     fn open_slash_edit(&mut self, conversation: String, description: bool) {
-        if self.view.selected.as_deref() == Some(&conversation) && !self.modal_open() {
-            self.slash_edit = Some((conversation, description));
-            self.open_details(DetailsTab::About);
+        if !self.modal_open() && self.open_details_for(conversation.clone(), DetailsTab::About) {
+            let selected = self.view.selected.clone();
+            self.slash_edit = Some((conversation, description, selected));
         }
     }
 
@@ -161,11 +162,20 @@ impl State {
     /// The conversation's notification menu, by the header's bell; by the box when a thread
     /// covers the header.
     fn open_bell_from_box(&mut self, pane: Pane) {
-        let v = self.conv(pane);
-        let (Some(channel), Some(bell)) = (v.selected.clone(), v.bell.clone()) else {
+        let Some(channel) = self.pane_channel(pane).map(str::to_string) else {
             return;
         };
-        if self.pane_full() {
+        // The header is this conversation's only while it is drawn.
+        let v = self.conv(pane);
+        let selected = v.selected.as_deref() == Some(channel.as_str());
+        let bell = match selected {
+            true => v.bell.clone(),
+            false => self.ws().and_then(|w| w.core.bell(&channel)),
+        };
+        let Some(bell) = bell else {
+            return;
+        };
+        if self.pane_full() || !selected || !self.conversation_drawn() {
             let anchor = format!("{}composer-emoji", pane.prefix());
             self.open_bell_menu(channel, bell, &anchor, Placement::TopEnd);
         } else {

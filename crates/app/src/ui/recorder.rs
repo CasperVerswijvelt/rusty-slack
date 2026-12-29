@@ -272,7 +272,7 @@ impl State {
     /// when one came or went.
     fn sync_posters(&mut self, known: ScreenFlags) -> bool {
         use RecordPhase as P;
-        let shown = self.panes().into_iter().filter_map(|pane| {
+        let shown = self.box_panes().into_iter().filter_map(|pane| {
             let composer = self.pane_info(pane)?.id;
             let view = self.recording_view(&composer)?;
             let ready = matches!(view.phase, P::Preview | P::Sending | P::Failed(_));

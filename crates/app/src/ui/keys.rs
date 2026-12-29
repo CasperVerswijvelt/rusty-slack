@@ -366,7 +366,16 @@ impl State {
         if pane.is_channel() && !self.conversation_drawn() {
             return None;
         }
-        let shown = self.conv_ui(pane).shown(pane.slot);
+        // A card is short: all its rows count.
+        let card = match pane.is_card() {
+            true => self.pane_info(pane).map(|p| p.rows),
+            false => None,
+        };
+        let card: Vec<String> = card.into_iter().flatten().map(|m| m.ts.clone()).collect();
+        let shown = match pane.is_card() {
+            true => &card[..],
+            false => self.conv_ui(pane).shown(pane.slot),
+        };
         // The row being edited has no toolbar to hang the picker from.
         let edited =
             |ts: &str| (self.editing.as_ref()).is_some_and(|e| e.pane == pane && e.ts == ts);
@@ -395,10 +404,10 @@ impl State {
                     Some(Return::Edit) => self.editing.as_ref().is_some_and(|e| e.pane.is_thread()),
                     _ => false,
                 };
-            let pane = if in_thread {
-                self.pane(Slot::Thread)
-            } else {
-                self.pane(Slot::Channel)
+            let pane = match back {
+                Some(Return::Composer(card)) if card.is_card() => card,
+                _ if in_thread => self.pane(Slot::Thread),
+                _ => self.pane(Slot::Channel),
             };
             self.newest_in_sight(pane, |m| m.run.is_none())
                 .map(|ts| (pane, ts))

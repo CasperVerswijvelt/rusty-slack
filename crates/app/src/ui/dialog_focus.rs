@@ -105,6 +105,11 @@ impl State {
             if e.focusable && !e.disabled && !e.inert {
                 s.blur_boxes();
                 tx.focus(key, true);
+            } else if let Some(card) = s
+                .boxed_card(s.pane(Slot::Channel))
+                .filter(|_| key.starts_with(Slot::Card(0).prefix()))
+            {
+                s.focus_composer(card);
             } else if key.starts_with(Slot::Thread.prefix()) {
                 s.focus_composer(s.pane(Slot::Thread));
             } else {

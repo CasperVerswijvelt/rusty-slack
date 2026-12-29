@@ -311,11 +311,16 @@ impl State {
             asks.extend(u.ac.search_request());
         }
         for r in asks {
+            // Of the box's own conversation: a card's is not the selected one.
+            let channel = match self.ac.get(&r.composer).map(|u| u.pane) {
+                Some(pane) if !pane.is_channel() => self.pane_channel(pane).map(str::to_string),
+                _ => next.selected.clone(),
+            };
             self.command(Command::AutocompleteSearch {
                 composer: r.composer,
                 seq: r.seq,
                 query: r.query,
-                channel: next.selected.clone(),
+                channel,
             });
         }
     }

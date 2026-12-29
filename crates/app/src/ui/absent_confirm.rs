@@ -5,7 +5,6 @@
 use super::{
     Pane, State,
     modal::{self, Kind, MEDIUM},
-    pane_info_in,
     richtext_edit::doc_from_edit,
     theme::*,
     views::info_in,
@@ -78,15 +77,15 @@ impl State {
 
     /// A box came on screen, or its channel's size became known: a kept draft is checked.
     pub(super) fn check_shown_boxes(&mut self, before: &ViewState) {
-        let shown = |view: &ViewState, pane: Pane| {
-            pane_info_in(view, pane.slot).map(|p| {
+        let shown = |s: &State, view: &ViewState, pane: Pane| {
+            s.slot_info(view, pane.slot).map(|p| {
                 let sized = view.audiences.get(p.channel).is_some_and(|a| a.members > 0);
                 (p.id.to_string(), sized)
             })
         };
-        for pane in self.panes() {
-            let now = shown(&self.view, pane);
-            if let Some((id, _)) = now.as_ref().filter(|_| now != shown(before, pane)) {
+        for pane in self.box_panes() {
+            let now = shown(self, &self.view, pane);
+            if let Some((id, _)) = now.as_ref().filter(|_| now != shown(self, before, pane)) {
                 self.composer_mut(id);
                 self.check_members(id);
             }

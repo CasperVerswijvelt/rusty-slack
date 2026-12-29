@@ -2,9 +2,10 @@
 //! composer, one at a time. Its text and files are those of the thread pane's box, so when the
 //! pane shows the thread only the pane has a box.
 
+use super::THREADS_SCOPE;
 use super::thread_cards::{card_key, item_key};
 use crate::ui::{
-    Pane, Slot, State, clickable::clickable, composer, join_bar, motion::Motion, pending_files,
+    Pane, Slot, State, clickable::clickable, composer, join_bar, pending_files,
     richtext_edit::edit_from_doc, switcher, theme::*,
 };
 use rune::{El, TextStyle, Tx, col, row, text};
@@ -12,20 +13,17 @@ use slack_core::{
     Command, ComposerBar, Doc, ThreadItem, ThreadsCommand, ViewKind, ViewState, composer_key,
 };
 
-/// The scope that holds the list's scroll viewport.
-const SCOPE: &str = "view-threads";
-
-fn line_key(channel: &str, root: &str) -> String {
+pub(in crate::ui) fn line_key(channel: &str, root: &str) -> String {
     format!("card-reply-line-{channel}-{root}")
 }
 
-fn area_key(channel: &str, root: &str) -> String {
+pub(super) fn area_key(channel: &str, root: &str) -> String {
     format!("card-reply-{channel}-{root}")
 }
 
 impl State {
     /// The thread (channel, root) of card `pane`.
-    fn card_thread(&self, pane: Pane) -> Option<(String, String)> {
+    pub(in crate::ui) fn card_thread(&self, pane: Pane) -> Option<(String, String)> {
         let p = self.pane_info(pane)?;
         Some((p.channel.to_string(), p.thread_ts?.to_string()))
     }
@@ -89,11 +87,26 @@ impl State {
         self.reveal_card_box(pane, tx);
     }
 
-    /// Scrolls the box of card `pane`, or what stands for it, into sight.
+    /// Brings the box of card `pane`, or what stands for it, into sight. With a card's room
+    /// below, it opens where the line was. Else the list glides it to the middle as it grows:
+    /// an instant reveal would jump by the height it does not have yet.
     pub(in crate::ui) fn reveal_card_box(&self, pane: Pane, tx: &mut Tx) {
-        if let Some((channel, root)) = self.card_thread(pane) {
-            let row = item_key(&channel, &root);
-            tx.scroll_into_view_in(SCOPE, format!("{row}/{}", area_key(&channel, &root)));
+        let Some((channel, root)) = self.card_thread(pane) else {
+            return;
+        };
+        let row = item_key(&channel, &root);
+        let area = format!("{row}/{}", area_key(&channel, &root));
+        let list = self.view.view.as_ref().and_then(|d| d.threads());
+        let at = list.and_then(|l| {
+            let mut items = l.items.iter();
+            items.position(|i| i.channel == channel && i.thread_ts == root)
+        });
+        let below = at.and_then(|n| list?.items.get(n + 2));
+        let shown = &self.conv_ui(pane).shown_cards;
+        if below.is_some_and(|i| shown.contains(&item_key(&i.channel, &i.thread_ts))) {
+            tx.keep_on_screen(area);
+        } else {
+            tx.scroll_center_in(THREADS_SCOPE, area);
         }
     }
 
@@ -205,11 +218,13 @@ impl State {
 /// for it. `None` while core does not know whether a reply can be written.
 pub(super) fn area(s: &State, item: &ThreadItem, pane: Pane, t: &Theme) -> Option<El> {
     let (channel, root) = (&item.channel, &item.thread_ts);
-    let (kind, content) = if s.has_box(pane) {
+    let boxed = if s.has_box(pane) {
         let target = item.broadcast_target.as_deref();
-        let built = composer::card_box(s, t, pane, (&item.broadcast_label, target))?;
-        ("box", built)
-    } else if item.can_reply {
+        composer::card_box(s, t, pane, (&item.broadcast_label, target))
+    } else {
+        None
+    };
+    let (kind, rest) = if item.can_reply {
         ("line", line(s, item, pane, t))
     } else {
         match item.composer_bar.as_ref()? {
@@ -218,14 +233,20 @@ pub(super) fn area(s: &State, item: &ThreadItem, pane: Pane, t: &Theme) -> Optio
         }
     };
     let team = s.view_state().team_id.clone();
+    let open = boxed.is_some();
+    // Both are always there, so the height eases from the line to the box as it opens: the
+    // list is virtual and only a size that eases in the layout moves what follows.
+    let part = |name: &str, shown: bool, content: Option<El>| {
+        let key = format!("card-reply-{name}-{channel}-{root}");
+        switcher::fold(key, shown, col().w_full().children(content))
+    };
+    let rest = switcher::fade_through(format!("card-reply-{kind}-{channel}-{root}"), rest);
     let wrap = col()
         .key(area_key(channel, root))
         .w_full()
-        .frame_motion(Motion::size(Motion::MEDIUM))
-        .child(
-            switcher::fade_through(format!("card-reply-{kind}-{channel}-{root}"), content).w_full(),
-        );
-    Some(if kind == "box" {
+        .child(part("rest", !open, Some(rest.w_full())))
+        .child(part("open", open, boxed));
+    Some(if open {
         let wrap = wrap.on_unmount(move |s: &mut State, tx: &mut Tx| {
             if s.view_state().team_id == team {
                 s.card_box_unmounted(pane, tx);

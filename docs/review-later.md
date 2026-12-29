@@ -969,3 +969,5 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - An event during the first load, for a message loaded nowhere, is lost: the page is what shows.
 - Whether you may post in a restricted channel is not known, there as in the thread pane: Slack refuses the send and the row says why.
 - Buttons and menus of app messages, and "show more" of text files, do nothing in an item: the rows come without those states.
+- A reply box that opens with less than a card's room below glides its card towards the middle. With room below it opens where the line was.
+- A command's answer or error in a card shows above the reply line while the card's box is open. Closing the box hides it until it opens again.

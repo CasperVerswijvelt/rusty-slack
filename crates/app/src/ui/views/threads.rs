@@ -6,7 +6,10 @@
 use super::thread_cards::{card_key, item_key};
 use super::thread_reply;
 use super::{State, conversation_name, error_line, footer_line, message_line, not_ready};
-use crate::ui::{Slot, clickable::clickable, compact_row, icons, messages, theme::*};
+use crate::ui::{
+    Pane, Slot, clickable::clickable, compact_row, ephemeral, icons, messages, motion::Motion,
+    theme::*,
+};
 use rune::{El, GrowthSpec, Spring, TextStyle, Tx, col, el, icon, row, spacer, text};
 use slack_core::{
     Command, MessageLayout, ThreadItem, ViewData, ViewKind, ViewStatus, composer_key,
@@ -92,6 +95,14 @@ fn card_estimate(s: &State) -> f32 {
     }
 }
 
+/// The rows only you see in the thread of `item`.
+fn answers(s: &State, item: &ThreadItem, pane: Pane, t: &Theme) -> Option<El> {
+    let root = item.thread_ts.as_str();
+    let mut rows = s.conv(pane).ephemerals.iter();
+    let any = rows.any(|r| r.conversation == item.channel && r.thread.as_deref() == Some(root));
+    any.then(|| ephemeral::rows(s, t, pane, Some(root)))
+}
+
 /// One followed thread (`index` in the list; a rule sits above every card after the first): where it is, its root, its latest replies. The whole card opens it.
 fn card(s: &State, item: &ThreadItem, index: usize, t: &Theme) -> El {
     let mut title = row()
@@ -141,9 +152,14 @@ fn card(s: &State, item: &ThreadItem, index: usize, t: &Theme) -> El {
         .pb(CARD_BOTTOM_PAD)
         .child(title.a11y_hidden())
         .children(item.rows.iter().map(|m| messages::message(s, m, t, pane)));
-    col()
-        .w_full()
-        .children((index > 0).then(|| hairline(t.divider).w_full()))
+    let row = col().w_full();
+    // A box that closes shrinks its card smoothly; one that opens eases itself (`thread_reply`).
+    let row = if s.has_box(pane) {
+        row
+    } else {
+        row.fold_glide(Motion::row_growth())
+    };
+    row.children((index > 0).then(|| hairline(t.divider).w_full()))
         .child(
             clickable(
                 card,
@@ -158,5 +174,7 @@ fn card(s: &State, item: &ThreadItem, index: usize, t: &Theme) -> El {
             .w_full(),
         )
         // Outside the card: a press here opens no thread.
+        // A command's answer or error to the box of this card.
+        .children(answers(s, item, pane, t))
         .children(thread_reply::area(s, item, pane, t))
 }

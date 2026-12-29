@@ -244,15 +244,11 @@ impl State {
 
     /// A composer is being edited: its pane gets the focus back when a menu opened later closes.
     pub(super) fn composer_pane_focused(&mut self, id: &str) {
-        let thread = self
-            .pane_info(self.pane(Slot::Thread))
-            .is_some_and(|p| p.id == id);
-        let pane = if thread {
-            self.pane(Slot::Thread)
-        } else {
-            self.pane(Slot::Channel)
-        };
-        self.search.from = Return::Composer(pane);
+        let pane = self
+            .box_panes()
+            .into_iter()
+            .find(|p| self.pane_info(*p).is_some_and(|i| i.id == id));
+        self.search.from = Return::Composer(pane.unwrap_or_else(|| self.pane(Slot::Channel)));
     }
 
     /// Enter in the field: searches for its text, replacing the message pane (and closing the

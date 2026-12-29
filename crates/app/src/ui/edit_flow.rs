@@ -452,6 +452,7 @@ impl State {
         self.open.msg_focus = None;
         // A search menu open under it has nothing to come back to.
         self.menu_closed();
+        let card = self.in_card_box();
         let thread_focused = self
             .composer_of(self.pane(Slot::Thread))
             .is_some_and(|c| c.focused);
@@ -467,6 +468,8 @@ impl State {
             Return::Edit
         } else if to_focused {
             Return::To
+        } else if let Some(card) = card {
+            Return::Composer(card)
         } else if thread_focused {
             Return::Composer(self.pane(Slot::Thread))
         } else {
@@ -475,15 +478,31 @@ impl State {
     }
 
     /// A modal closed: the field it came from gets the focus back, unless a pane view covers
-    /// the conversation (its fields are hidden) or another modal is still open below it.
+    /// the conversation (its fields are hidden; a card's box is the view's own) or another
+    /// modal is still open below it.
     pub(super) fn restore_focus(&mut self, to: Return) {
         // A covering profile has no field to stand in.
         // The list over the messages keeps the focus as a modal does.
-        if self.modal_open()
-            || self.list_over.is_some()
-            || self.view_shown()
-            || (self.pane_full() && !self.thread_full())
+        if self.modal_open() || self.list_over.is_some() {
+            return;
+        }
+        if let Return::Composer(pane) = to
+            && self.has_box(pane)
+            && !self.pane_full()
         {
+            return self.focus_composer(pane);
+        }
+        if to == Return::Edit
+            && !self.pane_full()
+            && let Some(e) = self.editing.as_mut().filter(|e| e.pane.is_card())
+        {
+            e.edit.focused = true;
+            let row = (e.pane, e.ts.clone());
+            self.open.edit_reveal = Some(row);
+            self.open.msg_focus = None;
+            return;
+        }
+        if self.view_shown() || (self.pane_full() && !self.thread_full()) {
             return;
         }
         // A covering thread hides the channel side: the thread's own field stands in, the box

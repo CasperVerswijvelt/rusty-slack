@@ -1,6 +1,8 @@
 //! A card of the Threads view as a [`Pane`] of its own: its thread, what [`State::pane_info`]
 //! says of it, and the keyboard over the rows of the list. The message actions are the lists'.
 
+use super::THREADS_SCOPE;
+use super::thread_reply::area_key;
 use crate::ui::{Pane, PaneInfo, Slot, State};
 use rune::{Key, Tx};
 use slack_core::clip::card_clip_shown;
@@ -9,8 +11,6 @@ use slack_core::{
     ClipKey, Command, SendState, ThreadItem, ThreadList, ViewData, ViewState, composer_key,
 };
 
-/// The scope that holds the list's scroll viewport.
-const SCOPE: &str = "view-threads";
 /// Rows a page key moves over.
 const PAGE: usize = 10;
 
@@ -39,7 +39,7 @@ fn info_of(item: &ThreadItem) -> PaneInfo<'_> {
         thread_ts: Some(&item.thread_ts),
         rows: &item.rows,
         last_own_ts: item.last_own_ts.as_deref(),
-        list_key: SCOPE.to_string(),
+        list_key: THREADS_SCOPE.to_string(),
     }
 }
 
@@ -98,7 +98,7 @@ impl State {
         ts: &str,
     ) -> (String, String) {
         let row = format!("{}/card-{ts}", item_key(channel, root));
-        (SCOPE.to_string(), row)
+        (THREADS_SCOPE.to_string(), row)
     }
 
     /// Whether the card of thread `root` with the clip `key` is off the list. `None` while the
@@ -203,10 +203,11 @@ impl State {
 
     /// Up, Down, Enter and Esc in the Threads view. False: the focused row's or the card's.
     pub(super) fn threads_view_key(&mut self, key: &Key, data: &ViewData, tx: &mut Tx) -> bool {
-        let row = self
-            .focused(self.pane(Slot::Channel))
-            .map(|(pane, _)| pane)
-            .filter(|p| p.is_card());
+        let row = match self.focused(self.pane(Slot::Channel)) {
+            // A message beside the list, in the thread pane, keeps its keys.
+            Some((pane, _)) if !pane.is_card() => return false,
+            row => row.map(|(pane, _)| pane),
+        };
         let on_control = tx.focus_visible() && tx.focused().is_some();
         if let Some(pane) = self.in_card_box() {
             // Esc from a control of the box; the other keys are the box's.
@@ -230,25 +231,44 @@ impl State {
                 }
                 true
             }
-            // From a card, or from nothing: into the rows.
+            // From a card, its reply line or an empty part of it, or from nothing: into the
+            // rows. Elsewhere the arrows are what has the focus's.
             Key::Up | Key::Down if row.is_none() => {
                 let Some(list) = data.threads() else {
                     return false;
                 };
-                let card = tx.focused().and_then(|f| {
-                    let is = |i: &ThreadItem| f == card_key(&i.channel, &i.thread_ts);
-                    list.items.iter().position(is)
+                let path = tx.focused_path().map(str::to_string);
+                let within = |p: &str, key: &str| p.split('/').any(|s| s == key);
+                // A ring outside the list says whose arrows these are.
+                let outside = |p: &str| !within(p, THREADS_SCOPE) && tx.focus_visible();
+                if path.as_deref().is_some_and(outside) {
+                    return false;
+                }
+                let card = path.as_deref().and_then(|path| {
+                    list.items.iter().enumerate().find_map(|(n, i)| {
+                        // Below the rows: the reply line and what stands for it.
+                        let below = within(path, &area_key(&i.channel, &i.thread_ts));
+                        within(path, &item_key(&i.channel, &i.thread_ts)).then_some((n, below))
+                    })
                 });
                 let all = rows(list);
                 let first_of = |n: usize| {
                     let item = list.items.get(n)?;
                     all.iter().position(|(i, _)| std::ptr::eq(*i, item))
                 };
+                let up = *key == Key::Up;
                 let to = match card {
-                    // Up from a card: the last row above it.
-                    Some(n) if *key == Key::Up => first_of(n).map(|at| at.saturating_sub(1)),
-                    Some(n) => first_of(n),
+                    // The last row above: of the card before, or of this one.
+                    Some((n, below)) if up => {
+                        first_of(n + usize::from(below)).map(|at| at.saturating_sub(1))
+                    }
+                    Some((n, below)) => first_of(n + usize::from(below)),
                     None => Some(0),
+                };
+                let to = match to {
+                    // Below the last card: its last row.
+                    None if card.is_some() && up => all.len().checked_sub(1),
+                    to => to,
                 };
                 let Some(&to) = to.and_then(|at| all.get(at)).as_ref() else {
                     return false;

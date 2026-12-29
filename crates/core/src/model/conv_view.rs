@@ -203,8 +203,15 @@ impl Model {
             bookmarks: first.bookmarks,
             autocomplete: first.autocomplete,
             scheduled_in_channel: selected.map_or(0, |c| self.scheduled_in(c)),
+            // The selected conversation's, and those of the thread with a card's box.
             ephemerals: (self.slash.rows.iter())
-                .filter(|r| selected == Some(r.rec.channel.as_str()))
+                .filter(|r| {
+                    let in_card = |(channel, root): (&str, &str)| {
+                        r.rec.channel == channel && r.rec.thread_ts.as_deref() == Some(root)
+                    };
+                    selected == Some(r.rec.channel.as_str())
+                        || self.views.card().is_some_and(in_card)
+                })
                 .map(|r| r.row(&self.slash.bots, s.names, s.tz))
                 .collect(),
             channel_topic: self.channel_topic(),

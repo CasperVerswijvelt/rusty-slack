@@ -97,11 +97,14 @@ impl State {
 
     /// Cmd+O: the file dialog for the focused composer. False when there is none.
     pub(super) fn upload_key_pressed(&mut self, tx: &mut Tx) -> bool {
-        // A pane view covering the conversation hides its composer.
-        if self.modal_open() || (self.view_shown() && self.new_msg.is_none()) {
+        if self.modal_open() {
             return false;
         }
         let pane = self.upload_pane();
+        // A pane view covering the conversation hides its composer, not a card's or the thread's.
+        if self.view_shown() && self.new_msg.is_none() && pane.is_channel() {
+            return false;
+        }
         self.open_upload_dialog(pane, tx)
     }
 

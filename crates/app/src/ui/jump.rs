@@ -138,6 +138,10 @@ impl State {
 
     /// `pane`'s list unmounted: the next one centres as it mounts.
     pub(super) fn flash_list_unmounted(&mut self, pane: Pane) {
+        // A card's list has no flash, and its slot number is the channel's.
+        if pane.is_card() {
+            return;
+        }
         self.conv_ui_mut(pane).flash.panes[slot(pane)].in_place = false;
     }
 
@@ -314,7 +318,10 @@ pub(super) fn row_target(pane: Pane, channel: &str, ts: &str) -> (String, String
     match pane.slot {
         Slot::Channel => (super::messages::scope_key(channel), ts.to_string()),
         // Within the list: a card's own rows go through `State::card_target`.
-        Slot::Card(_) => ("view-threads".to_string(), format!("card-{ts}")),
+        Slot::Card(_) => (
+            super::views::THREADS_SCOPE.to_string(),
+            format!("card-{ts}"),
+        ),
         Slot::Thread => (
             super::thread::scope_key().to_string(),
             super::thread::row_key(ts),

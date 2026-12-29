@@ -23,6 +23,10 @@ pub(super) use unreads::{FILTER_KEY, MARK_ALL_KEY};
 pub(in crate::ui) use drafts::can_send;
 mod thread_cards;
 mod thread_reply;
+pub(super) use thread_reply::line_key;
+
+/// The key of the Threads view's scroll scope and content.
+pub(super) const THREADS_SCOPE: &str = "view-threads";
 pub(super) use files_bar::{FilesUi, picker as files_picker};
 pub(super) use people::PeopleUi;
 pub(super) use scheduled::ScheduledEdit;

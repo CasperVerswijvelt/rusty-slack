@@ -123,8 +123,8 @@ pub struct WinUi {
     /// with a yes or no to core (`slash_open.rs`).
     pub(super) slash_confirm: Option<(u64, Option<String>)>,
     /// The details form `/rename` or `/description` (true) asked for, of this conversation,
-    /// once the details are loaded.
-    pub(super) slash_edit: Option<(String, bool)>,
+    /// once the details are loaded. With the conversation selected when it asked.
+    pub(super) slash_edit: Option<(String, bool, Option<String>)>,
     /// The custom date and time modal (schedule, Remind me), while open.
     pub(super) schedule_modal: Option<schedule_modal::ScheduleModal>,
     /// The element the profile popover hangs from.
