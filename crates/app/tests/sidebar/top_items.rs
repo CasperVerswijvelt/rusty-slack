@@ -135,7 +135,6 @@ fn hide_by_keys(rt: &mut Runtime<State>, key: &str) {
     arrow_to(rt, "/sidebar-rows/", key);
     press(rt, Key::ContextMenu, Mods::NONE);
     settle(rt);
-    press(rt, Key::Down, Mods::NONE);
     press(rt, Key::Enter, Mods::NONE);
 }
 

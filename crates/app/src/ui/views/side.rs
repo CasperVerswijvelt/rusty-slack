@@ -5,7 +5,7 @@
 
 use super::{State, activity, dms, later, side_controls};
 use crate::ui::empty;
-use crate::ui::{clickable::clickable, switcher, theme::*, tooltip};
+use crate::ui::{clickable::clickable, message_row, switcher, theme::*, tooltip};
 use rune::{Color, El, ScrollSpec, TextStyle, col, el, row, spacer, text};
 use slack_core::{ViewKind, ViewStatus};
 
@@ -124,6 +124,7 @@ pub(super) fn tabs(list: &str, tabs: &[(&str, &str, ViewKind)], shown: ViewKind,
         .child(
             row()
                 .key(format!("{list}-tabs"))
+                .role("tablist")
                 .w_full()
                 // Tabs that do not fit go to the next line.
                 .flex_wrap()
@@ -261,8 +262,13 @@ pub(super) fn line(l: Line, action: impl Fn(&mut State) + 'static, t: &Theme) ->
                 .children(middle)
                 .child(bottom),
         );
-    if l.reader {
-        out = out.a11y_focused();
+    if l.focused {
+        let color = if l.selected {
+            t.selected_ring
+        } else {
+            t.sidebar_ring
+        };
+        out = message_row::keyed(out, l.reader, color);
     }
     let hover = if l.selected {
         out = out.fill(t.sidebar_selected_bg);
@@ -273,15 +279,22 @@ pub(super) fn line(l: Line, action: impl Fn(&mut State) + 'static, t: &Theme) ->
         }
         t.hover_sidebar
     };
-    clickable(t.sidebar_row(out, l.selected), hover, Some(action)).w_full()
+    clickable(t.sidebar_row(out, l.selected), hover, Some(action))
+        .press_on_return()
+        .w_full()
 }
 
-/// The scroll container of a side list: reports its end for the next page.
-pub(super) fn scroll(key: &'static str) -> El {
+/// The scroll container of the side list `name`: one Tab stop, Up and Down move among its rows.
+/// Reports its end for the next page.
+pub(super) fn scroll(key: &'static str, name: &'static str) -> El {
     col()
         .w_full()
         .grow(1.0)
         .key(key)
+        .role("list")
+        .label(name)
+        .focus_group()
+        .focus_group_memory(true)
         .scroll(ScrollSpec::default())
         // Reports on a change only, and never rebuilds the view.
         .on_at_bottom_if(|s: &mut State, at| {

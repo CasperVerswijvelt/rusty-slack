@@ -181,7 +181,7 @@ impl State {
 
     /// Right-click on a conversation row: Mark as read (when unread); Star, Move to; Mute,
     /// Notifications, Copy; Leave, or Close conversation for a DM.
-    pub(super) fn open_row_menu(&mut self, id: &str, at: (f32, f32)) {
+    pub(super) fn open_row_menu(&mut self, id: &str, at: (f32, f32), by_key: bool) {
         let view = self.view.clone();
         let Some((current, row)) = view
             .sections
@@ -284,7 +284,8 @@ impl State {
                 },
             )),
         }
-        self.open_menu(Menu::new("row-menu", Anchor::Point(at.0, at.1), items).target(id));
+        let menu = Menu::new("row-menu", Anchor::Point(at.0, at.1), items).target(id);
+        self.open_menu(if by_key { menu.keyed() } else { menu });
     }
 
     /// "Mute" or "Unmute" and the "Notifications" submenu of `channel`, open or not. None
@@ -319,7 +320,7 @@ impl State {
     }
 
     /// The menu of a top item: hide it, or choose all of them in Preferences.
-    pub(super) fn open_top_menu(&mut self, kind: ViewKind, at: (f32, f32)) {
+    pub(super) fn open_top_menu(&mut self, kind: ViewKind, at: (f32, f32), by_key: bool) {
         let Some(slot) = TopSlot::of(kind) else {
             return;
         };
@@ -338,12 +339,13 @@ impl State {
             }),
         ];
         let menu = Menu::new("top-menu", Anchor::Point(at.0, at.1), items);
-        self.open_menu(menu.target(top_look(kind).0));
+        let menu = menu.target(top_look(kind).0);
+        self.open_menu(if by_key { menu.keyed() } else { menu });
     }
 
     /// Right-click on a section header: Rename and Delete (custom sections), Create new
     /// section, Filter, Sort, Move up and down, Collapse all.
-    pub(super) fn open_header_menu(&mut self, id: &str, at: (f32, f32)) {
+    pub(super) fn open_header_menu(&mut self, id: &str, at: (f32, f32), by_key: bool) {
         let view = self.view.clone();
         let Some(sec) = view.sections.iter().find(|s| s.id == id) else {
             return;
@@ -433,7 +435,8 @@ impl State {
         items.push(
             Item::new("section-menu-collapse", label).on(move |s, _| s.set_all_collapsed(!all)),
         );
-        self.open_menu(Menu::new("section-menu", Anchor::Point(at.0, at.1), items).target(id));
+        let menu = Menu::new("section-menu", Anchor::Point(at.0, at.1), items).target(id);
+        self.open_menu(if by_key { menu.keyed() } else { menu });
     }
 
     /// The "Create a section" form; `channels` move into the new section.

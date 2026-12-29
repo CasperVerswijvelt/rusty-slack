@@ -322,7 +322,7 @@ pub(super) fn view(
     let rail = col()
         .key("rail")
         .role("navigation")
-        .label("Workspaces")
+        .label("Workspaces and views")
         // One Tab stop: the arrows move in it.
         .focus_group()
         .focus_group_memory(true)

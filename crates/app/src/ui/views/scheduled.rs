@@ -14,7 +14,7 @@ use crate::ui::{
     inline::{NO_HITS, content},
     menu::{Anchor, Item, Menu},
     message_parts::{EditSpec, edit_frame},
-    modal,
+    message_row, modal,
     motion::Motion,
     richtext_edit::{doc_from_edit, edit_from_doc},
     richtext_words::Opened,
@@ -234,8 +234,8 @@ fn item(s: &State, r: &ScheduledRow, rule: bool, focused: bool, t: &Theme) -> El
         (false, true) => line.fill(t.row_hover),
         _ => line,
     };
-    let line = if focused && editing.is_none() && !s.frame.real_focus {
-        line.a11y_focused()
+    let line = if focused && editing.is_none() {
+        message_row::keyed(line, !s.frame.real_focus, t.focus_ring)
     } else {
         line
     };

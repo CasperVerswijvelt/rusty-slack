@@ -76,7 +76,8 @@ impl State {
         let (Some(channel), Some(bell)) = (v.selected.clone(), v.bell.clone()) else {
             return;
         };
-        self.open_bell_menu(channel, bell, HEADER_BELL, Placement::BottomEnd);
+        let anchor = self.bell_anchor(pane);
+        self.open_bell_menu(channel, bell, anchor, Placement::BottomEnd);
     }
 
     /// Opens the bell menu of `channel` under the element keyed `anchor`.

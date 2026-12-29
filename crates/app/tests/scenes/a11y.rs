@@ -250,6 +250,27 @@ fn shared_names(rt: &Runtime<State>) -> Vec<String> {
     found
 }
 
+/// Every tab is in a tab list and says whether it is the selected one.
+fn loose_tabs(rt: &Runtime<State>) -> Vec<String> {
+    let update = rt.accessibility_tree();
+    let nodes: HashMap<NodeId, Node> = update.nodes.into_iter().collect();
+    let parents: HashMap<NodeId, NodeId> = (nodes.iter())
+        .flat_map(|(id, n)| n.children().iter().map(move |c| (*c, *id)))
+        .collect();
+    let mut found = Vec::new();
+    for (id, n) in nodes.iter().filter(|(_, n)| n.role() == Role::Tab) {
+        let key = n.author_id().unwrap_or("no key");
+        let mut up = std::iter::successors(parents.get(id), |i| parents.get(*i));
+        if !up.any(|i| nodes[i].role() == Role::TabList) {
+            found.push(format!("a tab outside a tab list: {key}"));
+        }
+        if n.is_selected().is_none() {
+            found.push(format!("a tab that does not say if it is selected: {key}"));
+        }
+    }
+    found
+}
+
 /// The buttons of dialog title lines (`modal::glyph_button`).
 const TITLE_BUTTONS: &[&str] = &[
     "add-people-close",
@@ -299,7 +320,8 @@ fn audit(wanted: impl Fn(usize, &str) -> bool) {
         let found = found
             .chain(hidden)
             .chain(loose_radios(&rt))
-            .chain(shared_names(&rt));
+            .chain(shared_names(&rt))
+            .chain(loose_tabs(&rt));
         failures.extend(found.map(|c| format!("{name}: {c}")));
         failures.extend(reach::check(name, &rt));
         if let Some(key) = opened_on_title_button(&rt) {

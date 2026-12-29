@@ -325,6 +325,10 @@ fn shift_f10_and_the_menu_key_open_the_menus() {
     press(&mut rt, Key::ContextMenu, Mods::NONE);
     settle(&mut rt);
     assert!(has_key(&rt, "row-menu-home"));
+    // Opened by a key, the first item is highlighted: Enter runs it.
+    press(&mut rt, Key::Enter, Mods::NONE);
+    settle(&mut rt);
+    assert!(!has_key(&rt, "row-menu-home"));
 }
 
 fn dm_vip(rt: &Runtime<State>, id: &str) -> bool {

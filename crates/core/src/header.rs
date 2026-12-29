@@ -56,6 +56,13 @@ pub struct ChannelHeader {
     pub unread: bool,
 }
 
+impl ChannelHeader {
+    /// The people button's name: "1 member", "3 members".
+    pub fn members_label(&self) -> String {
+        crate::details::member_count(self.member_count as usize)
+    }
+}
+
 impl Model {
     /// The open conversation's kind, read from its record.
     pub(crate) fn selected_kind(&self) -> Option<ChannelKind> {
@@ -365,6 +372,17 @@ mod tests {
         assert_eq!(v.header().unwrap().title, "secret");
         v.selected_kind = Some(ChannelKind::Channel);
         assert_eq!(v.header().unwrap().title, "#secret");
+    }
+
+    #[test]
+    fn one_member_is_singular() {
+        let mut h = view(vec![row("C1", "x", ChannelKind::Channel)], "C1")
+            .header()
+            .unwrap();
+        h.member_count = 1;
+        assert_eq!(h.members_label(), "1 member");
+        h.member_count = 2;
+        assert_eq!(h.members_label(), "2 members");
     }
 
     #[test]

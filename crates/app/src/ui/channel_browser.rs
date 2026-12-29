@@ -19,6 +19,7 @@ use super::{
     form_modal::{self, Spec},
     icons, list_counts,
     menu::{Anchor, Item, Menu},
+    message_row,
     modal::{self, Kind},
     motion::Motion,
     pick_list,
@@ -668,6 +669,10 @@ fn channel_row(i: usize, r: &BrowserRow, (selected, field_focused): (bool, bool)
     line = pick_list::active_option(line, selected, field_focused);
     if selected {
         line = line.fill(t.hover_pane);
+    }
+    // A reader is on the row while the field keeps the keys: the bar shows it.
+    if selected && field_focused {
+        line = message_row::keyed(line, false, t.focus_ring);
     }
     // The hover tint is the selection's fill: the pointer moves the selection.
     clickable(
