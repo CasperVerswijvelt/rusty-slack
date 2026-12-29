@@ -10,7 +10,10 @@ mod open;
 mod queue;
 
 pub use clips::{ClipKey, ClipLoad, ClipLoadState};
-pub(crate) use clips::{Clips, cancel as cancel_clip, load as load_clip, next_seq};
+pub(crate) use clips::{
+    Clips, cancel as cancel_clip, load as load_clip, lose as lose_clip,
+    lose_message as lose_clip_message, next_seq,
+};
 pub(crate) use disk::{DiskCache, Pinned};
 pub use download::DownloadState;
 pub(crate) use download::PartGuard;

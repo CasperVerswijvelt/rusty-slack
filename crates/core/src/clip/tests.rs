@@ -294,6 +294,31 @@ fn an_emptied_channel_is_not_a_loading_one() {
 }
 
 #[test]
+fn not_shown_is_not_gone() {
+    let key = ClipKey {
+        channel: "C1".into(),
+        ts: "5.0".into(),
+        file_id: "F1".into(),
+    };
+    let mut v = ViewState {
+        status: Status::Ready,
+        open: ConvView {
+            selected: Some("C2".into()),
+            ..Default::default()
+        },
+        ..ViewState::default()
+    };
+    assert!(!clip_still_shown(&v, None, &key));
+    assert!(!clip_gone(&v, None, &key), "another conversation");
+    assert!(!clip_gone(&v, Some("4.0"), &key), "another thread");
+    v.open.selected = Some("C1".into());
+    assert!(clip_gone(&v, None, &key), "shown, and not in its rows");
+    v.open.selected = None;
+    v.deleted_files = Arc::new(["F1".to_string()].into());
+    assert!(clip_gone(&v, None, &key), "its file, wherever you are");
+}
+
+#[test]
 fn a_clip_row_keeps_the_videos_own_size() {
     let mut f = record("video/mp4", "mp4");
     assert_eq!(row(&f).unwrap().natural, None);

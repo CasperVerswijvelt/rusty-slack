@@ -4,12 +4,13 @@ use crate::announce::{AnnounceCtx, announcement};
 use crate::model::{Model, Names, insert_sorted, mentions_user};
 use crate::notify::{Notification, NotifyCtx, author, should_notify};
 use crate::reactors::NAMED_MAX;
+use crate::rows::notes::Gone;
 use crate::source::SlackSource;
 use crate::sync::{
     Ctx, SyncError, authors, message_arrived, records, refresh_activity_badge, sync_fresh,
 };
 use crate::typing;
-use slack_store::{ConversationKind, MessageRecord};
+use slack_store::{ConversationKind, FileRecord, MessageRecord};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -336,15 +337,22 @@ pub(super) fn on_changed<S: SlackSource + 'static>(
     let Some(new) = records(channel, vec![message]).pop() else {
         return Ok(false);
     };
+    // Before the lock, and for a message that is not loaded too.
+    let tombstone = new.subtype.as_deref() == Some("tombstone");
+    let clip = crate::media::lose_clip(ctx, |k| {
+        let kept = |f: &FileRecord| f.id == k.file_id && Gone::of(f) != Some(Gone::Deleted);
+        k.channel == channel
+            && k.ts == new.ts
+            && (tombstone || has_files && !new.files.iter().any(kept))
+    });
     let mut updated: Option<MessageRecord> = None;
     let mut m = ctx.model.lock().unwrap();
     // A deleted thread parent stays as a tombstone.
-    let lifted =
-        new.subtype.as_deref() == Some("tombstone") && m.vip.section.deleted(channel, &new.ts);
+    let lifted = tombstone && m.vip.section.deleted(channel, &new.ts);
     let rich = has_blocks.then_some(new.rich_text.as_slice());
     m.pending_edits
         .received(channel, &new.ts, &new.text, new.edited, rich);
-    if new.subtype.as_deref() == Some("tombstone") {
+    if tombstone {
         ctx.withdraw(|n| n.deleted(channel, &new.ts));
     }
     let apply = |r: &mut MessageRecord| {
@@ -441,7 +449,7 @@ pub(super) fn on_changed<S: SlackSource + 'static>(
     people.retain(|u| !m.users.contains_key(u));
     drop(m);
     let Some(rec) = updated else {
-        return Ok(lifted || sent_row || joined);
+        return Ok(lifted || sent_row || joined || clip);
     };
     if !people.is_empty() {
         tokio::spawn(fetch_authors(ctx.clone(), people.into_iter().collect()));

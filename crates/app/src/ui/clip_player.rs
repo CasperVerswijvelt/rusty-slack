@@ -554,6 +554,7 @@ impl State {
                 self.command(Command::ShowToast { text });
             }
             Some(ClipLoadState::TooLarge) => self.cant_play(),
+            Some(ClipLoadState::Gone) => self.stop_clip(),
             Some(ClipLoadState::Loading) | None => {}
         }
     }

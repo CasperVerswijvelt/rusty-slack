@@ -168,26 +168,58 @@ pub fn clip_of<'a>(rows: &'a [Arc<MessageRow>], ts: &str, file_id: &str) -> Opti
 /// Whether the clip `key`, played in the channel's list or in the thread of `thread_root`, is
 /// still wanted: its list is shown and its message is not gone from what is loaded.
 pub fn clip_still_shown(v: &ViewState, thread_root: Option<&str>, key: &ClipKey) -> bool {
+    in_shown(v, thread_root, key) == Some(true)
+}
+
+/// Whether the message or file of the clip `key` is deleted, going by what is shown; false
+/// when its list is merely not shown. For a list not shown, [`crate::ClipLoadState::Gone`]
+/// tells.
+pub fn clip_gone(v: &ViewState, thread_root: Option<&str>, key: &ClipKey) -> bool {
+    v.deleted_files.contains(&key.file_id) || in_shown(v, thread_root, key) == Some(false)
+}
+
+/// Whether the clip's message still has it in its list; `None` while that list is not shown.
+fn in_shown(v: &ViewState, thread_root: Option<&str>, key: &ClipKey) -> Option<bool> {
     let (rows, older, newer) = match thread_root {
         None if v.selected.as_deref() == Some(key.channel.as_str()) => {
             // Loaded and empty, with nothing beyond: its last message is gone.
             let loaded = v.status == Status::Ready && !v.has_older && !v.has_newer;
             if v.messages.is_empty() && loaded {
-                return false;
+                return Some(false);
             }
             (&v.messages, v.has_older, v.has_newer)
         }
-        None => return false,
+        None => return None,
         Some(root) => match &v.thread {
             Some(t) if t.channel == key.channel && t.root_ts == root => (&t.rows, false, false),
-            _ => return false,
+            _ => return None,
         },
     };
     let has = |ts: &str| clip_of(rows, ts, &key.file_id).is_some();
     let rows = rows
         .iter()
         .map(|m| (m.ts.as_str(), m.ts == key.ts && has(&m.ts)));
-    listed(rows, &key.ts, older, newer)
+    Some(listed(rows, &key.ts, older, newer))
+}
+
+/// What a player away from the clip's message shows of it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClipInfo {
+    pub sender: String,
+    pub title: String,
+}
+
+/// Of clip `file_id` of message `ts` among `rows`: the sender as its row names them
+/// ([`MessageRow::author`]) and the title its file is shown under. Take it while the row is
+/// loaded.
+pub fn clip_info(rows: &[Arc<MessageRow>], ts: &str, file_id: &str) -> Option<ClipInfo> {
+    let row = rows.iter().find(|m| m.ts == ts)?;
+    let file = row.files.iter().find(|f| f.id == file_id)?;
+    file.clip.as_ref()?;
+    Some(ClipInfo {
+        sender: row.author.clone(),
+        title: file.name.clone(),
+    })
 }
 
 /// Whether message `ts` still stands, going by the loaded `rows` (ts, has the file), oldest
