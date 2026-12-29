@@ -18,11 +18,17 @@ pub(super) struct Native {
     hosted: bool,
     /// It closed, and core has yet to drop its conversation.
     closing: bool,
+    /// It was asked for again meanwhile.
+    pub(super) again: bool,
 }
 
 impl Native {
     pub(super) fn is_open(&self) -> bool {
         !self.closing && (self.hosted || self.handle.is_some())
+    }
+
+    pub(super) fn is_closing(&self) -> bool {
+        self.closing
     }
 
     /// It closed by itself.
@@ -134,35 +140,46 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
                     conversation(s, &t),
                     s.view.pane_label.clone(),
                 )),
-        );
+        )
+        .children(mini_player::view(s, &t, cx.window_width()));
+    let popups = surfaces(s, &t, dark, size);
+    measured(root(window, popups.into_iter().chain(dialogs(s, &t, dark))))
+}
+
+/// The popups of a conversation window, in the order of the main window's.
+fn surfaces(s: &State, t: &Theme, dark: bool, size: Option<(f32, f32)>) -> Vec<El> {
     let pane = s.pane(Slot::Channel);
-    // In the order of the main window's.
-    let popups = (schedule_modal::view(s, &t).into_iter())
-        .chain(forward::view(s, &t))
-        .chain(size.and_then(|size| viewer::view(s, &t, size)))
-        .chain(day_jump::calendar(s, &t, pane, dark))
-        .chain(reaction_tip::view(s, &t))
-        .chain(emoji_picker::popover(s, &t, false))
-        .chain(autocomplete::popover(s, &t))
-        .chain(pins::popover(s, &t, pane))
-        .chain(modal::delete_confirm(s, &t))
-        .chain(super::file_delete::confirm(s, &t))
-        .chain(modal::delete_scheduled_confirm(s, &t))
-        .chain(bookmarks::confirm(s, &t))
-        .chain(broadcast_confirm::view(s, &t))
-        .chain(absent_confirm::view(s, &t))
-        .chain(form_modal::view(s, &t))
-        .chain(snippet_modal::view(s, &t))
-        .chain(link_dialog::view(s, &t))
-        .chain(details::confirm(s, &t))
-        .chain(emoji_add::view(s, &t))
-        .chain(emoji_picker::popover(s, &t, true))
-        .chain(menu::view(s, &t))
-        .chain(controls::popover_view(s, &t))
-        .chain(controls::picker_view(s, &t, dark))
-        .chain(controls::confirm_view(s, &t))
-        .chain([toast::over_dialog(s, &t)]);
-    measured(root(window, popups))
+    (schedule_modal::view(s, t).into_iter())
+        .chain(forward::view(s, t))
+        .chain(size.and_then(|size| viewer::view(s, t, size)))
+        .chain(day_jump::calendar(s, t, pane, dark))
+        .chain(reaction_tip::view(s, t))
+        .chain(emoji_picker::popover(s, t, false))
+        .chain(autocomplete::popover(s, t))
+        .chain(pins::popover(s, t, pane))
+        .collect()
+}
+
+/// What goes over those.
+fn dialogs(s: &State, t: &Theme, dark: bool) -> Vec<El> {
+    (modal::delete_confirm(s, t).into_iter())
+        .chain(super::file_delete::confirm(s, t))
+        .chain(modal::delete_scheduled_confirm(s, t))
+        .chain(bookmarks::confirm(s, t))
+        .chain(broadcast_confirm::view(s, t))
+        .chain(absent_confirm::view(s, t))
+        .chain(form_modal::view(s, t))
+        .chain(snippet_modal::view(s, t))
+        .chain(link_dialog::view(s, t))
+        .chain(details::confirm(s, t))
+        .chain(emoji_add::view(s, t))
+        .chain(emoji_picker::popover(s, t, true))
+        .chain(menu::view(s, t))
+        .chain(controls::popover_view(s, t))
+        .chain(controls::picker_view(s, t, dark))
+        .chain(controls::confirm_view(s, t))
+        .chain([toast::over_dialog(s, t)])
+        .collect()
 }
 
 impl State {
@@ -172,13 +189,10 @@ impl State {
         let own = self.channel_window(self.active, channel);
         match own {
             Some(id) if self.win_ui(id).native.is_open() => tx.focus_window(id.key()),
-            _ => {
-                // One that is closing opens again.
-                if let Some(id) = own {
-                    self.win_ui_mut(id).native.closing = false;
-                }
-                self.command(Command::Window(WindowCommand::Open(channel.into())));
-            }
+            // Core's answer to the close is still to come, and would close the new one:
+            // `windows_taken` opens it after that.
+            Some(id) if self.win_ui(id).native.closing => self.win_ui_mut(id).native.again = true,
+            _ => self.command(Command::Window(WindowCommand::Open(channel.into()))),
         }
     }
 
@@ -262,11 +276,14 @@ impl State {
 
     /// Runs `act` in the main window, with the workspace of the window in turn as the active
     /// one, and brings it forward, opening it when it is closed. For what an extra window has no
-    /// place for.
+    /// place for. Preferences, which keep what was set, close: they would hide it or refuse it.
     pub(super) fn hand_to_main(&self, act: impl FnOnce(&mut State, &mut Tx) + Send + 'static) {
         let team = self.view.team_id.clone();
         self.raise_main(move |s, tx| {
             if s.enter_workspace(&team) {
+                if s.prefs.is_some() {
+                    s.close_prefs();
+                }
                 act(s, tx);
             }
         });
@@ -275,11 +292,9 @@ impl State {
     /// [`State::hand_to_main`] in whichever workspace the main window shows.
     pub(super) fn raise_main(&self, act: impl FnOnce(&mut State, &mut Tx) + Send + 'static) {
         let Some(app) = &self.app else { return };
-        let open = app.clone();
         app.update(move |s, tx| {
             if s.closed {
-                s.window_reopened();
-                open.open();
+                s.open_main();
             } else {
                 tx.focus_window("main");
             }
@@ -320,13 +335,10 @@ impl State {
     /// A click on a notification about a conversation that has its own window and is not in the
     /// main one: that window comes forward and shows it. False for any other.
     pub fn notice_in_window(&mut self, team: &str, target: &NoticeTarget, tx: &mut Tx) -> bool {
-        let (channel, ts, thread_ts) = match target {
-            NoticeTarget::Conversation { channel, thread_ts } => (channel, None, thread_ts),
-            NoticeTarget::Message {
-                channel,
-                ts,
-                thread_ts,
-            } => (channel, Some(ts.clone()), thread_ts),
+        let channel = match target {
+            NoticeTarget::Conversation { channel, .. } | NoticeTarget::Message { channel, .. } => {
+                channel
+            }
             NoticeTarget::Later => return false,
         };
         let shown = !self.closed
@@ -339,9 +351,22 @@ impl State {
             return false;
         };
         tx.focus_window(id.key());
-        self.in_turn_of(id, |s| {
-            s.show_here(channel.clone(), ts, thread_ts.clone());
-        });
+        self.in_turn_of(id, |s| s.show_target_here(target.clone()));
         true
+    }
+
+    /// Shows `target`, of this window's conversation.
+    pub(super) fn show_target_here(&mut self, target: NoticeTarget) {
+        match target {
+            NoticeTarget::Conversation { channel, thread_ts } => {
+                self.show_here(channel, None, thread_ts);
+            }
+            NoticeTarget::Message {
+                channel,
+                ts,
+                thread_ts,
+            } => self.show_here(channel, Some(ts), thread_ts),
+            NoticeTarget::Later => {}
+        }
     }
 }

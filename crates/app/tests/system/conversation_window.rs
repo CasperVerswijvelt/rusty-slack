@@ -2,26 +2,18 @@
 //! the main one.
 
 use crate::support;
-use rune::{CloseResponse, Key, Mods, PhysicalInput, QuitReason, QuitResponse, Runtime};
-use rusty_slack::ui::{self, State};
-use slack_core::{Command, NoticeTarget, Status, ViewKind};
-use std::sync::Arc;
-use std::time::Duration;
-use support::windows::{self, click_above, handed, in_window, is_open, read};
+use rune::{Key, Mods, Runtime};
+use rusty_slack::ui::State;
+use slack_core::{Command, NoticeTarget, ViewKind};
+use support::windows::{self, click_above, handed, in_window, is_open, modifier_click, read};
 use support::{
-    click, focused_key, has_key, has_text, info, press, primary, scaled, settle, settle_frames,
-    type_text, wait, wait_sent,
+    click, focused_key, has_key, has_text, info, press, primary, settle, settle_frames, type_text,
+    wait, wait_sent,
 };
 
 const RANDOM: &str = "CDEMORND";
 const DESIGN: &str = "CDEMODSN";
 const ENGINEERING: &str = "CDEMOENG";
-
-fn modifier_click(rt: &mut Runtime<State>, key: &str) {
-    rt.physical_input(PhysicalInput::Modifiers(primary()));
-    click(rt, key);
-    rt.physical_input(PhysicalInput::Modifiers(Mods::NONE));
-}
 
 fn front(rt: &Runtime<State>) -> Option<&str> {
     rt.focused_window_key()
@@ -210,55 +202,6 @@ fn a_delete_is_asked_about_in_its_window() {
 }
 
 #[test]
-fn closing_the_main_window_beside_it_quits_nothing_and_a_held_quit_brings_it_back() {
-    let mut rt = windows::launch();
-    rt.state.set_quit_wait(scaled(Duration::from_secs(20)));
-    let key = windows::open(&mut rt, RANDOM);
-    rt.state.refuse_writes(true);
-    in_window(&mut rt, &key, |w| type_text(w, "unsent"));
-    settle(&mut rt);
-    // The hooks by hand: headless, a main window that closed for real opens nothing more.
-    rt.update(|s, tx| {
-        assert_eq!(ui::on_close_request(s, tx), CloseResponse::Close);
-        ui::on_close(s, tx);
-    });
-    settle(&mut rt);
-    assert!(rt.state.is_window_closed() && is_open(&rt, &key) && !rt.quitted());
-
-    // One opened meanwhile gets its window too.
-    let other = windows::open(&mut rt, DESIGN);
-    assert!(is_open(&rt, &other));
-
-    let answer = in_window(&mut rt, &key, |w| {
-        let mut answer = None;
-        w.update(|s, tx| answer = Some(ui::on_quit_request(s, QuitReason::User, tx)));
-        answer
-    });
-    assert_eq!(answer, Some(QuitResponse::Defer));
-    handed(&mut rt);
-    settle(&mut rt);
-    assert!(!rt.state.is_window_closed());
-    assert!(has_key(&rt, "quit-confirm"));
-    assert_eq!(rt.state.quit_count(), 0);
-    in_window(&mut rt, &key, |w| {
-        assert!(!has_key(w, "quit-confirm"));
-        assert_eq!(read(w, |s| s.composer_text().to_string()), "unsent");
-    });
-}
-
-#[test]
-fn signing_out_closes_it() {
-    let mut rt = windows::launch();
-    let key = windows::open(&mut rt, RANDOM);
-    let mut view = rt.state.view_state().clone();
-    view.status = Status::SignedOut { by_user: false };
-    rt.state.publish_view(Arc::new(view));
-    rt.invalidate();
-    settle(&mut rt);
-    assert!(!is_open(&rt, &key) && !rt.quitted());
-}
-
-#[test]
 fn a_toast_shows_only_where_it_was_caused() {
     let mut rt = windows::launch();
     let key = windows::open(&mut rt, RANDOM);
@@ -272,30 +215,93 @@ fn a_toast_shows_only_where_it_was_caused() {
     assert!(!has_text(&rt, text));
 }
 
+/// The conversation `/msg` opens is the main window's, which comes forward or opens again.
 #[test]
-fn a_snippet_begun_in_it_goes_on_after_it_closed() {
+fn msg_from_a_window_shows_the_main_one() {
+    for closed in [false, true] {
+        let mut rt = windows::launch();
+        let key = windows::open(&mut rt, RANDOM);
+        if closed {
+            windows::close_main(&mut rt);
+        }
+        in_window(&mut rt, &key, |w| {
+            type_text(w, "/msg #engineering on my way");
+            press(w, Key::Escape, Mods::NONE);
+            press(w, Key::Enter, Mods::NONE);
+        });
+        wait(&mut rt, "#engineering", |s| {
+            s.view_state().selected.as_deref() == Some(ENGINEERING)
+        });
+        handed(&mut rt);
+        assert!(!rt.state.is_window_closed());
+        if !closed {
+            assert_eq!(front(&rt), Some("main"));
+        }
+    }
+}
+
+/// The DMs tab opens its conversations in a window as the sidebar does.
+#[test]
+fn the_dms_tab_opens_a_window_too() {
+    let mut rt = windows::launch();
+    rt.state.send(Command::OpenView(ViewKind::Dms));
+    let row = |id: &str| format!("dm-row-{id}");
+    wait(&mut rt, "the DMs", |s| {
+        s.view_state()
+            .side
+            .as_ref()
+            .is_some_and(|d| !d.dms().is_empty())
+    });
+    settle(&mut rt);
+    let ids: Vec<String> = (rt.state.view_state().side.as_ref().unwrap().dms().iter())
+        .map(|d| d.id.clone())
+        .collect();
+    modifier_click(&mut rt, &row(&ids[0]));
+    windows::opened(&mut rt, &ids[0]);
+    rt.window_focus(true);
+    settle(&mut rt);
+    let r = info(&rt, &row(&ids[1])).expect("the row").rect;
+    rt.secondary_down(r[0] + 20.0, r[1] + 5.0);
+    rt.secondary_up(r[0] + 20.0, r[1] + 5.0);
+    settle(&mut rt);
+    click(&mut rt, "row-menu-window");
+    windows::opened(&mut rt, &ids[1]);
+}
+
+/// Preferences make way for what a window hands over: nothing opens over a dialog.
+#[test]
+fn what_it_hands_over_closes_preferences() {
+    let mut rt = windows::launch();
+    press(&mut rt, Key::Command(','), primary());
+    settle(&mut rt);
+    assert!(has_key(&rt, "prefs"));
+    let key = windows::open(&mut rt, RANDOM);
+    in_window(&mut rt, &key, |w| click(w, "header-name"));
+    handed(&mut rt);
+    wait(&mut rt, "the details", |s| s.view_state().details.is_some());
+    settle(&mut rt);
+    assert!(!has_key(&rt, "prefs"));
+}
+
+/// Also when the main window shows another workspace than it.
+#[test]
+fn a_message_taken_back_is_said_in_its_window() {
     let mut rt = windows::launch();
     let key = windows::open(&mut rt, RANDOM);
-    let open_dialog = |w: &mut Runtime<State>| {
-        let mods = Mods {
-            shift: true,
-            ..primary()
-        };
-        press(w, Key::Enter, mods);
-        settle(w);
-        assert!(has_key(w, "snippet-dialog"));
-    };
-    in_window(&mut rt, &key, |w| {
-        open_dialog(w);
-        click(w, "snippet-content");
-        type_text(w, "fn begun()");
+    let team = rt.state.view_state().team_id.clone();
+    let mut v = rt.state.view_state().clone();
+    v.taken_back = 1;
+    wait(&mut rt, "both workspaces", |s| {
+        s.workspace_teams().0.len() == 2
     });
-    assert!(rt.request_close_window(&key));
-    settle(&mut rt);
-    wait(&mut rt, "core let go", |s| s.view_state().extra.is_empty());
-    let again = windows::open(&mut rt, RANDOM);
-    in_window(&mut rt, &again, |w| {
-        open_dialog(w);
-        assert!(has_text(w, "fn begun()"));
+    rt.state.notification_clicked_in("TDEMO2", "CNWLGEN", None);
+    windows::to_front(&mut rt, &key);
+    in_window(&mut rt, &key, |w| _ = w.take_announcements());
+    rt.state.publish_view_in(&team, std::sync::Arc::new(v));
+    rt.update(|s, tx| s.take_news(tx));
+    in_window(&mut rt, &key, |w| {
+        settle_frames(w);
+        let said = w.take_announcements().into_iter();
+        assert_eq!(said.filter(|a| a.0 == "Message taken back").count(), 1);
     });
 }

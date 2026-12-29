@@ -4,7 +4,7 @@
 use super::State;
 use super::pending_files::has_files;
 use rune::Tx;
-use slack_core::{Command, ViewState};
+use slack_core::Command;
 
 impl State {
     /// The Undo key in composer `id`. False, so the box undoes, while it holds or can undo
@@ -25,9 +25,18 @@ impl State {
         true
     }
 
-    pub(super) fn announce_taken_back(&mut self, before: &ViewState, tx: &mut Tx) {
-        if before.team_id == self.view.team_id && self.view.taken_back > before.taken_back {
-            self.say_in(self.news_window(true), "Message taken back".into(), tx);
+    /// Says what came back. In every workspace: a window of its own may show another than the
+    /// main one does.
+    pub(super) fn announce_taken_back(&mut self, tx: &mut Tx) {
+        let main = self.active;
+        for i in 0..self.workspaces.len() {
+            self.at(i, |s| {
+                let count = s.view.taken_back;
+                if count > std::mem::replace(&mut s.taken_back, count) {
+                    let win = s.news_window(i == main);
+                    s.say_in(win, "Message taken back".into(), tx);
+                }
+            });
         }
     }
 }

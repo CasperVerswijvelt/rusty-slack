@@ -16,7 +16,7 @@ use rune::{
     El, GrowthSpec, Spring, SurfaceFit, TextEdit, TextStyle, Tx, col, edit_access_opt, el, row,
     text, text_input,
 };
-use slack_core::{Command, GifResults, GifStatus, GifTile, ViewState, split_composer_key};
+use slack_core::{Command, GifResults, GifStatus, GifTile, ViewState};
 use std::borrow::Cow;
 use std::sync::Arc;
 use std::time::Duration;
@@ -69,7 +69,7 @@ impl State {
             .panes()
             .into_iter()
             .find(|p| pane_info_in(view, p.slot).is_some_and(|i| i.id == open.key));
-        let asked = self.takes_slash(split_composer_key(&open.key).0);
+        let asked = self.takes_slash(open.window.as_deref());
         if let Some(pane) = pane.filter(|_| asked && !(self.taking_hidden && self.in_main())) {
             let anchor = format!("{}composer-emoji", pane.prefix());
             self.open_gif_picker(pane, anchor, open.query.clone());

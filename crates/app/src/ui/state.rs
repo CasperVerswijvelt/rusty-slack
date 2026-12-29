@@ -78,6 +78,12 @@ pub struct State {
     pub(super) focus_sent: RefCell<Option<Vec<(String, bool)>>>,
     /// The window is closed and the app runs on (see `background`).
     pub(super) closed: bool,
+    /// As on a desktop without a Dock or a tray.
+    #[cfg(feature = "test-support")]
+    pub no_way_back: bool,
+    /// No view of core is taken, also not at a wake.
+    #[cfg(feature = "test-support")]
+    pub core_held: bool,
     pub(super) background: super::tray::Background,
     /// Where the app icon badge goes: a no-op until the app installs the real one.
     pub(super) badge_sink: Arc<dyn crate::badge::BadgeSink>,
@@ -241,6 +247,10 @@ impl State {
             sent_held: Vec::new(),
             focus_sent: RefCell::new(None),
             closed: false,
+            #[cfg(feature = "test-support")]
+            no_way_back: false,
+            #[cfg(feature = "test-support")]
+            core_held: false,
             background: Default::default(),
             badge_sink: Arc::new(crate::badge::NoopBadge),
             badge_shown: None,

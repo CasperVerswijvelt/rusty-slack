@@ -30,7 +30,13 @@ pub enum SnippetCommand {
     /// ([`crate::composer_key`]); [`crate::ViewState::snippets`] tracks it. The composer's text
     /// and pending files stay. Ignored while one from there runs, or was sent and not
     /// [`SnippetCommand::Seen`]. After a failure it is the retry, of the same or a changed draft.
-    Send { key: String, draft: SnippetDraft },
+    /// `from` is the app's own number for it, above 0, and comes back in
+    /// [`crate::SnippetSend::from`].
+    Send {
+        key: String,
+        draft: SnippetDraft,
+        from: u64,
+    },
     /// Stops the send from `key` while it can ([`SnippetPhase::Sending`]).
     Cancel { key: String },
     /// The app has handled the end of send `seq`: it leaves [`crate::ViewState::snippets`].
@@ -39,7 +45,7 @@ pub enum SnippetCommand {
 
 pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: SnippetCommand) {
     let changed = match cmd {
-        SnippetCommand::Send { key, draft } => send(ctx, key, draft),
+        SnippetCommand::Send { key, draft, from } => send(ctx, key, draft, from),
         SnippetCommand::Cancel { key } => ctx.model.lock().unwrap().snippets.cancel(&key),
         SnippetCommand::Seen { key, seq } => ctx.model.lock().unwrap().snippets.seen(&key, seq),
     };
@@ -63,12 +69,17 @@ struct Job {
 }
 
 /// False when it is ignored.
-fn send<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, key: String, draft: SnippetDraft) -> bool {
+fn send<S: SlackSource + 'static>(
+    ctx: &Arc<Ctx<S>>,
+    key: String,
+    draft: SnippetDraft,
+    from: u64,
+) -> bool {
     let (channel, root) = drafts::split_composer_key(&key);
     let (channel, thread_ts) = (channel.to_string(), root.map(String::from));
     let known = ctx.has_conversation(&channel);
     let mut m = ctx.model.lock().unwrap();
-    let Some(seq) = m.snippets.start(&key) else {
+    let Some(seq) = m.snippets.start(&key, from) else {
         return false;
     };
     let refused = if !m.status.signed_in() {

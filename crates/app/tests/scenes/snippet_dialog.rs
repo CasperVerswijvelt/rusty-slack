@@ -1,6 +1,6 @@
 //! "Create a text snippet": empty, filled, sending, failed, and too large in a low window.
 
-use super::support::{press, settle, type_text};
+use super::support::{press, primary, settle, type_text};
 use rune::{Key, Mods, Runtime};
 use rusty_slack::ui::{self, State};
 use slack_core::{Doc, SNIPPET_MAX_BYTES, SnippetPhase, SnippetSend};
@@ -48,9 +48,20 @@ pub fn types(rt: &mut Runtime<State>) {
 }
 
 fn phase(rt: &mut Runtime<State>, phase: SnippetPhase) {
+    press(rt, Key::Enter, primary());
     let key = rt.state.view_state().selected.clone().unwrap();
     let mut v = rt.state.view_state().clone();
-    v.snippets = Arc::new([(key, SnippetSend { seq: 1, phase })].into());
+    v.snippets = Arc::new(
+        [(
+            key,
+            SnippetSend {
+                seq: 1,
+                from: 1,
+                phase,
+            },
+        )]
+        .into(),
+    );
     rt.state.publish_view(Arc::new(v));
 }
 

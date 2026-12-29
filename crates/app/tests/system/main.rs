@@ -20,4 +20,6 @@ mod steady;
 mod support;
 mod toasts;
 mod tray;
+mod window_closing;
+mod window_snippets;
 mod windows;

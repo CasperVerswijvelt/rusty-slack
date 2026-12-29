@@ -196,6 +196,11 @@ pub(super) fn acts_in(cmd: &Command, channel: &str) -> bool {
             conversation: channel,
             ..
         }
+        // So its answer goes to the window it was sent from.
+        | Command::RunSlash {
+            conversation: channel,
+            ..
+        }
         | Command::Edit { channel, .. }
         | Command::EditDoc {
             conversation: channel,

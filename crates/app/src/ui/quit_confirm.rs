@@ -52,10 +52,7 @@ impl State {
             });
             tx.animated();
         }
-        self.window_reopened();
-        if let Some(app) = &self.app {
-            app.open();
-        }
+        self.open_main();
         true
     }
 

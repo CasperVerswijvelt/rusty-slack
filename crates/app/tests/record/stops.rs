@@ -371,6 +371,7 @@ fn the_composers_picker_stops_and_keeps() {
         seq: 1,
         key: support::channel(&rt),
         query: "ship it".into(),
+        window: None,
     });
     rt.state.publish_view(Arc::new(view));
     rt.invalidate();
@@ -598,8 +599,8 @@ fn every_layer_over_the_window_is_judged() {
     ];
     const STOPS: &[&str] = &["viewer::view", "emoji_picker::popover"];
     let source = include_str!("../../src/ui/window.rs");
-    let layers = source.split("\n    root(\n").nth(1).expect("the root");
-    let layers = layers.split("\n}\n").next().unwrap();
+    let layers = source.split("\nfn surfaces(\n").nth(1).expect("the lowest");
+    let layers = layers.split("\npub(super) fn shell(").next().unwrap();
     let mut drawn: Vec<&str> = (layers.rsplit("(s, t").skip(1))
         .map(|before| {
             let name = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == ':';

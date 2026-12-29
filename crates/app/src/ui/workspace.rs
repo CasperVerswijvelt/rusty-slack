@@ -28,9 +28,10 @@ impl DerefMut for Workspace {
 /// code about "the open conversation" reads `self.view`, `self.open`, `self.composers` and so on.
 pub struct WsUi {
     /// The window in turn: the main one, or the extra whose turn it is (`windows.rs`).
-    pub(super) win: WinUi,
+    /// Boxed: it is 28 KB, and debug builds copy a state several times over on a 2 MB stack.
+    pub(super) win: Box<WinUi>,
     /// The workspace's other windows. While one has its turn, the main one stands in its place.
-    pub(super) others: Vec<WinUi>,
+    pub(super) others: Vec<Box<WinUi>>,
     /// A test changed `view`: `settle` leaves it until the next refresh.
     #[cfg(feature = "test-support")]
     pub(super) faked: bool,
@@ -73,6 +74,10 @@ pub struct WsUi {
     pub(super) slash_seq: u64,
     /// The `seq` of the last composer clear applied (`ViewState::composer_cleared`).
     pub(super) cleared: Option<u64>,
+    /// How many snippets were sent (`snippet_modal/draft.rs`).
+    pub(super) snippets_sent: u64,
+    /// The `ViewState::taken_back` last told to a screen reader.
+    pub(super) taken_back: u64,
     /// The window that shows the toast.
     pub(super) toast_in: WinId,
 }
@@ -105,16 +110,14 @@ impl WsUi {
                 n.blur();
             }
         }
-        for w in &mut old.others {
-            old.win.snippet.keep(&mut w.snippet);
-        }
-        self.snippet.take_drafts(&mut old.snippet);
+        let wins = [&mut old.win].into_iter().chain(&mut old.others);
+        (self.snippet).take_drafts(wins.map(|w| &mut w.snippet));
         self.typed_by = old.typed_by.take().or_else(|| old.view.self_id.clone());
     }
 
     pub(super) fn new(cache: media::SharedCache) -> WsUi {
         WsUi {
-            win: WinUi::new(WinId::MAIN, None),
+            win: Box::new(WinUi::new(WinId::MAIN, None)),
             others: Vec::new(),
             #[cfg(feature = "test-support")]
             faked: false,
@@ -137,6 +140,8 @@ impl WsUi {
             status_seq: 0,
             slash_seq: 0,
             cleared: None,
+            snippets_sent: 0,
+            taken_back: 0,
             toast_in: WinId::MAIN,
         }
     }

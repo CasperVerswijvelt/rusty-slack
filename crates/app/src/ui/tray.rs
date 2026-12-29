@@ -81,10 +81,7 @@ impl State {
         #[cfg(target_os = "macos")]
         self.update_app_menu();
         if self.background.hidden && self.start_wants_window() {
-            self.window_reopened();
-            if let Some(app) = &self.app {
-                app.open();
-            }
+            self.open_main();
         }
         let wanted = self.tray_wanted();
         if wanted != self.tray_shown {

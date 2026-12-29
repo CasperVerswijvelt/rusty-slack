@@ -27,7 +27,10 @@ pub fn on_window(w: &rune::WindowHandle) {
 pub fn on_visibility(s: &mut State, visible: bool, tx: &mut Tx) {
     tx.set_animated_images_paused(!visible);
     if visible {
-        s.window_reopened();
+        // Another window coming back says nothing of a closed main one.
+        if s.in_main() {
+            s.window_reopened();
+        }
         sync_min_size(s, tx);
     } else {
         let hidden = ScreenFlags {
@@ -526,63 +529,91 @@ fn main_window(
         .children(mini_player::view(s, t, window_w));
     root(
         window,
-        // Under every dialog and menu: they open over it.
-        list_over::view(s, t, window_w)
+        // Under every dialog and menu: they open over it. Three functions, not one: the frame of
+        // a debug build holds every element built in it.
+        surfaces(s, t, dark, (window_w, window_h), size)
             .into_iter()
-            .chain(profile::edit_dialog(s, t))
-            .chain(status_modal::view(s, t))
-            .chain(schedule_modal::view(s, t))
-            .chain(forward::view(s, t))
-            .chain(details::view(s, t, window_h))
-            .chain(group::view(s, t))
-            .chain(add_people::view(s, t))
-            .chain(size.and_then(|size| viewer::view(s, t, size)))
-            .chain(day_jump::calendar(s, t, s.pane(Slot::Channel), dark))
-            .chain(status_modal::calendar(s, t, dark, window_h))
-            .chain(search_pickers::view(s, t, dark))
-            .chain(views::files_picker(s, t))
-            .chain(reaction_tip::view(s, t))
-            .chain(emoji_picker::popover(s, t, false))
-            .chain(autocomplete::popover(s, t))
-            .chain(pins::popover(s, t, s.pane(Slot::Channel)))
-            .chain(profile::popover(s, t, window_h))
-            .chain(modal::delete_confirm(s, t))
-            .chain(super::file_delete::confirm(s, t))
-            .chain(modal::delete_section_confirm(s, t))
-            .chain(modal::delete_scheduled_confirm(s, t))
-            .chain(super::draft_intent::delete_confirm(s, t))
-            .chain(modal::sign_out_confirm(s, t))
-            .chain(bookmarks::confirm(s, t))
-            .chain(broadcast_confirm::view(s, t))
-            .chain(absent_confirm::view(s, t))
-            .chain(mark_all_confirm::view(s, t))
-            .chain(form_modal::view(s, t))
-            .chain(snippet_modal::view(s, t))
-            .chain(link_dialog::view(s, t))
-            .chain(workspace_menu::popover(s, t))
-            .chain(nav_bar::popover(s, t))
-            .chain(new_message::dropdown(s, t))
-            .chain(channel_browser::view(s, t, window_h))
-            // Over the details, and over the browser's rows.
-            .chain(details::confirm(s, t))
-            .chain(bulk_manage::view(s, t, window_h))
-            .chain(shortcuts::view(s, t, window_h))
-            .chain(prefs::modal(s, t, dark))
-            .chain(prefs::picker_view(s, t, dark))
-            // Over whatever its picker was opened from; its alias picker over it.
-            .chain(emoji_add::view(s, t))
-            .chain(emoji_picker::popover(s, t, true))
-            // An app's dialog goes over every other modal, and what it opens goes over it.
-            .chain(app_dialog::view(s, t))
-            .chain(menu::view(s, t))
-            .chain(controls::popover_view(s, t))
-            .chain(controls::picker_view(s, t, dark))
-            .chain(controls::confirm_view(s, t))
-            // A held quit asks over everything.
-            .chain(quit_confirm::view(s, t))
-            // Last: over every dialog.
-            .chain([toast::over_dialog(s, t)]),
+            .chain(dialogs(s, t, window_h))
+            .chain(over_dialogs(s, t, dark, window_h)),
     )
+}
+
+/// What opens over the panes of the main window, from the back to the front.
+fn surfaces(
+    s: &State,
+    t: &Theme,
+    dark: bool,
+    (window_w, window_h): (f32, f32),
+    size: Option<(f32, f32)>,
+) -> Vec<El> {
+    list_over::view(s, t, window_w)
+        .into_iter()
+        .chain(profile::edit_dialog(s, t))
+        .chain(status_modal::view(s, t))
+        .chain(schedule_modal::view(s, t))
+        .chain(forward::view(s, t))
+        .chain(details::view(s, t, window_h))
+        .chain(group::view(s, t))
+        .chain(add_people::view(s, t))
+        .chain(size.and_then(|size| viewer::view(s, t, size)))
+        .chain(day_jump::calendar(s, t, s.pane(Slot::Channel), dark))
+        .chain(status_modal::calendar(s, t, dark, window_h))
+        .chain(search_pickers::view(s, t, dark))
+        .chain(views::files_picker(s, t))
+        .chain(reaction_tip::view(s, t))
+        .chain(emoji_picker::popover(s, t, false))
+        .chain(autocomplete::popover(s, t))
+        .chain(pins::popover(s, t, s.pane(Slot::Channel)))
+        .chain(profile::popover(s, t, window_h))
+        .collect()
+}
+
+/// The questions and forms, over [`surfaces`].
+fn dialogs(s: &State, t: &Theme, window_h: f32) -> Vec<El> {
+    modal::delete_confirm(s, t)
+        .into_iter()
+        .chain(super::file_delete::confirm(s, t))
+        .chain(modal::delete_section_confirm(s, t))
+        .chain(modal::delete_scheduled_confirm(s, t))
+        .chain(super::draft_intent::delete_confirm(s, t))
+        .chain(modal::sign_out_confirm(s, t))
+        .chain(bookmarks::confirm(s, t))
+        .chain(broadcast_confirm::view(s, t))
+        .chain(absent_confirm::view(s, t))
+        .chain(mark_all_confirm::view(s, t))
+        .chain(form_modal::view(s, t))
+        .chain(snippet_modal::view(s, t))
+        .chain(link_dialog::view(s, t))
+        .chain(workspace_menu::popover(s, t))
+        .chain(nav_bar::popover(s, t))
+        .chain(new_message::dropdown(s, t))
+        .chain(channel_browser::view(s, t, window_h))
+        .collect()
+}
+
+/// What goes over [`dialogs`].
+fn over_dialogs(s: &State, t: &Theme, dark: bool, window_h: f32) -> Vec<El> {
+    // Over the details, and over the browser's rows.
+    details::confirm(s, t)
+        .into_iter()
+        .chain(bulk_manage::view(s, t, window_h))
+        .chain(shortcuts::view(s, t, window_h))
+        .chain(prefs::modal(s, t, dark))
+        .chain(prefs::picker_view(s, t, dark))
+        // Over whatever its picker was opened from; its alias picker over it.
+        .chain(emoji_add::view(s, t))
+        .chain(emoji_picker::popover(s, t, true))
+        // An app's dialog goes over every other modal, and what it opens goes over it.
+        .chain(app_dialog::view(s, t))
+        .chain(menu::view(s, t))
+        .chain(controls::popover_view(s, t))
+        .chain(controls::picker_view(s, t, dark))
+        .chain(controls::confirm_view(s, t))
+        // A held quit asks over everything.
+        .chain(quit_confirm::view(s, t))
+        // Last: over every dialog.
+        .chain([toast::over_dialog(s, t)])
+        .collect()
 }
 
 /// The column a window's title bar and panes go in, which hears its keys first.

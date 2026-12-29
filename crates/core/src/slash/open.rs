@@ -58,6 +58,9 @@ pub enum SlashOpen {
     /// A command from the New message pane opened this conversation: the pane closes, and what
     /// was typed in it since goes along ([`crate::Command::LeaveNewMessage`]).
     LeavePane(String),
+    /// A command from a conversation's own window opened something in the main one, which has to
+    /// be seen.
+    MainWindow,
 }
 
 impl SlashOpen {
@@ -79,6 +82,8 @@ pub struct SlashOpened {
     pub open: SlashOpen,
     pub conversation: String,
     pub thread: Option<String>,
+    /// The channel of the window it was sent from; `None` for the main one.
+    pub window: Option<String>,
 }
 
 /// What a row's arguments come to.

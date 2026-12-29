@@ -67,6 +67,8 @@ pub(super) struct Frame {
     pub(super) posters: Vec<String>,
     /// How this window last drew the clip that plays in it (`clip_player.rs`).
     pub(super) clip: super::clip_player::Shown,
+    /// The bar of that clip while its message is away.
+    pub(super) bar: super::clip_player::BarState,
 }
 
 impl Frame {
@@ -94,6 +96,7 @@ impl Frame {
             min_screen: None,
             posters: Vec::new(),
             clip: Default::default(),
+            bar: Default::default(),
         }
     }
 
@@ -162,8 +165,13 @@ impl State {
     /// Every extra window there is, in turn or not, with the index of its workspace.
     pub(super) fn extras(&self) -> impl Iterator<Item = (usize, &WinUi)> {
         let all = self.workspaces.iter().enumerate();
-        all.flat_map(|(i, w)| w.ui.others.iter().chain([&w.ui.win]).map(move |w| (i, w)))
-            .filter(|(_, w)| w.id != WinId::MAIN)
+        all.flat_map(|(i, w)| {
+            w.ui.others
+                .iter()
+                .chain([&w.ui.win])
+                .map(move |w| (i, &**w))
+        })
+        .filter(|(_, w)| w.id != WinId::MAIN)
     }
 
     pub(super) fn has_window(&self, id: WinId) -> bool {
@@ -204,14 +212,6 @@ impl State {
             std::mem::swap(&mut self.frame, &mut ui.win.frame);
         }
         was
-    }
-
-    /// Runs `f` in the turn of window `win`, and gives the turn back.
-    pub(super) fn in_window<R>(&mut self, win: WinId, f: impl FnOnce(&mut State) -> R) -> R {
-        let was = self.turn_to(win);
-        let out = f(self);
-        self.turn_to(was);
-        out
     }
 
     /// A conversation window of this workspace is in front: what was just asked was asked there.
@@ -298,8 +298,10 @@ impl State {
             }
         }
         let gone =
-            |w: &&WinUi| over || !(w.channel.as_ref()).is_some_and(|c| view.extra.contains_key(c));
-        let gone: Vec<WinId> = self.others.iter().filter(gone).map(|w| w.id).collect();
+            |w: &WinUi| over || !(w.channel.as_ref()).is_some_and(|c| view.extra.contains_key(c));
+        let gone: Vec<WinId> = (self.others.iter().filter(|w| gone(w)))
+            .map(|w| w.id)
+            .collect();
         for id in &gone {
             self.in_turn_of(*id, State::close_document_viewer);
             self.drop_clips(&view.team_id, Some(*id));
@@ -308,15 +310,17 @@ impl State {
         let Some(ws) = self.workspaces.get_mut(self.active) else {
             return;
         };
-        let mut held = Vec::new();
+        let (mut held, mut again, mut dropped) = (Vec::new(), Vec::new(), false);
         for mut w in ws.ui.others.extract_if(.., |w| gone.contains(&w.id)) {
             held.extend(w.frame.toast_hold.release());
+            dropped |= !w.native.is_closing();
+            again.extend(w.channel.clone().filter(|_| w.native.again && !over));
             // Its open edit is kept, as when a conversation is left.
             if let Some((key, e)) = w.take_edit(true) {
                 ws.ui.parked_edits.insert(key, e);
             }
             // What is filled in for a snippet waits in the main window, as after leaving.
-            ws.ui.win.snippet.keep(&mut w.snippet);
+            (ws.ui.win.snippet).keep(&mut w.snippet, &view.snippets);
             if ws.ui.toast_in == w.id {
                 ws.ui.toast_in = WinId::MAIN;
             }
@@ -329,7 +333,7 @@ impl State {
                 .any(|w| w.channel.as_ref() == Some(channel))
             {
                 *made += 1;
-                let mut w = WinUi::new(WinId(*made), Some(channel.clone()));
+                let mut w = Box::new(WinUi::new(WinId(*made), Some(channel.clone())));
                 w.view = Arc::new(view.for_window(ConvView::default()));
                 // What came before it opened is not news to it.
                 w.folds_eased = ws.ui.folds.seq();
@@ -343,6 +347,12 @@ impl State {
         }
         for seq in held {
             self.command(Command::ToastOver { seq, over: false });
+        }
+        for channel in again {
+            self.command(Command::Window(WindowCommand::Open(channel)));
+        }
+        if dropped {
+            self.keep_a_window();
         }
     }
 

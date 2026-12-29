@@ -71,21 +71,24 @@ To the core of the workspace the window belongs to:
 - `conv_window.rs` has them. "Open in new window" sends `WindowCommand::Open`. Core publishes the conversation in `view.extra`, `windows_taken` makes its `WinUi`, and `open_windows` in the main window's poll opens a native window for each `WinUi` without one. A `WinUi` that goes closes its window (`Native::drop`). A window that closes sends `WindowCommand::Close`.
 - `poll` is the main window's. `poll_window` is the part any window runs in its own turn: title, minimum size, clip, recording, PDF, slash commands.
 - `State.front` is the window in front, `None` when another app is. `window_focus` runs in the turn of the window that gained or lost it, and tells core before it reports what is read. Another window may hear of its loss later than the new one of its gain, so the gain reports for both.
-- `hand_to_main` runs something in the main window with the workspace of the window in turn, and brings it forward or opens it. `raise_main` does it in the workspace the main window shows. A function that shows something only the main window has calls it first thing when `!in_main()`. `Win::shows_in_main` (core) says which commands do.
+- `hand_to_main` runs something in the main window with the workspace of the window in turn, and brings it forward or opens it. It closes Preferences there first, which would hide or refuse it. `raise_main` does it in the workspace the main window shows. A function that shows something only the main window has calls it first thing when `!in_main()`. `Win::shows_in_main` (core) says which commands do.
 - A recording and a clip have an owner window: only its turn polls them. A recording whose window closes ends as when its channel is left, and the main window owns it from then on.
+- A slash command says which window it was sent from (`SlashOpened.window`, `GifOpen.window`), and that one carries out what it opens, wherever the focus went. `/msg` shows its conversation in the main window: core says so (`SlashOpen::MainWindow`) and it comes forward.
+- Core answers a `Close` later. A conversation opened again meanwhile waits for that answer (`Native::again`), which would close the new window.
 - Rune draws no covered or minimised window, and its poll does not run. What wakes the app wakes every visible window. A poll that moved only what its own window draws (a frame of a clip, the time of a recording) says so (`redraws`, `Tx::local_only`), and no other window redraws.
 
 ## Closing, quitting, dialogs (6c)
 
-- `State::another_open` is the question every close asks: with another window open, closing one quits nothing. After the last one `slack_core::close_action` decides, whichever window that is.
+- `State::another_open` is the question every close asks: with another window open, closing one quits nothing. After the last one `slack_core::close_action` decides, whichever window that is. When the last one goes by itself (its channel was left, the session ended) nothing asks: `keep_a_window` brings the main one back where no Dock or tray can.
+- Only the main window's own turn and `open_main` say that it is open again (`window_reopened`).
 - A held quit asks in the main window (`hold_quit` runs in its turn), which comes back or forward for it.
 - `open_windows` runs at a wake too, so a conversation opens in a window while the main one is closed.
 - `windows_taken` closes the windows of a signed out workspace, and tells core to let go, so they stay closed after signing in again.
-- What is filled in for a snippet moves to the main window's state when its window goes, and to whichever window opens the dialog for that box next. The composer and an open edit are kept as before. Any other form ends as with Cancel.
+- What is filled in for a snippet moves to the main window's state when its window goes, and to whichever window opens the dialog for that box next. A send is numbered (`SnippetSend.from`) and only the draft it was made of takes its end. That draft joins no other one before it failed. The composer and an open edit are kept as before. Any other form ends as with Cancel.
 - Core keeps one large text and one PDF per workspace: opening a second closes the viewer of that kind in the other window. The answer to "Invite" is in `ConvView`, one per window.
 - An app's dialog and the status form are the main window's: it comes forward with them.
 - A toast and what a screen reader hears go to one window (`news_window`): the one in front, else the main one, else any open one. `WsUi.toast_in` keeps a toast where it began.
-- A clip in such a window has no bar: it plays while its window shows the conversation. Closing its thread or window stops it. The bar is the main window's.
+- A clip belongs to the window it was started in, and so does its bar (`Frame.bar`): it plays on there when its message or thread goes out of sight. Closing the window stops it.
 
 ## For 6d
 
@@ -102,19 +105,20 @@ To the core of the workspace the window belongs to:
 - The conversation argument is the `Pane`, not a reference to the conversation · alt: pass `&ConvView` and `&ConvUi` · why: rows and handlers have the pane already, and a handler cannot hold a reference.
 - Opening an unknown channel shows the toast a bad link shows and opens nothing. A cache that cannot be read closes the window again · alt: an error in the window.
 - A command to a closed window still runs, so a message is not lost, and changes nothing shown.
-- App controls, slash commands, recordings and files with a message run for the main window until 6b needs them · cost: answers such as an ephemeral show there.
+- App controls, recordings and files with a message run in core for the main window. An ephemeral shows in every window with its conversation.
 - A notification stays away when the window in front shows the conversation, also scrolled up, as the main window did before · alt: only at its latest rows.
 - The person of a DM the sidebar lacks is in `presence_sub` while any window shows it, the main one too, also with no other window open. Before, their dot there was never updated · alt: extra windows only.
 - Coming back to a window does not end a mark unread, only opening the channel again does, in any window · alt: focus ends it.
 - A jump from a window's "Files and links" tab to another conversation shows in the main window · alt: nothing.
-- "Open in new window" stands first in the row's menu. The header's menu has it too, but not in the window itself. Only the sidebar's conversations take Cmd or Ctrl click · alt: also a channel mention, as a link in a browser.
+- "Open in new window" stands first in the row's menu. The header's menu has it too, but not in the window itself. The conversations of the sidebar and of the DMs tab take Cmd or Ctrl click. There a DM the sidebar lacks has only this item in its menu · alt: also a channel mention, as a link in a browser.
 - Cmd or Ctrl click with the window already open brings it forward · alt: a second one.
 - The window opens 32 points right and down of the main one, one step more for each open already, 800 by 720 points. Its place and size are not remembered · alt: per conversation.
 - A profile card, a group, the details and the search from an extra window show in the main one, which comes forward · alt: draw them in place, later.
 - A link to the same conversation without a message does nothing there.
 - The sound for a notification also plays with the app in front, as before. The Dock or taskbar flashes only when no window of the app is in front.
-- A clip started in an extra window plays only there, with no bar when it is scrolled away · alt: the bar in the main window · cost: a bar whose "back" has to bring another window forward. In the main window a playing clip still goes on in the bar when its thread closes.
+- What a window hands to the main one closes Preferences there, which keep what was set. Another dialog there may hold typed text: it stays, and what was handed does not open over it · alt: close that too.
 - The quit question is always in the main window, also when only others are open · alt: in the window in front.
 - The window in front when a toast comes is taken for the one that caused it · alt: carry the window through every command.
+- While a snippet is being sent, the dialog for the same box in another window can be written on but not sent, and says why · alt: send several at once in core.
 - Closing a window with a form, a forward note or a schedule open drops what is in it, as Cancel does. A snippet's text is kept · alt: ask first.
 - A second large text or PDF closes the first one's viewer in the other window · alt: one per window in core.

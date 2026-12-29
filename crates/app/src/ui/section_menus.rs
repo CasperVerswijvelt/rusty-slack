@@ -187,15 +187,17 @@ impl State {
     }
 
     /// Right-click on a conversation row: Open in new window; Mark as read (when unread); Star, Move to; Mute,
-    /// Notifications, Copy; Leave, or Close conversation for a DM.
+    /// Notifications, Copy; Leave, or Close conversation for a DM. A row the sections lack, such
+    /// as a closed DM of the DMs list, has only the first.
     pub(super) fn open_row_menu(&mut self, id: &str, at: (f32, f32)) {
+        let menu = |items| Menu::new("row-menu", Anchor::Point(at.0, at.1), items).target(id);
         let view = self.view.clone();
         let Some((current, row)) = view
             .sections
             .iter()
             .find_map(|sec| sec.rows.iter().find(|r| r.id == id).map(|r| (sec, r)))
         else {
-            return;
+            return self.open_menu(menu(vec![window_item("row-menu-window", id)]));
         };
         let editable = view.sections_editable;
         let channel = row.id.clone();
@@ -291,7 +293,7 @@ impl State {
                 },
             )),
         }
-        self.open_menu(Menu::new("row-menu", Anchor::Point(at.0, at.1), items).target(id));
+        self.open_menu(menu(items));
     }
 
     /// "Mute" or "Unmute" and the "Notifications" submenu of `channel`, open or not. None

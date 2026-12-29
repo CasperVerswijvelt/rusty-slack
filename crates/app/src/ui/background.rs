@@ -11,7 +11,7 @@ use slack_core::{CloseAction, DockBadge, close_action, dock_badge};
 /// window is open, or when it can be brought back and there is an account; otherwise it quits.
 /// Only a held quit keeps the window.
 pub fn on_close_request(s: &mut State, tx: &mut Tx) -> CloseResponse {
-    if s.close_requested(crate::lifecycle::can_reopen()) == CloseAction::Quit {
+    if s.close_requested(s.can_reopen()) == CloseAction::Quit {
         // The window stays for the question.
         if s.hold_quit(tx) {
             return CloseResponse::Defer;
@@ -68,18 +68,15 @@ pub fn on_power(s: &mut State, event: PowerEvent, tx: &mut Tx) {
     }
 }
 
-/// The Dock icon was clicked (or the app launched again) while it runs: the main window comes
-/// back. Rune's default opens it only when no window shows, and a conversation's may.
-pub fn on_reopen(s: &mut State, has_visible_window: bool, _: &mut Tx) -> bool {
+/// The Dock icon was clicked (or the app launched again) while it runs: a closed main window comes
+/// back. Rune's default opens it only when there is no other window, and a conversation may have
+/// one, minimized or not.
+pub fn on_reopen(s: &mut State, _has_visible_window: bool, _: &mut Tx) -> bool {
     let closed = s.closed;
-    s.window_reopened();
-    match &s.app {
-        Some(app) if closed && has_visible_window => {
-            app.open();
-            true
-        }
-        _ => false,
+    if closed {
+        s.open_main();
     }
+    closed
 }
 
 impl State {
@@ -123,6 +120,31 @@ impl State {
     pub fn window_reopened(&mut self) {
         self.closed = false;
         self.end_background_start();
+    }
+
+    /// Opens the main window, or brings it forward.
+    pub(super) fn open_main(&mut self) {
+        self.window_reopened();
+        if let Some(app) = &self.app {
+            app.open();
+        }
+    }
+
+    /// Something outside the app can bring its closed window back.
+    fn can_reopen(&self) -> bool {
+        #[cfg(feature = "test-support")]
+        if self.no_way_back {
+            return false;
+        }
+        crate::lifecycle::can_reopen()
+    }
+
+    /// An extra window went by itself. When it was the last and nothing can bring the closed main
+    /// one back, that one opens.
+    pub(super) fn keep_a_window(&mut self) {
+        if self.tray_lost_window(false, self.can_reopen()) {
+            self.open_main();
+        }
     }
 
     /// Whether the window is closed with the app still running.

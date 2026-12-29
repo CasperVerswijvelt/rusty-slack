@@ -1,7 +1,7 @@
 //! The app with its windows, wired as `main.rs` wires it (`App::headless_runtime`).
 
-use super::{click, info, settle, settle_frames, step, wait, wait_synced};
-use rune::{App, AppSpec, Env, Runtime};
+use super::{click, info, primary, settle, settle_frames, step, wait, wait_synced};
+use rune::{App, AppSpec, CloseResponse, Env, Mods, PhysicalInput, Runtime};
 use rusty_slack::ui::{self, State};
 use slack_core::{Command, WindowCommand};
 
@@ -63,6 +63,13 @@ pub fn to_front(rt: &mut Runtime<State>, key: &str) {
     settle(rt);
 }
 
+/// Clicks `key` with Cmd held, Ctrl off macOS.
+pub fn modifier_click(rt: &mut Runtime<State>, key: &str) {
+    rt.physical_input(PhysicalInput::Modifiers(primary()));
+    click(rt, key);
+    rt.physical_input(PhysicalInput::Modifiers(Mods::NONE));
+}
+
 /// Clicks `key`, a thing in the messages above what is on screen.
 pub fn click_above(w: &mut Runtime<State>, key: &str) {
     for _ in 0..100 {
@@ -73,6 +80,22 @@ pub fn click_above(w: &mut Runtime<State>, key: &str) {
         settle_frames(w);
     }
     click(w, key);
+}
+
+/// Closes the main window with the hooks by hand: headless, one that closed for real opens nothing
+/// more.
+pub fn close_main(rt: &mut Runtime<State>) {
+    rt.update(|s, tx| {
+        assert_eq!(ui::on_close_request(s, tx), CloseResponse::Close);
+        ui::on_close(s, tx);
+    });
+    settle(rt);
+    assert!(rt.state.is_window_closed() && !rt.quitted());
+}
+
+/// Nothing the demo's core answers from here on is seen.
+pub fn hold_core(rt: &mut Runtime<State>) {
+    rt.state.core_held = true;
 }
 
 /// Whether an extra window keyed `key` is open.

@@ -506,7 +506,7 @@ impl State {
         if self.in_main() {
             self.take_recording_outcomes(tx);
             self.announce_messages(tx);
-            self.announce_taken_back(&before_view, tx);
+            self.announce_taken_back(tx);
         }
         self.say_step(tx);
         self.browser_more_taken(&before_view, tx);
@@ -629,6 +629,10 @@ impl State {
     }
 
     pub(super) fn refresh_where(&mut self, take: impl Fn(&workspace::Workspace) -> bool) {
+        #[cfg(feature = "test-support")]
+        if self.core_held {
+            return;
+        }
         for i in 0..self.workspaces.len() {
             if !take(&self.workspaces[i]) {
                 continue;

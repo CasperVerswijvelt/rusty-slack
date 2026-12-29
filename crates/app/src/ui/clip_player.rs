@@ -13,8 +13,7 @@ pub use backend::{ClipPlayer, ClipPlayers};
 pub(super) use playing::Shown;
 use playing::{Drawn, Kept, Playing, Read, Speeds};
 use posters::Posters;
-use strip::BarState;
-pub(super) use strip::{BAR_H, Strip};
+pub(super) use strip::{BAR_H, BarState, Strip};
 
 use super::files::fallback_key;
 use super::motion::Motion;
@@ -155,7 +154,6 @@ pub(super) struct Clips {
     /// A control to focus at the next frame of its window, in place of the one that goes: its
     /// key, and whether the ring shows.
     focus_next: Option<(WinId, String, bool)>,
-    bar: BarState,
 }
 
 impl Default for Clips {
@@ -168,7 +166,6 @@ impl Default for Clips {
             posters: Posters::default(),
             focused: None,
             focus_next: None,
-            bar: BarState::default(),
         }
     }
 }
@@ -616,7 +613,7 @@ impl State {
 
     fn cant_play(&mut self) {
         if let Some(win) = self.clip_window() {
-            self.in_window(win, State::cant_play_here);
+            self.in_turn_of(win, State::cant_play_here);
         }
     }
 
@@ -660,7 +657,7 @@ impl State {
             let size = p.player.as_ref().and_then(|p| p.natural_size());
             let (at, over, kind) = (p.at.clone(), p.over(), p.kind);
             if let Some(key) = at.source.message() {
-                self.in_window(at.pane.win, |s| s.fit_clip_viewer(at.pane, key, size));
+                self.in_turn_of(at.pane.win, |s| s.fit_clip_viewer(at.pane, key, size));
             }
             match over {
                 Some(true) => self.cant_play(),
@@ -675,9 +672,9 @@ impl State {
                 None => {}
             }
         }
-        // The bar is the main window's. Both run: the check opens or ends the bar that the second
-        // draws.
-        let flipped = self.in_main() && (self.check_clip_away() | self.sync_clip_bar(tx));
+        // Both run: the check opens or ends the bar that the second draws.
+        let here = self.clip_window() == Some(win);
+        let flipped = (here && self.check_clip_away()) | self.sync_clip_bar(tx);
         if let Some((_, key, ring)) = self.clips.focus_next.take_if(|(of, ..)| *of == win) {
             tx.focus(key, ring);
         }

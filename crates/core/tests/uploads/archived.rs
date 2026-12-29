@@ -152,6 +152,7 @@ async fn a_snippet_is_not_posted() {
                 kind: &SNIPPET_TYPES[0],
                 text: "x".into(),
             },
+            from: 1,
         }))
     };
     let ended = |seq| {

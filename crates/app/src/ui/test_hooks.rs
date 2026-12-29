@@ -139,7 +139,8 @@ impl State {
 impl State {
     /// The key of the window of `channel` of the active workspace.
     pub fn window_of(&self, channel: &str) -> Option<String> {
-        let own = |w: &&WinUi| w.channel.as_deref() == Some(channel);
-        self.others.iter().find(own).map(|w| w.id.key())
+        let mut all = self.others.iter();
+        all.find(|w| w.channel.as_deref() == Some(channel))
+            .map(|w| w.id.key())
     }
 }

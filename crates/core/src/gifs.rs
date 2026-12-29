@@ -39,6 +39,8 @@ pub struct GifOpen {
     pub seq: u64,
     pub key: String,
     pub query: String,
+    /// The channel of the window it was sent from; `None` for the main one.
+    pub window: Option<String>,
 }
 
 /// The tiles for `gifs`; one whose URL cannot be loaded is skipped.
