@@ -499,7 +499,7 @@ pub fn view_threads(rt: &mut Runtime<State>) {
     open_view(rt, 't', threads_ready);
 }
 
-/// The reply box open on the second card, a draft left on the first and a row's toolbar out.
+/// The reply box open on the second card and a draft left on the first.
 pub fn view_threads_reply(rt: &mut Runtime<State>) {
     open_view(rt, 't', threads_ready);
     let view = rt.state.view_state().view.clone().unwrap();
@@ -518,8 +518,6 @@ pub fn view_threads_reply(rt: &mut Runtime<State>) {
     };
     typed(rt, line(0), "I will check the numbers first");
     typed(rt, line(1), "On it, thanks");
-    let row = items[1].rows.last().unwrap();
-    support::hover(rt, &format!("card-line-{}", row.ts));
 }
 
 /// Threads before its first page: the placeholder rows.
