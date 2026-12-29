@@ -144,6 +144,8 @@ pub struct ViewState {
     pub side: Option<Arc<crate::views::ViewData>>,
     /// The sidebar's top group: Unreads, Threads, Later.
     pub top_items: Vec<crate::views::TopItem>,
+    /// The ones hidden from the sidebar: the rail's More menu lists them.
+    pub hidden_top_items: Vec<crate::views::TopItem>,
     /// Unread Activity items, for the rail's Activity badge: from the newest page of All.
     pub activity_unread: u32,
     /// Reminders of open saved items that are due or overdue: the Later item's red count.

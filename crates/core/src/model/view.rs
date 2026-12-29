@@ -40,7 +40,8 @@ impl Model {
         let (now, self_tz) = (crate::saved::now_secs(), self.self_tz(tz));
         let dnd_badge = self.dnd.active(now, self_tz);
         self.dnd_badge_shown = dnd_badge;
-        let top_items = self.top_items();
+        let (top_items, hidden_top_items) =
+            crate::top_slots::split(self.top_items(), &self.choices.hidden_top);
         let names = Names::new(
             &self.users,
             &self.convs,
@@ -285,6 +286,7 @@ impl Model {
             view,
             side,
             top_items,
+            hidden_top_items,
             activity_unread: self.views.activity.unread(),
             later_due: self.views.saved.due_count(crate::saved::now_secs()),
             browser,

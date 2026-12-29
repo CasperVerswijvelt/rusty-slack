@@ -1,0 +1,112 @@
+//! The menus of the rail: More, with the tabs and the sidebar's top items that are not on screen,
+//! and Create new.
+
+use super::{Nav, glyph};
+use crate::ui::{
+    State, icons,
+    menu::{Anchor, Item, Menu},
+    theme::*,
+};
+use rune::Tx;
+use rune_kit::Placement;
+use slack_core::{RailTab, TopItem, TopSlot, ViewKind};
+
+impl State {
+    /// The More menu beside the rail's More item (Ctrl+0, Alt+0 off macOS): the tabs hidden
+    /// from the rail or folded for its height, then the views that have no item of their own.
+    pub(in crate::ui) fn open_more_menu(&mut self) {
+        let open = |kind: ViewKind| move |s: &mut State, _: &mut Tx| s.open_view(kind);
+        let nav = Nav::new(self);
+        let view = self.view.clone();
+        let hidden = |slot| {
+            let items = view.hidden_top_items.iter();
+            items.clone().find(|i| TopSlot::of(i.kind) == Some(slot))
+        };
+        let mut items: Vec<Item> = (nav.hidden.iter())
+            .map(|&tab| {
+                Item::new(format!("more-{}", tab.id()), tab.label())
+                    .icon(glyph(tab).outline)
+                    .count(nav.count(tab))
+                    .on(open(tab.view()))
+            })
+            .collect();
+        if !items.is_empty() {
+            items.push(Item::separator());
+        }
+        items.extend([
+            marked(
+                Item::new("more-unreads", TopSlot::Unreads.label()).icon(&icons::UNREADS),
+                hidden(TopSlot::Unreads),
+            )
+            .on(open(ViewKind::Unreads)),
+            marked(
+                Item::new("more-threads", TopSlot::Threads.label()).icon(&icons::THREADS),
+                hidden(TopSlot::Threads),
+            )
+            .on(open(ViewKind::Threads)),
+        ]);
+        // Later has its own entry above when its rail tab is under More.
+        let later = hidden(TopSlot::Later).filter(|_| !nav.hidden.contains(&RailTab::Later));
+        if let Some(item) = later {
+            let entry =
+                Item::new("more-top-later", TopSlot::Later.label()).icon(&icons::BOOKMARK_16);
+            items.push(marked(entry, Some(item)).on(open(item.kind)));
+        }
+        if let Some(item) = hidden(TopSlot::Drafts) {
+            let entry = Item::new("more-drafts", TopSlot::Drafts.label()).icon(&icons::PENCIL_16);
+            items.push(marked(entry, Some(item)).on(open(item.kind)));
+        }
+        if let Some(item) = hidden(TopSlot::People) {
+            let entry = Item::new("more-people", TopSlot::People.label()).icon(&icons::PEOPLE_16);
+            items.push(marked(entry, Some(item)).on(|s, tx| s.open_people(tx)));
+        }
+        items.push(
+            Item::new("more-browse", "Browse channels")
+                .icon(&icons::CHANNELS)
+                .on(|s, tx| s.open_browser(tx)),
+        );
+        let anchor = Anchor::Element {
+            key: "rail-tile-More".into(),
+            placement: Placement::RightStart,
+            gap: z(8.0),
+        };
+        self.open_menu(Menu::new("rail-more-menu", anchor, items).target(MORE_TARGET));
+    }
+
+    /// The Create new menu beside the rail's "+" above your avatar.
+    pub(in crate::ui) fn open_create_menu(&mut self) {
+        let items = vec![
+            Item::new("create-message", "New message")
+                .icon(&icons::COMPOSE)
+                .on(|s, tx| s.open_new_message(tx)),
+            Item::new("create-channel", "Create channel")
+                .icon(&icons::CHANNELS)
+                .on(|s, tx| s.open_create_channel(tx)),
+        ];
+        let anchor = Anchor::Element {
+            key: "rail-create".into(),
+            placement: Placement::RightEnd,
+            gap: z(8.0),
+        };
+        self.open_menu(Menu::new("rail-create-menu", anchor, items));
+    }
+
+    /// The More menu is open.
+    pub(in crate::ui) fn more_menu_open(&self) -> bool {
+        self.menu_target() == Some(MORE_TARGET)
+    }
+}
+
+/// What the More menu is about: the rail item shows selected while it is open.
+const MORE_TARGET: &str = "rail-more";
+
+/// `entry` with the marks its hidden sidebar item would show: the mention count, a plain count,
+/// or "New" for unread with neither.
+fn marked(entry: Item, hidden: Option<&TopItem>) -> Item {
+    match hidden {
+        Some(i) if i.count > 0 => entry.count(i.count),
+        Some(i) if i.plain > 0 => entry.hint(i.plain.to_string()),
+        Some(i) if i.bold => entry.hint("New"),
+        _ => entry,
+    }
+}

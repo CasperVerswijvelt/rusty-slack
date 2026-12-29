@@ -5,17 +5,17 @@ use super::{
     State, avatar,
     clickable::clickable,
     icons,
-    menu::{Anchor, Item, Menu},
     motion::Motion,
     rail_icons::{self, Glyph},
     theme::*,
     tooltip,
 };
+
+mod menus;
 use rune::{
     Color, El, Icon, Image, ScrollSpec, SurfaceFit, TextStyle, Transition, Tx, col, el, icon, row,
     spacer, text,
 };
-use rune_kit::Placement;
 use slack_core::{
     Presence, RailTab, ViewKind, ViewState, count_label, initial, later_item_label,
     more_item_label, rail_item_label, rail_self_label, rail_split, tile_badge,
@@ -118,6 +118,8 @@ pub(super) struct Nav {
     pub side: Option<ViewKind>,
     pub activity_unread: u32,
     pub later_due: u32,
+    /// The mentions of the top items hidden from the sidebar.
+    pub hidden_mentions: u32,
     pub more_open: bool,
     pub shown: Vec<RailTab>,
     pub hidden: Vec<RailTab>,
@@ -134,6 +136,12 @@ impl Nav {
             side: s.side_kind(),
             activity_unread: s.view_state().activity_unread,
             later_due: s.view_state().later_due,
+            hidden_mentions: s
+                .view_state()
+                .hidden_top_items
+                .iter()
+                .map(|i| i.count)
+                .sum(),
             more_open: s.more_menu_open(),
             shown,
             hidden,
@@ -258,7 +266,7 @@ pub(super) fn view(
         nav.more_open || hidden_on,
         RailPress::More,
     )
-    .badge(nav.hidden.iter().map(|&tab| nav.count(tab)).sum())
+    .badge(nav.hidden.iter().map(|&tab| nav.count(tab)).sum::<u32>() + nav.hidden_mentions)
     .due((nav.hidden.contains(&RailTab::Later)).then(|| nav.count(RailTab::Later)))
     .opens_menu()
     .current(hidden_on);
@@ -284,69 +292,6 @@ pub(super) fn view(
 fn fixed(e: El) -> El {
     e.shrink_by(0.0)
 }
-
-impl State {
-    /// The More menu beside the rail's More item (Ctrl+0, Alt+0 off macOS): the tabs hidden
-    /// from the rail or folded for its height, then the views that have no item of their own.
-    pub(super) fn open_more_menu(&mut self) {
-        let open = |kind: ViewKind| move |s: &mut State, _: &mut Tx| s.open_view(kind);
-        let nav = Nav::new(self);
-        let mut items: Vec<Item> = (nav.hidden.iter())
-            .map(|&tab| {
-                Item::new(format!("more-{}", tab.id()), tab.label())
-                    .icon(glyph(tab).outline)
-                    .count(nav.count(tab))
-                    .on(open(tab.view()))
-            })
-            .collect();
-        if !items.is_empty() {
-            items.push(Item::separator());
-        }
-        items.extend([
-            Item::new("more-unreads", "Unread messages")
-                .icon(&icons::UNREADS)
-                .on(open(ViewKind::Unreads)),
-            Item::new("more-threads", "Threads")
-                .icon(&icons::THREADS)
-                .on(open(ViewKind::Threads)),
-            Item::new("more-browse", "Browse channels")
-                .icon(&icons::CHANNELS)
-                .on(|s, tx| s.open_browser(tx)),
-        ]);
-        let anchor = Anchor::Element {
-            key: "rail-tile-More".into(),
-            placement: Placement::RightStart,
-            gap: z(8.0),
-        };
-        self.open_menu(Menu::new("rail-more-menu", anchor, items).target(MORE_TARGET));
-    }
-
-    /// The Create new menu beside the rail's "+" above your avatar.
-    pub(super) fn open_create_menu(&mut self) {
-        let items = vec![
-            Item::new("create-message", "New message")
-                .icon(&icons::COMPOSE)
-                .on(|s, tx| s.open_new_message(tx)),
-            Item::new("create-channel", "Create channel")
-                .icon(&icons::CHANNELS)
-                .on(|s, tx| s.open_create_channel(tx)),
-        ];
-        let anchor = Anchor::Element {
-            key: "rail-create".into(),
-            placement: Placement::RightEnd,
-            gap: z(8.0),
-        };
-        self.open_menu(Menu::new("rail-create-menu", anchor, items));
-    }
-
-    /// The More menu is open.
-    pub(super) fn more_menu_open(&self) -> bool {
-        self.menu_target() == Some(MORE_TARGET)
-    }
-}
-
-/// What the More menu is about: the rail item shows selected while it is open.
-const MORE_TARGET: &str = "rail-more";
 
 /// The "+" above your avatar: Create new, a menu of New message and Create channel.
 fn create_tile(t: &Theme) -> El {
@@ -773,6 +718,7 @@ mod tests {
                         side: None,
                         activity_unread: 0,
                         later_due: 0,
+                        hidden_mentions: 0,
                         more_open: false,
                         shown: shown_tabs(&Settings::default()),
                         hidden: Vec::new(),

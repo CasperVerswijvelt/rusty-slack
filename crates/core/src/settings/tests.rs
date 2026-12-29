@@ -154,6 +154,7 @@ fn settings_roundtrip() {
         ],
         rail_hidden: vec![RailTab::Later],
         workspace_order: vec!["T2".into(), "T1".into()],
+        hidden_top: vec![TopSlot::Threads],
         notifications: crate::notify_sound::NotifyChoices {
             show_text: false,
             ..Default::default()
@@ -544,4 +545,19 @@ fn previews_are_on_when_absent_and_each_saves() {
     .unwrap();
     let s = Settings::load(&d);
     assert!(!s.link_previews && s.file_previews);
+}
+
+#[test]
+fn hidden_top_items_roundtrip_and_unknown_names_are_ignored() {
+    let (_tmp, d) = scratch();
+    assert!(Settings::load(&d).hidden_top.is_empty());
+    let mut s = Settings::default();
+    s.set_top_hidden(TopSlot::Later, true);
+    s.set_top_hidden(TopSlot::People, true);
+    s.set_top_hidden(TopSlot::People, false);
+    s.save(&d).unwrap();
+    assert_eq!(Settings::load(&d).hidden_top, [TopSlot::Later]);
+    let file = r#"{"hidden_top":["files",3,"threads","threads"]}"#;
+    std::fs::write(d.join(FILE), file).unwrap();
+    assert_eq!(Settings::load(&d).hidden_top, [TopSlot::Threads]);
 }

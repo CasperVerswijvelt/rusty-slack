@@ -19,5 +19,6 @@ mod sidebar_filter;
 mod sidebar_resize;
 #[path = "../support/mod.rs"]
 mod support;
+mod top_items;
 mod workspace_focus;
 mod workspaces;

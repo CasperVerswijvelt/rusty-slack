@@ -41,6 +41,8 @@ Preferences chooses the layout: Clean, or Compact without profile photos and wit
 
 ### Sidebar
 
+Unread messages, Threads, Later, Drafts & sent and People at its top can each be hidden, from their right-click menu or Preferences; hidden ones are under More on the rail, with their marks.
+
 The Unread messages view can be sorted and filtered, and then marks read only what the filter shows.
 
 A group direct message with a name of its own shows it, and is found by that name or by its people.

@@ -40,7 +40,7 @@ Defaults taken while you were away, for you to judge: the choice, `alt:` the alt
 - Beside a DMs, Activity or Later list, Option+Up/Down walk its conversations once each and open the channel, not the item · alt: open the item as a click does.
 - Back and Forward keep 50 places per workspace (not thread panes) with their side list; views keep no scroll position; the sidebar row is not selected under a view · alt: unbounded, restore scroll.
 - Back and Forward skip conversations you left; Recent lists the same visits as Cmd+K · alt: a full history list.
-- The rail has Later; More opens Unreads, Threads and Browse channels beside its item · alt: Later as a sidebar row only.
+- The rail has Later; More opens Unreads, Threads and Browse channels beside its item, and the sidebar's hidden top items (below).
 - DMs, Activity and Later list in the sidebar column with the pick beside it; Unreads, Threads and Files take the pane (the rail then selects nothing) · alt: all in the pane.
 - Side list rows are compact (DMs two lines, Activity three, plain text) · alt: full message rows with reactions.
 - Rail menus: Preferences and Sign out are in both, status and pause only in the avatar's; Tab and Enter, no arrows; pause opens beside; "You" until the profile loads · alt: arrow keys.
@@ -912,3 +912,10 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - Which field carries the name, and the rename event, are guesses: docs/live-testing.md, "Named group DMs".
 - `conversations.info` wins over the boot for the name, so a reply without it would hide one until the next sync.
 - A group cannot be named or renamed from the app.
+
+## Hidden sidebar items
+
+- Unread messages, Threads, Later, Drafts & sent and People can each be hidden, for all workspaces, from Preferences > Sidebar or the item's own menu.
+- Hidden ones are in the rail's More menu: a mention count, the number of drafts, or "New" for unread with no count. Hidden Threads mentions count on More.
+- Later gets no shortcut: Slack's Cmd+Shift+S opens the workspace menu here.
+- Option+Up and Down walk only what the sidebar draws.

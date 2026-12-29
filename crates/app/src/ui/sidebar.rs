@@ -199,7 +199,7 @@ fn sections(s: &State, t: &Theme) -> Vec<El> {
         .collect()
 }
 
-/// Unread messages, Threads and Later, then the divider.
+/// The top items that are not hidden, then the divider; nothing when all are.
 fn top_group(s: &State, t: &Theme) -> Vec<El> {
     let v = s.view_state();
     let items = &v.top_items;
@@ -299,6 +299,9 @@ fn top_item(s: &State, item: &TopItem, selected: bool, t: &Theme) -> El {
     } else {
         t.hover_sidebar
     };
+    if s.menu_target() == Some(slug) && !selected {
+        line = line.fill(t.hover_sidebar);
+    }
     let item = clickable(
         t.sidebar_row(line, selected),
         hover,
@@ -307,7 +310,8 @@ fn top_item(s: &State, item: &TopItem, selected: bool, t: &Theme) -> El {
             _ => s.open_view(kind),
         }),
     )
-    .press_on_return();
+    .press_on_return()
+    .on_secondary_press(move |s: &mut State, p, _: &mut Tx| s.open_top_menu(kind, (p.x, p.y)));
     // F6 and Tab enter the sidebar on the selected row.
     if selected {
         opens_on(s, item.landmark_entry().focus_selected(true))
