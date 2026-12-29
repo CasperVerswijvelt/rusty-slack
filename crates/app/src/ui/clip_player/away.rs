@@ -212,7 +212,7 @@ impl State {
             sender: info.sender.clone(),
             title: info.title.clone(),
             kind: p.kind,
-            clip: p.view(),
+            clip: p.view(self.shown_speed(&p.at)),
         })
     }
 

@@ -219,3 +219,93 @@ fn emoji_use_is_replaced_whole_and_survives_a_restart() {
     s.replace_emoji_use(&[]).unwrap();
     assert!(s.emoji_use().unwrap().is_empty());
 }
+
+#[test]
+fn a_file_from_before_saved_drafts_keeps_every_row() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (path, mut before) = filled(tmp.path());
+    let db = Connection::open(&path).unwrap();
+    db.execute_batch("DROP TABLE saved_drafts").unwrap();
+    db.pragma_update(None, "user_version", 25).unwrap();
+    drop(Store::open(&path).unwrap());
+    before.insert("saved_drafts".into(), Vec::new());
+    let after = rows(&db);
+    for (table, _) in KEPT {
+        assert_eq!(after[table], before[table], "{table}");
+    }
+}
+
+#[test]
+fn a_saved_drafts_id_is_never_used_again() {
+    let tmp = tempfile::tempdir().unwrap();
+    let s = Store::open(&tmp.path().join("cache.sqlite")).unwrap();
+    let save = |text: &str| {
+        s.swap_draft("C1", text, None, true, 1).unwrap();
+        s.saved_drafts().unwrap()[0].id
+    };
+    let first = save("first");
+    s.delete_saved_draft(first).unwrap();
+    let second = save("second");
+    assert!(second > first, "{first} {second}");
+    // A row written back under its old id raises what comes next above it.
+    let back = crate::SavedDraftRecord {
+        id: second + 40,
+        key: "C1".into(),
+        text: "back".into(),
+        updated_at: 0,
+    };
+    s.restore_saved_drafts(std::slice::from_ref(&back)).unwrap();
+    s.delete_saved_draft(back.id).unwrap();
+    assert!(save("third") > back.id);
+}
+
+#[test]
+fn a_swap_moves_the_box_and_the_saved_draft_in_one_write() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("cache.sqlite");
+    let s = Store::open(&path).unwrap();
+    let saved = |s: &Store| {
+        let all = s.saved_drafts().unwrap().into_iter();
+        all.map(|d| (d.key, d.text)).collect::<Vec<_>>()
+    };
+    let boxed = |s: &Store| {
+        let all = s.drafts_timed().unwrap().into_iter();
+        all.map(|d| (d.0, d.1)).collect::<Vec<_>>()
+    };
+    let pair = |k: &str, t: &str| (k.to_string(), t.to_string());
+    s.save_draft("C1:1.0", "first", 1).unwrap();
+    assert_eq!(s.swap_draft("C1:1.0", "first", None, true, 2).unwrap(), "");
+    s.save_draft("C1:1.0", "second", 3).unwrap();
+    s.swap_draft("C1:1.0", "second", None, true, 4).unwrap();
+    // Two for one thread, newest first.
+    assert_eq!(
+        saved(&s),
+        [pair("C1:1.0", "second"), pair("C1:1.0", "first")]
+    );
+    assert!(boxed(&s).is_empty());
+
+    s.save_draft("C1:1.0", "third", 5).unwrap();
+    let first = s.saved_drafts().unwrap()[1].id;
+    let got = s
+        .swap_draft("C1:1.0", "third", Some(first), true, 6)
+        .unwrap();
+    assert_eq!(got, "first");
+    assert_eq!(
+        saved(&s),
+        [pair("C1:1.0", "third"), pair("C1:1.0", "second")]
+    );
+    assert_eq!(boxed(&s), [pair("C1:1.0", "first")]);
+
+    // One that is gone, or of another box, moves nothing.
+    let before = (saved(&s), boxed(&s));
+    let other = s.saved_drafts().unwrap()[0].id;
+    for (key, id) in [("C2", other), ("C1:1.0", 999)] {
+        assert!(s.swap_draft(key, "lost?", Some(id), true, 7).is_err());
+        assert_eq!((saved(&s), boxed(&s)), before);
+    }
+    drop(s);
+    let s = Store::open(&path).unwrap();
+    assert_eq!((saved(&s), boxed(&s)), before, "after a restart");
+    s.delete_saved_draft(other).unwrap();
+    assert_eq!(saved(&s), [pair("C1:1.0", "second")]);
+}

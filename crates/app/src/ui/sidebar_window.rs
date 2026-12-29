@@ -15,7 +15,7 @@ use super::{
 };
 use rune::{El, Key, KeyEvent, Mods, ScrollPos, Transition, Tx, el};
 use slack_core::{
-    ChannelRow, SectionKind, SidebarSection, Status, TypeSelect, ViewState, composer_key,
+    ChannelRow, SectionKind, SidebarSection, Status, TypeSelect, ViewKind, ViewState, composer_key,
 };
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
@@ -187,6 +187,7 @@ impl State {
             }
         }
         if loaded {
+            self.fold_top(before, tx);
             self.fold_gone_or_new(before, held, tx);
         }
     }
@@ -244,6 +245,25 @@ impl State {
         }
         // Also with no match: the toolkit's own type-select has not seen the letters before.
         true
+    }
+
+    /// Moves the focus off the top item of `kind`, which is about to go: to the next one, else
+    /// the previous, else the first row.
+    pub(super) fn leave_top_item(&mut self, kind: ViewKind, tx: &mut Tx) {
+        let tops = self.view_state().top_items.len();
+        let mut items = items(self);
+        let key = format!("top-{}", top_look(kind).0);
+        let Some(at) = items.iter().position(|i| i.key == key) else {
+            return;
+        };
+        let to = match at {
+            _ if at + 1 < tops => at + 1,
+            0 => 1,
+            _ => at - 1,
+        };
+        if to < items.len() {
+            self.jump(items.swap_remove(to), tx);
+        }
     }
 
     /// Focuses `to` and scrolls to it, the window set there first: the list reports its new

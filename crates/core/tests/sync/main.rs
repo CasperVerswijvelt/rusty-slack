@@ -20,6 +20,7 @@ mod launch;
 mod launch_recording;
 mod links;
 mod outbox;
+mod saved_drafts;
 mod search;
 mod sent;
 mod start;

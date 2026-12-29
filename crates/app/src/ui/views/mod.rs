@@ -20,6 +20,7 @@ mod threads;
 mod unreads;
 pub(super) use unreads::{FILTER_KEY, MARK_ALL_KEY};
 
+pub(in crate::ui) use drafts::can_send;
 pub(super) use files_bar::{FilesUi, picker as files_picker};
 pub(super) use people::PeopleUi;
 pub(super) use scheduled::ScheduledEdit;

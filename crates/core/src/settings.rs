@@ -4,11 +4,12 @@
 
 use crate::SavedWindow;
 use crate::arrange::{Newcomer, remembered};
+use crate::clip::ClipSpeed;
 use crate::display::{Display, HourClock, NameForm};
 use crate::notify_sound::NotifyChoices;
 use crate::on_view::{Choices, OnView, Prefs};
 use crate::quick_reactions::OneClick;
-use crate::{RailTab, RemindTime};
+use crate::{RailTab, RemindTime, TopSlot};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::io;
@@ -184,6 +185,14 @@ pub struct Settings {
     pub rail_hidden: Vec<RailTab>,
     /// Team ids in the rail's order; empty until the first move. A signed out team keeps its place.
     pub workspace_order: Vec<String>,
+    /// Text fields mark misspelled words.
+    pub spell_check: bool,
+    /// The speed audio plays at until a clip's own button changes it.
+    pub clip_speed: ClipSpeed,
+    /// The rail's items are icons without captions, for all workspaces.
+    pub rail_icons_only: bool,
+    /// Items hidden from the sidebar's top group, for all workspaces.
+    pub hidden_top: Vec<TopSlot>,
     /// What notifies on this computer, what it shows and how it sounds.
     pub notifications: NotifyChoices,
 }
@@ -236,6 +245,10 @@ impl Default for Settings {
             rail_order: RailTab::ALL.to_vec(),
             rail_hidden: Vec::new(),
             workspace_order: Vec::new(),
+            spell_check: true,
+            clip_speed: ClipSpeed::default(),
+            rail_icons_only: false,
+            hidden_top: Vec::new(),
             notifications: NotifyChoices::default(),
         }
     }
@@ -357,16 +370,35 @@ impl Settings {
             ),
             rail_hidden: entries(field("rail_hidden")),
             workspace_order: entries(field("workspace_order")),
+            spell_check: field("spell_check")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(d.spell_check),
+            clip_speed: field("clip_speed")
+                .and_then(|v| serde_json::from_value(v).ok())
+                .unwrap_or(d.clip_speed),
+            rail_icons_only: field("rail_icons_only")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(d.rail_icons_only),
+            hidden_top: entries(field("hidden_top")),
             notifications: NotifyChoices::read(file.get("notifications")),
         };
         s.rail_hidden = remembered(&[], &s.rail_hidden, Newcomer::Last);
         s.rail_hidden.retain(|t| *t != RailTab::Home);
+        s.hidden_top = remembered(&[], &s.hidden_top, Newcomer::Last);
         s.workspace_order.retain(|t| !t.is_empty());
         s.workspace_order = remembered(&[], &s.workspace_order, Newcomer::Last);
         s.zoom_percent = s
             .zoom_percent
             .clamp(ZOOM_STEPS[0], ZOOM_STEPS[ZOOM_STEPS.len() - 1]);
         s
+    }
+
+    /// Hides `slot` from the sidebar's top group, or puts it back.
+    pub fn set_top_hidden(&mut self, slot: TopSlot, hidden: bool) {
+        self.hidden_top.retain(|s| *s != slot);
+        if hidden {
+            self.hidden_top.push(slot);
+        }
     }
 
     /// What every workspace's labels follow.
@@ -384,6 +416,7 @@ impl Settings {
             one_click: self.one_click.clone(),
             skin_tone: self.skin_tone,
             notifications: self.notifications.clone(),
+            hidden_top: self.hidden_top.clone(),
         }
     }
 

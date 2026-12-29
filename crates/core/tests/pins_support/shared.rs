@@ -134,6 +134,9 @@ pub struct Shared {
     /// `bots.info` never answers.
     pub bot_hangs: std::sync::atomic::AtomicBool,
     pub command_response: Mutex<Option<String>>,
+    /// While set, a `me_message` waits for `me_release` and is then refused.
+    pub me_hold: std::sync::atomic::AtomicBool,
+    pub me_release: Notify,
     /// The built-ins' calls in order, as words: `me C1 hi`, `presence away`, `dnd 30`,
     /// `dnd off`, `mute C1 true`, `invite C1 U3,U4`, `topic C1 text`.
     pub calls: Mutex<Vec<String>>,

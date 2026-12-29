@@ -345,6 +345,30 @@ pub fn speed_name(speed: f64, file: &str) -> String {
     control_name(&format!("{} speed", speed_label(speed)), file)
 }
 
+/// The speed a clip plays at until its own button changes it (`Settings::clip_speed`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum ClipSpeed {
+    #[default]
+    #[serde(rename = "1")]
+    Normal,
+    #[serde(rename = "1.5")]
+    Faster,
+    #[serde(rename = "2")]
+    Double,
+}
+
+impl ClipSpeed {
+    pub const ALL: [ClipSpeed; 3] = [Self::Normal, Self::Faster, Self::Double];
+
+    pub fn rate(self) -> f64 {
+        match self {
+            Self::Normal => 1.0,
+            Self::Faster => 1.5,
+            Self::Double => 2.0,
+        }
+    }
+}
+
 /// The speed after `speed`: 1, 1.5, 2, then 1 again.
 pub fn next_speed(speed: f64) -> f64 {
     if speed < 1.25 {

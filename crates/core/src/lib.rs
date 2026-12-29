@@ -29,7 +29,10 @@ mod dm_notice;
 mod drafts;
 mod drafts_view;
 mod outbox;
-pub use drafts_view::{DraftRecording, DraftRow, DraftsCommand, SentList, UnsentRecording};
+pub use drafts_view::{
+    DraftRecording, DraftRow, DraftsCommand, SavedRef, SentList, UnsentRecording,
+};
+pub use saved_drafts::{DraftRevert, SavedBox, SavedDraftCommand, SavedEntry};
 mod due;
 mod emoji_add;
 mod emoji_names;
@@ -96,6 +99,7 @@ mod richtext;
 mod rows;
 mod said;
 mod saved;
+mod saved_drafts;
 mod schedule;
 mod scheduled;
 mod search;
@@ -122,6 +126,7 @@ mod text_files;
 mod theme;
 mod thread_line;
 mod toolbar_place;
+mod top_slots;
 mod tray;
 mod type_select;
 mod typing;
@@ -370,6 +375,7 @@ pub use theme::{
 pub use toolbar_place::{
     Block, VSpan, bridge, clear_of_chip, may_meet_chip, next_day_chip, toolbar_rise,
 };
+pub use top_slots::TopSlot;
 pub use tray::{
     TRAY_HOST_GRACE, TrayCommand, TrayEntry, TrayGlyph, TrayGrace, TrayInput, TrayView, can_reopen,
     must_reopen, tray_live, tray_setting_label, tray_view,

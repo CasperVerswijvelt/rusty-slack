@@ -335,6 +335,7 @@ impl State {
         if self.forget_recordings(&team) {
             self.confirm_sign_out = None;
             self.drop_clips(&team);
+            self.forget_clip_speeds(&team);
             self.command(Command::SignOut);
         }
     }

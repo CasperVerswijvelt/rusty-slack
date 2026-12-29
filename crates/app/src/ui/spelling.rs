@@ -3,8 +3,12 @@
 
 use rune::{Block, El, Mark, TextEdit};
 
-/// `field` with spell check on, over the text of `edit`.
-pub(super) fn checked(field: El, edit: &TextEdit) -> El {
+/// `field` with spell check over the text of `edit`, unless `on` is off
+/// (`Settings::spell_check`).
+pub(super) fn checked(field: El, edit: &TextEdit, on: bool) -> El {
+    if !on {
+        return field;
+    }
     let inline = edit
         .marks()
         .iter()

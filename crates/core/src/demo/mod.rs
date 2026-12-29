@@ -39,9 +39,10 @@ mod views;
 pub(crate) use channels::unjoined;
 pub(crate) use clips::remove_dead_media;
 pub use clips::{media_dir, remove_media, video};
-pub(crate) use decorate::{BROADCAST, decorate, drafts, fill, reaction};
+pub(crate) use decorate::{BROADCAST, decorate, drafts, fill, reaction, saved_drafts};
 use decorate::{
-    DESIGN, DESIGN_COUNT, DRAFTS, DemoDraft, GENERAL, GENERAL_COUNT, add_custom_emoji, attach_files,
+    DESIGN, DESIGN_COUNT, DRAFTS, DemoDraft, GENERAL, GENERAL_COUNT, SAVED_DRAFTS,
+    add_custom_emoji, attach_files,
 };
 use decorate::{MANY_REPLIES, join};
 pub(crate) use dialogs::open as open_dialog;
@@ -147,6 +148,7 @@ pub(crate) struct Profile {
     pub threads: &'static str,
     /// The drafts at start.
     pub drafts: &'static [DemoDraft],
+    pub saved_drafts: &'static [DemoDraft],
     /// Muted conversations, as userBoot lists them. Kept outside the generated data, so the
     /// pinned main demo stays as it is.
     pub muted: &'static [&'static str],
@@ -176,6 +178,7 @@ pub(crate) const MAIN: Profile = Profile {
     open: FIREHOSE,
     threads: GENERAL,
     drafts: &DRAFTS,
+    saved_drafts: &SAVED_DRAFTS,
     // Unread with mentions: the row is not bold and keeps its badge.
     muted: &["CDEMORND"],
     // Neither has an unread DM at start, so the opening sidebar has no "VIP unreads".

@@ -65,6 +65,7 @@ pub(crate) const SECOND: Profile = Profile {
     open: GENERAL,
     threads: GENERAL,
     drafts: &[],
+    saved_drafts: &[],
     muted: &[LAB],
     vips: &["UNWL1"],
     pins: &[(GENERAL, 12)],

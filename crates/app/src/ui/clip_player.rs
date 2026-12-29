@@ -10,7 +10,7 @@ mod strip;
 pub use away::ClipBar;
 use backend::platform_player;
 pub use backend::{ClipPlayer, ClipPlayers};
-use playing::{Kept, Playing, Read};
+use playing::{Kept, Playing, Read, Speeds};
 use posters::Posters;
 use strip::BarState;
 pub(super) use strip::{BAR_H, Strip};
@@ -20,7 +20,7 @@ use super::motion::Motion;
 use super::{Pane, State};
 use rune::{Player, Tx, WakeKey, Waker};
 use slack_core::clip::ClipInfo;
-use slack_core::clip::{SEEK_STEP, clip_info, clip_of, clip_still_shown, next_speed};
+use slack_core::clip::{ClipSpeed, SEEK_STEP, clip_info, clip_of, clip_still_shown, next_speed};
 use slack_core::{ClipKey, ClipKind, Command, FILES_FOLD_ID, Status, ViewState};
 use std::collections::HashMap;
 use std::path::Path;
@@ -153,6 +153,7 @@ struct Drawn {
 pub(super) struct Clips {
     playing: Option<Playing>,
     kept: HashMap<At, Kept>,
+    speeds: Speeds,
     players: ClipPlayers,
     /// The still first frames of the video recordings on screen.
     posters: Posters,
@@ -173,6 +174,7 @@ impl Default for Clips {
         Clips {
             playing: None,
             kept: HashMap::new(),
+            speeds: Speeds::default(),
             players: Box::new(platform_player),
             posters: Posters::default(),
             tick: None,
@@ -193,7 +195,7 @@ impl State {
     pub(super) fn source_view(&self, pane: Pane, source: &ClipSource) -> ClipView {
         let at = self.clip_at(pane, source);
         if let Some(p) = self.clips.playing.as_ref().filter(|p| p.at == at) {
-            return p.view();
+            return p.view(self.shown_speed(&at));
         }
         let kept = self.clips.kept.get(&at).copied().unwrap_or_default();
         let phase = if kept.cant_play {
@@ -205,10 +207,25 @@ impl State {
             phase,
             position: kept.position,
             duration: kept.duration,
-            speed: kept.speed,
+            speed: self.shown_speed(&at),
             muted: kept.muted,
             player: None,
         }
+    }
+
+    /// The speed the controls of `at` show.
+    fn shown_speed(&self, at: &At) -> f64 {
+        let playing = self.clips.playing.as_ref().filter(|p| p.at == *at);
+        let (own, kind) = match playing {
+            Some(p) => (p.kept.speed, p.kind),
+            // Only an audio card shows it.
+            None => (
+                self.clips.kept.get(at).and_then(|k| k.speed),
+                ClipKind::Audio,
+            ),
+        };
+        own.or_else(|| self.clips.speeds.get(at))
+            .unwrap_or_else(|| self.default_rate(&at.source, kind))
     }
 
     /// The play button of clip `key` in `pane`: pauses or resumes it, else stops whatever
@@ -287,6 +304,7 @@ impl State {
         self.free_clip();
         let mut kept = self.clips.kept.get(&at).copied().unwrap_or_default();
         kept.duration = kept.duration.or(duration);
+        kept.speed = kept.speed.or_else(|| self.clips.speeds.get(&at));
         if kept.duration.is_some_and(|d| kept.position >= d) {
             kept.position = 0.0;
         }
@@ -497,12 +515,34 @@ impl State {
     }
 
     fn next_speed_at(&mut self, at: At) {
+        let speed = next_speed(self.shown_speed(&at));
+        self.clips.speeds.set(at.clone(), speed);
         self.with_clip(at, |kept, playing| {
-            kept.speed = next_speed(kept.speed);
+            kept.speed = Some(speed);
             if let Some((player, _)) = playing {
-                player.set_rate(kept.speed as f32);
+                player.set_rate(speed as f32);
             }
         });
+    }
+
+    /// The speed of a clip with none of its own. The default is for audio messages, which have
+    /// the speed button: not for a video or your own unsent recording.
+    fn default_rate(&self, source: &ClipSource, kind: ClipKind) -> f64 {
+        match (source, kind) {
+            (ClipSource::Message(_), ClipKind::Audio) => self.settings.clip_speed.rate(),
+            _ => 1.0,
+        }
+    }
+
+    /// The default speed: clips without one of their own follow at once.
+    pub fn set_clip_speed(&mut self, speed: ClipSpeed) {
+        self.change_settings(|s| s.clip_speed = speed);
+        let playing = self.clips.playing.as_ref();
+        if let Some(p) = playing.filter(|p| p.kept.speed.is_none())
+            && let Some(player) = &p.player
+        {
+            player.set_rate(self.default_rate(&p.at.source, p.kind) as f32);
+        }
     }
 
     pub fn toggle_clip_sound(&mut self, pane: Pane, key: &ClipKey) {
@@ -550,8 +590,17 @@ impl State {
         self.clips.kept.insert(p.at, p.kept);
     }
 
+    /// Sign-out of `team`: the speeds chosen there go.
+    pub(super) fn forget_clip_speeds(&mut self, team: &str) {
+        self.clips.speeds.forget(team);
+    }
+
     fn start_player(&mut self, path: &Path) {
         let waker: Waker = Arc::new(self.wake());
+        let playing = self.clips.playing.as_ref();
+        let Some(default) = playing.map(|p| self.default_rate(&p.at.source, p.kind)) else {
+            return;
+        };
         let Some(p) = self.clips.playing.as_mut() else {
             return;
         };
@@ -559,7 +608,7 @@ impl State {
         player.set_waker(waker);
         // A platform video starts muted.
         player.set_muted(p.kept.muted);
-        player.set_rate(p.kept.speed as f32);
+        player.set_rate(p.kept.speed.unwrap_or(default) as f32);
         if p.kept.position > 0.0 {
             player.seek(p.kept.position);
         }

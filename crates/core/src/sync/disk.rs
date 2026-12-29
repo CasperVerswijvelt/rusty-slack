@@ -5,7 +5,7 @@
 use super::full::sync_fresh;
 use super::{Ctx, MEMORY_CACHE, Status};
 use crate::source::SlackSource;
-use crate::{drafts, outbox, unsent};
+use crate::{drafts, outbox, saved_drafts, unsent};
 use slack_store::{Store, Trouble};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -177,10 +177,11 @@ fn waits<S>(ctx: &Ctx<S>) -> bool {
         || drafts::failed(ctx)
         || outbox::unkept(ctx)
         || ctx.store.lock().unwrap().waiting().is_some()
+        || ctx.model.lock().unwrap().saved.lost
 }
 
 /// Rebuilds the file when damage was met, and writes to the new one what waits and what of the
-/// drafts and unsent messages in memory it lost. When that fails, [`watch`] and [`flush`] try
+/// drafts, saved drafts and unsent messages in memory it lost. When that fails, [`watch`] and [`flush`] try
 /// again. Returns once no repair runs.
 fn repair<S: SlackSource>(ctx: &Ctx<S>) {
     let _one = ctx.disk.repairing.lock().unwrap();
@@ -210,6 +211,7 @@ fn repair<S: SlackSource>(ctx: &Ctx<S>) {
         let store = ctx.store.lock().unwrap();
         outbox::rewrite(&mut m, &store);
         unsent::rewrite(&m, ctx.unsaved(), &store);
+        m.saved.lost = !m.saved.list.is_empty();
     }
     write_again(ctx);
 }
@@ -249,6 +251,7 @@ pub(super) fn write_again<S: SlackSource>(ctx: &Ctx<S>) {
     outbox::keep_again(ctx);
     unsent::write_waiting(ctx);
     drafts::write_failed(ctx);
+    let _ = saved_drafts::write_lost(ctx);
 }
 
 #[cfg(test)]

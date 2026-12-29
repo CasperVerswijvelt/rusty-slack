@@ -302,6 +302,27 @@ fn a_quit_write_after_a_rebuild_writes_what_it_lost() {
     }
 }
 
+/// A repair writes the saved drafts again from memory, under their ids.
+#[tokio::test(start_paused = true)]
+async fn a_repair_keeps_the_saved_drafts() {
+    let (_tmp, path, core, ctx) = started_in_file().await;
+    for text in ["one", "two"] {
+        let swap = crate::SavedDraftCommand::Swap {
+            key: "C1".into(),
+            text: text.into(),
+            open: None,
+        };
+        core.send(Command::Drafts(crate::DraftsCommand::Saved(swap)));
+    }
+    let stored = || ctx.store.lock().unwrap().saved_drafts().unwrap();
+    until("stored", || stored().len() == 2).await;
+    let before = stored();
+    damage(&path, &["saved_drafts"]);
+    ctx.disk.met(Trouble::Damaged);
+    until("repaired", || aside(&path).exists() && !waits(&ctx)).await;
+    assert_eq!(stored(), before);
+}
+
 /// The disk was full when the damage showed: both end.
 #[tokio::test(start_paused = true)]
 async fn damage_met_while_the_disk_is_full_is_repaired() {

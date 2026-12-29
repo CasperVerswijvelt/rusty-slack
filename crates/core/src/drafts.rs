@@ -1,6 +1,8 @@
 //! Composer drafts, saved into the cache's `drafts` table 400 ms after the last edit
 //! (docs/decisions.md: kept over a schema bump), and recently opened conversations.
 
+mod stored;
+
 use crate::emoticons;
 use crate::kept_edits;
 use crate::model::Model;
@@ -13,6 +15,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
+use stored::Stored;
 
 /// How long a draft waits after its last edit before it is written.
 pub(crate) const DEBOUNCE: Duration = Duration::from_millis(400);
@@ -42,17 +45,6 @@ fn same(a: &str, b: &str) -> bool {
 /// The draft of a composer that holds `held` and gets `text` back ([`merge_restore_doc`]).
 pub(crate) fn joined(held: &str, text: &str) -> String {
     merge_restore_doc(&Doc::from_draft(held), &Doc::from_draft(text)).to_draft()
-}
-
-/// The draft of a key in the cache file, as far as this run knows.
-#[derive(Default, PartialEq)]
-enum Stored {
-    /// This run neither wrote nor read it: the row says it ([`Unsaved::read_stored`]).
-    #[default]
-    Unread,
-    Is(String),
-    /// A write failed, or the file is damaged or was rebuilt. Only a write ends it.
-    InDoubt,
 }
 
 /// A composer's newest text sent to the core this run.
@@ -190,50 +182,24 @@ impl Unsaved {
         }
     }
 
-    /// The draft of `key` in the cache file is `text`; `None` when that is in doubt.
-    fn stored(&self, key: &str, text: Option<&str>) {
-        // The row of a message edit also goes with its message.
-        if kept_edits::message_of(key).is_none()
-            && let Some(e) = self.edits.lock().unwrap().get_mut(key)
-        {
-            e.stored = text.map_or(Stored::InDoubt, |t| Stored::Is(t.to_string()));
+    /// The swap of `key`'s box landed: `from` is among the saved drafts, and the box's draft
+    /// on disk is `to` unless an edit is still queued.
+    fn swapped(&self, key: &str, from: &str, to: Option<&str>, in_file: bool) {
+        self.taken(key, from);
+        if let Some(to) = to {
+            // A cache in memory is not on disk.
+            self.stored(key, in_file.then_some(to));
+        }
+        if let (Some(to), Some(e)) = (to, self.edits.lock().unwrap().get_mut(key)) {
+            e.text = to.to_string();
+            e.on_disk = true;
         }
     }
 
-    /// Reads the drafts an earlier run left for the keys of this one; the caller holds
-    /// [`Unsaved::lock_disk`]. One with no row, or that cannot be read, stays unread.
-    fn read_stored(&self, store: &Store) {
-        let mut edits = self.edits.lock().unwrap();
-        let unread = |(key, e): &(&String, &mut Edit)| {
-            e.stored == Stored::Unread && kept_edits::message_of(key).is_none()
-        };
-        let mut unread: Vec<_> = edits.iter_mut().filter(unread).collect();
-        // A cache in memory is not on disk.
-        if unread.is_empty() || store.path().is_none() {
-            return;
-        }
-        let rows = store.drafts_timed().unwrap_or_default();
-        for (key, e) in &mut unread {
-            if let Some((_, text, _)) = rows.iter().find(|row| row.0 == **key) {
-                e.stored = Stored::Is(text.clone());
-            }
-        }
-    }
-
-    /// No draft is known to be on disk: the cache file is damaged or was rebuilt.
-    pub fn doubt_stored(&self) {
-        for e in self.edits.lock().unwrap().values_mut() {
-            e.stored = Stored::InDoubt;
-        }
-    }
-
-    /// [`put`], and remembers what is on disk; the caller holds [`Unsaved::lock_disk`].
-    fn put(&self, store: &Store, key: &str, text: &str) -> slack_store::Result<()> {
-        let done = put(store, key, text);
-        // A cache in memory is not on disk.
-        let known = done.is_ok() && store.path().is_some();
-        self.stored(key, known.then_some(text));
-        done
+    /// Whether an edit of `key` is still queued for the core.
+    fn newer(&self, key: &str) -> bool {
+        let edits = self.edits.lock().unwrap();
+        edits.get(key).is_some_and(|e| e.handled != e.sent)
     }
 
     /// `key`'s draft on disk is `text` now; marked written when that is its newest edit.
@@ -374,6 +340,7 @@ impl Unsaved {
             }
             outbox::put_lost(m, store);
             unsent::rewrite(m, self, store);
+            let _ = store.restore_saved_drafts(&m.saved.list);
             let _ = self.write_into(store);
         }
     }
@@ -691,6 +658,35 @@ pub(crate) fn take_over<S>(
     let generation = d.next;
     d.latest.insert(key.to_string(), generation);
     Ok(())
+}
+
+/// Moves `text`, what composer `key` held, to the saved drafts and takes saved draft `open` out,
+/// in one transaction. An older write of the box still waiting is dropped, so it cannot bring
+/// the moved text back. Returns the box's draft now; `None` when a newer edit is on its way.
+pub(crate) fn swap<S>(
+    ctx: &Ctx<S>,
+    key: &str,
+    text: &str,
+    open: Option<i64>,
+) -> slack_store::Result<Option<String>> {
+    let mut d = ctx.drafts.lock().unwrap();
+    let _disk = ctx.unsaved().lock_disk();
+    let newer = ctx.unsaved().newer(key);
+    // In doubt until the whole move is written.
+    ctx.unsaved().stored(key, None);
+    let (taken, in_file) = {
+        let store = ctx.store.lock().unwrap();
+        let taken = store.swap_draft(key, text, open, !newer, now_ms())?;
+        (taken, store.path().is_some())
+    };
+    let to = (!newer).then_some(taken);
+    ctx.unsaved().swapped(key, text, to.as_deref(), in_file);
+    d.pending.remove(key);
+    // A send from before no longer deletes the box's draft.
+    d.next += 1;
+    let generation = d.next;
+    d.latest.insert(key.to_string(), generation);
+    Ok(to)
 }
 
 /// Records that conversation `id` was opened. Recents are cache: a failed write is dropped.

@@ -139,6 +139,7 @@ pub(crate) struct Model {
     /// Composer drafts by [`crate::composer_key`], as last edited (written later, `drafts.rs`).
     /// Shared with the views until the next edit (copy on write).
     pub drafts: Arc<HashMap<String, String>>,
+    pub(crate) saved: crate::saved_drafts::Saved,
     /// When each draft changed, and the recordings not sent.
     pub draft_meta: crate::drafts_view::DraftMeta,
     /// Opened conversations, most recent first.

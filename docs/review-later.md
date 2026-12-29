@@ -8,7 +8,7 @@ Defaults taken while you were away, for you to judge: the choice, `alt:` the alt
 - A muted conversation never notifies, DMs and mentions included; its row is dimmed, not bold, and keeps the mention badge · alt: mentions still notify.
 - Global levels are Everything, Mentions and DMs, Nothing (silences DMs too); a channel at Everything notifies thread replies only as at Mentions · alt: Slack's two levels; every reply.
 - Messages shown in Unreads, Threads, Activity and Later are never cached, so these views are empty offline · alt: cache them · cost: a schema and invalidation.
-- Drafts are stored as marked-up text, so a draft loses underline · alt: a blocks JSON column · cost: a migration of the drafts table.
+- Drafts are stored as marked-up text, so a draft, saved ones too, loses underline, also over Save as draft and Open · alt: a blocks JSON column · cost: a migration of the drafts tables.
 - Section collapse is kept on this computer only; a collapsed section still shows its unread rows and the selected row · alt: a guessed server field; hide all rows.
 - New message finds only people already known here (the To field says so) · alt: edge `users/search`, as `@` does.
 - At first start: layout Clean, a channel opens at the newest message and is marked read (in view, at the bottom, window focused, after 1 s) · alt: Compact; mark on Esc only.
@@ -40,7 +40,7 @@ Defaults taken while you were away, for you to judge: the choice, `alt:` the alt
 - Beside a DMs, Activity or Later list, Option+Up/Down walk its conversations once each and open the channel, not the item · alt: open the item as a click does.
 - Back and Forward keep 50 places per workspace (not thread panes) with their side list; views keep no scroll position; the sidebar row is not selected under a view · alt: unbounded, restore scroll.
 - Back and Forward skip conversations you left; Recent lists the same visits as Cmd+K · alt: a full history list.
-- The rail has Later; More opens Unreads, Threads and Browse channels beside its item · alt: Later as a sidebar row only.
+- The rail has Later; More opens Unreads, Threads and Browse channels beside its item, and the sidebar's hidden top items (below).
 - DMs, Activity and Later list in the sidebar column with the pick beside it; Unreads, Threads and Files take the pane (the rail then selects nothing) · alt: all in the pane.
 - Side list rows are compact (DMs two lines, Activity three, plain text) · alt: full message rows with reactions.
 - Rail menus: Preferences and Sign out are in both, status and pause only in the avatar's; Tab and Enter, no arrows; pause opens beside; "You" until the profile loads · alt: arrow keys.
@@ -188,7 +188,7 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - Dialogs default to tomorrow 9:00 (reminder: an hour ahead), show the time zone, check live; Cancel keeps the text.
 - Times are a list of quarter hours (no typing; the list opens at the chosen time, as Slack's does); dates list 14 days plus "Other date…"; rows are one label · alt: a calendar, typed times · cost: a popover or a time parser.
 - The list is soonest first with "Today at", "Tomorrow at", weekday or "Dec 24th at" (no year) · alt: newest first.
-- Scheduling clears the text only if unchanged and deletes the saved draft.
+- Scheduling clears the text only if unchanged and deletes the stored draft.
 - Send now posts directly and hands the text back on failure · alt: the normal failed row.
 - Reschedule reuses the modal; Delete asks first, Send now does not; no Edit among the old hover actions · alt: confirm Send now.
 - "N scheduled messages · See all" sits above channel composers (not threads); Scheduled is a sidebar top row with a count.
@@ -531,6 +531,15 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - A failed message whose conversation is not known at start becomes a draft of it; with a GIF it stays a failed message, so the GIF is not lost, and can only be read, copied and deleted · alt: put it back in the box, which keeps GIFs now · cost: small.
 - A send whose files were going up at quit comes back in its box, text and files, after what is there, and waits for Send · alt: send it by itself.
 - A GIF waiting in an archived channel's box is listed in Drafts as "1 GIF". GIFs chosen and files waiting in a box come back after a restart.
+
+## Saved drafts defaults
+
+- "Save as draft" is last in the box's "+" menu, and "2 drafts" shows above a channel or thread box only when it has saved drafts. The New message pane and edit boxes have neither · alt: a button in the toolbar · cost: a crowded narrow box.
+- Only the text moves; files, GIFs and recordings stay in the box · alt: saved drafts with files · cost: keeping files per saved draft.
+- Opening one, or Edit or Send from the list, first saves the box's text as a draft. Send is off while files wait in that box.
+- A refused swap drops a Send from the list that waits for its box: nothing goes out and the saved draft stays · alt: send it all the same · cost: a message out that stays listed.
+- A saved draft gives no sidebar pencil · alt: mark the row as a draft does · cost: small.
+- Slack's desktop app was not compared for any of these.
 
 ## System settings defaults
 
@@ -917,3 +926,24 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - Which field carries the name, and the rename event, are guesses: docs/live-testing.md, "Named group DMs".
 - `conversations.info` wins over the boot for the name, so a reply without it would hide one until the next sync.
 - A group cannot be named or renamed from the app.
+
+## Hidden sidebar items
+
+- Unread messages, Threads, Later, Drafts & sent and People can each be hidden, for all workspaces, from Preferences > Sidebar or the item's own menu.
+- Hidden ones are in the rail's More menu: a mention count, the number of drafts, or "New" for unread with no count. Hidden Threads mentions count on More.
+- Later gets no shortcut: Slack's Cmd+Shift+S opens the workspace menu here.
+- Option+Up and Down walk only what the sidebar draws.
+
+## Rail with icons only
+
+- The rail keeps its width, as the workspace tiles fill it; only the captions go and the items stand closer.
+- The rail's menu opens on every rail control and the rail itself, the workspace tiles too.
+
+## Spell check and clip speed
+
+- Both are in Preferences > Messages, for all workspaces.
+- The default speed is for audio in messages, which has the speed button. Videos and your own unsent recording play at 1x: they have no button to change it back with.
+
+## Saved drafts and a damaged cache
+
+- A cache damaged while the core is stalled past the quit keeps only the saved drafts the rebuild can read (the damaged file stays as `.damaged`).

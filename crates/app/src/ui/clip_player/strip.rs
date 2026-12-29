@@ -1,7 +1,7 @@
 //! The bar of an away clip as it is drawn: it follows [`State::clip_bar`] at each poll, opens
 //! and shuts with its fold, and hands the focus on when it goes. Drawing is `ui/mini_player.rs`.
 
-use super::{ClipBar, ClipPhase, ClipSource, ClipView, Place, control_key};
+use super::{ClipBar, ClipSource, ClipView, Place, control_key};
 use crate::ui::motion::Motion;
 use crate::ui::side_pane::profile_shown;
 use crate::ui::{Pane, State};
@@ -159,8 +159,7 @@ impl State {
         match shown {
             Some(p) => {
                 // A video whose load has not landed still shows its big button.
-                let big =
-                    p.kind == slack_core::ClipKind::Video && p.view().phase == ClipPhase::Loading;
+                let big = p.kind == slack_core::ClipKind::Video && p.player.is_none();
                 let part = if big { "big" } else { "play" };
                 let key = control_key(Place::Inline, p.at.pane, &p.at.source, part);
                 self.clips.focus_next = Some((key, ring));

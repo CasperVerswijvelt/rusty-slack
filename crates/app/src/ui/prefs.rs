@@ -51,6 +51,8 @@ pub(super) struct Section {
 }
 
 pub(super) const NOTIFICATIONS: Section = notifications::SECTION;
+pub(super) const SIDEBAR: Section = sidebar::SECTION;
+pub(super) const NAVIGATION: Section = navigation::SECTION;
 
 /// Every section, in nav order. The first opens until another was shown.
 const SECTIONS: &[Section] = &[

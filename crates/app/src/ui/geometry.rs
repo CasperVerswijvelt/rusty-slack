@@ -28,6 +28,8 @@ pub const RAIL_TILE_H: f32 = z(29.0);
 pub const RAIL_TILE_RADIUS: f32 = z(8.0);
 /// "Workspace rail", Item pitch: 54.4.
 pub const RAIL_ITEM_PITCH: f32 = z(54.4);
+/// The item pitch without captions: the 35 pt tile and the space between two.
+pub const RAIL_ITEM_PITCH_ICONS: f32 = z(36.0);
 /// "Workspace rail", Label: about 9 pt.
 pub const RAIL_LABEL_FONT: f32 = z(9.0);
 /// "Workspace rail", Workspace tile: x 13.5.

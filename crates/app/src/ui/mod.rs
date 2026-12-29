@@ -110,6 +110,7 @@ mod richtext_edit;
 mod richtext_words;
 mod right_click;
 mod row_hold;
+mod saved_drafts;
 mod saved_toggle;
 mod saving;
 mod schedule_modal;

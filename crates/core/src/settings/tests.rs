@@ -1,4 +1,5 @@
 use super::*;
+use crate::clip::ClipSpeed;
 use crate::theme::CustomTheme;
 
 /// A temp folder of this test's own, removed when the guard drops: keep it bound.
@@ -154,6 +155,10 @@ fn settings_roundtrip() {
         ],
         rail_hidden: vec![RailTab::Later],
         workspace_order: vec!["T2".into(), "T1".into()],
+        spell_check: false,
+        clip_speed: ClipSpeed::Faster,
+        rail_icons_only: true,
+        hidden_top: vec![TopSlot::Threads],
         notifications: crate::notify_sound::NotifyChoices {
             show_text: false,
             ..Default::default()
@@ -544,4 +549,32 @@ fn previews_are_on_when_absent_and_each_saves() {
     .unwrap();
     let s = Settings::load(&d);
     assert!(!s.link_previews && s.file_previews);
+}
+
+#[test]
+fn hidden_top_items_roundtrip_and_unknown_names_are_ignored() {
+    let (_tmp, d) = scratch();
+    assert!(Settings::load(&d).hidden_top.is_empty());
+    let mut s = Settings::default();
+    s.set_top_hidden(TopSlot::Later, true);
+    s.set_top_hidden(TopSlot::People, true);
+    s.set_top_hidden(TopSlot::People, false);
+    s.save(&d).unwrap();
+    assert_eq!(Settings::load(&d).hidden_top, [TopSlot::Later]);
+    let file = r#"{"hidden_top":["files",3,"threads","threads"]}"#;
+    std::fs::write(d.join(FILE), file).unwrap();
+    assert_eq!(Settings::load(&d).hidden_top, [TopSlot::Threads]);
+}
+
+#[test]
+fn spell_check_and_clip_speed_default_and_reset_alone() {
+    let (_tmp, d) = scratch();
+    let got = |s: Settings| (s.spell_check, s.clip_speed);
+    assert_eq!(got(Settings::load(&d)), (true, ClipSpeed::Normal));
+    let file = r#"{"spell_check":"no","clip_speed":"2"}"#;
+    std::fs::write(d.join(FILE), file).unwrap();
+    assert_eq!(got(Settings::load(&d)), (true, ClipSpeed::Double));
+    let file = r#"{"spell_check":false,"clip_speed":3}"#;
+    std::fs::write(d.join(FILE), file).unwrap();
+    assert_eq!(got(Settings::load(&d)), (false, ClipSpeed::Normal));
 }

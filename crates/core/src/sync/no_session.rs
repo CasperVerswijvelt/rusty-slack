@@ -4,9 +4,11 @@ use super::recording::refuse_signed_out;
 use super::{Command, FlushTicket, Shared, WindowCommand};
 use crate::compose::Outgoing;
 use crate::drafts::composer_key;
+use crate::drafts_view::DraftsCommand;
 use crate::media::{ClipKey, ClipLoad, ClipLoadState, next_seq};
 use crate::model::Model;
 use crate::on_view::Prefs;
+use crate::saved_drafts::SavedDraftCommand;
 use crate::uploads::NEW_MESSAGE_KEY;
 use crate::{FilesCommand, unsent};
 use slack_store::Store;
@@ -120,6 +122,16 @@ pub(super) fn wait_without_session(
                 thread.as_deref(),
                 Outgoing::Doc(doc),
             ),
+            // No session to swap with: the box gets its text back.
+            Some(Command::Drafts(DraftsCommand::Saved(SavedDraftCommand::Swap {
+                key,
+                text,
+                open,
+            }))) => {
+                write(shared, store.as_deref_mut(), m);
+                m.saved.revert(&key, open, &text);
+                shared.republish(|v| v.draft_reverts = m.saved.reverts.list());
+            }
             Some(Command::SaveDraft { key, .. }) => {
                 shared.unsaved.handled(&key);
                 write(shared, store.as_deref_mut(), m);

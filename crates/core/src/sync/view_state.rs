@@ -144,6 +144,8 @@ pub struct ViewState {
     pub side: Option<Arc<crate::views::ViewData>>,
     /// The sidebar's top group: Unreads, Threads, Later.
     pub top_items: Vec<crate::views::TopItem>,
+    /// The ones hidden from the sidebar: the rail's More menu lists them.
+    pub hidden_top_items: Vec<crate::views::TopItem>,
     /// Unread Activity items, for the rail's Activity badge: from the newest page of All.
     pub activity_unread: u32,
     /// Reminders of open saved items that are due or overdue: the Later item's red count.
@@ -179,6 +181,11 @@ pub struct ViewState {
     /// The sends with files and slash commands that failed, oldest first: put each one's
     /// text back into its composer once, by `seq`.
     pub composer_restores: Arc<Vec<crate::uploads::ComposerRestore>>,
+    /// The saved drafts of each composer that has any, by its key.
+    pub saved_drafts: Arc<HashMap<String, crate::SavedBox>>,
+    /// The swaps the disk refused, oldest first: give each box its text back once, by `seq`,
+    /// then say so with [`crate::SavedDraftCommand::Reverted`].
+    pub draft_reverts: Arc<Vec<crate::DraftRevert>>,
     /// How many messages [`Command::TakeBack`] deleted: one more says so, its text is in
     /// [`ViewState::composer_restores`].
     pub taken_back: u64,

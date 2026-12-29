@@ -548,6 +548,26 @@ pub fn keycaps(platform: Platform, action: Action) -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// The keys of "Switch to a workspace" for the `n`th one, counted from 1; none past the ninth.
+pub fn workspace_keycaps(platform: Platform, n: usize) -> Vec<String> {
+    let Some(digit) = char::from_digit(n as u32, 10).filter(|_| n > 0) else {
+        return Vec::new();
+    };
+    let binding = BINDINGS
+        .iter()
+        .find(|b| b.action == Action::Window(WindowAction::Workspace));
+    let chord = binding.and_then(|b| b.chords(platform).first());
+    chord
+        .map(|c| {
+            Chord {
+                key: Key::Char(digit),
+                ..*c
+            }
+            .keycaps(platform)
+        })
+        .unwrap_or_default()
+}
+
 /// [`keycaps`] as one label.
 pub fn label(platform: Platform, action: Action) -> String {
     join(platform, keycaps(platform, action))
