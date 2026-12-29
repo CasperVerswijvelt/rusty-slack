@@ -31,6 +31,23 @@ impl Win {
         }
     }
 
+    /// Whether `cmd`, sent from this window, puts something else on screen in the main one,
+    /// which then has to be seen.
+    pub fn shows_in_main(&self, cmd: &Command) -> bool {
+        let Win::Conv(own) = self else { return false };
+        match cmd {
+            Command::Files(FilesCommand::Jump { channel, .. }) => channel.as_ref() != Some(own),
+            Command::OpenThread { channel, .. } | Command::JumpToMessage { channel, .. } => {
+                channel != own
+            }
+            Command::OpenLinked { .. }
+            | Command::OpenChannel(_)
+            | Command::OpenDm { .. }
+            | Command::OpenView(_) => true,
+            _ => false,
+        }
+    }
+
     /// `cmd`, sent from this window, as the core gets it.
     pub fn address(&self, cmd: Command) -> Command {
         match self {

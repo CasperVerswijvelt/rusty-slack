@@ -67,7 +67,8 @@ impl State {
     pub(super) fn poll_slash_open(&mut self, tx: &mut Tx) -> bool {
         let edit = self.poll_slash_edit(tx);
         let asked = self.view.slash_open.as_ref();
-        let Some(asked) = asked.filter(|a| a.seq != self.slash_seq) else {
+        let asked = asked.filter(|a| a.seq != self.slash_seq);
+        let Some(asked) = asked.filter(|a| self.takes_slash(&a.conversation)) else {
             return edit;
         };
         let SlashOpened {
@@ -105,7 +106,25 @@ impl State {
         true
     }
 
+    /// The window in turn is the one a command in `conversation` was sent from: the
+    /// conversation's own when that is in front, else the main one.
+    fn takes_slash(&self, conversation: &str) -> bool {
+        let front = |w: &super::WinUi| {
+            Some(w.id) == self.front && w.channel.as_deref() == Some(conversation)
+        };
+        match self.in_main() {
+            true => !self.others.iter().any(front),
+            false => front(&self.win),
+        }
+    }
+
     fn open_slash_edit(&mut self, conversation: String, description: bool) {
+        if !self.in_main() {
+            return self.hand_to_main(move |s, _| {
+                s.slash_edit = Some((conversation.clone(), description));
+                s.open_details_for(conversation, DetailsTab::About);
+            });
+        }
         if self.view.selected.as_deref() == Some(&conversation) && !self.modal_open() {
             self.slash_edit = Some((conversation, description));
             self.open_details(DetailsTab::About);
@@ -116,6 +135,17 @@ impl State {
     pub(super) fn open_from_slash(&mut self, open: SlashOpen, pane: Pane, tx: &mut Tx) {
         if self.shows_signin() || self.modal_open() {
             return;
+        }
+        let here = matches!(
+            open,
+            SlashOpen::Snippet
+                | SlashOpen::Notifications
+                | SlashOpen::Theme
+                | SlashOpen::Downloads
+                | SlashOpen::Feedback
+        );
+        if !self.in_main() && !here {
+            return self.hand_to_main(move |s, tx| s.open_from_slash(open, Pane::CHANNEL, tx));
         }
         match open {
             SlashOpen::Channels => self.open_browser(tx),

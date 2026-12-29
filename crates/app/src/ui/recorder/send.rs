@@ -3,7 +3,7 @@
 
 use super::super::{Pane, State};
 use rune::Tx;
-use slack_core::record::{RecordEvent, ScreenFlags};
+use slack_core::record::RecordEvent;
 use slack_core::{Command, Doc, RecordingOutcome};
 
 impl State {
@@ -89,7 +89,7 @@ impl State {
         }
         for (target, why) in failed {
             // On screen the card says it.
-            if !self.recorder_shown(&target, ScreenFlags::default()) {
+            if !self.card_shown(&target) {
                 self.toast_failed_send(target, &why);
             }
         }

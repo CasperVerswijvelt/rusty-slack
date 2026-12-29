@@ -47,6 +47,13 @@ pub(super) fn leave_item(
     })
 }
 
+/// "Open in new window", shared by the row menu and the header menu: the conversation in a window
+/// of its own, or that window forward.
+pub(super) fn window_item(key: &str, channel: &str) -> Item {
+    let channel = channel.to_string();
+    Item::new(key, "Open in new window").on(move |s, tx| s.open_in_window(&channel, tx))
+}
+
 /// The "Copy" submenu of a row: its name and its link.
 fn copy_menu(row: &ChannelRow, team_url: &str) -> Item {
     let (name, link) = (row.copy_name(), channel_url(team_url, &row.id));
@@ -179,7 +186,7 @@ impl State {
         self.command(Command::SetAllCollapsed(collapse));
     }
 
-    /// Right-click on a conversation row: Mark as read (when unread); Star, Move to; Mute,
+    /// Right-click on a conversation row: Open in new window; Mark as read (when unread); Star, Move to; Mute,
     /// Notifications, Copy; Leave, or Close conversation for a DM.
     pub(super) fn open_row_menu(&mut self, id: &str, at: (f32, f32)) {
         let view = self.view.clone();
@@ -192,7 +199,7 @@ impl State {
         };
         let editable = view.sections_editable;
         let channel = row.id.clone();
-        let mut items = Vec::new();
+        let mut items = vec![window_item("row-menu-window", id), Item::separator()];
         if row.unread || row.mentions > 0 {
             let channel = channel.clone();
             items.push(Item::new("row-menu-read", "Mark as read").on(move |s, _| {

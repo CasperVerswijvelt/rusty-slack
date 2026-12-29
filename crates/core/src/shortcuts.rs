@@ -315,6 +315,37 @@ pub enum WindowAction {
     NextTab,
 }
 
+impl WindowAction {
+    /// A window that shows one conversation does this itself. The rest is about what only the
+    /// main window has, and acts there.
+    pub fn in_conversation_window(self) -> bool {
+        use WindowAction as W;
+        matches!(
+            self,
+            W::SearchHere
+                | W::Upload
+                | W::UndoToast
+                | W::Details
+                | W::HideRightPane
+                | W::ZoomIn
+                | W::ZoomOut
+                | W::ZoomReset
+                | W::NewMessages
+                | W::Downloads
+                | W::CloseWindow
+                | W::Quit
+                | W::FullScreen
+                | W::React
+        )
+    }
+
+    /// It picks a workspace, so it starts from the one the main window shows.
+    pub fn picks_workspace(self) -> bool {
+        use WindowAction as W;
+        matches!(self, W::Workspace | W::PreviousWorkspace | W::NextWorkspace)
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MessageAction {
     Previous,

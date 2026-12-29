@@ -47,7 +47,7 @@ pub fn on_quit(s: &mut State, tx: &mut Tx) {
         window_closed: true,
         ..ScreenFlags::default()
     };
-    s.record_away(quitting, tx);
+    s.record_away_all(quitting, tx);
     s.finish_capture(slack_camera::FINISH_DEADLINE, tx);
     s.clear_badge();
     s.save_window();
@@ -63,15 +63,22 @@ pub fn on_power(s: &mut State, event: PowerEvent, tx: &mut Tx) {
             away: true,
             ..ScreenFlags::default()
         };
-        s.record_away(away, tx);
+        s.record_away_all(away, tx);
     }
 }
 
-/// The Dock icon was clicked (or the app launched again) while it runs: the window comes back
-/// through Rune's default, which this only prepares for.
-pub fn on_reopen(s: &mut State, _has_visible_window: bool, _: &mut Tx) -> bool {
+/// The Dock icon was clicked (or the app launched again) while it runs: the main window comes
+/// back. Rune's default opens it only when no window shows, and a conversation's may.
+pub fn on_reopen(s: &mut State, has_visible_window: bool, _: &mut Tx) -> bool {
+    let closed = s.closed;
     s.window_reopened();
-    false
+    match &s.app {
+        Some(app) if closed && has_visible_window => {
+            app.open();
+            true
+        }
+        _ => false,
+    }
 }
 
 impl State {
@@ -96,9 +103,9 @@ impl State {
     /// notifies like any other.
     pub fn window_closed(&mut self) {
         self.closed = true;
-        self.stop_clip();
+        self.stop_own_clip();
         // A new window gets the zoomed minimum size again (`on_placement`).
-        self.min_screen = None;
+        self.frame.min_screen = None;
         self.window_focus(false);
     }
 

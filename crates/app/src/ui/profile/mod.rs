@@ -57,7 +57,12 @@ pub(super) fn name_chip(s: &State, c: &StatusChip, key: String, t: &Theme) -> El
 
 impl State {
     /// A press on an author's name or avatar: the popover opens beside element `anchor`.
+    /// From a conversation's own window the full profile opens in the main one.
     pub(super) fn open_profile(&mut self, user_id: &str, anchor: String) {
+        if !self.in_main() {
+            let user = user_id.to_string();
+            return self.hand_to_main(move |s, tx| s.open_full_profile(&user, tx));
+        }
         self.profile_anchor = Some(anchor);
         self.profile_anchor_rect = None;
         self.command(Command::OpenProfile {

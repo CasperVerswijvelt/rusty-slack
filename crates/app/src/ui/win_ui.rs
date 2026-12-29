@@ -11,6 +11,8 @@ pub struct WinUi {
     pub(super) id: WinId,
     /// The conversation of an extra window; `None` for the main one.
     pub(super) channel: Option<String>,
+    /// The native window of an extra one.
+    pub(super) native: super::conv_window::Native,
     /// The workspace's view as last published, until this extra window takes it.
     pub(super) next: Option<Arc<ViewState>>,
     /// While another window has its turn: the composers with the focus here.
@@ -177,6 +179,7 @@ impl WinUi {
         WinUi {
             id,
             channel,
+            native: Default::default(),
             next: None,
             focused_boxes: Vec::new(),
             frame: Frame::extra(),

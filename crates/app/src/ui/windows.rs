@@ -8,11 +8,13 @@ use rune_kit::shell::PaneState;
 use slack_core::Win;
 
 /// One of the app's windows. The numbers are never used again.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct WinId(u32);
 
 impl WinId {
     pub const MAIN: WinId = WinId(0);
+    /// The first extra window.
+    pub(super) const FIRST: WinId = WinId(1);
     const KEY: &str = "conversation-";
 
     /// The key Rune knows an extra window by (`SharedWindowSpec::new`).
@@ -20,7 +22,7 @@ impl WinId {
         format!("{}{}", WinId::KEY, self.0)
     }
 
-    fn of_key(key: &str) -> Option<WinId> {
+    pub(super) fn of_key(key: &str) -> Option<WinId> {
         key.strip_prefix(WinId::KEY)?.parse().ok().map(WinId)
     }
 }
@@ -55,6 +57,16 @@ pub(super) struct Frame {
     pub(super) opener: super::dialog_focus::Opener,
     /// The pointer and the focus on the toast.
     pub(super) toast_hold: super::toast::Hold,
+    /// The title last set.
+    pub(super) title: String,
+    /// The zoom and the screen area (None inside: unknown) the minimum size was last set for;
+    /// None until the first time.
+    pub(super) min_zoom: Option<f32>,
+    pub(super) min_screen: Option<Option<(f32, f32)>>,
+    /// The video recordings whose cards are on screen here (`recorder.rs`).
+    pub(super) posters: Vec<String>,
+    /// How this window last drew the clip that plays in it (`clip_player.rs`).
+    pub(super) clip: super::clip_player::Shown,
 }
 
 impl Frame {
@@ -77,6 +89,11 @@ impl Frame {
             focus_in_row: false,
             opener: Default::default(),
             toast_hold: Default::default(),
+            title: String::new(),
+            min_zoom: None,
+            min_screen: None,
+            posters: Vec::new(),
+            clip: Default::default(),
         }
     }
 
@@ -122,6 +139,35 @@ impl State {
     /// The main window has its turn.
     pub(super) fn in_main(&self) -> bool {
         self.turn.is_none()
+    }
+
+    /// The window in turn.
+    pub(super) fn win_id(&self) -> WinId {
+        self.turn.map_or(WinId::MAIN, |(win, _)| win)
+    }
+
+    /// The workspace the main window shows.
+    pub(super) fn main_active(&self) -> usize {
+        self.turn.map_or(self.active, |(_, active)| active)
+    }
+
+    /// Runs `f` in the turn of window `id`.
+    pub(super) fn in_turn_of<R>(&mut self, id: WinId, f: impl FnOnce(&mut State) -> R) -> R {
+        let turn = self.turn_to(id);
+        let out = f(self);
+        self.turn_to(turn);
+        out
+    }
+
+    /// Every extra window there is, in turn or not, with the index of its workspace.
+    pub(super) fn extras(&self) -> impl Iterator<Item = (usize, &WinUi)> {
+        let all = self.workspaces.iter().enumerate();
+        all.flat_map(|(i, w)| w.ui.others.iter().chain([&w.ui.win]).map(move |w| (i, w)))
+            .filter(|(_, w)| w.id != WinId::MAIN)
+    }
+
+    pub(super) fn has_window(&self, id: WinId) -> bool {
+        id == WinId::MAIN || self.extras().any(|(_, w)| w.id == id)
     }
 
     /// Gives window `to` its turn and says whose it was. A window that is gone shows nothing.

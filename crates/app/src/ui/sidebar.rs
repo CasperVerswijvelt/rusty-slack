@@ -722,10 +722,14 @@ pub(super) fn channel_row(s: &State, r: &ChannelRow, selected: bool, t: &Theme) 
         }
         t.hover_sidebar
     };
-    let menu_id = id.clone();
+    let (menu_id, window_id) = (id.clone(), id.clone());
     let line = t.sidebar_row(line, selected);
     let mut line = clickable(line, hover, Some(move |s: &mut State| s.sidebar_open(&id)))
         .press_on_return()
+        .on_press_with(
+            super::keys::NEW_WINDOW_CLICK,
+            move |s: &mut State, tx: &mut Tx| s.open_in_window(&window_id, tx),
+        )
         .on_secondary_press(move |s: &mut State, p, _: &mut Tx| {
             s.open_row_menu(&menu_id, (p.x, p.y))
         });

@@ -9,6 +9,9 @@ const LIST_H: f32 = 360.0;
 
 impl State {
     pub(super) fn open_group(&mut self, id: String, tx: &mut Tx) {
+        if !self.in_main() {
+            return self.hand_to_main(move |s, tx| s.open_group(id, tx));
+        }
         self.list_opened = tx.clock();
         self.command(Command::OpenGroup { id });
     }

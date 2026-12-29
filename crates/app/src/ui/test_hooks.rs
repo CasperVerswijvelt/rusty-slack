@@ -136,37 +136,10 @@ impl State {
     }
 }
 
-/// An extra window's conversation, thread and popups, as `messages.rs` and the rest draw them for
-/// the window in turn. The window the app opens replaces it.
-pub fn extra_view(s: &State, cx: &mut Cx<State>) -> El {
-    motion::Motion::sync(cx, s.settings.reduce_motion);
-    let t = Theme::new(true);
-    let pane = s.pane(Slot::Channel);
-    let panes = row()
-        .w_full()
-        .h_full()
-        .child(
-            messages::pane(s, pane, &t, composer::view(s, pane, &t))
-                .grow(1.0)
-                .min_w(0.0),
-        )
-        .children((s.view.thread.is_some()).then(|| side_pane::view(s, &t).w(400.0)));
-    let popups = (emoji_picker::popover(s, &t, false).into_iter())
-        .chain(viewer::view(s, &t, cx.window_size()))
-        .chain(modal::delete_confirm(s, &t))
-        .chain(absent_confirm::view(s, &t))
-        .chain(menu::view(s, &t));
-    root(panes, popups)
-}
-
-/// Its `poll`.
-pub fn extra_poll(s: &mut State, _: f64, tx: &mut Tx) -> bool {
-    s.poll_window(tx)
-}
-
 impl State {
-    /// The keys of the active workspace's extra windows.
-    pub fn extra_windows(&self) -> Vec<String> {
-        self.others.iter().map(|w| w.id.key()).collect()
+    /// The key of the window of `channel` of the active workspace.
+    pub fn window_of(&self, channel: &str) -> Option<String> {
+        let own = |w: &&WinUi| w.channel.as_deref() == Some(channel);
+        self.others.iter().find(own).map(|w| w.id.key())
     }
 }

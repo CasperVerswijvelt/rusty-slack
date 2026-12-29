@@ -1,12 +1,11 @@
 //! A second window on the same state: what is open or typed in one is not in the other.
 
 use crate::support;
-use rune::{App, AppSpec, Env, Key, Mods, Runtime, SharedWindowSpec};
-use rusty_slack::ui::{self, State};
+use rune::{Key, Mods, Runtime};
+use rusty_slack::ui::State;
 use slack_core::{Command, InviteState, TextLoad, WindowCommand};
-use support::{
-    click, demo_state, has_key, hover, press, settle, settle_frames, type_text, wait, wait_synced,
-};
+use support::windows::{self, in_window, is_open, read};
+use support::{click, has_key, hover, press, settle, settle_frames, type_text, wait};
 
 /// #random, open in a window of its own beside the main one.
 const OTHER: &str = "CDEMORND";
@@ -17,42 +16,10 @@ fn two_windows() -> (Runtime<State>, String) {
 }
 
 /// The same with conversation `id` in the second.
-fn beside(id: &'static str) -> (Runtime<State>, String) {
-    let app = App::new(AppSpec {
-        poll: Some(ui::poll),
-        on_key: Some(ui::on_key),
-        ..AppSpec::new("Test", (1200.0, 800.0), demo_state, ui::view)
-    })
-    .turn_scope_with_key(ui::enter_window, ui::leave_window);
-    let mut rt = app.headless_runtime((1200.0, 800.0), Env::new(true, 1.0));
-    wait_synced(&mut rt);
-    rt.state
-        .send(Command::Window(WindowCommand::Open(id.into())));
-    wait(&mut rt, "the conversation beside it", |s| {
-        let extra = s.view_state().extra.get(id);
-        extra.is_some_and(|c| !c.messages.is_empty())
-    });
-    let key = rt.state.extra_windows().remove(0);
-    let spec = SharedWindowSpec::new(key.clone(), "Test", (900.0, 700.0), ui::extra_view)
-        .poll(ui::extra_poll)
-        .on_key(ui::on_key);
-    rt.update(|_, tx| {
-        tx.open_shared_window(spec);
-    });
-    rt.frame(0.0);
-    in_window(&mut rt, &key, settle_frames);
+fn beside(id: &str) -> (Runtime<State>, String) {
+    let mut rt = windows::launch();
+    let key = windows::open(&mut rt, id);
     (rt, key)
-}
-
-fn in_window<R>(rt: &mut Runtime<State>, key: &str, f: impl FnOnce(&mut Runtime<State>) -> R) -> R {
-    rt.with_window(key, f).expect("the second window")
-}
-
-/// What `f` reads in the turn of the window of `rt`.
-fn read<R>(rt: &mut Runtime<State>, f: impl FnOnce(&State) -> R) -> R {
-    let mut out = None;
-    rt.update(|s, _| out = Some(f(s)));
-    out.unwrap()
 }
 
 /// The newest message of the window of `rt`.
@@ -152,7 +119,6 @@ fn what_is_done_in_one_window_stays_in_it() {
 fn a_window_keeps_its_conversation_and_hands_back_its_edit() {
     let (mut rt, key) = two_windows();
     let ts = edit_in(&mut rt, &key);
-    rt.update(|s, _| s.add_second_demo());
     wait(&mut rt, "both workspaces", |s| {
         s.workspace_teams().0.len() == 2
     });
@@ -179,11 +145,8 @@ fn a_window_keeps_its_conversation_and_hands_back_its_edit() {
     rt.state
         .send(Command::Window(WindowCommand::Close(OTHER.into())));
     wait(&mut rt, "it closed", |s| s.view_state().extra.is_empty());
-    assert!(rt.state.extra_windows().is_empty());
-    in_window(&mut rt, &key, |w| {
-        settle_frames(w);
-        assert!(!has_key(w, &ts));
-    });
+    assert_eq!(rt.state.window_of(OTHER), None);
+    assert!(!is_open(&rt, &key));
     rt.state.send(Command::OpenChannel(OTHER.into()));
     wait(&mut rt, "it in the main window", |s| s.editing().is_some());
     assert_eq!(

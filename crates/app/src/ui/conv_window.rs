@@ -1,0 +1,332 @@
+//! A conversation in a native window of its own: opening it, its view and hooks, and handing what
+//! only the main window has over to that one. Whose turn it is: `windows.rs`.
+
+use super::window::{conversation, main_placement, measured, panes, shell, themed, window_screen};
+use super::windows::WinId;
+use super::*;
+use rune::{SharedWindowSpec, TextStyle, WindowHandle, text};
+use slack_core::record::ScreenFlags;
+use slack_core::{LinkRoute, NoticeTarget, WindowCommand};
+
+/// The native window of an extra [`WinUi`]. It closes when this goes.
+#[derive(Default)]
+pub(super) struct Native {
+    handle: Option<WindowHandle>,
+    /// Rune opened it with the app (`State::demo_window`).
+    hosted: bool,
+    /// It closed, and core has yet to drop its conversation.
+    closing: bool,
+}
+
+impl Native {
+    pub(super) fn is_open(&self) -> bool {
+        !self.closing && (self.hosted || self.handle.is_some())
+    }
+
+    /// It closed by itself.
+    fn closed(&mut self) {
+        self.handle = None;
+        self.closing = true;
+    }
+
+    pub(super) fn handle(&self) -> Option<WindowHandle> {
+        self.handle.clone()
+    }
+}
+
+impl Drop for Native {
+    fn drop(&mut self) {
+        if let Some(window) = self.handle.take() {
+            window.close();
+        }
+    }
+}
+
+/// The hooks of a conversation window, whichever way it opens.
+fn spec(key: String, title: String, size: (f32, f32)) -> SharedWindowSpec<State> {
+    SharedWindowSpec::new(key, title, size, view)
+        .poll(|s, clock, tx| s.poll_window(clock, tx))
+        .on_key(on_key)
+        .on_focus(|s, focused, _| s.window_focus(focused))
+        .on_visibility(on_visibility)
+        .on_placement(on_placement)
+        .on_close(on_close)
+        .on_open_failed(|s, why, _| {
+            eprintln!("rusty-slack: a conversation window did not open: {why}");
+            s.command(Command::ShowToast {
+                text: "Couldn't open the window".into(),
+            });
+        })
+}
+
+/// The window closed: what is typed stays, what plays or records there stops, and core lets go of
+/// its conversation. Its state goes with that ([`State::windows_taken`]).
+fn on_close(s: &mut State, tx: &mut Tx) {
+    s.flush_drafts();
+    let closed = ScreenFlags {
+        window_closed: true,
+        ..ScreenFlags::default()
+    };
+    s.record_away(closed, tx);
+    s.stop_own_clip();
+    s.window_focus(false);
+    tx.set_animated_images_paused(true);
+    // None when it closed because its conversation went.
+    let Some(channel) = s.channel.clone() else {
+        return;
+    };
+    s.win.native.closed();
+    s.command(Command::Window(WindowCommand::Close(channel)));
+}
+
+/// The conversation with its thread, below a title bar with nothing but the workspace's name. No
+/// sidebar and no rail.
+fn view(s: &State, cx: &mut Cx<State>) -> El {
+    let (t, dark) = themed(s, cx);
+    if s.channel.is_none() || s.shows_signin() {
+        return el().w_full().h_full().fill(t.pane_bg);
+    }
+    let size = s.viewer.is_some().then(|| cx.window_size());
+    let lights = cx.titlebar_inset();
+    let window = shell(&t)
+        .child(
+            row()
+                .key("title-bar")
+                .w_full()
+                .h(TITLE_BAR_H)
+                // Clear of the window's buttons, and centred in the window.
+                .px(lights.max(theme::CHROME_FRAME))
+                .center()
+                .fill(t.frame)
+                .window_drag()
+                .child(
+                    text(s.view.workspace_name.clone())
+                        .font(TextStyle::new(theme::SIDEBAR_FONT, 700.0))
+                        .color(t.frame_text)
+                        .truncate(),
+                ),
+        )
+        .child(
+            row()
+                .w_full()
+                .grow(1.0)
+                .min_h(0.0)
+                .pl(theme::CHROME_FRAME)
+                .fill(t.frame)
+                .child(panes(
+                    s,
+                    &t,
+                    dark,
+                    conversation(s, &t),
+                    s.view.pane_label.clone(),
+                )),
+        );
+    let pane = s.pane(Slot::Channel);
+    // In the order of the main window's.
+    let popups = (schedule_modal::view(s, &t).into_iter())
+        .chain(forward::view(s, &t))
+        .chain(size.and_then(|size| viewer::view(s, &t, size)))
+        .chain(day_jump::calendar(s, &t, pane, dark))
+        .chain(reaction_tip::view(s, &t))
+        .chain(emoji_picker::popover(s, &t, false))
+        .chain(autocomplete::popover(s, &t))
+        .chain(pins::popover(s, &t, pane))
+        .chain(modal::delete_confirm(s, &t))
+        .chain(super::file_delete::confirm(s, &t))
+        .chain(modal::delete_scheduled_confirm(s, &t))
+        .chain(bookmarks::confirm(s, &t))
+        .chain(broadcast_confirm::view(s, &t))
+        .chain(absent_confirm::view(s, &t))
+        .chain(form_modal::view(s, &t))
+        .chain(snippet_modal::view(s, &t))
+        .chain(link_dialog::view(s, &t))
+        .chain(details::confirm(s, &t))
+        .chain(emoji_add::view(s, &t))
+        .chain(emoji_picker::popover(s, &t, true))
+        .chain(menu::view(s, &t))
+        .chain(controls::popover_view(s, &t))
+        .chain(controls::picker_view(s, &t, dark))
+        .chain(controls::confirm_view(s, &t))
+        .chain([toast::over_dialog(s, &t)]);
+    measured(root(window, popups))
+}
+
+impl State {
+    /// "Open in new window" and Cmd+click: opens `channel` beside the main window, or brings
+    /// the window it has forward.
+    pub(super) fn open_in_window(&mut self, channel: &str, tx: &mut Tx) {
+        let own = self.channel_window(self.active, channel);
+        match own {
+            Some(id) if self.win_ui(id).native.is_open() => tx.focus_window(id.key()),
+            _ => {
+                // One that is closing opens again.
+                if let Some(id) = own {
+                    self.win_ui_mut(id).native.closing = false;
+                }
+                self.command(Command::Window(WindowCommand::Open(channel.into())));
+            }
+        }
+    }
+
+    /// The window of `channel` of workspace `i`.
+    fn channel_window(&self, i: usize, channel: &str) -> Option<WinId> {
+        let mut all = self.extras();
+        let found = all.find(|(ws, w)| *ws == i && w.channel.as_deref() == Some(channel));
+        Some(found?.1.id)
+    }
+
+    /// Runs in the main window's poll: core opened a conversation ([`State::windows_taken`]), so
+    /// its native window follows.
+    pub(super) fn open_windows(&mut self, tx: &mut Tx) {
+        self.ask_demo_window();
+        if self.closed {
+            return;
+        }
+        let wanted = |w: &WinUi| !w.native.closing && !w.native.is_open();
+        let wanted: Vec<WinId> = (self.extras().filter(|(_, w)| wanted(w)))
+            .map(|(_, w)| w.id)
+            .collect();
+        for id in wanted {
+            let spec = self.window_spec(id);
+            let window = tx.open_shared_window(spec);
+            self.win_ui_mut(id).native.handle = Some(window);
+        }
+    }
+
+    /// A window for `id`, a step off the one before it.
+    fn window_spec(&mut self, id: WinId) -> SharedWindowSpec<State> {
+        let zoom = self.zoom_factor();
+        let screen = window_screen(None);
+        let open = self.extras().filter(|(_, w)| w.native.is_open()).count();
+        let w = self.win_ui(id);
+        let view = w.next.as_ref().unwrap_or(&w.view);
+        let conv = w.channel.as_ref().and_then(|c| view.extra.get(c));
+        let title = conv.map_or_else(String::new, |c| {
+            view.for_window(ConvView::clone(c)).window_title(None)
+        });
+        let main = main_placement();
+        let area = main.as_ref().and_then(|p| p.logical_work_area());
+        let screen = area.map(|(_, size)| size).or(screen);
+        let size = slack_core::conversation_window_size(zoom, screen);
+        let spec =
+            spec(id.key(), title, size).min_size(slack_core::min_conversation_window(zoom, screen));
+        match main.zip(area) {
+            Some((main, area)) => spec.logical_position(slack_core::conversation_window_corner(
+                main.logical_position(),
+                area,
+                size,
+                open,
+            )),
+            None => spec,
+        }
+    }
+
+    /// Demo only (`RUSTY_SLACK_DEMO_WINDOW`): opens `channel` in a window with the app, which
+    /// `--snap --window conversation-1` draws. Only while the state is made: Rune takes no window
+    /// for a snap later.
+    pub fn demo_window(&mut self, channel: &str) {
+        let first = WinId::FIRST;
+        rune::scene_window(spec(first.key(), String::new(), (800.0, 720.0)));
+        self.hosted = Some((channel.to_string(), false));
+    }
+
+    /// Asks core for the conversation of [`State::demo_window`], and gives it that window.
+    fn ask_demo_window(&mut self) {
+        let Some((channel, asked)) = self.hosted.clone() else {
+            return;
+        };
+        if !asked && self.view.has_conversation(&channel) {
+            self.hosted = Some((channel.clone(), true));
+            self.command(Command::Window(WindowCommand::Open(channel)));
+        }
+        if self.has_window(WinId::FIRST) {
+            self.win_ui_mut(WinId::FIRST).native.hosted = true;
+            self.hosted = None;
+        }
+    }
+
+    /// Runs `act` in the main window, with the workspace of the window in turn as the active
+    /// one, and brings it forward, opening it when it is closed. For what an extra window has no
+    /// place for.
+    pub(super) fn hand_to_main(&self, act: impl FnOnce(&mut State, &mut Tx) + Send + 'static) {
+        let team = self.view.team_id.clone();
+        self.raise_main(move |s, tx| {
+            if s.enter_workspace(&team) {
+                act(s, tx);
+            }
+        });
+    }
+
+    /// [`State::hand_to_main`] in whichever workspace the main window shows.
+    pub(super) fn raise_main(&self, act: impl FnOnce(&mut State, &mut Tx) + Send + 'static) {
+        let Some(app) = &self.app else { return };
+        let open = app.clone();
+        app.update(move |s, tx| {
+            if s.closed {
+                s.window_reopened();
+                open.open();
+            } else {
+                tx.focus_window("main");
+            }
+            act(s, tx);
+            s.dialog_focus(tx);
+        });
+    }
+
+    /// Follows a link of the conversation in this window's own. False when it leads elsewhere.
+    pub(super) fn follow_here(&mut self, to: &LinkRoute) -> bool {
+        match to {
+            LinkRoute::Open {
+                team: None,
+                channel,
+                ts,
+                thread_ts,
+            } if self.channel.as_ref() == Some(channel) => {
+                self.show_here(channel.clone(), ts.clone(), thread_ts.clone());
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Shows message `ts` of this window's conversation, or its thread `thread_ts`.
+    fn show_here(&mut self, channel: String, ts: Option<String>, thread_ts: Option<String>) {
+        match (ts, thread_ts) {
+            (Some(ts), thread_ts) => self.command(Command::JumpToMessage {
+                channel,
+                ts,
+                thread_ts,
+            }),
+            (None, Some(ts)) => self.command(Command::OpenThread { channel, ts }),
+            (None, None) => {}
+        }
+    }
+
+    /// A click on a notification about a conversation that has its own window and is not in the
+    /// main one: that window comes forward and shows it. False for any other.
+    pub fn notice_in_window(&mut self, team: &str, target: &NoticeTarget, tx: &mut Tx) -> bool {
+        let (channel, ts, thread_ts) = match target {
+            NoticeTarget::Conversation { channel, thread_ts } => (channel, None, thread_ts),
+            NoticeTarget::Message {
+                channel,
+                ts,
+                thread_ts,
+            } => (channel, Some(ts.clone()), thread_ts),
+            NoticeTarget::Later => return false,
+        };
+        let shown = !self.closed
+            && self.view.team_id == team
+            && self.view.selected.as_ref() == Some(channel)
+            && self.conversation_drawn();
+        let ws = (self.workspaces.iter()).position(|w| w.view.team_id == team);
+        let own = ws.and_then(|i| self.channel_window(i, channel));
+        let Some(id) = own.filter(|id| !shown && self.win_ui(*id).native.is_open()) else {
+            return false;
+        };
+        tx.focus_window(id.key());
+        self.in_turn_of(id, |s| {
+            s.show_here(channel.clone(), ts, thread_ts.clone());
+        });
+        true
+    }
+}

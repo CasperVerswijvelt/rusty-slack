@@ -11,7 +11,7 @@ use super::{
     icons, list_over,
     menu::{Anchor, Item, Menu},
     notify_menu::HEADER_BELL,
-    section_menus::leave_item,
+    section_menus::{leave_item, window_item},
     theme::*,
 };
 use rune::{El, Icon, IntoPressHandler, TextStyle, Tx, col, icon, row, text};
@@ -511,6 +511,10 @@ impl State {
             Item::new("header-menu-details", "Conversation details")
                 .on(|s: &mut State, _: &mut Tx| s.open_details(DetailsTab::About)),
         ];
+        // Its own window has it already.
+        if self.in_main() {
+            items.push(window_item("header-menu-window", &h.id));
+        }
         items.extend(self.hidden_tab_items(pane));
         if h.unread {
             let channel = h.id.clone();

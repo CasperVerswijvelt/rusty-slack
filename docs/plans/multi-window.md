@@ -21,7 +21,7 @@ Each lands on main by itself, green, with main releasable. 1 to 3 change no beha
 - [x] 4b. Message rows and reloads over all open conversations: live events, own posts, catch-up, `Refresh`, DM pause, files by id. `Model: opus`
 - [x] 4c. Read state, notifications and sounds over all open conversations: only the window in front reads. `Model: opus`
 - [x] 6a. App: every piece of a conversation works for a conversation in a window of its own, with state per window. No window opens yet. `Model: opus`
-- [ ] 6b. The window: "Open in new window" in the menus, Cmd or Ctrl click on a conversation name, both as in Slack. Close, title, keys, focus, and what it tells core (list under "What the app must send").
+- [x] 6b. The window: "Open in new window" in the menus, Cmd or Ctrl click on a conversation name, both as in Slack. Close, title, keys, focus, and what it tells core (list under "What the app must send"). `Model: opus` (focus and read reports across windows)
 - [ ] 6c. Dialogs, the quit question, signing out, small widths, README, decisions, measurements, this file deleted.
 
 First version: header, messages, composer, thread in place. Search, Preferences and dialogs stay in the main window. Windows are not restored after a restart. Closing the main window leaves the others open; signing out closes them.
@@ -65,24 +65,42 @@ To the core of the workspace the window belongs to:
 - `WindowFocus(Some(Win::Conv(channel)))` when such a window comes to the front, `Some(Win::Main)` to the active workspace for the main one, `None` to every other core, and to all when the app loses the focus. Always before the reports below: core ignores `ViewedLatest` and `ThreadSeen` from a window that is not in front.
 - Per window, on a change: `ConversationSeen` (`None` when covered or not in front), `ViewedLatest` or `ScrolledAway`, `UnreadSeen`, `Notices(ThreadSeen)`, and `RowsShown` for its `rows_asked`. A command sent in a window's turn goes to that window. Back in front it must report `ViewedLatest` again, as the main window does.
 
-## Traps for 6b
+## The native windows (6b)
 
-- The window's Rune key is `WinId::key()`, its poll starts with `poll_window`. `extra_view` and `extra_poll` in `test_hooks.rs` are stand-ins for tests: the real ones replace them.
-- `frame.focused` of an extra window is false until something sets it (`on_focus`). `flash`, and what else asks whether the app is in front, must ask for any window. `sync_focus` sends only the main one.
-- `clip_poll`, `record_poll`, `recorder_shown`, `sync_posters`, `sync_pdf` and `focus_next` run in the main window's poll. For a clip or a recording in another window they must run in its turn. Each window has its own clock.
-- Opening a channel, a view or a workspace from an extra window acts on the main window: do it in the main window's turn (`turn_to(WinId::MAIN)`), or it writes to the extra one's `WinUi`. `ui::on_key` works in an extra window, its app shortcuts (Cmd+number, search, switcher) do not know that yet. The same for targets of `slash_open`, the profile, details and the app's dialogs.
-- `change_row_heights` and `set_show_media` ease only the window in turn: the list of another may move when scrolled up.
-- `/gif` with one conversation in two windows opens the picker in both. A toast is drawn wherever the view draws it.
-- `pane_widths.rs` saves the thread's width from any window.
-- Core keeps one large text, one PDF and one invite answer per workspace. Opened in a second window, the first one's text or page goes back to loading, and its "Inviting" question stays until cancelled.
-- `put_core` for a workspace that is replaced drops its extra windows: they then show the empty state and must close.
-- A message for a conversation the sidebar lacks joins no rows, in the main window too: a DM closed elsewhere that stays open shows it after the next load.
+- `conv_window.rs` has them. "Open in new window" sends `WindowCommand::Open`. Core publishes the conversation in `view.extra`, `windows_taken` makes its `WinUi`, and `open_windows` in the main window's poll opens a native window for each `WinUi` without one. A `WinUi` that goes closes its window (`Native::drop`). A window that closes sends `WindowCommand::Close`.
+- `poll` is the main window's. `poll_window` is the part any window runs in its own turn: title, minimum size, clip, recording, PDF, slash commands.
+- `State.front` is the window in front, `None` when another app is. `window_focus` runs in the turn of the window that gained or lost it, and tells core before it reports what is read. Another window may hear of its loss later than the new one of its gain, so the gain reports for both.
+- `hand_to_main` runs something in the main window with the workspace of the window in turn, and brings it forward or opens it. `raise_main` does it in the workspace the main window shows. A function that shows something only the main window has calls it first thing when `!in_main()`. `Win::shows_in_main` (core) says which commands do.
+- A recording and a clip have an owner window: only its turn polls them. A recording whose window closes ends as when its channel is left, and the main window owns it from then on.
+- Rune draws no covered or minimised window, and its poll does not run. What wakes the app wakes every visible window: a frame of a clip or a recording redraws them all (measure it in 6c, `Tx::local_only` is the way out).
 
 ## For 6c
 
-- The state of a dialog (snippet, long paste, drafts) goes with its window. Decide whether closing asks first.
-- "Add emoji" in the picker of an extra window opens a dialog the main window draws.
-- The quit question (`quit_confirm.rs`) is drawn and opened in the main window. It must work when only an extra window is open, and closing the main window then must not quit past it.
+Dialogs:
+
+- The state of a dialog (snippet, long paste, forward, schedule) goes with its window. Decide whether closing asks first.
+- "Add emoji" in the picker of an extra window opens a dialog the main window draws, without coming forward.
+- An app's dialog (`app_dialog`) opened from a message or command in an extra window shows in the main one, which does not come forward by itself.
+- Core keeps one large text, one PDF and one invite answer per workspace. Opened in a second window, the first one's text or page goes back to loading, and its "Inviting" question stays until cancelled.
+- "Join" on a channel you are not in, from an extra window, joins for the main one.
+
+Quitting and closing:
+
+- The quit question (`quit_confirm.rs`) is drawn and opened in the main window. It must work when only an extra window is open. Off macOS without a tray icon, closing the main window quits the app, with extra windows open too.
+- A window core opens while the main one is closed waits for the main one: `open_windows` runs in its poll.
+
+Signing out:
+
+- A signed out or replaced workspace (`put_core`) must close its windows. Until then a signed out one shows an empty pane.
+
+Else:
+
+- A message for a conversation the sidebar lacks joins no rows, in the main window too: a DM closed elsewhere that stays open shows it after the next load.
+- `change_row_heights` and `set_show_media` ease only the window in turn: the list of another may move when scrolled up.
+- `/gif` with one conversation in two windows opens the picker in both. A toast is drawn in every window of its workspace.
+- On Linux, bringing an extra window forward from a notification has no activation token: the desktop may only mark it.
+- The thread's width is one for all windows, saved from whichever changed it.
+- README, `docs/accessibility.md`, decisions, the shortcut list (Cmd or Ctrl click), measurements with one, two and four windows.
 
 ## Defaults taken
 
@@ -96,3 +114,9 @@ To the core of the workspace the window belongs to:
 - The person of a DM the sidebar lacks is in `presence_sub` while any window shows it, the main one too, also with no other window open. Before, their dot there was never updated · alt: extra windows only.
 - Coming back to a window does not end a mark unread, only opening the channel again does, in any window · alt: focus ends it.
 - A jump from a window's "Files and links" tab to another conversation shows in the main window · alt: nothing.
+- "Open in new window" stands first in the row's menu. The header's menu has it too, but not in the window itself. Only the sidebar's conversations take Cmd or Ctrl click · alt: also a channel mention, as a link in a browser.
+- Cmd or Ctrl click with the window already open brings it forward · alt: a second one.
+- The window opens 32 points right and down of the main one, one step more for each open already, 800 by 720 points. Its place and size are not remembered · alt: per conversation.
+- A profile card, a group, the details and the search from an extra window show in the main one, which comes forward · alt: draw them in place, later.
+- A link to the same conversation without a message does nothing there.
+- The sound for a notification also plays with the app in front, as before. The Dock or taskbar flashes only when no window of the app is in front.

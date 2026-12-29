@@ -7,7 +7,8 @@ mod posters;
 
 use backend::platform_player;
 pub use backend::{ClipPlayer, ClipPlayers};
-use playing::{Kept, Playing, Read, Speeds};
+pub(super) use playing::Shown;
+use playing::{Drawn, Kept, Playing, Read, Speeds};
 use posters::Posters;
 
 use super::files::fallback_key;
@@ -83,7 +84,7 @@ impl Clips {
     fn move_focus(&mut self, at: &At, from: &str, to: &str) {
         let id = |part| control_key(false, at.pane, &at.source, part);
         if let Some(f) = self.focused.as_ref().filter(|f| f.key == id(from)) {
-            self.focus_next = Some((id(to), f.ring));
+            self.focus_next = Some((at.pane.win, id(to), f.ring));
         }
     }
 }
@@ -120,14 +121,6 @@ struct Focus {
     ring: bool,
 }
 
-#[derive(Clone, Copy)]
-struct Drawn {
-    clock: f64,
-    position: f64,
-    duration: Option<f64>,
-    loaded: bool,
-}
-
 /// The app's one player, across all workspaces.
 pub(super) struct Clips {
     playing: Option<Playing>,
@@ -136,15 +129,11 @@ pub(super) struct Clips {
     players: ClipPlayers,
     /// The still first frames of the video recordings on screen.
     posters: Posters,
-    /// The clock of the next tick, while one is armed.
-    tick: Option<f64>,
     /// The clip control that has the keyboard focus.
     focused: Option<Focus>,
-    /// A control to focus at the next frame, in place of the one that goes: its key, and
-    /// whether the ring shows.
-    focus_next: Option<(String, bool)>,
-    /// What the last redraw showed.
-    drawn: Option<Drawn>,
+    /// A control to focus at the next frame of its window, in place of the one that goes: its
+    /// key, and whether the ring shows.
+    focus_next: Option<(WinId, String, bool)>,
 }
 
 impl Default for Clips {
@@ -155,10 +144,8 @@ impl Default for Clips {
             speeds: Speeds::default(),
             players: Box::new(platform_player),
             posters: Posters::default(),
-            tick: None,
             focused: None,
             focus_next: None,
-            drawn: None,
         }
     }
 }
@@ -649,16 +636,18 @@ impl State {
                 // Its card, not its bin.
                 ClipSource::Recording(_) => format!("{}record-card", at.pane.prefix()),
             };
-            self.clips.focus_next = Some((key, f.ring));
+            self.clips.focus_next = Some((at.pane.win, key, f.ring));
         }
         self.stop_clip();
         self.clips.kept.entry(at).or_default().cant_play = true;
     }
 
-    /// Runs at every frame: reads the player, ends a clip that is over and arms the next tick
-    /// while one plays. True when what the controls show moved.
+    /// Runs at every frame of the window in turn, for the clip that plays there: reads the player,
+    /// ends a clip that is over and arms the next tick while one plays. True when what the
+    /// controls show moved.
     pub(super) fn clip_poll(&mut self, clock: f64, tx: &mut Tx) -> bool {
-        if let Some(p) = self.clips.playing.as_mut() {
+        let win = self.win.id;
+        if let Some(p) = self.clips.playing.as_mut().filter(|p| p.at.pane.win == win) {
             p.advance(clock);
             let size = p.player.as_ref().and_then(|p| p.natural_size());
             let (at, over, kind) = (p.at.clone(), p.over(), p.kind);
@@ -678,10 +667,12 @@ impl State {
                 None => {}
             }
         }
-        if let Some((key, ring)) = self.clips.focus_next.take() {
+        if let Some((_, key, ring)) = self.clips.focus_next.take_if(|(of, ..)| *of == win) {
             tx.focus(key, ring);
         }
         let playing = self.clips.playing.as_ref();
+        let playing = playing.filter(|p| p.at.pane.win == win);
+        let shown = &mut self.frame.clip;
         let ticking = playing.is_some_and(Playing::runs);
         let tick = Motion::CLIP_TICK.as_secs_f64();
         let now = playing.map(|p| Drawn {
@@ -692,7 +683,7 @@ impl State {
         });
         // While it plays, the position alone redraws once a tick: a drawn video's time moves
         // at every frame.
-        let changed = match (self.clips.drawn, now) {
+        let changed = match (shown.drawn, now) {
             (Some(last), Some(now)) => {
                 (last.duration, last.loaded) != (now.duration, now.loaded)
                     || last.position != now.position
@@ -702,17 +693,17 @@ impl State {
             _ => true,
         };
         if changed {
-            self.clips.drawn = now;
+            shown.drawn = now;
         }
         if ticking {
-            let due = self.clips.tick.filter(|due| clock < *due);
+            let due = shown.tick.filter(|due| clock < *due);
             let due = due.unwrap_or_else(|| {
-                let next = self.clips.drawn.map_or(clock, |d| d.clock) + tick;
+                let next = shown.drawn.map_or(clock, |d| d.clock) + tick;
                 if next > clock { next } else { clock + tick }
             });
-            self.clips.tick = Some(due);
+            shown.tick = Some(due);
             tx.wake_at_key(TICK, due);
-        } else if self.clips.tick.take().is_some() {
+        } else if shown.tick.take().is_some() {
             tx.cancel_wake(TICK);
         }
         changed

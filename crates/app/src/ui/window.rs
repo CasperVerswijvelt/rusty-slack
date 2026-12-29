@@ -46,11 +46,18 @@ pub fn on_placement(s: &mut State, p: rune::WindowPlacement, tx: &mut Tx) -> boo
     let screen = p
         .work_area
         .map(|(_, size)| slack_core::screen_points(size, p.scale));
-    if s.min_screen != Some(screen) {
+    if s.frame.min_screen != Some(screen) {
         sync_min_size(s, tx);
     }
-    s.window_placed(&p, tx);
+    if s.in_main() {
+        s.window_placed(&p, tx);
+    }
     false
+}
+
+/// Where the main window is.
+pub(super) fn main_placement() -> Option<rune::WindowPlacement> {
+    WINDOW.with(|c| c.borrow().as_ref()?.placement())
 }
 
 /// The saved window as Rune reopens it.
@@ -130,10 +137,10 @@ impl State {
     }
 }
 
-/// The visible area (width, height in points) of the screen the window is on; the primary
+/// The visible area (width, height in points) of the screen `window` is on; the primary
 /// screen's before the window has one.
-fn window_screen() -> Option<(f32, f32)> {
-    let own = WINDOW.with(|c| c.borrow().as_ref().and_then(rune::WindowHandle::display));
+pub(super) fn window_screen(window: Option<&rune::WindowHandle>) -> Option<(f32, f32)> {
+    let own = window.and_then(rune::WindowHandle::display);
     let d = own.or_else(|| rune::displays().into_iter().find(|d| d.primary))?;
     Some(slack_core::screen_points(d.work_area().1, d.scale))
 }
@@ -157,18 +164,25 @@ pub(super) fn zoom(s: &mut State, tx: &mut Tx, step: fn(&mut Settings)) {
     sync_min_size(s, tx);
 }
 
-/// Sets the window's minimum size for the zoom (`slack_core::min_window`), never past the visible
+/// Sets the minimum size of the window in turn for the zoom (`slack_core::min_window`), never past the visible
 /// area of the window's own screen, and grows the window to it when it is smaller. Where the cap
 /// bites, the layout degrades instead of growing. The growth is one resize that Rune clamps to the
 /// screen; a full-screen, zoomed or minimized window is left alone (Rune's resize does not skip
 /// them). Rune reports no tiled state, so a tiled window may be resized.
 pub(super) fn sync_min_size(s: &mut State, tx: &mut Tx) {
-    let screen = window_screen();
-    s.min_screen = Some(screen);
-    s.min_text_scale = s.text_scale.get();
-    let min = slack_core::min_window(s.zoom_factor(), screen);
+    let window = match s.in_main() {
+        true => WINDOW.with(|c| c.borrow().clone()),
+        false => s.win.native.handle(),
+    };
+    let (zoom, screen) = (s.zoom_factor(), window_screen(window.as_ref()));
+    s.frame.min_screen = Some(screen);
+    s.frame.min_zoom = Some(zoom);
+    let min = match s.in_main() {
+        true => slack_core::min_window(zoom, screen),
+        false => slack_core::min_conversation_window(zoom, screen),
+    };
     tx.set_window_size_limits(Some(min), None);
-    let placement = WINDOW.with(|c| c.borrow().as_ref().and_then(|w| w.placement()));
+    let placement = window.and_then(|w| w.placement());
     if let Some(p) = placement.filter(|p| !p.full_screen && !p.maximized && !p.minimized) {
         let k = p.scale.max(1.0) as f32;
         let current = (p.content_size.0 as f32 / k, p.content_size.1 as f32 / k);
@@ -182,44 +196,51 @@ pub(super) fn sync_min_size(s: &mut State, tx: &mut Tx) {
 /// main pane, an edit box due for a reveal is scrolled to, and the day chips follow the date (true
 /// when the day moved).
 pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
-    let mut moved = s.poll_window(tx);
-    let title = s.title();
-    if title != s.window_title {
-        tx.set_title(title.clone());
-        s.window_title = title;
-    }
-    // The system's text size moved while the app runs: the minimum follows.
-    if s.text_scale.get() != s.min_text_scale {
-        sync_min_size(s, tx);
-    }
+    let moved = s.poll_window(clock, tx);
+    s.open_windows(tx);
     s.refocus_profile_edit(tx);
-    let clip_moved = s.clip_poll(clock, tx);
-    // A pane edge let go of: its width is saved, and the other pane fits beside it.
-    let refit = s.save_widths(false) && s.layout_swapped();
-    if refit {
-        tx.instant();
-    }
-    let record_moved = s.record_poll(clock, tx);
     let drafted = s.drafts_poll(tx);
-    let opened = s.poll_slash_open(tx);
     s.keep_restored_new_message();
-    moved |= super::day_jump::poll(s, clock, tx);
-    s.poll_copy(tx);
     let docked = s.poll_list(tx);
-    moved || docked || clip_moved || refit || record_moved || drafted || opened
+    moved || docked || drafted
 }
 
 impl State {
     /// The part of [`poll`] that any window needs for its own conversation.
-    pub(super) fn poll_window(&mut self, tx: &mut Tx) -> bool {
+    pub(super) fn poll_window(&mut self, clock: f64, tx: &mut Tx) -> bool {
         let taken = self.take_next(tx);
+        // The main one's follows the wake (`refresh_where`).
+        if !self.in_main() {
+            self.sync_pdf();
+        }
+        let title = self.title();
+        if title != self.frame.title {
+            tx.set_title(title.clone());
+            self.frame.title = title;
+        }
+        // The zoom moved in another window, or the system's text size while the app runs: the
+        // minimum follows.
+        let zoom = self.zoom_factor();
+        if self.frame.min_zoom.is_some_and(|z| z != zoom) {
+            sync_min_size(self, tx);
+        }
         self.apply_edit_reveal(tx);
         self.poll_dialog_focus(tx);
         self.channel_tab_poll(tx);
         let invited = self.absent_poll(tx);
         self.say_dm_notice(tx);
         self.keep_open_edit();
-        taken || invited
+        let clip_moved = self.clip_poll(clock, tx);
+        // A pane edge let go of: its width is saved, and the other pane fits beside it.
+        let refit = self.save_widths(false) && self.layout_swapped();
+        if refit {
+            tx.instant();
+        }
+        let record_moved = self.record_poll(clock, tx);
+        let opened = self.poll_slash_open(tx);
+        let day_moved = super::day_jump::poll(self, clock, tx);
+        self.poll_copy(tx);
+        taken || invited || clip_moved || refit || record_moved || opened || day_moved
     }
 
     pub(super) fn zoom_factor(&self) -> f32 {
@@ -248,6 +269,25 @@ impl State {
 }
 
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
+    s.sidebar_window.window_h.set(cx.window_height());
+    let (t, dark) = themed(s, cx);
+    s.arrange.drawn_in(&t);
+    let window = if s.shows_signin() {
+        // A quit can be held here too.
+        root(signin::screen(s, &t), quit_confirm::view(s, &t))
+    } else {
+        // Read only while the viewer is open: a resize rebuilds the view only then.
+        let size = s.viewer.is_some().then(|| cx.window_size());
+        let window_w = cx.window_width();
+        let lights = cx.titlebar_inset();
+        main_window(s, &t, dark, (window_w, cx.window_height(), lights), size)
+    };
+    measured(window).on_window_focus(|s: &mut State, focused, _| s.window_focus(focused))
+}
+
+/// What every window reads and sets before it draws: the theme and whether it is dark, the zoom,
+/// the motion and the focus ring.
+pub(super) fn themed(s: &State, cx: &mut Cx<State>) -> (Theme, bool) {
     // The saved choice, or the system's appearance: Rune re-runs the view when that changes.
     // On macOS it stays the real system value under `apply_color_scheme`'s override.
     let dark = s.settings.appearance.is_dark(cx.system_dark());
@@ -262,7 +302,6 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     s.apply_animations();
     // Read before any pane is built: a resize rebuilds the view.
     s.frame.low.set(slack_core::low_window(cx.window_height()));
-    s.sidebar_window.window_h.set(cx.window_height());
     let zoom = s.zoom_factor();
     s.track_scale(cx.env().scale, zoom);
     cx.zoom(zoom);
@@ -272,24 +311,17 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let choice = s.drawn_theme();
     let palette = slack_core::palette(choice.theme, choice.custom.as_ref());
     let t = Theme::themed(dark, contrast, &palette);
-    s.arrange.drawn_in(&t);
     // The ring of the pane, popups and modals; the rail, the sidebar and filled buttons set their
     // own.
     cx.focus_ring(theme::RING_W, t.ring_offset, t.focus_ring);
     cx.help_look(tooltip::look(dark, &t));
-    let window = if s.shows_signin() {
-        // A quit can be held here too.
-        root(signin::screen(s, &t), quit_confirm::view(s, &t))
-    } else {
-        // Read only while the viewer is open: a resize rebuilds the view only then.
-        let size = s.viewer.is_some().then(|| cx.window_size());
-        let window_w = cx.window_width();
-        let lights = cx.titlebar_inset();
-        main_window(s, &t, dark, (window_w, cx.window_height(), lights), size)
-    };
+    (t, dark)
+}
+
+/// `window` with the watches every window has.
+pub(super) fn measured(window: El) -> El {
     window
         .on_focus_within_change(State::window_focus_within)
-        .on_window_focus(|s: &mut State, focused, _| s.window_focus(focused))
         // The window in view points: it changes with the window's size and with the zoom.
         .on_layout_tx(|s: &mut State, r: [f32; 4], tx: &mut Tx| {
             // The rail folds its tabs by this: in an instant commit, as a resize moves nothing.
@@ -304,13 +336,15 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         })
 }
 
-fn main_window(
-    s: &State,
-    t: &Theme,
-    dark: bool,
-    (window_w, window_h, lights): (f32, f32, f32),
-    size: Option<(f32, f32)>,
-) -> El {
+/// The open conversation of the window in turn, with its composer.
+pub(super) fn conversation(s: &State, t: &Theme) -> El {
+    let pane = s.pane(Slot::Channel);
+    messages::pane(s, pane, t, composer::view(s, pane, t))
+}
+
+/// The card of the window: the message area with `pane` in it, named `label`, and the thread
+/// beside or over it. The main window has its sidebar there too.
+pub(super) fn panes(s: &State, t: &Theme, dark: bool, pane: El, label: String) -> El {
     // The split's grips are Rune's own elements: the kit gives them their ring.
     let mut kit = Kit::neutral(dark);
     kit.c.border_focus = t.focus_ring;
@@ -320,20 +354,6 @@ fn main_window(
     } else {
         "Thread"
     };
-    let pane = new_message::pane(s, t)
-        .or_else(|| search_results::pane(s, t))
-        .or_else(|| views::pane(s, t))
-        .unwrap_or_else(|| {
-            messages::pane(
-                s,
-                s.pane(Slot::Channel),
-                t,
-                composer::view(s, s.pane(Slot::Channel), t),
-            )
-        });
-    let label = s
-        .pane_name()
-        .map_or_else(|| s.view_state().pane_label.clone(), str::to_string);
     // With no room beside the thread, the thread takes the message area and the pane waits
     // hidden next to it, still mounted: its scroll position and composer text are there when the
     // thread's close button brings it back.
@@ -364,22 +384,25 @@ fn main_window(
     };
     // F6 cycles the landmarks in tree order: search, rail, sidebar, messages, composer, thread.
     let main = main.role("main").label(label);
-    let mut split = SplitView::new(main)
-        .sidebar(
-            &s.frame.sidebar,
-            |s: &mut State| &mut s.frame.sidebar,
-            // Never mounted twice: the list over the messages has it.
-            edge_rule(
-                if s.list_over.is_none() {
-                    sidebar::view(s, t)
-                } else {
-                    el()
-                },
-                Edge::Right,
-                t,
-            ),
-        )
-        .on_sidebar_width_change(|s: &mut State, _| s.sidebar_width_changed());
+    let mut split = SplitView::new(main);
+    if s.in_main() {
+        split = split
+            .sidebar(
+                &s.frame.sidebar,
+                |s: &mut State| &mut s.frame.sidebar,
+                // Never mounted twice: the list over the messages has it.
+                edge_rule(
+                    if s.list_over.is_none() {
+                        sidebar::view(s, t)
+                    } else {
+                        el()
+                    },
+                    Edge::Right,
+                    t,
+                ),
+            )
+            .on_sidebar_width_change(|s: &mut State, _| s.sidebar_width_changed());
+    }
     if !full {
         split = split
             .inspector(
@@ -406,8 +429,7 @@ fn main_window(
         .min_h(0.0);
     // The sidebar and the message area are one card on the frame: a 1 px border all round, rounded
     // where it meets the frame (`docs/reference/chrome.md`). The border is drawn over the panes.
-    let card = el()
-        .key("chrome-card")
+    el().key("chrome-card")
         // A resize crossing the thread's threshold swaps the layouts in the commit this report
         // causes: live resizing never animates.
         .on_layout_tx(|s: &mut State, r: [f32; 4], tx: &mut Tx| {
@@ -428,25 +450,25 @@ fn main_window(
                 .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
                 .radius(theme::CHROME_RADIUS)
                 .border(theme::CHROME_BORDER, t.divider),
-        );
+        )
+}
 
-    let window = col()
-        .w_full()
-        .h_full()
-        .fill(t.pane_bg)
-        // Whatever has focus, Cmd+. closes the right pane and the global keys work. A running
-        // recording takes Esc before what Esc does otherwise.
-        .on_key_preview(|s: &mut State, ev: &KeyEvent, tx: &mut Tx| {
-            // Only noted: the field still takes the key.
-            s.note_copy_key(ev);
-            s.esc_stops_recording(ev, tx)
-                || s.esc_closes_profile(ev)
-                || hide_right_sidebar(s, ev)
-                || s.view_key(ev, tx)
-                // Before the global keys: Alt+Left is Back off macOS.
-                || s.move_file_key(ev, tx)
-                || global_keys(s, ev, tx)
-        })
+fn main_window(
+    s: &State,
+    t: &Theme,
+    dark: bool,
+    (window_w, window_h, lights): (f32, f32, f32),
+    size: Option<(f32, f32)>,
+) -> El {
+    let pane = new_message::pane(s, t)
+        .or_else(|| search_results::pane(s, t))
+        .or_else(|| views::pane(s, t))
+        .unwrap_or_else(|| conversation(s, t));
+    let label = s
+        .pane_name()
+        .map_or_else(|| s.view_state().pane_label.clone(), str::to_string);
+    let card = panes(s, t, dark, pane, label);
+    let window = shell(t)
         .child(
             row()
                 .key("title-bar")
@@ -539,6 +561,27 @@ fn main_window(
             // Last: over every dialog.
             .chain([toast::over_dialog(s, t)]),
     )
+}
+
+/// The column a window's title bar and panes go in, which hears its keys first.
+pub(super) fn shell(t: &Theme) -> El {
+    col()
+        .w_full()
+        .h_full()
+        .fill(t.pane_bg)
+        // Whatever has focus, Cmd+. closes the right pane and the global keys work. A running
+        // recording takes Esc before what Esc does otherwise.
+        .on_key_preview(|s: &mut State, ev: &KeyEvent, tx: &mut Tx| {
+            // Only noted: the field still takes the key.
+            s.note_copy_key(ev);
+            s.esc_stops_recording(ev, tx)
+                || s.esc_closes_profile(ev)
+                || hide_right_sidebar(s, ev)
+                || s.view_key(ev, tx)
+                // Before the global keys: Alt+Left is Back off macOS.
+                || s.move_file_key(ev, tx)
+                || global_keys(s, ev, tx)
+        })
 }
 
 #[derive(Clone, Copy)]

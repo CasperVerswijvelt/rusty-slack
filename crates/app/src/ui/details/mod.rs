@@ -56,7 +56,13 @@ impl State {
 
     /// Opens the details of `conversation`, which need not be the open one. False when another
     /// modal is open.
-    fn open_details_for(&mut self, conversation: String, tab: DetailsTab) -> bool {
+    pub(super) fn open_details_for(&mut self, conversation: String, tab: DetailsTab) -> bool {
+        if !self.in_main() {
+            self.hand_to_main(move |s, _| {
+                s.open_details_for(conversation, tab);
+            });
+            return false;
+        }
         let back = self.begin_modal();
         let opened = back.is_some();
         if let Some(back) = back {
@@ -69,6 +75,10 @@ impl State {
     /// Leave the private channel `conversation` from outside the modal (the header menu, the row
     /// menu): open its details, which ask the same confirm as their own Leave.
     pub(crate) fn ask_leave_private(&mut self, conversation: &str) {
+        if !self.in_main() {
+            let conversation = conversation.to_string();
+            return self.hand_to_main(move |s, _| s.ask_leave_private(&conversation));
+        }
         let opened = self.open_details_for(conversation.to_string(), DetailsTab::About);
         self.leave_pending = opened.then(|| conversation.to_string());
     }

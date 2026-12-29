@@ -13,7 +13,7 @@ pub use camera_fake::FakeCamera;
 pub(crate) use devices::RecorderMic;
 pub use devices::{Devices, FakeDevices, MicCapture};
 
-use super::{Pane, Slot, State};
+use super::{Pane, Slot, State, WinId};
 use capture::{Answers, Asked, Capture};
 use rune::{Key, KeyEvent, LiveRegion, Mods, NativeSurface, Tx};
 use slack_core::record::{
@@ -49,6 +49,8 @@ pub(super) struct Recordings {
     video: Option<bool>,
     /// The recording whose Stop takes the focus from the control that started it.
     follow: Option<String>,
+    /// The window that asked for the recording under way: its polls see to it.
+    win: WinId,
     /// The one capture that runs.
     capture: Option<Capture>,
     /// A cancelled camera that still closes its file, which goes then.
@@ -156,7 +158,10 @@ impl State {
 
     /// The camera's picture for recording `id`, while it is captured.
     pub(super) fn camera_picture(&self, id: &str) -> Option<&NativeSurface> {
-        let capture = self.recordings.capture.as_ref().filter(|c| c.id == id)?;
+        // One window draws it.
+        let here = self.records_here();
+        let capture = self.recordings.capture.as_ref();
+        let capture = capture.filter(|c| here && c.id == id)?;
         Some(capture.picture.as_ref()?.surface())
     }
 
@@ -275,7 +280,40 @@ impl State {
             (video && self.recorder_shown(&self.record_target(&composer), known)).then_some(view.id)
         });
         let shown: Vec<String> = shown.collect();
-        self.show_posters(&shown)
+        // The other windows show theirs. While one has its turn, the main one's is in its place.
+        let mut all = shown.clone();
+        self.frame.posters = shown;
+        for w in &self.workspaces {
+            for w in w.ui.others.iter().chain([&w.ui.win]) {
+                all.extend_from_slice(&w.frame.posters);
+            }
+        }
+        self.show_posters(&all)
+    }
+
+    /// The window in turn sees to the recording under way: it was asked for there. The main one
+    /// does when that window is gone.
+    fn records_here(&self) -> bool {
+        let win = self.recordings.win;
+        let owner = if self.has_window(win) {
+            win
+        } else {
+            WinId::MAIN
+        };
+        owner == self.win_id()
+    }
+
+    /// The card of `target` is on screen in some window.
+    fn card_shown(&mut self, target: &RecordTarget) -> bool {
+        let of = |(i, w): (usize, &super::WinUi)| {
+            let here = w.channel.as_deref() == Some(target.channel())
+                && self.workspaces[i].view.team_id == target.team;
+            (here && w.native.is_open()).then_some(w.id)
+        };
+        let wins: Vec<WinId> = self.extras().filter_map(of).collect();
+        let main = [WinId::MAIN].into_iter();
+        main.chain(wins)
+            .any(|id| self.in_turn_of(id, |s| s.recorder_shown(target, ScreenFlags::default())))
     }
 
     /// Playback of a recording stops when its card goes: its composer is hidden, or the
@@ -374,6 +412,7 @@ impl State {
             || self.overlay_open()
             || self.ac_showing().is_some()
             || self.search_menu_open()
+            || !self.records_here()
         {
             return false;
         }
@@ -501,7 +540,9 @@ impl State {
 
     /// The card of recording `id` is drawn at `rect` of the window.
     pub(super) fn recorder_drawn(&mut self, id: &str, rect: [f32; 4]) {
-        self.recordings.card = Some((id.to_string(), rect));
+        if self.records_here() {
+            self.recordings.card = Some((id.to_string(), rect));
+        }
     }
 
     /// The message box of `target` is on screen: core decides, from what the caller knows
@@ -513,7 +554,7 @@ impl State {
             thread_full: self.pane_full(),
             thread_closing: self.conv_ui(pane).thread_dismissed,
             sign_in: self.shows_signin(),
-            window_closed: known.window_closed || self.closed,
+            window_closed: known.window_closed || self.in_main() && self.closed,
             viewer: self.viewer.is_some(),
             picker: self
                 .picker

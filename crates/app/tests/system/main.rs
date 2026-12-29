@@ -2,6 +2,7 @@
 
 mod a11y;
 mod background;
+mod conversation_window;
 mod demo_snaps;
 mod dialog_names;
 mod dialog_returns;

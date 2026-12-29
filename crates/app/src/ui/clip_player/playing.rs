@@ -155,3 +155,19 @@ impl Playing {
         }
     }
 }
+
+/// How a window last drew the clip that plays in it.
+#[derive(Default)]
+pub(in crate::ui) struct Shown {
+    /// The clock of the next tick, while one is armed.
+    pub(super) tick: Option<f64>,
+    pub(super) drawn: Option<Drawn>,
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Drawn {
+    pub(super) clock: f64,
+    pub(super) position: f64,
+    pub(super) duration: Option<f64>,
+    pub(super) loaded: bool,
+}

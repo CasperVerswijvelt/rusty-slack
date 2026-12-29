@@ -16,7 +16,12 @@ pub fn zoom_factor(zoom_percent: u16, text_scale: f32) -> f32 {
 /// (width, height) when known: there the layout has fewer view points than [`MIN_WINDOW`] and
 /// degrades instead.
 pub fn min_window(zoom: f32, screen: Option<(f32, f32)>) -> (f32, f32) {
-    let (w, h) = (MIN_WINDOW.0 * zoom, MIN_WINDOW.1 * zoom);
+    zoomed_onto(MIN_WINDOW, zoom, screen)
+}
+
+/// `size` in view points as window points at `zoom`, never beyond `screen`.
+pub(crate) fn zoomed_onto(size: (f32, f32), zoom: f32, screen: Option<(f32, f32)>) -> (f32, f32) {
+    let (w, h) = (size.0 * zoom, size.1 * zoom);
     match screen {
         Some((sw, sh)) => (w.min(sw), h.min(sh)),
         None => (w, h),
