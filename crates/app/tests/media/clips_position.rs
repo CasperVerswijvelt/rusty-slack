@@ -127,10 +127,10 @@ fn the_position_waits_while_the_player_starts() {
 }
 
 /// The platform's player on the demo's video, headless: it opens only for an element that
-/// draws it.
+/// draws it, which for a message out of sight is the bar's picture.
 #[cfg(target_os = "macos")]
 #[test]
-fn a_real_video_waits_until_it_is_drawn() {
+fn a_real_video_out_of_sight_starts_in_the_bar() {
     let state = State::demo(None, false, chrono_tz::Tz::UTC, None);
     let mut rt = start(state, (1200.0, 500.0));
     let video = key(&rt, Pane::CHANNEL, VIDEO);
@@ -140,10 +140,7 @@ fn a_real_video_waits_until_it_is_drawn() {
     support::wait(&mut rt, "the clip", |s| {
         s.clip_view(Pane::CHANNEL, &video).phase == ClipPhase::Playing
     });
-    run(&mut rt, 12.0);
-    let waiting = view(&rt, Pane::CHANNEL, &video);
-    assert_eq!((waiting.phase, waiting.position), (ClipPhase::Playing, 0.0));
-    rt.set_viewport((1200.0, 1800.0), 1.0);
+    assert!(rt.state.clip_bar().is_some());
     run(&mut rt, 2.0);
     let at = view(&rt, Pane::CHANNEL, &video).position;
     assert!(at > 0.5, "{at}");

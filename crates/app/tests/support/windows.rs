@@ -1,6 +1,6 @@
 //! The app with its windows, wired as `main.rs` wires it (`App::headless_runtime`).
 
-use super::{settle, settle_frames, step, wait, wait_synced};
+use super::{click, info, settle, settle_frames, step, wait, wait_synced};
 use rune::{App, AppSpec, Env, Runtime};
 use rusty_slack::ui::{self, State};
 use slack_core::{Command, WindowCommand};
@@ -16,6 +16,8 @@ pub fn launch() -> Runtime<State> {
     .keep_running()
     .on_close_request(ui::on_close_request)
     .on_close(ui::on_close)
+    .on_quit_request_with_reason(ui::on_quit_request)
+    .on_reopen(ui::on_reopen)
     .turn_scope_with_key(ui::enter_window, ui::leave_window);
     let handle = app.handle();
     let mut rt = app
@@ -44,6 +46,9 @@ pub fn opened(rt: &mut Runtime<State>, id: &str) -> String {
         extra.is_some_and(|c| !c.messages.is_empty())
     });
     let key = rt.state.window_of(id).expect("its state");
+    // What opens it is a wake while the main window is closed.
+    rt.update(|s, tx| s.wake_refresh(tx, false));
+    rt.drain_headless_handle_updates();
     // The system brings a new window to the front.
     to_front(rt, &key);
     key
@@ -56,6 +61,18 @@ pub fn to_front(rt: &mut Runtime<State>, key: &str) {
         settle_frames(w);
     });
     settle(rt);
+}
+
+/// Clicks `key`, a thing in the messages above what is on screen.
+pub fn click_above(w: &mut Runtime<State>, key: &str) {
+    for _ in 0..100 {
+        if info(w, key).is_some_and(|i| i.rect[1] >= 200.0) {
+            break;
+        }
+        w.wheel(400.0, 300.0, 100.0);
+        settle_frames(w);
+    }
+    click(w, key);
 }
 
 /// Whether an extra window keyed `key` is open.

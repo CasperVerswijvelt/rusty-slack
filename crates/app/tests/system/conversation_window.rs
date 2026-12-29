@@ -2,12 +2,15 @@
 //! the main one.
 
 use crate::support;
-use rune::{Key, Mods, PhysicalInput, Runtime};
-use rusty_slack::ui::State;
-use slack_core::{Command, NoticeTarget, ViewKind};
-use support::windows::{self, handed, in_window, is_open, read};
+use rune::{CloseResponse, Key, Mods, PhysicalInput, QuitReason, QuitResponse, Runtime};
+use rusty_slack::ui::{self, State};
+use slack_core::{Command, NoticeTarget, Status, ViewKind};
+use std::sync::Arc;
+use std::time::Duration;
+use support::windows::{self, click_above, handed, in_window, is_open, read};
 use support::{
-    click, focused_key, has_key, info, press, primary, settle, settle_frames, type_text, wait,
+    click, focused_key, has_key, has_text, info, press, primary, scaled, settle, settle_frames,
+    type_text, wait, wait_sent,
 };
 
 const RANDOM: &str = "CDEMORND";
@@ -18,15 +21,6 @@ fn modifier_click(rt: &mut Runtime<State>, key: &str) {
     rt.physical_input(PhysicalInput::Modifiers(primary()));
     click(rt, key);
     rt.physical_input(PhysicalInput::Modifiers(Mods::NONE));
-}
-
-/// Clicks `key`, a thing in the messages above what is on screen.
-fn click_above(w: &mut Runtime<State>, key: &str) {
-    while info(w, key).expect("a mounted row").rect[1] < 200.0 {
-        w.wheel(400.0, 300.0, 100.0);
-        settle_frames(w);
-    }
-    click(w, key);
 }
 
 fn front(rt: &Runtime<State>) -> Option<&str> {
@@ -189,4 +183,119 @@ fn a_pdf_shows_in_its_window() {
         assert!(has_key(w, "viewer-pdf-page"));
     });
     assert!(!has_key(&rt, "viewer-pdf-page"));
+}
+
+#[test]
+fn a_delete_is_asked_about_in_its_window() {
+    let mut rt = windows::launch();
+    let key = windows::open(&mut rt, RANDOM);
+    in_window(&mut rt, &key, |w| {
+        type_text(w, "to delete");
+        press(w, Key::Enter, Mods::NONE);
+    });
+    let ts = wait_sent(&mut rt, "to delete", |s| {
+        &s.view_state().extra[RANDOM].messages
+    });
+    in_window(&mut rt, &key, |w| {
+        settle(w);
+        let r = info(w, &ts).expect("its row").rect;
+        w.pointer_move(r[0] + 30.0, r[1] + r[3] / 2.0);
+        settle(w);
+        click(w, &format!("more-{ts}"));
+        click(w, "menu-delete");
+        assert!(has_key(w, "delete-confirm"));
+    });
+    settle(&mut rt);
+    assert!(!has_key(&rt, "delete-confirm"));
+}
+
+#[test]
+fn closing_the_main_window_beside_it_quits_nothing_and_a_held_quit_brings_it_back() {
+    let mut rt = windows::launch();
+    rt.state.set_quit_wait(scaled(Duration::from_secs(20)));
+    let key = windows::open(&mut rt, RANDOM);
+    rt.state.refuse_writes(true);
+    in_window(&mut rt, &key, |w| type_text(w, "unsent"));
+    settle(&mut rt);
+    // The hooks by hand: headless, a main window that closed for real opens nothing more.
+    rt.update(|s, tx| {
+        assert_eq!(ui::on_close_request(s, tx), CloseResponse::Close);
+        ui::on_close(s, tx);
+    });
+    settle(&mut rt);
+    assert!(rt.state.is_window_closed() && is_open(&rt, &key) && !rt.quitted());
+
+    // One opened meanwhile gets its window too.
+    let other = windows::open(&mut rt, DESIGN);
+    assert!(is_open(&rt, &other));
+
+    let answer = in_window(&mut rt, &key, |w| {
+        let mut answer = None;
+        w.update(|s, tx| answer = Some(ui::on_quit_request(s, QuitReason::User, tx)));
+        answer
+    });
+    assert_eq!(answer, Some(QuitResponse::Defer));
+    handed(&mut rt);
+    settle(&mut rt);
+    assert!(!rt.state.is_window_closed());
+    assert!(has_key(&rt, "quit-confirm"));
+    assert_eq!(rt.state.quit_count(), 0);
+    in_window(&mut rt, &key, |w| {
+        assert!(!has_key(w, "quit-confirm"));
+        assert_eq!(read(w, |s| s.composer_text().to_string()), "unsent");
+    });
+}
+
+#[test]
+fn signing_out_closes_it() {
+    let mut rt = windows::launch();
+    let key = windows::open(&mut rt, RANDOM);
+    let mut view = rt.state.view_state().clone();
+    view.status = Status::SignedOut { by_user: false };
+    rt.state.publish_view(Arc::new(view));
+    rt.invalidate();
+    settle(&mut rt);
+    assert!(!is_open(&rt, &key) && !rt.quitted());
+}
+
+#[test]
+fn a_toast_shows_only_where_it_was_caused() {
+    let mut rt = windows::launch();
+    let key = windows::open(&mut rt, RANDOM);
+    let text = "Done here";
+    rt.state.send(Command::ShowToast { text: text.into() });
+    wait(&mut rt, "the toast", |s| s.view_state().toast.is_some());
+    in_window(&mut rt, &key, |w| {
+        settle_frames(w);
+        assert!(has_text(w, text));
+    });
+    assert!(!has_text(&rt, text));
+}
+
+#[test]
+fn a_snippet_begun_in_it_goes_on_after_it_closed() {
+    let mut rt = windows::launch();
+    let key = windows::open(&mut rt, RANDOM);
+    let open_dialog = |w: &mut Runtime<State>| {
+        let mods = Mods {
+            shift: true,
+            ..primary()
+        };
+        press(w, Key::Enter, mods);
+        settle(w);
+        assert!(has_key(w, "snippet-dialog"));
+    };
+    in_window(&mut rt, &key, |w| {
+        open_dialog(w);
+        click(w, "snippet-content");
+        type_text(w, "fn begun()");
+    });
+    assert!(rt.request_close_window(&key));
+    settle(&mut rt);
+    wait(&mut rt, "core let go", |s| s.view_state().extra.is_empty());
+    let again = windows::open(&mut rt, RANDOM);
+    in_window(&mut rt, &again, |w| {
+        open_dialog(w);
+        assert!(has_text(w, "fn begun()"));
+    });
 }

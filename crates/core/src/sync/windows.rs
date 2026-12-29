@@ -206,6 +206,10 @@ pub(super) fn acts_in(cmd: &Command, channel: &str) -> bool {
         | Command::ToggleReaction { channel, .. }
         | Command::AddReaction(channel, ..)
         | Command::NameReactors { channel, .. }
+        | Command::InviteAbsent {
+            conversation: channel,
+            ..
+        }
         | Command::TogglePin { channel, .. }
         | Command::ChannelAdmin(ChannelAdminCommand::Close { channel })
         | Command::LoadClip(ClipKey { channel, .. })

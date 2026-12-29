@@ -7,8 +7,9 @@ use rune::{CloseResponse, PowerEvent};
 use slack_core::record::ScreenFlags;
 use slack_core::{CloseAction, DockBadge, close_action, dock_badge};
 
-/// The close button (Cmd+W, the native close): the app keeps running when it can be brought back
-/// and there is an account; otherwise it quits. Only a held quit keeps the window.
+/// The close button of any window (Cmd+W, the native close): the app keeps running while another
+/// window is open, or when it can be brought back and there is an account; otherwise it quits.
+/// Only a held quit keeps the window.
 pub fn on_close_request(s: &mut State, tx: &mut Tx) -> CloseResponse {
     if s.close_requested(crate::lifecycle::can_reopen()) == CloseAction::Quit {
         // The window stays for the question.
@@ -82,9 +83,16 @@ pub fn on_reopen(s: &mut State, has_visible_window: bool, _: &mut Tx) -> bool {
 }
 
 impl State {
-    /// What closing does now. The sign-in screen has nothing to keep running.
+    /// What closing the window in turn does now. The sign-in screen has nothing to keep running.
     pub fn close_requested(&self, can_reopen: bool) -> CloseAction {
-        close_action(self.signed_in(), can_reopen)
+        close_action(self.another_open(), self.signed_in(), can_reopen)
+    }
+
+    /// A window beside the one in turn is open.
+    pub(super) fn another_open(&self) -> bool {
+        let here = self.win_id();
+        let open = |(_, w): (usize, &WinUi)| w.id != here && w.native.is_open();
+        !self.in_main() && !self.closed || self.extras().any(open)
     }
 
     /// Deletes the temporary folder the demo plays clips from.

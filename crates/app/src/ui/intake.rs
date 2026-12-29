@@ -60,7 +60,7 @@ impl State {
         self.drop_typed_by_another(&view);
         let typed = (self.new_message_taken(&view)).or_else(|| self.new_message_left(&view));
         if view.selected != self.view.selected {
-            self.forget_clips(&view.team_id, Some(self.win.id));
+            self.forget_clips(&view.team_id, self.win.id);
             // The first conversation a start shows leaves a restored pane alone.
             if self.view.selected.is_some() {
                 self.drop_new_message();
@@ -116,7 +116,11 @@ impl State {
         }
         if view.open_status_seq != self.status_seq {
             self.status_seq = view.open_status_seq;
-            if !self.taking_hidden {
+            if self.asked_beside() {
+                self.hand_to_main(|s, _| {
+                    s.show_status_modal();
+                });
+            } else if !self.taking_hidden {
                 self.show_status_modal();
             }
         }
@@ -173,6 +177,7 @@ impl State {
         self.channel_files_page_if_needed(self.pane(Slot::Channel));
         if self.in_main() {
             self.windows_taken();
+            self.place_toast(&before);
         }
     }
 
@@ -490,6 +495,9 @@ impl State {
         let held = self.hold.rows.clone();
         let side_held = self.side_held();
         take(self);
+        if self.in_main() {
+            self.open_windows(tx);
+        }
         self.recheck_top(self.pane(Slot::Channel), tx);
         self.announce_emoji_picture(&before_view, tx);
         self.answer_rows_asked(tx);

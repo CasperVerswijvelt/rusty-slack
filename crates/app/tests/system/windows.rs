@@ -213,6 +213,10 @@ fn an_invite_waits_for_its_own_answer_in_each_window() {
     let asked: Vec<u64> = (rt.state.sent_commands().iter())
         .filter_map(|c| match c {
             Command::InviteAbsent { request, .. } => Some(*request),
+            Command::Window(WindowCommand::In(_, c)) => match &**c {
+                Command::InviteAbsent { request, .. } => Some(*request),
+                _ => None,
+            },
             _ => None,
         })
         .collect();

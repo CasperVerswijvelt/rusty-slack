@@ -111,6 +111,7 @@ pub(super) fn take<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, sent: Sent) {
         m.take_back.taking(sent, row);
         hide(&mut m, &channel, &ts)
     };
+    crate::media::lose_clip_message(ctx, &channel, &ts);
     ctx.publish();
     let ctx = ctx.clone();
     tokio::spawn(async move {

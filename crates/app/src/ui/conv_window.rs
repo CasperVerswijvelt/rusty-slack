@@ -1,7 +1,9 @@
 //! A conversation in a native window of its own: opening it, its view and hooks, and handing what
 //! only the main window has over to that one. Whose turn it is: `windows.rs`.
 
-use super::window::{conversation, main_placement, measured, panes, shell, themed, window_screen};
+use super::window::{
+    conversation, main_placement, measured, panes, redraws, shell, themed, window_screen,
+};
 use super::windows::WinId;
 use super::*;
 use rune::{SharedWindowSpec, TextStyle, WindowHandle, text};
@@ -45,17 +47,22 @@ impl Drop for Native {
 /// The hooks of a conversation window, whichever way it opens.
 fn spec(key: String, title: String, size: (f32, f32)) -> SharedWindowSpec<State> {
     SharedWindowSpec::new(key, title, size, view)
-        .poll(|s, clock, tx| s.poll_window(clock, tx))
+        .poll(|s, clock, tx| {
+            let (own, shared) = s.poll_window(clock, tx);
+            redraws(own, shared, tx)
+        })
         .on_key(on_key)
         .on_focus(|s, focused, _| s.window_focus(focused))
         .on_visibility(on_visibility)
         .on_placement(on_placement)
+        .on_close_request(super::background::on_close_request)
         .on_close(on_close)
         .on_open_failed(|s, why, _| {
             eprintln!("rusty-slack: a conversation window did not open: {why}");
             s.command(Command::ShowToast {
                 text: "Couldn't open the window".into(),
             });
+            let_go(s);
         })
 }
 
@@ -68,9 +75,16 @@ fn on_close(s: &mut State, tx: &mut Tx) {
         ..ScreenFlags::default()
     };
     s.record_away(closed, tx);
+    s.record_orphaned(closed, tx);
     s.stop_own_clip();
+    s.close_document_viewer();
     s.window_focus(false);
     tx.set_animated_images_paused(true);
+    let_go(s);
+}
+
+/// The window in turn shows no more: core drops its conversation.
+fn let_go(s: &mut State) {
     // None when it closed because its conversation went.
     let Some(channel) = s.channel.clone() else {
         return;
@@ -175,20 +189,21 @@ impl State {
         Some(found?.1.id)
     }
 
-    /// Runs in the main window's poll: core opened a conversation ([`State::windows_taken`]), so
-    /// its native window follows.
+    /// Runs in the main window's poll, and at a wake for when it is closed: core opened a
+    /// conversation ([`State::windows_taken`]), so its native window follows.
     pub(super) fn open_windows(&mut self, tx: &mut Tx) {
         self.ask_demo_window();
-        if self.closed {
-            return;
-        }
         let wanted = |w: &WinUi| !w.native.closing && !w.native.is_open();
         let wanted: Vec<WinId> = (self.extras().filter(|(_, w)| wanted(w)))
             .map(|(_, w)| w.id)
             .collect();
         for id in wanted {
             let spec = self.window_spec(id);
-            let window = tx.open_shared_window(spec);
+            // A closed window's `Tx` opens nothing.
+            let window = match &self.app {
+                Some(app) => app.open_shared_window(spec),
+                None => tx.open_shared_window(spec),
+            };
             self.win_ui_mut(id).native.handle = Some(window);
         }
     }

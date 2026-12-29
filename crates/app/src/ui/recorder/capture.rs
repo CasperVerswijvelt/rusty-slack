@@ -473,6 +473,14 @@ impl State {
         }
     }
 
+    /// The window of the recording under way is gone, conversation and all: the main one ends it.
+    pub(in crate::ui) fn record_orphaned(&mut self, known: ScreenFlags, tx: &mut Tx) {
+        if !self.has_window(self.recordings.win) {
+            self.recordings.win = WinId::MAIN;
+            self.in_turn_of(WinId::MAIN, |s| s.record_away(known, tx));
+        }
+    }
+
     /// The person went away, from every window.
     pub(in crate::ui) fn record_away_all(&mut self, known: ScreenFlags, tx: &mut Tx) {
         let win = self.recordings.win;
@@ -591,7 +599,13 @@ impl State {
         if swapped {
             tx.animated();
         }
+        self.recordings.ticked = ticked && !swapped;
         swapped || ticked
+    }
+
+    /// The last poll moved nothing but the time and the bars, which only this window draws.
+    pub(in crate::ui) fn record_ticked(&mut self) -> bool {
+        std::mem::take(&mut self.recordings.ticked)
     }
 }
 

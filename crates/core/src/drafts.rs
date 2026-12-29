@@ -1,6 +1,9 @@
 //! Composer drafts, saved into the cache's `drafts` table 400 ms after the last edit
 //! (docs/decisions.md: kept over a schema bump), and recently opened conversations.
 
+mod stored;
+
+use crate::emoticons;
 use crate::kept_edits;
 use crate::model::Model;
 use crate::richtext::Doc;
@@ -12,6 +15,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
+use stored::Stored;
 
 /// How long a draft waits after its last edit before it is written.
 pub(crate) const DEBOUNCE: Duration = Duration::from_millis(400);
@@ -55,12 +59,13 @@ struct Edit {
     /// The messages sent from it that the core has not taken off its queue, oldest first, each
     /// with `sent` as it went. No outbox has them yet.
     messages: Vec<(String, u64)>,
+    stored: Stored,
 }
 
 impl Edit {
-    /// The edit is not on disk, or a message is not taken.
+    /// The edit is not on disk, or a message is not taken; not when the file has just that text.
     fn waits(&self) -> bool {
-        !self.on_disk || !self.messages.is_empty()
+        (!self.on_disk || !self.messages.is_empty()) && self.stored != Stored::Is(self.left())
     }
 
     /// The draft that loses nothing: the messages, then the text typed after them.
@@ -179,8 +184,12 @@ impl Unsaved {
 
     /// The swap of `key`'s box landed: `from` is among the saved drafts, and the box's draft
     /// on disk is `to` unless an edit is still queued.
-    fn swapped(&self, key: &str, from: &str, to: Option<&str>) {
+    fn swapped(&self, key: &str, from: &str, to: Option<&str>, in_file: bool) {
         self.taken(key, from);
+        if let Some(to) = to {
+            // A cache in memory is not on disk.
+            self.stored(key, in_file.then_some(to));
+        }
         if let (Some(to), Some(e)) = (to, self.edits.lock().unwrap().get_mut(key)) {
             e.text = to.to_string();
             e.on_disk = true;
@@ -272,6 +281,7 @@ impl Unsaved {
     /// be written again. The caller holds [`Unsaved::lock_disk`] since before the rebuild, so a
     /// quit skips none of it. Returns those edits, for [`rewrite`].
     pub fn lost(&self, store: &Store) -> Vec<(String, String)> {
+        self.doubt_stored();
         let rows = store.unsent().unwrap_or_default();
         if rows.iter().all(|(name, _)| name != unsent::NEW_MESSAGE) {
             self.lost_new_message(None);
@@ -290,12 +300,21 @@ impl Unsaved {
     /// Writes every edit not on disk into `store`; the caller holds [`Unsaved::lock_disk`].
     /// Each is tried; a failed one stays. The last error is returned.
     pub fn write_into(&self, store: &Store) -> slack_store::Result<()> {
+        self.read_stored(store);
         let mut done = self.write_new_message(store);
+        let damage = |e: &slack_store::Error| e.trouble() == Some(Trouble::Damaged);
+        let mut damaged = done.as_ref().is_err_and(damage);
         for (key, text, left) in self.unwritten() {
-            match put(store, &key, &left) {
+            match self.put(store, &key, &left) {
                 Ok(()) => self.written(&key, &text),
-                Err(e) => done = Err(e),
+                Err(e) => {
+                    damaged |= damage(&e);
+                    done = Err(e);
+                }
             }
+        }
+        if damaged {
+            self.doubt_stored();
         }
         done
     }
@@ -306,7 +325,8 @@ impl Unsaved {
         let Err(e) = self.write_into(store) else {
             return;
         };
-        if (store.broken() || e.trouble() == Some(Trouble::Damaged)) && store.repair().is_ok() {
+        let damaged = store.broken() || e.trouble() == Some(Trouble::Damaged);
+        if damaged && store.repair().is_ok() {
             let lost = lost(m, self.lost(store), store);
             {
                 let mut edits = self.edits.lock().unwrap();
@@ -352,9 +372,20 @@ impl Unsaved {
         if refused { self.texts() } else { 0 }
     }
 
-    /// Whether a draft of `key` with text is still to be written.
-    pub fn holds(&self, key: &str) -> bool {
-        self.waiting(key).is_some_and(|t| !t.trim().is_empty())
+    /// Whether the draft of `key` is `text` and nothing else: on disk for the next start, or
+    /// still to be written and counted by [`Unsaved::texts`]. False when that is in doubt, and
+    /// while the core has something of `key` to take.
+    pub fn holds(&self, key: &str, text: &str) -> bool {
+        let edits = self.edits.lock().unwrap();
+        let taken = |e: &&Edit| e.handled == e.sent && e.messages.is_empty();
+        let draft = (edits.get(key).filter(taken)).and_then(|e| match &e.stored {
+            _ if e.waits() => Some(&e.text),
+            Stored::Is(text) => Some(text),
+            _ => None,
+        });
+        // A Send turns the emoticons of the box into emoji.
+        let as_sent = |d: &String| emoticons::sent(&Doc::from_draft(d)).to_draft();
+        draft.is_some_and(|d| d == text || as_sent(d) == text)
     }
 
     /// The texts the user typed that are not on disk: drafts, edits, messages the core has not
@@ -449,8 +480,10 @@ fn put(store: &Store, key: &str, text: &str) -> slack_store::Result<()> {
 /// Writes `text` (blank deletes) for `key`. The caller holds the drafts lock, so writes of one
 /// key land in edit order.
 fn write<S>(ctx: &Ctx<S>, key: &str, text: &str) -> slack_store::Result<()> {
-    ctx.unsaved()
-        .write(key, text, || put(&ctx.store.lock().unwrap(), key, text))
+    let unsaved = ctx.unsaved();
+    unsaved.write(key, text, || {
+        unsaved.put(&ctx.store.lock().unwrap(), key, text)
+    })
 }
 
 /// Shows the edit and writes it once `key` has had no edit for [`DEBOUNCE`]. Publishes at
@@ -570,7 +603,7 @@ pub(crate) fn sent<S>(ctx: &Ctx<S>, key: &str, generation: u64) -> slack_store::
         let _disk = ctx.unsaved().lock_disk();
         // What is still queued for the core may be on disk already, written at quit.
         let queued = ctx.unsaved().queued(key);
-        let written = put(&ctx.store.lock().unwrap(), key, &queued);
+        let written = ctx.unsaved().put(&ctx.store.lock().unwrap(), key, &queued);
         ctx.unsaved().posted(key);
         if let Err(e) = written {
             // Else the next start offers a sent message again.
@@ -615,6 +648,8 @@ pub(crate) fn take_over<S>(
     };
     let text = joined(&held, text);
     let from = kept.then(|| crate::unsent::NEW_MESSAGE.to_string());
+    // In doubt until the whole move is written.
+    ctx.unsaved().stored(key, None);
     crate::unsent::moving(&store, from.as_slice(), || put(&store, key, &text))?;
     ctx.unsaved().covered(key);
     d.pending.remove(key);
@@ -637,9 +672,15 @@ pub(crate) fn swap<S>(
     let mut d = ctx.drafts.lock().unwrap();
     let _disk = ctx.unsaved().lock_disk();
     let newer = ctx.unsaved().newer(key);
-    let taken = (ctx.store.lock().unwrap()).swap_draft(key, text, open, !newer, now_ms())?;
+    // In doubt until the whole move is written.
+    ctx.unsaved().stored(key, None);
+    let (taken, in_file) = {
+        let store = ctx.store.lock().unwrap();
+        let taken = store.swap_draft(key, text, open, !newer, now_ms())?;
+        (taken, store.path().is_some())
+    };
     let to = (!newer).then_some(taken);
-    ctx.unsaved().swapped(key, text, to.as_deref());
+    ctx.unsaved().swapped(key, text, to.as_deref(), in_file);
     d.pending.remove(key);
     // A send from before no longer deletes the box's draft.
     d.next += 1;

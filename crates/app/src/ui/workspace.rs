@@ -65,8 +65,7 @@ pub struct WsUi {
     pub(super) reverted: u64,
     /// The saved drafts picked and still listed: `(composer key, id)`.
     pub(super) opening: Vec<(String, i64)>,
-    /// The number of the last invite a window asked for: core keeps one answer for them all
-    /// (`ViewState::absent_invite`).
+    /// The number of the last invite a window asked for (`ConvView::absent_invite`).
     pub(super) absent_requests: u64,
     /// The last `ViewState::open_status_seq` seen: a new value opens the status modal once.
     pub(super) status_seq: u64,
@@ -74,6 +73,8 @@ pub struct WsUi {
     pub(super) slash_seq: u64,
     /// The `seq` of the last composer clear applied (`ViewState::composer_cleared`).
     pub(super) cleared: Option<u64>,
+    /// The window that shows the toast.
+    pub(super) toast_in: WinId,
 }
 
 impl Deref for WsUi {
@@ -104,6 +105,9 @@ impl WsUi {
                 n.blur();
             }
         }
+        for w in &mut old.others {
+            old.win.snippet.keep(&mut w.snippet);
+        }
         self.snippet.take_drafts(&mut old.snippet);
         self.typed_by = old.typed_by.take().or_else(|| old.view.self_id.clone());
     }
@@ -133,6 +137,7 @@ impl WsUi {
             status_seq: 0,
             slash_seq: 0,
             cleared: None,
+            toast_in: WinId::MAIN,
         }
     }
 }

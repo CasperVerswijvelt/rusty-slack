@@ -523,7 +523,6 @@ fn run(s: &mut State, action: WindowAction, digit: Option<u8>, tx: &mut Tx) -> b
         W::HideRightPane => false,
         W::Shortcuts => s.toggle_shortcuts(tx),
         W::Downloads => unless_modal(s, State::open_downloads_folder),
-        W::CloseWindow if !s.in_main() => unless_modal(s, |_| tx.close_window()),
         W::CloseWindow => {
             unless_modal(s, |s| {
                 // What the close button does: keep running, or quit.

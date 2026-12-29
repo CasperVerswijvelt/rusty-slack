@@ -3,7 +3,7 @@
 
 use super::State;
 use super::pending_files::has_files;
-use rune::{LiveRegion, Tx};
+use rune::Tx;
 use slack_core::{Command, ViewState};
 
 impl State {
@@ -25,9 +25,9 @@ impl State {
         true
     }
 
-    pub(super) fn announce_taken_back(&self, before: &ViewState, tx: &mut Tx) {
+    pub(super) fn announce_taken_back(&mut self, before: &ViewState, tx: &mut Tx) {
         if before.team_id == self.view.team_id && self.view.taken_back > before.taken_back {
-            tx.announce("Message taken back", LiveRegion::Polite);
+            self.say_in(self.news_window(true), "Message taken back".into(), tx);
         }
     }
 }

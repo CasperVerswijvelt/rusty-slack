@@ -12,7 +12,7 @@ use support::{
     settle_frames, type_text, wait_synced,
 };
 
-const ONE: &str = "1 text you typed isn't saved yet: the disk is full or can't be written.";
+const ONE: &str = "Something you typed isn't saved yet: the disk is full or can't be written.";
 const AGAIN: &str = "Tried again: it still can't be saved.";
 
 /// A quit waits for a core slower than the app's own second.
@@ -124,7 +124,7 @@ fn texts_of_every_workspace_add_up() {
     quit(&mut rt, QuitReason::User);
     assert!(has_text(
         &rt,
-        "2 texts you typed aren't saved yet: the disk is full or can't be written."
+        "2 things you typed aren't saved yet: the disk is full or can't be written."
     ));
 }
 

@@ -15,7 +15,7 @@ pub use devices::{Devices, FakeDevices, MicCapture};
 
 use super::{Pane, Slot, State, WinId};
 use capture::{Answers, Asked, Capture};
-use rune::{Key, KeyEvent, LiveRegion, Mods, NativeSurface, Tx};
+use rune::{Key, KeyEvent, Mods, NativeSurface, Tx};
 use slack_core::record::{
     NOT_DELETED, RECORD_AUDIO_LABEL, RECORD_VIDEO_LABEL, RecordEffect, RecordEvent, RecordKind,
     RecordPhase, RecordTarget, RecordView, RecordingStore, Records, SENT_NOT_DELETED, ScreenFlags,
@@ -59,6 +59,8 @@ pub(super) struct Recordings {
     answers: Answers,
     /// When the next level and time are read.
     tick: Option<f64>,
+    /// The last poll moved nothing but the time and the bars.
+    ticked: bool,
     /// The recording whose card was drawn last, and where in the window.
     card: Option<(String, [f32; 4])>,
     /// The card was in sight since the last tick.
@@ -507,7 +509,13 @@ impl State {
                     self.cancel_capture(|c| c.id == id, tx.window_visible());
                 }
                 RecordEffect::DeleteFiles => delete = true,
-                RecordEffect::Announce(text) => tx.announce(text, LiveRegion::Polite),
+                RecordEffect::Announce(text) => {
+                    let win = match self.in_main() {
+                        true => self.news_window(true),
+                        false => self.win_id(),
+                    };
+                    self.say_in(win, text, tx);
+                }
             }
         }
         // Last: a delete that failed has the last word.

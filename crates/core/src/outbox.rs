@@ -11,6 +11,7 @@ use crate::unsent;
 use crate::uploads::NEW_MESSAGE_KEY;
 use crate::view::ts_num;
 use slack_store::{OutboxRecord, Store};
+use std::collections::HashSet;
 
 /// What held a message's text before the outbox does.
 #[derive(Clone, Copy)]
@@ -96,27 +97,35 @@ pub(crate) fn unkept<S>(ctx: &Ctx<S>) -> bool {
     sends.any(|j| j.unkept) || m.local.iter().any(|l| l.unkept.is_some() && !l.unnamed)
 }
 
-/// How many of those have text the user typed that no waiting draft holds: a text still in
-/// its composer's draft is counted there.
+/// How many of those have text the user typed that its composer's draft does not hold: a draft
+/// on disk gives it back at the next start, and one that waits is counted itself.
 pub(crate) fn unkept_texts<S>(ctx: &Ctx<S>) -> usize {
     // Each with its composer and the draft generation it went from.
-    let unkept: Vec<(String, Option<u64>)> = {
+    let unkept: Vec<(String, Option<u64>, String)> = {
         let m = ctx.model.lock().unwrap();
         let typed = |text: &str| !text.trim().is_empty();
         let sends = m.uploads.composers.values().filter_map(|c| c.send.as_ref());
         let sends = sends.filter(|j| j.unkept && typed(&j.out.typed()));
-        let sends = sends.map(|j| (composer_key(&j.channel, j.thread_ts.as_deref()), j.draft));
+        let sends = sends.map(|j| {
+            let key = composer_key(&j.channel, j.thread_ts.as_deref());
+            (key, j.draft, j.out.typed())
+        });
         let local = m.local.iter().filter(|l| !l.unnamed && typed(&l.rec.text));
         let local = local.filter_map(|l| {
             let key = composer_key(&l.rec.channel, l.rec.thread_ts.as_deref());
-            Some((key, l.unkept?.draft()))
+            let text = (l.out.as_ref()).map_or_else(|| l.rec.text.clone(), Outgoing::typed);
+            Some((key, l.unkept?.draft(), text))
         });
         sends.chain(local).collect()
     };
     // Lock order: drafts before the model.
     let drafts = ctx.drafts.lock().unwrap();
-    let in_draft = |(key, draft): &(String, Option<u64>)| {
-        draft.is_some_and(|d| drafts.generation(key) == d) && ctx.unsaved().holds(key)
+    // A draft gives one message back.
+    let mut used = HashSet::new();
+    let mut in_draft = |(key, draft, text): &(String, Option<u64>, String)| {
+        draft.is_some_and(|d| drafts.generation(key) == d)
+            && ctx.unsaved().holds(key, text)
+            && used.insert(key.clone())
     };
     unkept.iter().filter(|u| !in_draft(u)).count()
 }

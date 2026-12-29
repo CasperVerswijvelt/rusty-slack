@@ -12,7 +12,8 @@ const MORE: &str = "browser-more";
 
 /// The browser open on more channels than one load reads.
 fn ready() -> Runtime<State> {
-    // SAFETY: nextest runs each test in its own process, and this is before any thread starts.
+    support::own_process();
+    // SAFETY: the process is this test's own, and this is before any thread starts.
     unsafe { std::env::set_var("RUSTY_SLACK_DEMO_CHANNELS", "3100") };
     let mut rt = demo_runtime_keys();
     wait(&mut rt, "sections", |s| s.view_state().sections_editable);

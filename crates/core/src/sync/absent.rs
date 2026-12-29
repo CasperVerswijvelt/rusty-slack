@@ -121,8 +121,8 @@ async fn load<S: SlackSource + 'static>(
 
 fn set_state<S>(ctx: &Ctx<S>, request: u64, state: InviteState) {
     let mut m = ctx.model.lock().unwrap();
-    if m.details.invite.request == request {
-        m.details.invite.state = state;
+    if m.open.invite.request == request {
+        m.open.invite.state = state;
     }
 }
 
@@ -132,7 +132,7 @@ fn invite<S: SlackSource + 'static>(
     users: Vec<String>,
     request: u64,
 ) {
-    ctx.model.lock().unwrap().details.invite = AbsentInvite {
+    ctx.model.lock().unwrap().open.invite = AbsentInvite {
         request,
         state: InviteState::Inviting,
     };

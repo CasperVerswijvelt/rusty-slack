@@ -98,7 +98,7 @@ impl State {
         let i = match at {
             Some(i) => {
                 let team = self.workspaces[i].view.team_id.clone();
-                self.forget_clips(&team, None);
+                self.drop_clips(&team, None);
                 self.release_sends(&team);
                 let mut old = std::mem::replace(&mut self.workspaces[i], ws);
                 self.workspaces[i].ui.take_typed(&mut old.ui);
@@ -135,7 +135,8 @@ impl State {
         self.set_held(false);
         self.clear_vip_search();
         self.drop_emoji_add();
-        self.stop_own_clip();
+        self.close_clip_viewer();
+        self.leave_clip();
         // A save still out says how it went in the workspace switched to.
         self.leave_sent_profile_edit();
         if self.view.group.is_some() {
@@ -223,7 +224,7 @@ impl State {
     /// Takes workspace `i` off the rail. The active one passing on makes the next (the one now at
     /// its index, else the last) active and gives it the focus and read report.
     pub(super) fn remove_workspace(&mut self, i: usize) {
-        self.forget_clips(&self.workspaces[i].view.team_id.clone(), None);
+        self.drop_clips(&self.workspaces[i].view.team_id.clone(), None);
         let gone = self.workspaces.remove(i);
         self.withdraw_notifications(&gone.core);
         self.release_sends(&gone.view.team_id);
@@ -333,7 +334,7 @@ impl State {
         };
         if self.forget_recordings(&team) {
             self.confirm_sign_out = None;
-            self.stop_clip();
+            self.drop_clips(&team, None);
             self.forget_clip_speeds(&team);
             self.command(Command::SignOut);
         }

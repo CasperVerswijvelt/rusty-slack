@@ -17,6 +17,7 @@ impl State {
     pub(super) fn slash_open_hidden(&mut self, view: &ViewState) {
         if let Some(asked) = view.slash_open.as_ref().filter(|_| self.taking_hidden)
             && asked.seq != self.slash_seq
+            && self.takes_slash(&asked.conversation)
         {
             self.slash_seq = asked.seq;
             if asked.open.asks() {
@@ -108,7 +109,7 @@ impl State {
 
     /// The window in turn is the one a command in `conversation` was sent from: the
     /// conversation's own when that is in front, else the main one.
-    fn takes_slash(&self, conversation: &str) -> bool {
+    pub(super) fn takes_slash(&self, conversation: &str) -> bool {
         let front = |w: &super::WinUi| {
             Some(w.id) == self.front && w.channel.as_deref() == Some(conversation)
         };

@@ -28,6 +28,7 @@ use slack_core::{
     snippet_problem,
 };
 use std::collections::HashMap;
+use std::collections::hash_map::Entry;
 
 pub(super) const LABEL: &str = "Create a text snippet";
 
@@ -84,6 +85,20 @@ impl Draft {
         }
     }
 
+    fn is_blank(&self) -> bool {
+        self.title.text.trim().is_empty() && self.content.text.trim().is_empty()
+    }
+
+    /// Takes over `other`, filled in for the same box in another window: neither text is lost.
+    fn join(&mut self, other: Draft) {
+        if self.is_blank() {
+            *self = other;
+        } else if !other.is_blank() && other.content.text != self.content.text {
+            let both = format!("{}\n\n{}", self.content.text, other.content.text);
+            self.content = TextEdit::new(both);
+        }
+    }
+
     /// Puts a long paste in, unless something else was written here.
     fn take_pasted(&mut self, pasted: Pasted) {
         let own = &self.content.text;
@@ -120,6 +135,26 @@ impl SnippetUi {
         for d in self.drafts.values_mut() {
             d.asked = false;
         }
+    }
+
+    /// Takes over what is filled in in `old`, whose window closes. A send of it runs on.
+    pub(super) fn keep(&mut self, old: &mut SnippetUi) {
+        for (key, draft) in old.drafts.drain() {
+            match self.drafts.entry(key) {
+                Entry::Occupied(mut own) => own.get_mut().join(draft),
+                Entry::Vacant(slot) => _ = slot.insert(draft),
+            }
+        }
+        for (key, seq) in old.handled.drain() {
+            let own = self.handled.entry(key).or_default();
+            *own = seq.max(*own);
+        }
+    }
+
+    /// What is filled in for box `key`, unless its dialog is open.
+    fn give(&mut self, key: &str) -> Option<Draft> {
+        let open = self.open.as_ref().is_some_and(|o| o.key == key);
+        (!open).then(|| self.drafts.remove(key)).flatten()
     }
 
     pub(super) fn is_open(&self) -> bool {
@@ -179,9 +214,14 @@ impl State {
             return;
         }
         self.ac.clear();
-        let locked = self.snippet_locked(&key);
+        // Begun in another window, it goes on here.
+        let begun: Vec<Draft> = (self.others.iter_mut())
+            .filter_map(|w| w.snippet.give(&key))
+            .collect();
         let drafts = &mut self.snippet.drafts;
-        drafts.entry(key.clone()).or_insert_with(Draft::new);
+        let draft = drafts.entry(key.clone()).or_insert_with(Draft::new);
+        begun.into_iter().for_each(|d| draft.join(d));
+        let locked = self.snippet_locked(&key);
         match pasted {
             _ if locked => {}
             Some(pasted) => {

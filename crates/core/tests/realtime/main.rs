@@ -6,6 +6,7 @@ mod announce;
 mod cache_reset;
 mod catch_up;
 mod census;
+mod clip_gone;
 mod close_dm;
 mod connection;
 mod dm_list;

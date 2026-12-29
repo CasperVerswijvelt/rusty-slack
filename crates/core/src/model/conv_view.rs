@@ -159,6 +159,7 @@ impl Model {
         let peer = selected.and_then(|id| s.peers.get(id).copied());
         ConvView {
             channel_tab: open.channel_files.tab,
+            absent_invite: open.invite.clone(),
             channel_files: first.files,
             selected: open.selected.clone(),
             messages: rows.messages,

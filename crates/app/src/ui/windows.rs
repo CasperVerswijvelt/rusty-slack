@@ -5,7 +5,7 @@
 
 use super::*;
 use rune_kit::shell::PaneState;
-use slack_core::Win;
+use slack_core::{Win, WindowCommand};
 
 /// One of the app's windows. The numbers are never used again.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -206,6 +206,47 @@ impl State {
         was
     }
 
+    /// Runs `f` in the turn of window `win`, and gives the turn back.
+    pub(super) fn in_window<R>(&mut self, win: WinId, f: impl FnOnce(&mut State) -> R) -> R {
+        let was = self.turn_to(win);
+        let out = f(self);
+        self.turn_to(was);
+        out
+    }
+
+    /// A conversation window of this workspace is in front: what was just asked was asked there.
+    pub(super) fn asked_beside(&self) -> bool {
+        self.in_main() && self.others.iter().any(|w| Some(w.id) == self.front)
+    }
+
+    /// Core opened something only the main window has, asked for in another: it comes forward.
+    pub(super) fn come_forward(&self) {
+        if self.asked_beside() {
+            self.hand_to_main(|_, _| {});
+        }
+    }
+
+    /// The window the news of the active workspace goes to: the one in front, else the main one
+    /// while it shows the workspace (`main`), else any open one. Ask in the main window's turn.
+    pub(super) fn news_window(&self, main: bool) -> WinId {
+        let front = self.others.iter().find(|w| Some(w.id) == self.front);
+        let any = || self.others.iter().find(|w| w.native.is_open());
+        match front.or_else(|| any().filter(|_| !main || self.closed)) {
+            Some(w) => w.id,
+            None => WinId::MAIN,
+        }
+    }
+
+    /// Has a screen reader say `text` from window `win`. Another than the one in turn says it at
+    /// its next poll.
+    pub(super) fn say_in(&mut self, win: WinId, text: String, tx: &mut Tx) {
+        if win == self.win_id() {
+            tx.announce(text, rune::LiveRegion::Polite);
+        } else {
+            self.win_ui_mut(win).says.push(text);
+        }
+    }
+
     /// The window in turn, as core names it.
     pub(super) fn core_win(&self) -> Win {
         match &self.channel {
@@ -249,14 +290,19 @@ impl State {
         if view.extra.is_empty() && self.others.is_empty() {
             return;
         }
-        let gone = |w: &&WinUi| {
-            !w.channel
-                .as_ref()
-                .is_some_and(|c| view.extra.contains_key(c))
-        };
+        // Signed out: they close, and stay closed when the session is back.
+        let over = matches!(view.status, Status::SignedOut { .. } | Status::NoSession);
+        if over {
+            for channel in view.extra.keys() {
+                self.command(Command::Window(WindowCommand::Close(channel.clone())));
+            }
+        }
+        let gone =
+            |w: &&WinUi| over || !(w.channel.as_ref()).is_some_and(|c| view.extra.contains_key(c));
         let gone: Vec<WinId> = self.others.iter().filter(gone).map(|w| w.id).collect();
         for id in &gone {
-            self.forget_clips(&view.team_id, Some(*id));
+            self.in_turn_of(*id, State::close_document_viewer);
+            self.drop_clips(&view.team_id, Some(*id));
         }
         let made = &mut self.windows_made;
         let Some(ws) = self.workspaces.get_mut(self.active) else {
@@ -269,8 +315,13 @@ impl State {
             if let Some((key, e)) = w.take_edit(true) {
                 ws.ui.parked_edits.insert(key, e);
             }
+            // What is filled in for a snippet waits in the main window, as after leaving.
+            ws.ui.win.snippet.keep(&mut w.snippet);
+            if ws.ui.toast_in == w.id {
+                ws.ui.toast_in = WinId::MAIN;
+            }
         }
-        for channel in view.extra.keys() {
+        for channel in view.extra.keys().filter(|_| !over) {
             if !ws
                 .ui
                 .others

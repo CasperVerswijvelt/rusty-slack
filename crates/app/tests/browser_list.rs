@@ -5,7 +5,6 @@ mod support;
 use rune::{Key, Mods, Runtime};
 use rusty_slack::ui::State;
 use slack_core::BrowseSort;
-use std::sync::Once;
 use std::time::Instant;
 use support::*;
 
@@ -15,12 +14,9 @@ const DT: f64 = 1.0 / 60.0;
 
 /// A demo runtime whose team has [`EXTRA`] more channels.
 fn big_runtime() -> Runtime<State> {
-    static ENV: Once = Once::new();
-    // SAFETY: every test of this binary passes here before it starts a thread that reads the
-    // environment, and `Once` holds the others back until the variable is set.
-    ENV.call_once(|| unsafe {
-        std::env::set_var("RUSTY_SLACK_DEMO_CHANNELS", EXTRA.to_string());
-    });
+    own_process();
+    // SAFETY: the process is this test's own, and this is before any thread starts.
+    unsafe { std::env::set_var("RUSTY_SLACK_DEMO_CHANNELS", EXTRA.to_string()) };
     demo_runtime()
 }
 

@@ -196,18 +196,27 @@ pub(super) fn sync_min_size(s: &mut State, tx: &mut Tx) {
 /// main pane, an edit box due for a reveal is scrolled to, and the day chips follow the date (true
 /// when the day moved).
 pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
-    let moved = s.poll_window(clock, tx);
+    let (own, shared) = s.poll_window(clock, tx);
     s.open_windows(tx);
     s.refocus_profile_edit(tx);
     let drafted = s.drafts_poll(tx);
     s.keep_restored_new_message();
     let docked = s.poll_list(tx);
-    moved || docked || drafted
+    redraws(own, shared || docked || drafted, tx)
+}
+
+/// What a poll says: `own` changed only what the window in turn draws, `shared` maybe more.
+pub(super) fn redraws(own: bool, shared: bool, tx: &mut Tx) -> bool {
+    if own && !shared {
+        tx.local_only();
+    }
+    own || shared
 }
 
 impl State {
-    /// The part of [`poll`] that any window needs for its own conversation.
-    pub(super) fn poll_window(&mut self, clock: f64, tx: &mut Tx) -> bool {
+    /// The part of [`poll`] that any window needs for its own conversation. What moved, for
+    /// [`redraws`].
+    pub(super) fn poll_window(&mut self, clock: f64, tx: &mut Tx) -> (bool, bool) {
         let taken = self.take_next(tx);
         // The main one's follows the wake (`refresh_where`).
         if !self.in_main() {
@@ -225,22 +234,30 @@ impl State {
             sync_min_size(self, tx);
         }
         self.apply_edit_reveal(tx);
+        self.flash_poll(tx);
         self.poll_dialog_focus(tx);
         self.channel_tab_poll(tx);
         let invited = self.absent_poll(tx);
         self.say_dm_notice(tx);
         self.keep_open_edit();
-        let clip_moved = self.clip_poll(clock, tx);
         // A pane edge let go of: its width is saved, and the other pane fits beside it.
         let refit = self.save_widths(false) && self.layout_swapped();
         if refit {
             tx.instant();
         }
+        // After the layouts are fitted: a covering thread hides the list and its clip.
+        let clip_moved = self.clip_poll(clock, tx);
         let record_moved = self.record_poll(clock, tx);
+        let ticked = self.record_ticked();
         let opened = self.poll_slash_open(tx);
         let day_moved = super::day_jump::poll(self, clock, tx);
         self.poll_copy(tx);
-        taken || invited || clip_moved || refit || record_moved || opened || day_moved
+        for text in std::mem::take(&mut self.win.says) {
+            tx.announce(text, rune::LiveRegion::Polite);
+        }
+        let own = taken || clip_moved || ticked;
+        let shared = invited || refit || record_moved && !ticked || opened || day_moved;
+        (own, shared)
     }
 
     pub(super) fn zoom_factor(&self) -> f32 {
@@ -365,6 +382,9 @@ pub(super) fn panes(s: &State, t: &Theme, dark: bool, pane: El, label: String) -
             if s.layout_swapped() {
                 tx.instant();
             }
+            if s.check_clip_away() {
+                tx.instant();
+            }
             // A thread that covered the list may have stopped: no view says so.
             s.recheck_top(s.pane(Slot::Channel), tx);
         })
@@ -435,6 +455,7 @@ pub(super) fn panes(s: &State, t: &Theme, dark: bool, pane: El, label: String) -
         .on_layout_tx(|s: &mut State, r: [f32; 4], tx: &mut Tx| {
             s.frame.card_w = r[2];
             s.layout_swapped();
+            s.check_clip_away();
             tx.instant();
         })
         .grow(1.0)
@@ -501,7 +522,8 @@ fn main_window(
                     t,
                 ))
                 .child(card),
-        );
+        )
+        .children(mini_player::view(s, t, window_w));
     root(
         window,
         // Under every dialog and menu: they open over it.

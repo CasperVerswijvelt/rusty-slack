@@ -182,6 +182,9 @@ impl SlackSource for Fake {
     async fn delete_message(&self, _: &str, _: &str) -> slack_api::Result<()> {
         Ok(())
     }
+    async fn delete_file(&self, _: &str) -> slack_api::Result<()> {
+        Ok(())
+    }
     async fn search(&self, _: &str, _: u32) -> slack_api::Result<slack_api::SearchPage> {
         Err(slack_api::Error::Slack {
             code: "not_used".into(),

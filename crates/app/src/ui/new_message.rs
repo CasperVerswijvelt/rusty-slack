@@ -574,7 +574,7 @@ pub(super) fn pane(s: &State, t: &Theme) -> Option<El> {
     let hint = (n.chips.is_empty() && n.to.text.is_empty()).then(|| {
         empty::top("new-message-hint")
             // Less air above it in a low pane, so both sentences show.
-            .pt((s.frame.window_h - 470.0).clamp(z(8.0), z(56.0)))
+            .pt((s.card_bottom() - 470.0).clamp(z(8.0), z(56.0)))
             .gap(z(6.0))
             .child(empty::line(
                 HINT_TITLE,
