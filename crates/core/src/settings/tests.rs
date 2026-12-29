@@ -136,6 +136,7 @@ fn settings_roundtrip() {
         underline_links: true,
         reduce_motion: true,
         announce_messages: false,
+        send_sound: true,
         layout: MessageLayout::Compact,
         on_view: OnView::NewestUnread,
         confirm_mark_all: true,

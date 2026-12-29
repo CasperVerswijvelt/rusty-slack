@@ -422,6 +422,7 @@ async fn complete<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, post: Post) {
             return ctx.write_failed(e, Some(&words));
         }
     };
+    super::used::went_out(&ctx);
     if sent.text {
         count_comment(&ctx, &post);
     }

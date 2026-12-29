@@ -184,7 +184,7 @@ pub(super) fn send_local<S: SlackSource + 'static>(
         id
     };
     outbox::keep(ctx, id, held);
-    super::used::message(ctx, &used);
+    super::used::sent(ctx, &used);
     ctx.publish();
     tokio::spawn(post(ctx.clone(), id));
     Some(id)

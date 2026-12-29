@@ -408,6 +408,7 @@ pub(super) async fn complete<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, post: P
         Err(Failure { auth: true, .. }) => return ctx.fail(Api::InvalidAuth.into()),
         Err(_) => return ctx.publish(),
     };
+    super::used::went_out(&ctx);
     if sent.text {
         count_comment(&ctx, &post);
     }

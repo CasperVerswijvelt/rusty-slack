@@ -274,7 +274,7 @@ pub use notify_prefs::{
     PauseOption, SCHEDULE_DAYS, ScheduleView, TempMuteFor, TempMuteOption, TimeSelect, half_hours,
     keyword_ranges, parse_keywords, pause_options, snooze_minutes, time_label,
 };
-pub use notify_sound::{NotifyChoices, SOUND_RATE, Sound, SoundChoices};
+pub use notify_sound::{NotifyChoices, SEND_SOUND, SOUND_RATE, Sound, SoundChoices};
 pub use on_view::{Choices, OnView, Prefs};
 pub use pane_width::{SidePane, list_has_room, list_over_width, pane_widths, saved_width};
 pub use pdf::{PdfDraw, PdfPages, PdfPicture, PdfView};

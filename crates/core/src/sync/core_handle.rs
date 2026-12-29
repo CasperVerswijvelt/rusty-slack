@@ -19,6 +19,8 @@ pub(super) struct Shared {
     pub(super) wakes: Arc<AtomicU64>,
     #[cfg(feature = "test-support")]
     pub(super) sent: AtomicU64,
+    /// Behind [`Core::take_went_out`].
+    pub(super) went_out: AtomicBool,
     pub(super) media: MediaCache,
     /// The last [`Command::FlushDrafts`] ticket issued, and the last one done.
     pub(super) flush_ticket: AtomicU64,
@@ -130,6 +132,7 @@ impl Core {
             wakes,
             #[cfg(feature = "test-support")]
             sent: AtomicU64::new(0),
+            went_out: AtomicBool::new(false),
             media: MediaCache::new(media),
             flush_ticket: AtomicU64::new(0),
             flushed: (Mutex::new(0), Condvar::new()),
@@ -252,6 +255,11 @@ impl Core {
     /// The notifications raised since the last call, oldest first. Call it on every wake.
     pub fn take_notifications(&self) -> Vec<Notification> {
         self.shared.notices.lock().unwrap().take()
+    }
+
+    /// Whether a message you wrote here went out since the last call. Call it on every wake.
+    pub fn take_went_out(&self) -> bool {
+        self.shared.went_out.swap(false, Ordering::SeqCst)
     }
 
     /// The ids ([`Notification::id`]) of posted notifications to take back: read, deleted or

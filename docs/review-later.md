@@ -335,6 +335,7 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 ## Emoji
 
 - Picker: tabs per group, "Frequently used" then Custom first, hovered name in the footer, instant tab jump by fixed heights.
+- Send sound: the Pop tone. Text plays at the press; files, clips, snippets, `/me` and forwards once Slack took them. "Mute all sounds from Slack" silences it; a scheduled message sent now does not play.
 - Frequently used: uses here plus Slack's list weighing 30 at the top and one less per place; 100 names kept; server commands (`/shrug`) and edits are not counted · alt: Slack's own frecency.
 - Names: lowercase letters, digits, `_`, `-`, up to 100 · alt: Slack's rule once recorded.
 - Pictures over 128 KB or 50 frames are refused · alt: shrink them · cost: an image resize.

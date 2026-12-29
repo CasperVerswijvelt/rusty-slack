@@ -80,7 +80,7 @@ pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: ShareComm
                 let wire = wire_note(&ctx, &note);
                 match post_link(&ctx, &to, &wire, &link).await {
                     Ok(()) => {
-                        super::used::message(&ctx, &wire);
+                        super::used::sent(&ctx, &wire);
                         ctx.toast_action("Shared", "View", Some(Command::OpenChannel(to)))
                     }
                     Err(e) => {
@@ -163,7 +163,7 @@ async fn forward<S: SlackSource + 'static>(
     }
     match r {
         Ok(()) => {
-            super::used::message(&ctx, &note);
+            super::used::sent(&ctx, &note);
             ctx.toast_action("Message forwarded", "View", Some(Command::OpenChannel(to)))
         }
         Err(e) => {
