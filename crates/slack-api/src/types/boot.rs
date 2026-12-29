@@ -191,13 +191,35 @@ pub(crate) fn conversation_from_event(v: &Value) -> Option<Conversation> {
     }
 }
 
+/// A conversation's `name`. A group DM's custom name comes first, from whichever field has
+/// one; without it `name` is Slack's `mpdm-` handle. No custom name field was ever recorded, so
+/// all three are read.
+pub(crate) fn conversation_name(v: &Value, is_mpim: bool) -> String {
+    let custom = |name: &String| !name.trim().is_empty() && !name.starts_with("mpdm-");
+    let given = || {
+        [
+            str_at(v, "name"),
+            str_at(v, "name_normalized"),
+            v.get("properties").and_then(|p| str_at(p, "name")),
+        ]
+        .into_iter()
+        .flatten()
+        .find(custom)
+    };
+    is_mpim
+        .then(given)
+        .flatten()
+        .or_else(|| str_at(v, "name"))
+        .unwrap_or_default()
+}
+
 impl Conversation {
     /// A channel or group DM.
     fn channel(v: &Value) -> Option<Self> {
         let is_mpim = bool_at(v, "is_mpim");
         Some(Self {
             id: need_str(v, "id")?,
-            name: str_at(v, "name").unwrap_or_default(),
+            name: conversation_name(v, is_mpim),
             kind: if is_mpim {
                 ConversationKind::Mpim
             } else {
@@ -231,5 +253,37 @@ impl Conversation {
             latest: latest_at(v, "latest"),
             last_read: latest_at(v, "last_read"),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::conversation_name;
+
+    #[test]
+    fn a_group_dms_custom_name_is_read_from_any_field() {
+        let handle = "mpdm-ann--bob-1";
+        for v in [
+            json!({"name": "Crew", "name_normalized": "crew"}),
+            json!({"name": handle, "name_normalized": "Crew"}),
+            json!({"name": handle, "properties": {"name": "Crew"}}),
+            json!({"name": "  ", "name_normalized": 3, "properties": {"name": "Crew"}}),
+        ] {
+            assert_eq!(conversation_name(&v, true), "Crew", "{v}");
+        }
+        // Without one, `name` stands, whatever the other fields hold.
+        for v in [
+            json!({"name": handle, "name_normalized": handle, "properties": {"name": " "}}),
+            json!({"name": handle, "properties": []}),
+            json!({"name": handle, "properties": {"name": 7}}),
+            json!({"name": handle, "properties": "Crew"}),
+        ] {
+            assert_eq!(conversation_name(&v, true), handle, "{v}");
+        }
+        // A channel is its `name` alone.
+        let v = json!({"name": "general", "properties": {"name": "Crew"}});
+        assert_eq!(conversation_name(&v, false), "general");
     }
 }

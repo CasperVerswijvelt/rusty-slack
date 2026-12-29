@@ -4,6 +4,7 @@ use crate::media::MediaKey;
 use crate::mrkdwn::{EmojiRef, NameLookup, Span};
 use crate::quick_reactions::base;
 use crate::rows::content::{AttachmentRow, BlockRow};
+use crate::search_state::mpdm_handles;
 use slack_api::Presence;
 use slack_store::{ConversationKind, ConversationRecord};
 use std::sync::Arc;
@@ -373,14 +374,21 @@ pub fn initial(name: &str) -> String {
         .map_or_else(|| "?".into(), |c| c.to_uppercase().collect())
 }
 
-/// How a conversation is named: the channel's name, the person's name, or the group's people.
+/// Whether the group DM `c` was given a name.
+pub(crate) fn has_custom_name(c: &ConversationRecord) -> bool {
+    !c.name.trim().is_empty() && !c.name.starts_with("mpdm-")
+}
+
+/// How a conversation is named: the channel's name, the person's name, or the group's own name, else its people.
 /// The one naming the sidebar, the jump list and notifications share.
 pub(crate) fn conversation_name(c: &ConversationRecord, names: &impl NameLookup) -> String {
     let user = |id: &String| names.user_or_unknown(id);
     match c.kind {
         ConversationKind::Channel => c.name.clone(),
         ConversationKind::Im => c.dm_peer.as_ref().map_or_else(|| c.name.clone(), user),
-        ConversationKind::Mpim if c.mpim_members.is_empty() => c.name.clone(),
+        // A custom name; else `name` is Slack's `mpdm-` handle, and the members name it.
+        ConversationKind::Mpim if has_custom_name(c) => c.name.clone(),
+        ConversationKind::Mpim if c.mpim_members.is_empty() => mpdm_handles(&c.name),
         ConversationKind::Mpim => c
             .mpim_members
             .iter()

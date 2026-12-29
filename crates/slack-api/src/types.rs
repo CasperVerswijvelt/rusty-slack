@@ -42,8 +42,8 @@ pub use apps::{
 };
 pub use attachments::{Attachment, AttachmentField};
 pub use blocks::{Block, BlockImage, BlockText, ContextElement};
-pub(crate) use boot::conversation_from_event;
 pub use boot::{AuthTest, Conversation, ConversationKind, Team, UserBoot};
+pub(crate) use boot::{conversation_from_event, conversation_name};
 pub use bots::{Bot, MessageIcons};
 pub(crate) use channels::FileInfo;
 pub use channels::{

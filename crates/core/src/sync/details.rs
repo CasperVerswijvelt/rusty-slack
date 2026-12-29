@@ -180,6 +180,10 @@ pub(super) async fn fetch_info<S: SlackSource + 'static>(
         let mut m = ctx.model.lock().unwrap();
         apply_info(&mut m, channel, &info, since);
     }
+    // A group DM's name may have been given or taken away since the boot.
+    if info.is_mpim && !info.name.is_empty() {
+        apply_rename(ctx, channel, &info.name)?;
+    }
     ctx.publish();
     let named: BTreeSet<String> = info.creator.into_iter().chain(info.user).collect();
     if !named.is_empty() {

@@ -133,7 +133,7 @@ fn notify_dm_yes_own_no() {
     assert_eq!(n.sound, Sound::System, "the system's sound by default");
     assert_eq!((n.channel.as_str(), n.thread_ts), ("D1", None));
     assert!(run(&dm, &msg("D1", "U0", "mine"), true, None).is_none());
-    let mut group = conv("G1", "x", ConversationKind::Mpim);
+    let mut group = conv("G1", "mpdm-ann--bob-1", ConversationKind::Mpim);
     group.mpim_members = vec!["U1".into(), "U2".into()];
     let n = run(&group, &msg("G1", "U2", "yo"), true, None).unwrap();
     assert_eq!(n.title, "Ann, Bob");
@@ -263,7 +263,7 @@ fn a_join_or_leave_line_never_notifies() {
 #[test]
 fn a_vip_lifts_only_the_pause() {
     let dm = conv("D1", "", ConversationKind::Im);
-    let mut group = conv("G1", "x", ConversationKind::Mpim);
+    let mut group = conv("G1", "mpdm-ann--bob-1", ConversationKind::Mpim);
     group.mpim_members = vec!["U1".into(), "U2".into()];
     let c = conv("C1", "general", ConversationKind::Channel);
     let mut prefs = NotifyPrefs::default();
@@ -356,7 +356,7 @@ fn a_follow_notifies_only_with_both_thread_switches_on() {
 fn hidden_text_says_only_who_wrote_and_where() {
     let c = conv("C1", "general", ConversationKind::Channel);
     let dm = conv("D1", "", ConversationKind::Im);
-    let mut group = conv("G1", "x", ConversationKind::Mpim);
+    let mut group = conv("G1", "mpdm-ann--bob-1", ConversationKind::Mpim);
     group.mpim_members = vec!["U1".into()];
     let mut a = Ask {
         followed: Some(true),
@@ -383,7 +383,7 @@ fn hidden_text_says_only_who_wrote_and_where() {
 fn each_kind_takes_its_own_sound_and_mute_takes_all() {
     let c = conv("C1", "general", ConversationKind::Channel);
     let dm = conv("D1", "", ConversationKind::Im);
-    let mut group = conv("G1", "x", ConversationKind::Mpim);
+    let mut group = conv("G1", "mpdm-ann--bob-1", ConversationKind::Mpim);
     group.mpim_members = vec!["U1".into()];
     let mut a = Ask {
         followed: Some(true),

@@ -14,6 +14,7 @@ mod ended;
 mod left;
 mod left_off;
 mod messages;
+mod named_group;
 mod own_presence;
 mod plus_target;
 mod presence;

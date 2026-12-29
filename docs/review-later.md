@@ -895,3 +895,10 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - A screen reader hears "10:42, Ana waves" for a row. A reminder says "In #general: Ana waves".
 - A search result is marked only when the match carries the `me_message` subtype; whether Slack's search sends it is not recorded.
 - `/me` draws no pending row: the message shows when Slack sends it back, as before.
+
+## Named group DMs
+
+- A custom name shows everywhere the member list did, and the group is still found by its people. No new cache column: the name column holds it.
+- Which field carries the name, and the rename event, are guesses: docs/live-testing.md, "Named group DMs".
+- `conversations.info` wins over the boot for the name, so a reply without it would hide one until the next sync.
+- A group cannot be named or renamed from the app.

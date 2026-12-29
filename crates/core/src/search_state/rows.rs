@@ -313,7 +313,9 @@ fn channel_label(m: &SearchMatch, names: &impl NameLookup, convs: &[Conversation
 
 /// `mpdm-ann--bob--cy-1` to "ann, bob, cy".
 pub(crate) fn mpdm_handles(name: &str) -> String {
-    let inner = name.strip_prefix("mpdm-").unwrap_or(name);
+    let Some(inner) = name.strip_prefix("mpdm-") else {
+        return name.to_string();
+    };
     let inner = match inner.rsplit_once('-') {
         Some((head, n)) if !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()) => head,
         _ => inner,
