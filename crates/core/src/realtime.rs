@@ -332,6 +332,7 @@ fn handle_other<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, e: Event) -> Result
                 }
                 let lifted = m.vip.section.deleted(&channel, &ts);
                 let gone = m.slash.remove(&channel, &ts) || m.remove(&channel, &ts).is_some();
+                m.views.threads.confirm_removed(&channel, &ts);
                 gone || lifted || sent || back || clip
             };
             crate::kept_edits::forget(ctx, &channel, &ts);

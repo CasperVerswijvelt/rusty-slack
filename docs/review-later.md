@@ -98,7 +98,7 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - Opening another conversation closes the thread or profile pane · alt: keep it open.
 - A group DM thread's checkbox reads "Also send to the group" · alt: Slack's wording.
 - A whole Threads card opens the thread; an Unreads message click jumps to it · alt: the card does nothing.
-- Threads lists unread first then newest, root and 2 latest replies; opening marks it read · alt: more replies per card.
+- Threads lists unread first then newest, root and newest replies (2 at first, up to 20 as they come); opening marks it read · alt: more replies per card.
 - A Threads card has one reply box at a time; leaving the view closes it, the draft stays · alt: keep it open across views.
 - A thread the thread pane shows has no box on its card: its line goes to the pane's box · alt: close the pane.
 - A card you cannot reply to shows the whole Join or Archived bar · alt: one short line.
@@ -107,7 +107,7 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - A clip on a Threads card goes to the bar when its whole card is out of sight, not the clip alone; "Go to message" opens the thread pane, where the clip goes on · alt: scroll the view back to the card.
 - A card's toolbar does not move for the top edge of the list or a stuck chip, as the channel's does · alt: report the cards' rows and place it the same way.
 - The menu key and Shift+F10 open the focused message's menu, in every pane; closing it by a key, a pick or a click outside gives the row the focus back. Remind's second menu does not.
-- A live `thread_marked` behind the newest reply counts at least 1 unread · alt: reload the view.
+- A live `thread_marked` behind the newest reply counts the shown replies after it as unread, not the hidden ones · alt: reload the view.
 
 ## Composer
 
@@ -963,6 +963,7 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - The order stays until the view opens again or loads more: a new reply makes an item unread where it stands. A thread that is not listed does not join.
 - Nothing is asked again after a reconnect: what was missed shows when the view or the thread opens again.
 - A reply to a thread open in a thread pane does not make its item unread.
+- Slack's counts say that a thread is unread, not which. With no unread item the Threads row stays bold until the counts say otherwise, a page brings an unread thread or the whole list is loaded. With an unread item, reading it clears the bold · alt: ask for the counts again after each read · cost: a request per read.
 - Sending a reply marks a listed unread thread read with the call that opening it uses. A read or unlisted thread gets no call. A refusal is quiet.
 - A deleted root takes its item away until Slack sends the tombstone.
 - An event during the first load, for a message loaded nowhere, is lost: the page is what shows.

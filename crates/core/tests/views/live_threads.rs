@@ -455,3 +455,118 @@ async fn a_live_reply_reaches_a_second_window_and_the_list() {
     // That window is not in front: nobody read it.
     assert_eq!(item(&v, R3).unwrap().unread, 3);
 }
+
+const NEWS: &str = "1700000700.000000";
+
+fn marked(r: &Run, root: &str, last_read: &str) {
+    let (channel, thread_ts) = ("C1".into(), root.into());
+    let last_read = Some(last_read.into());
+    event(
+        r,
+        Event::ThreadMarked {
+            channel,
+            thread_ts,
+            last_read,
+        },
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_threads_row_stays_bold_for_unread_threads_not_listed() {
+    let s = Shared::default();
+    s.threads_unread.store(true, Ordering::SeqCst);
+    *s.read_threads.lock().unwrap() = [R2.into(), R3.into()].into();
+    let r = listing(s).await;
+    let bold = || r.core.view().top_items[1].bold;
+    assert!(bold(), "the page has more");
+    r.s.refuse.store(true, Ordering::SeqCst);
+    delete(&r, T6);
+    r.until(|v| v.toast.is_some()).await;
+    assert!(bold(), "a refused delete");
+    arrives(&r, reply(NEWS, R1, "U1", "news"));
+    r.until(|v| threads(v)[1].1 == 1).await;
+    deleted(&r, NEWS);
+    r.until(|v| threads(v)[1].1 == 0).await;
+    assert!(bold(), "a listed thread read again");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_thread_without_its_newest_reply_is_read_up_to_the_one_before() {
+    let r = loaded_list().await;
+    deleted(&r, T4);
+    marked(&r, R2, T2);
+    r.until(|v| threads(v)[1] == (R2.into(), 0)).await;
+    // The pane's fetch says that T6 is gone.
+    let page = thread(R3, T6, true);
+    let mut msgs = vec![page.root];
+    msgs.extend(page.latest_replies.into_iter().filter(|m| m.ts != T6));
+    (r.s.replies.lock().unwrap()).insert(R3.into(), msgs);
+    r.send(Command::Window(WindowCommand::Open("C1".into())));
+    r.until(|v| v.extra.contains_key("C1")).await;
+    let (channel, ts) = ("C1".into(), R3.into());
+    let open = Command::OpenThread { channel, ts };
+    r.core.send_in(&Win::Conv("C1".into()), open);
+    let v = r.until(|v| listed(v, R3, T6).is_none()).await;
+    assert_eq!(threads(&v)[0], (R3.into(), 1));
+    marked(&r, R3, T2);
+    r.until(|v| threads(v)[0] == (R3.into(), 0)).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_refused_delete_comes_back_after_another_reply_was_deleted() {
+    let r = loaded_list().await;
+    let before = r.core.view();
+    arrives(&r, reply(NEWS, R3, "U1", "news"));
+    r.until(|v| replies(v, R3).len() == 3).await;
+    r.s.refuse.store(true, Ordering::SeqCst);
+    hold(&r.s.delete_gate);
+    delete(&r, T6);
+    r.until(|v| replies(v, R3).len() == 2).await;
+    deleted(&r, NEWS);
+    let (channel, message) = ("C1".into(), thread(R3, T6, true).root);
+    event(&r, Event::MessageChanged { channel, message });
+    r.settle().await;
+    release(&r.s.delete_gate);
+    let v = r.until(|v| listed(v, R3, T6).is_some()).await;
+    assert_eq!(replies(&v, R3), replies(&before, R3));
+    assert_eq!((hidden(&v, R3), threads(&v)[0].1), (Some(1), 2));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_reply_seen_in_the_pane_during_a_load_is_not_unread() {
+    let r = loaded_list().await;
+    r.send(Command::OpenThreadFromView {
+        channel: "C1".into(),
+        ts: R1.into(),
+    });
+    r.until(|v| v.thread.is_some()).await;
+    hold(&r.s.threads_gate);
+    r.show(ViewKind::Threads).await;
+    r.settle().await;
+    arrives(&r, reply(NEWS, R1, "U1", "news"));
+    r.settle().await;
+    release(&r.s.threads_gate);
+    r.settle().await;
+    let v = r.core.view();
+    let order = [(R3.into(), 2), (R2.into(), 2), (R1.into(), 0)];
+    assert_eq!(threads(&v), order);
+    assert_eq!(replies(&v, R1).last().unwrap(), "news");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_refused_mark_brings_back_every_unread_reply() {
+    let s = Shared::default();
+    s.no_unread_key.store(true, Ordering::SeqCst);
+    s.posts_land.store(true, Ordering::SeqCst);
+    let r = listing(s).await;
+    let refusal = slack_api::Error::Slack { code: "no".into() };
+    *r.s.thread_mark_error.lock().unwrap() = Some(refusal);
+    hold(&r.s.mark_gate);
+    send(&r, R3, "mine");
+    r.until(|v| threads(v)[0] == (R3.into(), 0)).await;
+    arrives(&r, reply("1700000950.000000", R3, "U1", "news"));
+    r.until(|v| threads(v)[0].1 == 1).await;
+    release(&r.s.mark_gate);
+    r.settle().await;
+    assert_eq!(threads(&r.core.view())[0].1, 4);
+}

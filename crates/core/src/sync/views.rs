@@ -413,7 +413,10 @@ async fn load_threads<S: SlackSource + 'static>(
     seq: u64,
     cursor: Option<String>,
 ) {
-    let load = ctx.model.lock().unwrap().begin_threads();
+    let (load, me) = {
+        let mut m = ctx.model.lock().unwrap();
+        (m.begin_threads(), m.self_id.clone())
+    };
     let r = async {
         let page = ctx
             .source
@@ -436,11 +439,16 @@ async fn load_threads<S: SlackSource + 'static>(
             .filter_map(|t| {
                 let unread = thread_unread(&t);
                 let root = records(&t.channel, vec![t.root]).pop()?;
-                let latest = root.latest_reply.clone();
                 let replies = records(&t.channel, t.latest_replies);
                 all.push(root.clone());
                 all.extend(replies.iter().cloned());
-                Some(thread_entry(t.channel, root, replies, latest, unread))
+                Some(thread_entry(
+                    t.channel,
+                    root,
+                    replies,
+                    unread,
+                    me.as_deref(),
+                ))
             })
             .collect();
         need_authors(&ctx, &all).await?;
@@ -456,9 +464,9 @@ async fn load_threads<S: SlackSource + 'static>(
         m.views.threads.loading_more = false;
         let err = match r {
             Ok((entries, has_more, next)) => {
-                m.threads_page(load, cursor.is_none(), entries);
+                let has_more = has_more && next.is_some();
+                m.threads_page(load, cursor.is_none(), entries, has_more);
                 let t = &mut m.views.threads;
-                t.has_more = has_more && next.is_some();
                 t.cursor = next;
                 t.state = ViewStatus::Ready;
                 None

@@ -67,6 +67,8 @@ struct Shared {
     post_gate: Gate,
     threads_gate: Gate,
     replies_gate: Gate,
+    delete_gate: Gate,
+    mark_gate: Gate,
     /// What `replies` answers, by root.
     replies: Mutex<HashMap<String, Vec<Message>>>,
 }
@@ -358,7 +360,9 @@ impl SlackSource for Fake {
         self.s.write(format!("edit {c} {ts} {text}"))
     }
     async fn delete_message(&self, c: &str, ts: &str) -> slack_api::Result<()> {
-        self.s.write(format!("delete {c} {ts}"))
+        let answer = self.s.write(format!("delete {c} {ts}"));
+        pass(&self.s.delete_gate).await;
+        answer
     }
     async fn mark(&self, channel: &str, ts: &str) -> slack_api::Result<()> {
         self.s
@@ -434,7 +438,9 @@ impl SlackSource for Fake {
             ts.into(),
             read,
         ));
-        if let Some(e) = self.s.thread_mark_error.lock().unwrap().take() {
+        let refused = self.s.thread_mark_error.lock().unwrap().take();
+        pass(&self.s.mark_gate).await;
+        if let Some(e) = refused {
             return Err(e);
         }
         self.s.read_threads.lock().unwrap().insert(thread_ts.into());

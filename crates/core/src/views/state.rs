@@ -106,7 +106,11 @@ impl Views {
         self.generation += 1;
     }
 
+    /// Slack's counts are in. They do not say which threads are unread: with an unread item, it
+    /// may be the only one.
     pub fn set_thread_counts(&mut self, counts: ThreadCounts) {
+        let t = &mut self.threads;
+        t.others_unread = counts.has_unreads && (t.others_unread || !t.any_unread);
         if self.thread_counts != counts {
             self.thread_counts = counts;
             self.touch();
