@@ -61,6 +61,10 @@ pub struct WsUi {
     pub(super) folds: Folds,
     /// The `seq` of the newest composer restore applied (`ViewState::composer_restores`).
     pub(super) restored: u64,
+    /// The same of the refused swaps (`ViewState::draft_reverts`).
+    pub(super) reverted: u64,
+    /// The saved drafts picked and still listed: `(composer key, id)`.
+    pub(super) opening: Vec<(String, i64)>,
     /// The last `ViewState::open_status_seq` seen: a new value opens the status modal once.
     pub(super) status_seq: u64,
     /// The last `ViewState::slash_open` seen: a new one opens its target once.
@@ -120,6 +124,8 @@ impl WsUi {
             new_msg_restored: false,
             folds: Folds::default(),
             restored: 0,
+            reverted: 0,
+            opening: Vec::new(),
             status_seq: 0,
             slash_seq: 0,
             cleared: None,

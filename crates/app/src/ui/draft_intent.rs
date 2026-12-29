@@ -2,6 +2,7 @@
 //! wait for it to show: a pending [`Intent`], dropped by any other navigation, so a send never
 //! happens later than expected. Delete asks first. The unsent recordings go to their core here.
 
+use super::views::can_send;
 use super::{
     Pane, Slot, State, emoticons, modal,
     richtext_edit::{doc_from_edit, empty_edit},
@@ -10,7 +11,8 @@ use super::{
 use rune::{El, Tx};
 use slack_core::record::RecordEvent;
 use slack_core::{
-    ChannelTab, Command, DraftRow, DraftsCommand, DraftsTab, Status, UnsentRecording, ViewKind,
+    ChannelTab, Command, DraftRow, DraftsCommand, DraftsTab, SavedDraftCommand, Status,
+    UnsentRecording, ViewKind,
 };
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -113,16 +115,24 @@ impl State {
             return;
         };
         let busy = row.recording.as_ref().is_some_and(|r| r.busy);
-        if send && (!row.can_send || busy) {
+        if send && (!can_send(row) || busy) {
             return;
         }
+        let saved = row.saved.map(|s| s.id);
         let (thread, writable) = (row.thread_ts.clone(), row.can_send);
         self.menu = None;
+        // A second pick before the view moved on: the first one is doing it.
+        if saved.is_some_and(|id| self.opening_saved(id)) {
+            return;
+        }
         let key = slack_core::composer_key(&channel, thread.as_deref());
         // A send leaves its box empty; a draft listed again after it fills the box.
         let emptied = |e| doc_from_edit(e).is_empty();
         if self.composers.get(&key).is_some_and(emptied) {
             self.composers.remove(&key);
+        }
+        if let Some(id) = saved {
+            self.swap_draft(&key, Some(id));
         }
         let pane = match thread {
             Some(ts) => {
@@ -263,6 +273,10 @@ impl State {
         let row = self.draft_row(&key);
         if let Some(local_id) = row.and_then(|r| r.failed) {
             return self.command(Command::DiscardFailed { local_id });
+        }
+        if let Some(saved) = row.and_then(|r| r.saved) {
+            let delete = SavedDraftCommand::Delete { id: saved.id };
+            return self.command(Command::Drafts(DraftsCommand::Saved(delete)));
         }
         let files = row.is_some_and(|r| r.files + r.gifs > 0);
         let recording = row.and_then(|r| r.recording.clone());

@@ -79,6 +79,13 @@ pub fn prefs_sidebar(rt: &mut Runtime<State>) {
     prefs_at(rt, "prefs-nav-sidebar");
 }
 
+/// The window with the rail's captions switched off.
+pub fn rail_icons(rt: &mut Runtime<State>) {
+    prefs_at(rt, "prefs-nav-navigation");
+    rt.click("prefs-rail-icons");
+    close(rt);
+}
+
 /// A conversation on a 12-hour clock with full names.
 pub fn twelve_hour_full_names(rt: &mut Runtime<State>) {
     prefs_messages(rt);

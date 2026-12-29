@@ -39,7 +39,8 @@ impl Model {
         let (now, self_tz) = (crate::saved::now_secs(), self.self_tz(tz));
         let dnd_badge = self.dnd.active(now, self_tz);
         self.dnd_badge_shown = dnd_badge;
-        let top_items = self.top_items();
+        let (top_items, hidden_top_items) =
+            crate::top_slots::split(self.top_items(), &self.choices.hidden_top);
         let names = Names::new(
             &self.users,
             &self.convs,
@@ -260,7 +261,7 @@ impl Model {
             // Set when published (it depends on the media options, not the model).
             can_download: false,
             custom_emoji: self.emoji.clone(),
-            drafts: self.drafts.clone(),
+            drafts: self.shown_drafts(),
             pill_names: self.pill_names.1.clone(),
             recents: self.recents.clone(),
             searches: self.searches.clone(),
@@ -284,6 +285,7 @@ impl Model {
             view,
             side,
             top_items,
+            hidden_top_items,
             activity_unread: self.views.activity.unread(),
             later_due: self.views.saved.due_count(crate::saved::now_secs()),
             browser,
@@ -301,6 +303,8 @@ impl Model {
             // Set when published, as `can_download`.
             can_view_pdf: false,
             composer_restores: self.uploads.restores.list(),
+            saved_drafts: self.saved_boxes(now, tz),
+            draft_reverts: self.saved.reverts.list(),
             taken_back: self.take_back.count,
             // Set when published: the core keeps it outside the model.
             recordings_sent: Default::default(),

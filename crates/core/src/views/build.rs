@@ -142,21 +142,21 @@ impl Model {
         let mut items = vec![
             TopItem {
                 kind: ViewKind::Unreads,
-                title: "Unread messages".into(),
+                title: crate::TopSlot::Unreads.label().into(),
                 bold: unread,
                 count: 0,
                 plain: 0,
             },
             TopItem {
                 kind: ViewKind::Threads,
-                title: "Threads".into(),
+                title: crate::TopSlot::Threads.label().into(),
                 bold: t.has_unreads,
                 count: t.mention_count,
                 plain: 0,
             },
             TopItem {
                 kind: ViewKind::Later(LaterTab::InProgress),
-                title: "Later".into(),
+                title: crate::TopSlot::Later.label().into(),
                 bold: false,
                 count: 0,
                 plain: 0,
@@ -165,14 +165,14 @@ impl Model {
         let tab = self.views.drafts_tab;
         items.push(TopItem {
             kind: tab.unwrap_or(ViewKind::Drafts(DraftsTab::Drafts)),
-            title: "Drafts & sent".into(),
+            title: crate::TopSlot::Drafts.label().into(),
             bold: false,
             count: 0,
             plain: self.draft_count(),
         });
         items.push(TopItem {
             kind: ViewKind::People,
-            title: "People".into(),
+            title: crate::TopSlot::People.label().into(),
             bold: false,
             count: 0,
             plain: 0,

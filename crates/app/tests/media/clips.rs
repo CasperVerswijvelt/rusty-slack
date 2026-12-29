@@ -6,6 +6,7 @@ use crate::support;
 use clip_rig::*;
 use rune::{Key, Mods, PlayerState, Runtime};
 use rusty_slack::ui::{self, ClipPhase, Pane, State};
+use slack_core::clip::ClipSpeed;
 use slack_core::{ClipKey, ClipKind, ClipLoadState, Command, Status};
 use std::sync::Arc;
 use support::{count, focused_key, has_key, info, press, settle, type_text, wait};
@@ -664,4 +665,35 @@ fn the_row_keeps_its_height_in_every_phase() {
             assert_eq!(height(&mut rt, &key, ClipPhase::CantPlay), idle, "{file}");
         }
     }
+}
+
+#[test]
+fn an_audio_clip_follows_the_default_speed_until_its_own_is_set() {
+    let (mut rt, players) = rig();
+    let pane = Pane::CHANNEL;
+    let voice = key(&rt, pane, VOICE);
+    rt.state.next_clip_speed(pane, &voice);
+    let mp3 = play(&mut rt, MP3);
+    rt.state.set_clip_speed(ClipSpeed::Double);
+    assert_eq!(view(&rt, pane, &mp3).speed, 2.0);
+    assert_eq!(f64::from(player(&players, 0).borrow().rate), 2.0, "at once");
+    assert_eq!(view(&rt, pane, &voice).speed, 1.5, "its own");
+    // A video has no speed button to change it back with: it stays.
+    play(&mut rt, VIDEO);
+    assert_eq!(f64::from(player(&players, 1).borrow().rate), 1.0);
+    // Played again, the audio starts at the default.
+    play(&mut rt, MP3);
+    assert_eq!(f64::from(player(&players, 2).borrow().rate), 2.0);
+    // A chosen speed outlives a visit to another channel.
+    let home = support::channel(&rt);
+    for id in ["CDEMOENG", &home] {
+        rt.state.open_channel(id);
+        wait(&mut rt, id, |s| {
+            s.view_state().selected.as_deref() == Some(id)
+        });
+        settle(&mut rt);
+    }
+    assert_eq!(view(&rt, pane, &voice).speed, 1.5);
+    play(&mut rt, VOICE);
+    assert_eq!(f64::from(player(&players, 3).borrow().rate), 1.5);
 }

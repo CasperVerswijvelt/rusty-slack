@@ -110,6 +110,7 @@ impl State {
         }
         self.restore_new_message(&view);
         self.apply_restore(&view);
+        self.apply_reverts(&view);
         if let Some((id, typed)) = typed {
             self.append_typed(&id, &typed, &view);
         }

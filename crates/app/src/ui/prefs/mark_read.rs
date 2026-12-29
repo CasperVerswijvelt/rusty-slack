@@ -20,7 +20,7 @@ pub(super) const SECTION: Section = Section {
 
 impl State {
     /// A pick core follows: saved, and every workspace is told.
-    pub(super) fn set_choices(&mut self, pick: impl FnOnce(&mut Settings)) {
+    pub(in crate::ui) fn set_choices(&mut self, pick: impl FnOnce(&mut Settings)) {
         self.change_settings(pick);
         let choices = self.settings.choices();
         for w in &self.workspaces {

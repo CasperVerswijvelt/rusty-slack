@@ -3,8 +3,10 @@
 use super::windows::{Win, WindowCommand};
 use super::{Command, FLUSH_WAIT, FlushTicket, ViewState, recording, sidebar_filter};
 use crate::drafts::{Unsaved, composer_key};
+use crate::drafts_view::DraftsCommand;
 use crate::media::{MediaCache, MediaKey, MediaOptions, MediaState};
 use crate::notify::Notification;
+use crate::saved_drafts::SavedDraftCommand;
 use crate::seq_list::SeqList;
 use crate::uploads::RecordingOutcome;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
@@ -322,6 +324,13 @@ impl Core {
         let unsaved = &self.shared.unsaved;
         match &cmd {
             Command::SaveDraft { key, text } => unsaved.edited(key, text),
+            // The text on its way out of the box counts as unsaved until the swap lands.
+            Command::Drafts(DraftsCommand::Saved(SavedDraftCommand::Swap {
+                key, text, ..
+            })) if !text.trim().is_empty() => unsaved.sending(key, text.clone()),
+            Command::Drafts(DraftsCommand::Saved(SavedDraftCommand::Reverted { key, text })) => {
+                unsaved.taken(key, text)
+            }
             Command::Send {
                 channel,
                 thread_ts,
