@@ -3,6 +3,9 @@
 
 #![allow(dead_code)]
 
+mod gate;
+
+pub use gate::*;
 pub use slack_api::{
     AuthTest, Conversation, ConversationCounts, ConversationKind as ApiKind, Counts, Event,
     GatewayEvent, GatewaySender, HistoryPage, Message, OutFrame, OwnPresence, Team, User, UserBoot,
@@ -106,16 +109,6 @@ pub struct Fake {
 
 /// (name, `emoji.list` value) pairs, or a failure.
 pub type EmojiAnswer = Option<Vec<(String, String)>>;
-
-/// A gate a test can put up after start: calls wait for a permit while it is set.
-pub type Gate = Arc<Mutex<Option<Arc<Semaphore>>>>;
-
-pub async fn pass(gate: &Gate) {
-    let g = gate.lock().unwrap().clone();
-    if let Some(g) = g {
-        g.acquire().await.unwrap().forget();
-    }
-}
 
 impl Fake {
     pub fn call(&self, c: String) {
@@ -768,18 +761,6 @@ pub fn send_text(channel: &str, text: &str) -> Command {
         thread_ts: None,
         text: text.into(),
         broadcast: false,
-    }
-}
-
-/// Holds every call behind `gate` from now on.
-pub fn hold(gate: &Gate) {
-    *gate.lock().unwrap() = Some(Arc::new(Semaphore::new(0)));
-}
-
-/// Lets held calls go and stops holding.
-pub fn release(gate: &Gate) {
-    if let Some(s) = gate.lock().unwrap().take() {
-        s.add_permits(100);
     }
 }
 
