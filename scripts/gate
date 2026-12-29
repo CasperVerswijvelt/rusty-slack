@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Usage: scripts/gate fast|full|slow [ms]. Agents wrap the whole command in heavy-slot.
-# RUSTY_SLACK_TEST_PART=m/n (CI): that part of the tests. Parts after the first run nothing else.
+# RUSTY_SLACK_TEST_PART=m/n (CI): that part of the tests. The first part also
+# does fmt, clippy and the doctests, the last one the demo snaps.
 # slow: the tests with a core that waits `ms` (300) before each command and each publish.
 # Runs on macOS, Linux and Git Bash on Windows.
 set -euo pipefail
@@ -49,15 +50,13 @@ case "${1:-}" in
   fast) fast ;;
   full)
     need_nextest
-    case "${RUSTY_SLACK_TEST_PART:-}" in
-      "" | 1/*) ;;
-      *)
-        run_tests
-        exit 0
-        ;;
+    part="${RUSTY_SLACK_TEST_PART:-}"
+    case "$part" in
+      "" | 1/*) fast ;;
     esac
-    fast
     run_tests
+    # The snaps go with the last part, so that two parts take about the same time.
+    [ "${part%/*}" = "${part#*/}" ] || exit 0
     if [ "${RUSTY_SLACK_SKIP_SNAP:-}" = "1" ]; then
       echo "demo snap smoke: skipped (RUSTY_SLACK_SKIP_SNAP=1)"
     else

@@ -10,7 +10,7 @@ use slack_core::*;
 use slack_store::{ConversationKind, ConversationRecord, MessageRecord, Store, WorkspaceRecord};
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::mpsc::{Receiver, channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::sync::Semaphore;
@@ -770,7 +770,8 @@ pub fn start(store: Store, fake: Fake) -> (Core, Receiver<()>) {
     (core, rx)
 }
 
-/// Waits for a publish whose view satisfies `pred`.
+/// Waits until `pred` holds, and gives that view. Asked on each publish, and every 50 ms for
+/// what `pred` reads beside the view: a write held at its gate is recorded with no publish.
 pub fn wait_for(
     core: &Core,
     rx: &Receiver<()>,
@@ -783,8 +784,10 @@ pub fn wait_for(
             return v;
         }
         let left = deadline.saturating_duration_since(Instant::now());
-        if rx.recv_timeout(left).is_err() {
-            panic!("no matching publish; last view: {:?}", core.view());
+        match rx.recv_timeout(left.min(Duration::from_millis(50))) {
+            Ok(()) => {}
+            Err(RecvTimeoutError::Timeout) if !left.is_zero() => {}
+            Err(_) => panic!("no matching publish; last view: {:?}", core.view()),
         }
     }
 }
