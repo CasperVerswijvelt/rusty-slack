@@ -7,7 +7,7 @@ mod posters;
 
 use backend::platform_player;
 pub use backend::{ClipPlayer, ClipPlayers};
-use playing::{Kept, Playing, Read};
+use playing::{Kept, Playing, Read, Speeds};
 use posters::Posters;
 
 use super::files::fallback_key;
@@ -132,6 +132,7 @@ struct Drawn {
 pub(super) struct Clips {
     playing: Option<Playing>,
     kept: HashMap<At, Kept>,
+    speeds: Speeds,
     players: ClipPlayers,
     /// The still first frames of the video recordings on screen.
     posters: Posters,
@@ -151,6 +152,7 @@ impl Default for Clips {
         Clips {
             playing: None,
             kept: HashMap::new(),
+            speeds: Speeds::default(),
             players: Box::new(platform_player),
             posters: Posters::default(),
             tick: None,
@@ -196,6 +198,7 @@ impl State {
             // Only an audio card shows it.
             speed: kept
                 .speed
+                .or_else(|| self.clips.speeds.get(&at))
                 .unwrap_or(self.default_rate(&at.source, ClipKind::Audio)),
             muted: kept.muted,
             player: playing.and_then(|p| p.player.as_ref()?.handle()),
@@ -276,6 +279,7 @@ impl State {
         self.free_clip();
         let mut kept = self.clips.kept.get(&at).copied().unwrap_or_default();
         kept.duration = kept.duration.or(duration);
+        kept.speed = kept.speed.or_else(|| self.clips.speeds.get(&at));
         if kept.duration.is_some_and(|d| kept.position >= d) {
             kept.position = 0.0;
         }
@@ -455,9 +459,11 @@ impl State {
 
     /// 1, 1.5, 2, then 1 again.
     pub fn next_clip_speed(&mut self, pane: Pane, key: &ClipKey) {
-        let default = self.settings.clip_speed.rate();
-        self.with_clip(pane, &ClipSource::Message(key.clone()), |kept, playing| {
-            let speed = next_speed(kept.speed.unwrap_or(default));
+        let source = ClipSource::Message(key.clone());
+        let speed = next_speed(self.source_view(pane, &source).speed);
+        let at = self.clip_at(pane, &source);
+        self.clips.speeds.set(at, speed);
+        self.with_clip(pane, &source, |kept, playing| {
             kept.speed = Some(speed);
             if let Some((player, _)) = playing {
                 player.set_rate(speed as f32);
@@ -531,6 +537,11 @@ impl State {
         if playing.is_some_and(|p| p.at.pane == Pane::Channel) {
             self.stop_clip();
         }
+    }
+
+    /// Sign-out of `team`: the speeds chosen there go.
+    pub(super) fn forget_clip_speeds(&mut self, team: &str) {
+        self.clips.speeds.forget(team);
     }
 
     /// `team`'s channel changed, or the workspace goes: its clip stops and none is remembered.

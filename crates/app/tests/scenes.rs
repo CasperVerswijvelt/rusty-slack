@@ -471,7 +471,6 @@ const HELD: &[&str] = &["jump-channel", "jump-thread", "jump-mention"];
 /// Scenes with a layer above the pane (menu, modal) or a change outside it (the sidebar) are shot
 /// as the whole window.
 const WHOLE_WINDOW: &[&str] = &[
-    "rail-icons",
     "list-over",
     "list-over-row-menu",
     "list-over-add-channels",

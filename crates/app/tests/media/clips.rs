@@ -684,4 +684,16 @@ fn an_audio_clip_follows_the_default_speed_until_its_own_is_set() {
     // Played again, the audio starts at the default.
     play(&mut rt, MP3);
     assert_eq!(f64::from(player(&players, 2).borrow().rate), 2.0);
+    // A chosen speed outlives a visit to another channel.
+    let home = support::channel(&rt);
+    for id in ["CDEMOENG", &home] {
+        rt.state.open_channel(id);
+        wait(&mut rt, id, |s| {
+            s.view_state().selected.as_deref() == Some(id)
+        });
+        settle(&mut rt);
+    }
+    assert_eq!(view(&rt, pane, &voice).speed, 1.5);
+    play(&mut rt, VOICE);
+    assert_eq!(f64::from(player(&players, 3).borrow().rate), 1.5);
 }

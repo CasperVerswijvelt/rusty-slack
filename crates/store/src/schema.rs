@@ -47,10 +47,11 @@ CREATE TABLE IF NOT EXISTS drafts (
 ";
 
 /// Drafts put aside with "Save as draft": user-authored like drafts, and kept the same way.
+/// An id is never used again: a pick under way is known by it.
 const SAVED_DRAFTS_TABLE: &str = "saved_drafts";
 const SAVED_DRAFTS_SQL: &str = "
 CREATE TABLE IF NOT EXISTS saved_drafts (
-    id INTEGER PRIMARY KEY,
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
     key TEXT NOT NULL,
     text TEXT NOT NULL,
     updated_at INTEGER NOT NULL

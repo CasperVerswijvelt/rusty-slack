@@ -318,14 +318,15 @@ impl State {
         ]
     }
 
-    /// Right-click on a section header: Rename and Delete (custom sections), Create new
-    /// section, Filter, Sort, Move up and down, Collapse all.
     /// The menu of a top item: hide it, or choose all of them in Preferences.
     pub(super) fn open_top_menu(&mut self, kind: ViewKind, at: (f32, f32)) {
         let Some(slot) = TopSlot::of(kind) else {
             return;
         };
-        let hide = move |s: &mut State, _: &mut Tx| {
+        let hide = move |s: &mut State, tx: &mut Tx| {
+            if tx.focus_visible() {
+                s.leave_top_item(kind, tx);
+            }
             s.set_choices(|set| set.set_top_hidden(slot, true));
         };
         let items = vec![
@@ -340,6 +341,8 @@ impl State {
         self.open_menu(menu.target(top_look(kind).0));
     }
 
+    /// Right-click on a section header: Rename and Delete (custom sections), Create new
+    /// section, Filter, Sort, Move up and down, Collapse all.
     pub(super) fn open_header_menu(&mut self, id: &str, at: (f32, f32)) {
         let view = self.view.clone();
         let Some(sec) = view.sections.iter().find(|s| s.id == id) else {

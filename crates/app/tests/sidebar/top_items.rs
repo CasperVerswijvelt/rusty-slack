@@ -5,7 +5,10 @@ use crate::support;
 use rune::{Key, Mods, Runtime};
 use rusty_slack::ui::State;
 use slack_core::ViewKind;
-use support::{arrow_to, demo_runtime_keys, has_key, info, press, settle, wait, wait_synced};
+use support::folds::{FRAME, answered, biggest, rect};
+use support::{
+    arrow_to, demo_runtime_keys, focused_key, has_key, info, press, settle, step, wait, wait_synced,
+};
 
 fn ready() -> Runtime<State> {
     let mut rt = demo_runtime_keys();
@@ -125,4 +128,66 @@ fn the_menu_opens_the_sidebar_preferences() {
     rt.click("top-menu-prefs");
     settle(&mut rt);
     assert!(has_key(&rt, "prefs-top-people"));
+}
+
+/// Hides the item at `key` with the keyboard alone.
+fn hide_by_keys(rt: &mut Runtime<State>, key: &str) {
+    arrow_to(rt, "/sidebar-rows/", key);
+    press(rt, Key::ContextMenu, Mods::NONE);
+    settle(rt);
+    press(rt, Key::Down, Mods::NONE);
+    press(rt, Key::Enter, Mods::NONE);
+}
+
+#[test]
+fn hiding_and_showing_a_top_item_eases() {
+    let mut rt = ready();
+    let next = "top-later";
+    let from = rect(&rt, next)[1];
+    hide_by_keys(&mut rt, "top-threads");
+    let ease = |rt: &mut Runtime<State>, was: f32| {
+        let f: Vec<f32> = (0..40)
+            .map(|_| {
+                step(rt, FRAME);
+                rect(rt, next)[1]
+            })
+            .collect();
+        let end = f[f.len() - 1];
+        assert!((was - end).abs() > 20.0, "{was} {f:?}");
+        let most = (was - end).abs() * 0.6;
+        assert!(biggest(was, &f) < most, "a jump: {was} {f:?}");
+    };
+    answered(&mut rt, "hidden", |s| {
+        !s.view_state().hidden_top_items.is_empty()
+    });
+    ease(&mut rt, from);
+    settle(&mut rt);
+    assert!(!has_key(&rt, "top-threads"));
+
+    let from = rect(&rt, next)[1];
+    open_prefs(&mut rt);
+    rt.click("prefs-top-threads");
+    answered(&mut rt, "shown", |s| {
+        s.view_state().hidden_top_items.is_empty()
+    });
+    ease(&mut rt, from);
+}
+
+#[test]
+fn hiding_from_the_keyboard_moves_the_focus_on() {
+    let mut rt = ready();
+    for (gone, to) in [("top-threads", "top-later"), ("top-people", "top-drafts")] {
+        hide_by_keys(&mut rt, gone);
+        wait(&mut rt, gone, |s| {
+            let view = s.view_state();
+            let shown = view.top_items.iter().map(|i| i.title.as_str());
+            !shown.into_iter().any(|t| gone.ends_with(&t.to_lowercase()))
+        });
+        settle(&mut rt);
+        let focused = focused_key(&rt);
+        assert!(
+            focused.as_deref().is_some_and(|f| f.ends_with(to)),
+            "{gone}: {focused:?}"
+        );
+    }
 }

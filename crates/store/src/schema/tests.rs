@@ -236,6 +236,30 @@ fn a_file_from_before_saved_drafts_keeps_every_row() {
 }
 
 #[test]
+fn a_saved_drafts_id_is_never_used_again() {
+    let tmp = tempfile::tempdir().unwrap();
+    let s = Store::open(&tmp.path().join("cache.sqlite")).unwrap();
+    let save = |text: &str| {
+        s.swap_draft("C1", text, None, true, 1).unwrap();
+        s.saved_drafts().unwrap()[0].id
+    };
+    let first = save("first");
+    s.delete_saved_draft(first).unwrap();
+    let second = save("second");
+    assert!(second > first, "{first} {second}");
+    // A row written back under its old id raises what comes next above it.
+    let back = crate::SavedDraftRecord {
+        id: second + 40,
+        key: "C1".into(),
+        text: "back".into(),
+        updated_at: 0,
+    };
+    s.restore_saved_drafts(std::slice::from_ref(&back)).unwrap();
+    s.delete_saved_draft(back.id).unwrap();
+    assert!(save("third") > back.id);
+}
+
+#[test]
 fn a_swap_moves_the_box_and_the_saved_draft_in_one_write() {
     let tmp = tempfile::tempdir().unwrap();
     let path = tmp.path().join("cache.sqlite");
