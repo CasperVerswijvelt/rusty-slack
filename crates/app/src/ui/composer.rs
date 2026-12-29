@@ -127,7 +127,11 @@ fn build(
         // A word with no break in it wraps at the edge too.
         .wrap_anywhere()
         .label(label);
-    let field = spelling::checked(format_strip::rich_look(field, t), edit);
+    let field = spelling::checked(
+        format_strip::rich_look(field, t),
+        edit,
+        s.settings.spell_check,
+    );
     let field = if new {
         field
             .on_focus_change(|s: &mut State, focused: bool, _: &mut Tx| {

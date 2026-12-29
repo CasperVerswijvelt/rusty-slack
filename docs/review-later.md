@@ -925,3 +925,8 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - The rail keeps its width, as the workspace tiles fill it; only the captions go and the items stand closer.
 - The rail's menu opens on every rail control and the rail itself, the workspace tiles too.
 
+## Spell check and clip speed
+
+- Both are in Preferences > Messages, for all workspaces.
+- The default speed is for audio in messages, which has the speed button. Videos and your own unsent recording play at 1x: they have no button to change it back with.
+

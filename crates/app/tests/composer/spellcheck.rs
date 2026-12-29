@@ -76,3 +76,30 @@ fn message_edit_marks_words() {
     settle(&mut rt);
     assert_eq!(marks(&mut rt, "edit-input"), 1);
 }
+
+#[test]
+fn switched_off_no_box_marks_words() {
+    let _checker = rune::spell::with_test_misspelled(every_zzz);
+    let mut rt = demo_runtime();
+    type_text(&mut rt, "one zzz ");
+    settle(&mut rt);
+    assert_eq!(marks(&mut rt, "composer-input"), 1);
+    press(&mut rt, Key::Command(','), Mods::CMD);
+    settle(&mut rt);
+    rt.click("prefs-nav-messages");
+    settle(&mut rt);
+    rt.update(|_, tx| tx.scroll_into_view("prefs-spell-check".to_string()));
+    settle(&mut rt);
+    rt.click("prefs-spell-check");
+    settle(&mut rt);
+    press(&mut rt, Key::Escape, Mods::NONE);
+    settle(&mut rt);
+    assert_eq!(marks(&mut rt, "composer-input"), 0, "the composer");
+    press(&mut rt, Key::Command('a'), Mods::CMD);
+    press(&mut rt, Key::Backspace, Mods::NONE);
+    press(&mut rt, Key::Up, Mods::NONE);
+    settle(&mut rt);
+    type_text(&mut rt, " zzz ");
+    settle(&mut rt);
+    assert_eq!(marks(&mut rt, "edit-input"), 0, "the edit box");
+}

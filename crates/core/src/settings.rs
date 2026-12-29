@@ -4,6 +4,7 @@
 
 use crate::SavedWindow;
 use crate::arrange::{Newcomer, remembered};
+use crate::clip::ClipSpeed;
 use crate::display::{Display, HourClock, NameForm};
 use crate::notify_sound::NotifyChoices;
 use crate::on_view::{Choices, OnView, Prefs};
@@ -184,6 +185,10 @@ pub struct Settings {
     pub rail_hidden: Vec<RailTab>,
     /// Team ids in the rail's order; empty until the first move. A signed out team keeps its place.
     pub workspace_order: Vec<String>,
+    /// Text fields mark misspelled words.
+    pub spell_check: bool,
+    /// The speed audio plays at until a clip's own button changes it.
+    pub clip_speed: ClipSpeed,
     /// The rail's items are icons without captions, for all workspaces.
     pub rail_icons_only: bool,
     /// Items hidden from the sidebar's top group, for all workspaces.
@@ -240,6 +245,8 @@ impl Default for Settings {
             rail_order: RailTab::ALL.to_vec(),
             rail_hidden: Vec::new(),
             workspace_order: Vec::new(),
+            spell_check: true,
+            clip_speed: ClipSpeed::default(),
             rail_icons_only: false,
             hidden_top: Vec::new(),
             notifications: NotifyChoices::default(),
@@ -363,6 +370,12 @@ impl Settings {
             ),
             rail_hidden: entries(field("rail_hidden")),
             workspace_order: entries(field("workspace_order")),
+            spell_check: field("spell_check")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(d.spell_check),
+            clip_speed: field("clip_speed")
+                .and_then(|v| serde_json::from_value(v).ok())
+                .unwrap_or(d.clip_speed),
             rail_icons_only: field("rail_icons_only")
                 .and_then(|v| v.as_bool())
                 .unwrap_or(d.rail_icons_only),

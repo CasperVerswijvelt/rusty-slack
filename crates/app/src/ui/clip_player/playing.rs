@@ -9,7 +9,8 @@ use slack_core::ClipKind;
 pub(super) struct Kept {
     pub(super) position: f64,
     pub(super) duration: Option<f64>,
-    pub(super) speed: f64,
+    /// Set by the clip's own button; `None` follows the default.
+    pub(super) speed: Option<f64>,
     pub(super) muted: bool,
     pub(super) cant_play: bool,
 }
@@ -19,7 +20,7 @@ impl Default for Kept {
         Kept {
             position: 0.0,
             duration: None,
-            speed: 1.0,
+            speed: None,
             muted: false,
             cant_play: false,
         }
@@ -100,7 +101,8 @@ impl Playing {
             && running
             && let Some(before) = self.clock
         {
-            let by = (clock - before) * self.kept.speed;
+            // Only a video gets here, and the default speed is not for videos.
+            let by = (clock - before) * self.kept.speed.unwrap_or(1.0);
             self.kept.seek(self.kept.position + by);
         }
         self.clock = running.then_some(clock);
