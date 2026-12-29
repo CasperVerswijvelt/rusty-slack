@@ -331,3 +331,32 @@ async fn external_files_and_systems_without_pdf_open_nothing() {
     run.handled().await;
     assert!(run.core.view().pdf_view.is_none() && calls.lock().unwrap().is_empty());
 }
+
+/// A jumped page is not cached: only the window that shows it knows the file.
+#[tokio::test]
+async fn a_pdf_on_a_jumped_page_opens_from_its_window() {
+    let seen = Arc::new(Seen::default());
+    let mut f = pdf();
+    f.old_files = std::mem::take(&mut f.files);
+    let (_tmp, run) = start(f, drawer(&seen, 1)).await;
+    let window = Win::Conv("C1".into());
+    run.core
+        .send(Command::Window(WindowCommand::Open("C1".into())));
+    run.until(|_, v| v.extra.contains_key("C1")).await;
+    let jump = Command::JumpToMessage {
+        channel: "C1".into(),
+        ts: OLD.into(),
+        thread_ts: None,
+    };
+    run.core.send_in(&window, jump);
+    run.until(|_, v| v.extra["C1"].messages.iter().any(|m| m.ts == OLD))
+        .await;
+    let open = PdfCommand::Open {
+        file_id: "F1".into(),
+        message: Some(("C1".into(), OLD.into())),
+    };
+    run.core.send_in(&window, Command::Pdf(open));
+    run.handled().await;
+    assert!(run.core.view().pdf_view.is_some());
+    run.drawn(0).await;
+}

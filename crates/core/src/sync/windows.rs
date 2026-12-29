@@ -3,8 +3,12 @@
 
 use super::history::{refresh_channel, show_cached};
 use super::serve::Ctx;
-use super::{ChannelAdminCommand, Command, FilesCommand, TextFilesCommand, closed_dms, link_open};
+use super::{
+    ChannelAdminCommand, Command, FilesCommand, PdfCommand, ShareCommand, TextFilesCommand,
+    closed_dms, link_open,
+};
 use crate::drafts::split_composer_key;
+use crate::media::ClipKey;
 use crate::source::SlackSource;
 use std::sync::Arc;
 
@@ -114,7 +118,19 @@ pub(super) fn acts_in(cmd: &Command, channel: &str) -> bool {
         | Command::NameReactors { channel, .. }
         | Command::TogglePin { channel, .. }
         | Command::ChannelAdmin(ChannelAdminCommand::Close { channel })
-        | Command::TextFiles(TextFilesCommand::Expand { channel, .. })
+        | Command::LoadClip(ClipKey { channel, .. })
+        | Command::Share(ShareCommand::Message { channel, .. })
+        | Command::Pdf(PdfCommand::Open {
+            message: Some((channel, _)),
+            ..
+        })
+        | Command::TextFiles(
+            TextFilesCommand::Expand { channel, .. }
+            | TextFilesCommand::Open {
+                message: Some((channel, _)),
+                ..
+            },
+        )
         | Command::Files(
             FilesCommand::Download { channel, .. } | FilesCommand::DownloadAll { channel, .. },
         ) => channel.as_str(),

@@ -15,6 +15,17 @@ pub(crate) struct Settled {
     pub gone: Option<u64>,
 }
 
+impl OpenConv {
+    /// It stays open, without its row.
+    fn visit(&mut self, row: ConversationRecord) {
+        self.window.visiting = Some(ConversationRecord {
+            unread: false,
+            mentions: 0,
+            ..row
+        });
+    }
+}
+
 impl Model {
     /// Whether `channel` is archived by a change newer than a read begun at `since`.
     pub(crate) fn archived_since(&self, channel: &str, since: u64) -> Option<bool> {
@@ -118,7 +129,7 @@ impl Model {
         if self.open.selected.as_deref() == Some(channel) {
             (self.details.facts.entry(channel.into()).or_default()).archived = true;
             if let Some(row) = row {
-                self.visit(row);
+                self.open.visit(row);
             }
             return;
         }
@@ -131,15 +142,6 @@ impl Model {
         {
             self.open.thread = None;
         }
-    }
-
-    /// The open conversation stays, without its row.
-    fn visit(&mut self, row: ConversationRecord) {
-        self.open.window.visiting = Some(ConversationRecord {
-            unread: false,
-            mentions: 0,
-            ..row
-        });
     }
 
     /// `at` is `u64::MAX` for a change Slack has not taken yet.
@@ -255,14 +257,18 @@ impl Model {
                 self.details.archived_infos.remove(&c.id);
             }
         }
-        // An extra window closes with its row.
-        let lost = |id: &String| {
-            let had = |list: &[ConversationRecord]| list.iter().any(|c| c.id == *id);
-            had(&self.convs) && !had(convs)
+        // The window of a channel closes with its row. That of a DM stays: it was only closed on
+        // another device, or opened here since the sync began.
+        let lost = |c: &&ConversationRecord| {
+            self.extra.contains_key(&c.id) && !convs.iter().any(|new| new.id == c.id)
         };
-        let lost: Vec<_> = self.extra.keys().filter(|id| lost(id)).cloned().collect();
-        for id in lost {
-            self.drop_extra(&id);
+        let lost: Vec<_> = self.convs.iter().filter(lost).cloned().collect();
+        for row in lost {
+            if row.kind == ConversationKind::Channel {
+                self.drop_extra(&row.id);
+            } else if let Some(conv) = self.extra.get_mut(&row.id) {
+                conv.visit(row);
+            }
         }
         let open = self.open.selected.clone()?;
         let row = self.convs.iter().find(|c| c.id == open);
@@ -270,7 +276,7 @@ impl Model {
         if convs.iter().any(|c| c.id == open) {
             return None;
         }
-        self.visit(row);
+        self.open.visit(row);
         let read = boot.iter().any(|c| c.id == open && c.is_archived);
         let archived = self.archived_since(&open, since).unwrap_or(read);
         let f = self.details.facts.entry(open.clone()).or_default();

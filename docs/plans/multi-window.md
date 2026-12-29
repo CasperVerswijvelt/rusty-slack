@@ -31,7 +31,7 @@ First version: header, messages, composer, thread in place. Search, Preferences 
 - Numbers that tell late answers apart come from `Model.seqs` and live in `OpenConv`.
 - `windows::acts_in` lists the commands that act in the window they are sent to. All others go to the main window.
 - `Model::conversations`, `visited` and `box_shown` look over all windows, `each_extra` runs code for each extra one. Publishing builds from the unswapped state.
-- An extra one goes when you close or leave the channel, on `Left`, archive, delete, or a sync that lost its row. A DM closed on another device stays, as in the main window.
+- An extra one goes when you close or leave the channel, on `Left`, archive, delete, or a sync that lost its channel. A DM closed on another device stays, as in the main window.
 
 ## For step 4b
 

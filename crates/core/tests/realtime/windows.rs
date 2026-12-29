@@ -248,3 +248,43 @@ async fn a_channel_left_or_archived_closes_only_its_window() {
     assert!(!v.extra.contains_key("C9"));
     assert_eq!(v.selected.as_deref(), Some("C1"));
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_dm_a_sync_lacks_keeps_its_window() {
+    let (f, gw) = three();
+    let (boot, boot_gate) = (f.boot.clone(), f.boot_gate.clone());
+    let r = start(f, gw).await;
+    r.send(open("D1"));
+    let v = r
+        .until(|v| extra(v, "D1").is_some_and(|t| t.len() == 1))
+        .await;
+    let title = v.extra["D1"].channel_title.clone();
+    assert!(!title.is_empty());
+    // Closed on another device.
+    list_open(&boot, "D1", false);
+    r.event(Event::ImClose {
+        channel: "D1".into(),
+    });
+    r.send(Command::Refresh);
+    r.settle().await;
+    let v = r.core.view();
+    assert!(!has_row(&v, "D1"));
+    assert_eq!(extra(&v, "D1").unwrap(), ["hi"]);
+    assert_eq!(v.extra["D1"].channel_title, title);
+
+    // Closed here, and opened in a window during a sync that read it as closed.
+    r.send(Command::CloseConversation {
+        channel: "G1".into(),
+    });
+    r.settle().await;
+    hold(&boot_gate);
+    r.send(Command::Refresh);
+    r.settle().await;
+    r.send(open("G1"));
+    r.settle().await;
+    release(&boot_gate);
+    r.settle().await;
+    let v = r.core.view();
+    assert!(has_row(&v, "G1"));
+    assert_eq!(extra(&v, "G1").unwrap(), ["five"]);
+}
