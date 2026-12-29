@@ -1,5 +1,5 @@
 use crate::custom_emoji::CustomEmoji;
-use crate::model::{Model, Names, Thread, insert_sorted, local_rows};
+use crate::model::{Model, Names, Removed, Thread, insert_sorted, local_rows};
 use crate::mrkdwn::Span;
 use crate::sync::toggle;
 use crate::view::RowContext;
@@ -119,7 +119,7 @@ fn random_ts(rng: &mut Rng, m: &Model) -> Option<String> {
 }
 
 /// One random change of the kinds the model sees.
-fn step(rng: &mut Rng, m: &mut Model, removed: &mut Vec<MessageRecord>) {
+fn step(rng: &mut Rng, m: &mut Model, removed: &mut Vec<Removed>) {
     match rng.below(16) {
         0 | 1 => {
             let at = newest(m) + GAPS[rng.below(GAPS.len())];
@@ -137,14 +137,14 @@ fn step(rng: &mut Rng, m: &mut Model, removed: &mut Vec<MessageRecord>) {
         }
         3 => {
             if let Some(ts) = random_ts(rng, m)
-                && let Some((r, _, _)) = m.remove(CH, &ts)
+                && let Some(r) = m.remove(CH, &ts)
             {
                 removed.push(r);
             }
         }
         4 => {
             if let Some(r) = removed.pop() {
-                m.restore(r, true, false);
+                m.restore(r);
             }
         }
         5 => {

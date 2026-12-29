@@ -3,7 +3,19 @@
 //! holds the lock, its conversation is swapped in there ([`crate::sync::ModelHandle`]).
 
 use super::{Model, OpenConv};
+use crate::sync::Win;
 use slack_store::ConversationRecord;
+
+/// The window the user looks at, if any: only what it shows counts as seen.
+#[derive(Debug, PartialEq)]
+pub(crate) struct Front(pub Option<Win>);
+
+/// The main one, until the app says otherwise.
+impl Default for Front {
+    fn default() -> Self {
+        Front(Some(Win::Main))
+    }
+}
 
 /// The window of an extra conversation. `opening` tells it from a later one of its channel.
 #[derive(Clone, Debug)]
@@ -48,6 +60,8 @@ impl Model {
 
     /// The extra conversation of `channel` closes. What still runs for it changes nothing shown.
     pub fn drop_extra(&mut self, channel: &str) -> bool {
+        let window = |w: &mut Win| matches!(w, Win::Conv(c) if c == channel);
+        self.front.0.take_if(window);
         if let Some(parked) = &mut self.parked
             && parked.back.take_if(|c| c == channel).is_some()
         {
@@ -94,12 +108,74 @@ impl Model {
         all
     }
 
+    /// Runs `f` with the main conversation in place, then with each extra one.
+    pub fn each_conversation<T>(&mut self, mut f: impl FnMut(&mut Self) -> T) -> Vec<T> {
+        let mut all = vec![f(self)];
+        all.extend(self.each_extra(f));
+        all
+    }
+
+    /// `conv` is in the window in front.
+    pub fn in_front(&self, conv: &OpenConv) -> bool {
+        match &self.front.0 {
+            None => false,
+            Some(Win::Main) => !conv.is_extra(),
+            Some(Win::Conv(c)) => conv.is_extra() && conv.selected.as_ref() == Some(c),
+        }
+    }
+
+    /// The conversation of the window in front; `None` when there is no such window.
+    pub fn front_conv(&self) -> Option<&OpenConv> {
+        self.conversations().find(|c| self.in_front(c))
+    }
+
+    /// [`crate::Command::WindowFocus`]. `None`: it was in front already; else whether an unread
+    /// bar started in the one that no longer is.
+    pub fn set_front(&mut self, front: Option<Win>) -> Option<bool> {
+        if self.front.0 == front {
+            return None;
+        }
+        let started = self.each_conversation(|m| m.in_front(&m.open) && m.leave_front());
+        self.front.0 = front;
+        Some(started.contains(&true))
+    }
+
     /// Every open conversation, the one in place first.
     pub fn conversations(&self) -> impl Iterator<Item = &OpenConv> {
         let main = self.parked.iter().map(|p| &p.main);
         std::iter::once(&self.open)
             .chain(main)
             .chain(self.extra.values())
+    }
+
+    /// What [`Model::conversations`] gives, to change.
+    pub fn conversations_mut(&mut self) -> impl Iterator<Item = &mut OpenConv> {
+        let main = self.parked.iter_mut().map(|p| &mut p.main);
+        std::iter::once(&mut self.open)
+            .chain(main)
+            .chain(self.extra.values_mut())
+    }
+
+    /// The conversations some window shows, each once.
+    pub fn open_channels(&self) -> Vec<String> {
+        let mut ids: Vec<String> = Vec::new();
+        for id in self.conversations().filter_map(|c| c.selected.as_ref()) {
+            if !ids.contains(id) {
+                ids.push(id.clone());
+            }
+        }
+        ids
+    }
+
+    /// The threads some window shows, each once: (channel, parent).
+    pub fn open_threads(&self) -> Vec<(String, String)> {
+        let mut threads: Vec<(String, String)> = Vec::new();
+        for t in self.conversations().filter_map(|c| c.thread.as_ref()) {
+            if !threads.iter().any(|(c, root)| t.is(c, root)) {
+                threads.push((t.channel.clone(), t.root_ts.clone()));
+            }
+        }
+        threads
     }
 
     /// What some window shows of conversation `id`, which the sidebar lacks.
@@ -112,17 +188,15 @@ impl Model {
 
     /// Changes the records [`Model::visited`] reads.
     pub fn visited_mut(&mut self, id: &str) -> impl Iterator<Item = &mut ConversationRecord> {
-        let main = self.parked.iter_mut().map(|p| &mut p.main);
-        std::iter::once(&mut self.open)
-            .chain(main)
-            .chain(self.extra.values_mut())
+        self.conversations_mut()
             .filter_map(|c| c.window.visiting.as_mut())
             .filter(move |v| v.id == id)
     }
 
-    /// The message box of `channel`, or of its thread `root`, is on screen in some window.
-    pub fn box_shown(&self, channel: &str, root: Option<&str>) -> bool {
-        self.conversations().any(|c| match root {
+    /// The message box of `channel`, or of its thread `root`, is on screen in some window
+    /// after the first `skip`: 1 is the one in place.
+    pub fn box_shown(&self, channel: &str, root: Option<&str>, skip: usize) -> bool {
+        self.conversations().skip(skip).any(|c| match root {
             None => self.shown_in(c) == Some(channel),
             Some(root) => c.thread.as_ref().is_some_and(|t| t.is(channel, root)),
         })

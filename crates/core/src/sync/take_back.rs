@@ -7,6 +7,7 @@ use super::serve::Ctx;
 use super::writes::{hide, send_delete};
 use super::{Command, ScheduledCommand, SnippetCommand, THREAD_PAGE};
 use crate::drafts::composer_key;
+use crate::model::Model;
 use crate::outbox;
 use crate::source::SlackSource;
 use crate::take_back::{Answer, LAST_WAITS, Over, Sent};
@@ -21,7 +22,15 @@ pub(crate) fn now_ms() -> i64 {
 /// leaving the conversation (the rest of that is in [`shown_only`]).
 pub(super) fn before<S>(ctx: &Ctx<S>, cmd: &Command) {
     let mut m = ctx.model.lock().unwrap();
-    let away = !m.unfocused;
+    let front = m.in_front(&m.open);
+    if let Command::ConversationSeen(None) = cmd {
+        // Another window in front is not leaving it: that says `WindowFocus` first. Nor is this
+        // window leaving what another one still shows.
+        if front {
+            keep_shown(&mut m, 1);
+        }
+        return;
+    }
     let t = &mut m.take_back;
     match cmd {
         Command::Send {
@@ -65,16 +74,19 @@ pub(super) fn before<S>(ctx: &Ctx<S>, cmd: &Command) {
             let row = t.end_message(channel, ts);
             m.outbox_gone.extend(row);
         }
-        // Another window in front is not leaving it: that says `WindowFocus(false)` first.
-        Command::ConversationSeen(None) if away => t.end_all(),
         _ => {}
     }
 }
 
 /// Before each publish: a conversation or thread no longer shown was left.
-pub(super) fn shown_only(m: &mut crate::model::Model) {
+pub(super) fn shown_only(m: &mut Model) {
+    keep_shown(m, 0);
+}
+
+/// Ends the offers whose message box no window after the first `skip` shows.
+fn keep_shown(m: &mut Model, skip: usize) {
     let mut t = std::mem::take(&mut m.take_back);
-    t.keep_shown(|channel, thread| m.box_shown(channel, thread));
+    t.keep_shown(|channel, thread| m.box_shown(channel, thread, skip));
     m.take_back = t;
 }
 

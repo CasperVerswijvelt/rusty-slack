@@ -22,6 +22,8 @@ pub(crate) fn wanted(m: &Model) -> Vec<String> {
     let mut dms: Vec<_> = m
         .convs
         .iter()
+        // A DM the sidebar lacks may still be open.
+        .chain(m.conversations().filter_map(|c| c.window.visiting.as_ref()))
         .filter(|c| c.kind == ConversationKind::Im)
         .filter_map(|c| Some((c.latest_ts.as_deref().map(ts_num), c.dm_peer.as_deref()?)))
         .collect();

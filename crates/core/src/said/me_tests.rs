@@ -87,7 +87,6 @@ fn an_announcement_says_what_they_do() {
     let names = Names::new(&users, &[], &[], &emoji, None, Default::default());
     let ctx = AnnounceCtx {
         me: "U0",
-        focused: true,
         seen: Some("C1"),
         thread: None,
         names: &names,

@@ -89,7 +89,7 @@ impl Model {
 
     /// Whether `channel` is open and shows its latest messages, so a new one joins the rows.
     pub fn shows_latest(&self, channel: &str) -> bool {
-        self.open.selected.as_deref() == Some(channel) && !self.open.window.newer
+        self.open.shows_latest(channel)
     }
 
     /// The open conversation `channel` waits for the window of a day jump.

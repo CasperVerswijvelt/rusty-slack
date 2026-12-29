@@ -1,6 +1,6 @@
 //! The line of a reply also sent to the channel: what its thread's parent says.
 
-use crate::model::{Model, insert_sorted};
+use crate::model::{Model, OpenConv, insert_sorted};
 use crate::mrkdwn::NameLookup;
 use crate::stand_in::file_name;
 use crate::view::ts_num;
@@ -72,7 +72,7 @@ pub(crate) fn fill(m: &mut Model, store: &Mutex<Store>) {
 }
 
 /// A `message_changed` that sends a reply to the channel after its post: it joins the channel's
-/// list and the cache's, once. Returns whether the list took it.
+/// list in every window and the cache's, once. Returns whether a list took it.
 pub(crate) fn also_sent<S>(
     ctx: &crate::sync::Ctx<S>,
     m: &mut Model,
@@ -83,18 +83,23 @@ pub(crate) fn also_sent<S>(
         return Ok(false);
     }
     let channel = new.channel.as_str();
-    let open = m.open.selected.as_deref() == Some(channel);
-    if open && m.open.messages.iter().any(|r| r.ts == new.ts) {
+    let has = |c: &OpenConv| c.messages.iter().any(|r| r.ts == new.ts);
+    // Older than what is loaded: a page brings it, and no gap opens before it.
+    let joins = |c: &OpenConv| {
+        let first = c.messages.first();
+        c.shows_latest(channel)
+            && first.is_some_and(|f| ts_num(&f.ts) <= ts_num(&new.ts))
+            && !has(c)
+    };
+    let in_window = m.conversations().any(joins);
+    let listed = |c: &OpenConv| c.selected.as_deref() == Some(channel) && has(c);
+    if !in_window && m.conversations().any(listed) {
         return Ok(false);
     }
     let known = match m.find(channel, &new.ts) {
         Some(r) => Some(r.clone()),
         None => ctx.store.lock().unwrap().message(channel, &new.ts)?,
     };
-    // Older than what is loaded: a page brings it, and no gap opens before it.
-    let in_window = open
-        && m.shows_latest(channel)
-        && (m.open.messages.first()).is_some_and(|f| ts_num(&f.ts) <= ts_num(&new.ts));
     if known.is_none() && !in_window {
         return Ok(false);
     }
@@ -104,8 +109,8 @@ pub(crate) fn also_sent<S>(
         .lock()
         .unwrap()
         .put_messages(channel, std::slice::from_ref(&rec))?;
-    if in_window {
-        insert_sorted(&mut m.open.messages, rec);
+    for c in m.conversations_mut().filter(|c| joins(c)) {
+        insert_sorted(&mut c.messages, rec.clone());
     }
     Ok(in_window)
 }

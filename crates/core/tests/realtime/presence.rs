@@ -305,7 +305,7 @@ async fn muted_channel_never_notifies() {
 async fn muted_dm_never_notifies() {
     let (f, gw) = fake_muted(&["D1", "G1"]);
     let r = start(f, gw).await;
-    r.send(Command::WindowFocus(false));
+    r.send(Command::WindowFocus(None));
     r.event(new_message("D1", msg(C, "U1", "ping <@U0>")));
     r.event(new_message("G1", msg(D, "U2", "group ping")));
     r.settle().await;

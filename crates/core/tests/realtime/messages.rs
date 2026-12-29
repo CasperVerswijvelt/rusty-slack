@@ -713,7 +713,7 @@ async fn notifications_queue_drains_once() {
     r.event(new_message("D1", msg("1700000401.000100", "U1", "open")));
     r.settle().await;
     assert!(r.core.take_notifications().is_empty());
-    r.send(Command::WindowFocus(false));
+    r.send(Command::WindowFocus(None));
     r.event(new_message("D1", msg("1700000402.000100", "U1", "away")));
     r.settle().await;
     assert_eq!(r.core.take_notifications().len(), 1);
@@ -773,7 +773,7 @@ async fn notify_redelivered_seen_message_no() {
     r.settle().await;
     assert!(r.core.take_notifications().is_empty());
     // Delivered again after the focus is lost (as after a reconnect): still none.
-    r.send(Command::WindowFocus(false));
+    r.send(Command::WindowFocus(None));
     r.event(new_message("D1", msg("1700000401.000100", "U1", "open")));
     r.settle().await;
     assert!(r.core.take_notifications().is_empty());

@@ -62,7 +62,7 @@ async fn view_open_suppresses_auto_mark() {
     let r = start().await;
     r.open("D1").await;
     r.show(ViewKind::Threads).await;
-    r.send(Command::WindowFocus(true));
+    r.send(Command::WindowFocus(Some(Win::Main)));
     r.send(Command::ViewedLatest {
         channel: "D1".into(),
     });
