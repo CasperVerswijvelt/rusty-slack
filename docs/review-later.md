@@ -919,3 +919,9 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - Hidden ones are in the rail's More menu: a mention count, the number of drafts, or "New" for unread with no count. Hidden Threads mentions count on More.
 - Later gets no shortcut: Slack's Cmd+Shift+S opens the workspace menu here.
 - Option+Up and Down walk only what the sidebar draws.
+
+## Rail with icons only
+
+- The rail keeps its width, as the workspace tiles fill it; only the captions go and the items stand closer.
+- The rail's menu opens on every rail control and the rail itself, the workspace tiles too.
+

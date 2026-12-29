@@ -154,6 +154,7 @@ fn settings_roundtrip() {
         ],
         rail_hidden: vec![RailTab::Later],
         workspace_order: vec!["T2".into(), "T1".into()],
+        rail_icons_only: true,
         hidden_top: vec![TopSlot::Threads],
         notifications: crate::notify_sound::NotifyChoices {
             show_text: false,

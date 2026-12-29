@@ -11,14 +11,19 @@ use super::{
     tooltip,
 };
 
+mod item;
 mod menus;
+
+use item::{RailItem, RailPress};
+use menus::with_rail_menu;
 use rune::{
-    Color, El, Icon, Image, ScrollSpec, SurfaceFit, TextStyle, Transition, Tx, col, el, icon, row,
+    Color, El, Image, ScrollSpec, SurfaceFit, TextStyle, Transition, Tx, col, el, icon, row,
     spacer, text,
 };
+use slack_core::shortcuts::{self, Platform};
 use slack_core::{
-    Presence, RailTab, ViewKind, ViewState, count_label, initial, later_item_label,
-    more_item_label, rail_item_label, rail_self_label, rail_split, tile_badge,
+    Presence, RailTab, ViewKind, ViewState, count_label, initial, rail_self_label, rail_split,
+    tile_badge,
 };
 use std::time::Duration;
 
@@ -48,21 +53,38 @@ fn scroll_h(window_h: f32) -> f32 {
     window_h - TITLE_BAR_H - create - me
 }
 
+/// An item's height: the tile and its caption, or the tile alone.
+fn item_pitch(icons_only: bool) -> f32 {
+    match icons_only {
+        true => RAIL_ITEM_PITCH_ICONS,
+        false => RAIL_ITEM_PITCH,
+    }
+}
+
+/// The empty room under an item's tile or caption.
+fn item_pad_b(icons_only: bool) -> f32 {
+    match icons_only {
+        // The tile sits in the middle.
+        true => 0.0,
+        false => RAIL_ITEM_PAD_B,
+    }
+}
+
 /// The height the tabs and More have, with the workspace tiles at their least. The last item's
 /// bottom padding is empty, so it may be cut.
-fn items_room(window_h: f32) -> f32 {
-    scroll_h(window_h) - (RAIL_TILES_TOP - TILE_GAP + TILES_MIN_H) + RAIL_ITEM_PAD_B
+fn items_room(window_h: f32, icons_only: bool) -> f32 {
+    scroll_h(window_h) - (RAIL_TILES_TOP - TILE_GAP + TILES_MIN_H) + item_pad_b(icons_only)
 }
 
 /// The height of `tiles` tiles and the add tile where `items` tabs leave no room for all, on a
 /// whole tile, and the gap under it (out of the last item's empty bottom). None if all fit.
-fn tiles_max(window_h: f32, tiles: usize, items: usize) -> Option<(f32, f32)> {
+fn tiles_max(window_h: f32, tiles: usize, items: usize, icons_only: bool) -> Option<(f32, f32)> {
     // The tiles give way to the whole of every item, its empty bottom too.
-    let items_h = items as f32 * RAIL_ITEM_PITCH;
+    let items_h = items as f32 * item_pitch(icons_only);
     let room = scroll_h(window_h) - (RAIL_TILES_TOP - TILE_GAP) - items_h;
     let all = (tiles + 1) as f32 * RAIL_TILE_PITCH + TILES_GAP;
     let h = (room / RAIL_TILE_PITCH).floor().max(2.0) * RAIL_TILE_PITCH;
-    let gap = (room + RAIL_ITEM_PAD_B - h).clamp(0.0, TILES_GAP);
+    let gap = (room + item_pad_b(icons_only) - h).clamp(0.0, TILES_GAP);
     (window_h > 0.0 && room < all).then_some((h, gap))
 }
 
@@ -125,12 +147,15 @@ pub(super) struct Nav {
     pub hidden: Vec<RailTab>,
     /// The window's height in view points, 0 before it is laid out.
     pub window_h: f32,
+    /// The items have no captions (`Settings::rail_icons_only`).
+    pub icons_only: bool,
 }
 
 impl Nav {
     pub(super) fn new(s: &State) -> Nav {
-        let room = items_room(s.window_h);
-        let (shown, hidden) = rail_split(&s.settings, room, RAIL_ITEM_PITCH);
+        let icons_only = s.settings.rail_icons_only;
+        let room = items_room(s.window_h, icons_only);
+        let (shown, hidden) = rail_split(&s.settings, room, item_pitch(icons_only));
         Nav {
             pane: s.view_kind(),
             side: s.side_kind(),
@@ -146,6 +171,7 @@ impl Nav {
             shown,
             hidden,
             window_h: s.window_h,
+            icons_only,
         }
     }
 
@@ -224,7 +250,8 @@ pub(super) fn view(
         // The first tile's own space is part of the distance to the top.
         .mt(RAIL_TILES_TOP - TILE_GAP)
         .items_start();
-    stack = match tiles_max(nav.window_h, tiles.len(), nav.shown.len() + 1) {
+    let icons_only = nav.icons_only;
+    stack = match tiles_max(nav.window_h, tiles.len(), nav.shown.len() + 1, icons_only) {
         Some((h, gap)) => {
             let inside = gap.min(RAIL_RING_GAP);
             let stack = stack.shrink_by(0.0).max_h(h + inside);
@@ -233,10 +260,17 @@ pub(super) fn view(
         None => stack.pb(TILES_GAP),
     };
     for (i, tile) in tiles.iter().enumerate() {
-        let item = place(&tile.team_id, workspace_tile(tile, i == active, t));
+        let mut face = workspace_tile(tile, i == active, t);
+        if icons_only {
+            let keys = shortcuts::workspace_keycaps(Platform::here(), i + 1);
+            face = tooltip::tip(face, tile.name.clone(), keys);
+        }
+        let item = place(&tile.team_id, with_rail_menu(face));
         stack = stack.child(fixed(glides(item)));
     }
-    let add = col().pt(TILE_GAP).child(add_tile(can_add, t));
+    let add = col()
+        .pt(TILE_GAP)
+        .child(with_rail_menu(add_tile(can_add, t)));
     stack = stack.child(fixed(glides(add)));
     // All above the create and avatar tiles scrolls in a short rail.
     let mut scrolling = col()
@@ -251,7 +285,7 @@ pub(super) fn view(
     for &tab in &nav.shown {
         let item = RailItem::new(tab.label(), glyph(tab), nav.on(tab), RailPress::Tab(tab))
             .badge(nav.count(tab))
-            .view(t);
+            .view(icons_only, t);
         scrolling = scrolling.child(
             glides(item)
                 .transition(Transition::opacity())
@@ -271,8 +305,10 @@ pub(super) fn view(
     .opens_menu()
     .current(hidden_on);
     more.pressable = !nav.more_open;
-    let scrolling = scrolling.child(glides(more.view(t))).child(spacer());
-    col()
+    let scrolling = scrolling
+        .child(glides(more.view(icons_only, t)))
+        .child(spacer());
+    let rail = col()
         .key("rail")
         .role("navigation")
         .label("Workspaces")
@@ -285,7 +321,8 @@ pub(super) fn view(
         .items_start()
         .child(scrolling)
         .child(fixed(create_tile(t)))
-        .child(fixed(self_tile(me, t)))
+        .child(fixed(self_tile(me, t)));
+    with_rail_menu(rail)
 }
 
 /// A rail child that keeps its size when the rail is short.
@@ -316,7 +353,7 @@ fn create_tile(t: &Theme) -> El {
         .w_full()
         .pl(RAIL_TILE_X)
         .pb(z(10.0))
-        .child(button.press_on_return())
+        .child(with_rail_menu(button.press_on_return()))
 }
 
 /// Your avatar (29 square, x 13.5) with the presence dot at its bottom right. A press opens the
@@ -385,7 +422,7 @@ fn self_tile(me: &SelfTile, t: &Theme) -> El {
         .w_full()
         .pl(RAIL_TILE_X)
         .pb(RAIL_SELF_BOTTOM)
-        .child(button)
+        .child(with_rail_menu(button))
 }
 
 /// The zzz badge at the avatar's bottom right, ringed in the rail colour.
@@ -527,160 +564,6 @@ fn add_tile(can_add: bool, t: &Theme) -> El {
     }
 }
 
-/// A rail item. The selected item is the current place, so it has nothing to press. The tile is
-/// the one button; its caption presses the same for the pointer only.
-struct RailItem {
-    label: &'static str,
-    glyph: &'static Glyph,
-    selected: bool,
-    /// What a screen reader says is selected: not More for its open menu.
-    current: bool,
-    pressable: bool,
-    press: RailPress,
-    /// A red count at the icon's top right; 0 draws none.
-    badge: u32,
-    /// How much of More's count is reminders due.
-    due: u32,
-    /// A press opens a menu.
-    opens_menu: bool,
-}
-
-#[derive(Clone, Copy)]
-enum RailPress {
-    Tab(RailTab),
-    More,
-}
-
-impl RailItem {
-    fn new(label: &'static str, glyph: &'static Glyph, selected: bool, press: RailPress) -> Self {
-        Self {
-            label,
-            glyph,
-            selected,
-            current: selected,
-            pressable: !selected,
-            press,
-            badge: 0,
-            due: 0,
-            opens_menu: false,
-        }
-    }
-
-    fn badge(mut self, count: u32) -> Self {
-        self.badge = count;
-        self
-    }
-
-    fn due(mut self, due: Option<u32>) -> Self {
-        self.due = due.unwrap_or(0);
-        self
-    }
-
-    fn current(mut self, current: bool) -> Self {
-        self.current = current;
-        self
-    }
-
-    fn opens_menu(mut self) -> Self {
-        self.opens_menu = true;
-        self
-    }
-
-    fn view(self, t: &Theme) -> El {
-        let Self {
-            label,
-            glyph,
-            selected,
-            current,
-            pressable,
-            press,
-            badge,
-            due,
-            opens_menu,
-        } = self;
-        let action = move |s: &mut State, tx: &mut Tx| match press {
-            RailPress::Tab(tab) => s.open_view(tab.view()),
-            RailPress::More => {
-                // The menu gives the focus back here: a click alone leaves none.
-                tx.focus("rail-tile-More", false);
-                s.open_more_menu();
-            }
-        };
-        let name = match press {
-            RailPress::Tab(RailTab::Later) => later_item_label(label, badge),
-            RailPress::More => more_item_label(badge, due),
-            _ => rail_item_label(label, badge),
-        };
-        let mut tile = el()
-            .key(format!("rail-tile-{label}"))
-            .role("button")
-            .label(name)
-            .a11y_selected(current)
-            // A click leaves the focus where a click on the rail does.
-            .keyboard_focus_only()
-            .w(RAIL_ITEM_TILE)
-            .h(RAIL_ITEM_TILE)
-            .radius(RAIL_ITEM_RADIUS)
-            .center()
-            .child(glyph_stack(glyph, selected, t));
-        if opens_menu {
-            tile = tile.has_popup(rune::HasPopup::Menu);
-        }
-        if selected {
-            tile = tile.fill(t.rail_selected_tile);
-        }
-        if badge > 0 {
-            tile = tile.child(count_badge(
-                format!("rail-{}-badge", label.to_lowercase()),
-                badge,
-                RAIL_ITEM_BADGE_TOP,
-                t,
-            ));
-        }
-        let mut name = text(label)
-            .font(TextStyle::new(RAIL_ITEM_LABEL_FONT, 400.0))
-            .color(t.frame_text);
-        // Tab enters the rail on the open item.
-        tile = tile.focus_selected(current);
-        if pressable {
-            tile = clickable(t.on_frame(tile), t.hover_rail, Some(action)).press_on_return();
-            name = clickable(name, Color::TRANSPARENT, Some(action)).focusable(false);
-        } else {
-            tile = t.on_frame(tile).focusable(true);
-        }
-        let name = name.a11y_hidden();
-        col()
-            .key(format!("rail-{label}"))
-            .w_full()
-            .h(RAIL_ITEM_PITCH)
-            .center()
-            .gap(RAIL_ITEM_GAP)
-            .pb(RAIL_ITEM_PAD_B)
-            .child(tile)
-            .child(name)
-            .shrink_by(0.0)
-    }
-}
-
-/// The outline and the filled glyph, one over the other: selecting fades the one into the other
-/// over `SHORT`. An item with one glyph for both (More) draws it once.
-fn glyph_stack(g: &Glyph, selected: bool, t: &Theme) -> El {
-    let fade = Motion::fade(Motion::SHORT, Duration::ZERO);
-    let layer = |ic: &'static Icon, shown: bool| {
-        icon(ic, RAIL_ICON)
-            .color(t.frame_text)
-            .opacity(if shown { 1.0 } else { 0.0 })
-            .opacity_motion(fade)
-    };
-    let stack = el().size(RAIL_ICON, RAIL_ICON);
-    if std::ptr::eq(g.outline, g.filled) {
-        return stack.child(icon(g.outline, RAIL_ICON).color(t.frame_text));
-    }
-    stack
-        .child(layer(g.outline, !selected))
-        .child(layer(g.filled, selected).absolute(0.0, 0.0))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -723,6 +606,7 @@ mod tests {
                         shown: shown_tabs(&Settings::default()),
                         hidden: Vec::new(),
                         window_h: 600.0,
+                        icons_only: false,
                     },
                     tile_place,
                     &Theme::new(false),

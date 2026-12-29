@@ -9,6 +9,7 @@ mod kept_row_motion;
 mod long_list;
 mod pane_widths;
 mod rail;
+mod rail_icons;
 mod rail_low;
 mod row_menu;
 mod section_gone_motion;

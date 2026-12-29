@@ -5,13 +5,35 @@ use super::{Nav, glyph};
 use crate::ui::{
     State, icons,
     menu::{Anchor, Item, Menu},
+    prefs,
     theme::*,
 };
-use rune::Tx;
+use rune::{El, Tx};
 use rune_kit::Placement;
 use slack_core::{RailTab, TopItem, TopSlot, ViewKind};
 
+/// `e`, a rail control or the rail, with the rail's menu on a right click and the menu key.
+pub(super) fn with_rail_menu(e: El) -> El {
+    e.on_secondary_press(|s: &mut State, p, _: &mut Tx| s.open_rail_menu((p.x, p.y)))
+}
+
 impl State {
+    /// The rail's own menu: what it shows, and where that is chosen.
+    fn open_rail_menu(&mut self, at: (f32, f32)) {
+        let icons_only = self.settings.rail_icons_only;
+        let items = vec![
+            Item::new("rail-menu-icons", "Show icons only")
+                .checked(icons_only)
+                .on(move |s, _| s.change_settings(|set| set.rail_icons_only = !icons_only)),
+            Item::separator(),
+            Item::new("rail-menu-prefs", "Navigation preferences").on(|s, tx| {
+                s.open_prefs_at(prefs::NAVIGATION);
+                s.blur_if_search_closed(tx);
+            }),
+        ];
+        self.open_menu(Menu::new("rail-menu", Anchor::Point(at.0, at.1), items));
+    }
+
     /// The More menu beside the rail's More item (Ctrl+0, Alt+0 off macOS): the tabs hidden
     /// from the rail or folded for its height, then the views that have no item of their own.
     pub(in crate::ui) fn open_more_menu(&mut self) {

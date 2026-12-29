@@ -184,6 +184,8 @@ pub struct Settings {
     pub rail_hidden: Vec<RailTab>,
     /// Team ids in the rail's order; empty until the first move. A signed out team keeps its place.
     pub workspace_order: Vec<String>,
+    /// The rail's items are icons without captions, for all workspaces.
+    pub rail_icons_only: bool,
     /// Items hidden from the sidebar's top group, for all workspaces.
     pub hidden_top: Vec<TopSlot>,
     /// What notifies on this computer, what it shows and how it sounds.
@@ -238,6 +240,7 @@ impl Default for Settings {
             rail_order: RailTab::ALL.to_vec(),
             rail_hidden: Vec::new(),
             workspace_order: Vec::new(),
+            rail_icons_only: false,
             hidden_top: Vec::new(),
             notifications: NotifyChoices::default(),
         }
@@ -360,6 +363,9 @@ impl Settings {
             ),
             rail_hidden: entries(field("rail_hidden")),
             workspace_order: entries(field("workspace_order")),
+            rail_icons_only: field("rail_icons_only")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(d.rail_icons_only),
             hidden_top: entries(field("hidden_top")),
             notifications: NotifyChoices::read(file.get("notifications")),
         };

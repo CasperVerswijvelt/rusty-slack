@@ -1,6 +1,6 @@
 //! Preferences > Navigation: which tabs the rail shows, and their order. For all workspaces.
 
-use super::{FONT, Prefs, Section, heading, notifications::note, page};
+use super::{FONT, Prefs, Section, heading, notifications::note, page, rows::switch_row};
 use crate::ui::{
     State,
     arrange_drag::{Axis, ListDrag},
@@ -81,6 +81,20 @@ fn pane(s: &State, _: &Prefs, t: &Theme, _: bool) -> El {
         .child(heading(t, "Navigation"))
         .child(note("Configure these tabs in the navigation bar", t))
         .child(col().key("prefs-nav-tabs").w_full().children(rows))
+        .child(icons_only(s, t))
+}
+
+fn icons_only(s: &State, t: &Theme) -> El {
+    let on = s.settings.rail_icons_only;
+    let toggle = move |s: &mut State| s.change_settings(|set| set.rail_icons_only = !on);
+    switch_row(
+        "prefs-rail-icons",
+        "Show icons only",
+        on,
+        Some(toggle),
+        Some("The names stay in the tooltips."),
+        t,
+    )
 }
 
 /// `e` as the check box of `r`'s tab.
