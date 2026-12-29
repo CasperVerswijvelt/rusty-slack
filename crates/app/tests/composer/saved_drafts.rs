@@ -3,7 +3,7 @@
 use crate::support;
 use rune::{Key, Mods, Runtime};
 use rusty_slack::ui::{self, State};
-use slack_core::{Command, Doc};
+use slack_core::{Command, Doc, DraftsCommand, SavedDraftCommand};
 use support::{
     click, count, demo_runtime, has_key, has_text, hover, press, settle, type_text, wait,
     wait_synced,
@@ -97,6 +97,61 @@ fn a_refused_save_keeps_the_text_in_the_box() {
         s.composer_text() == "precious"
     });
     assert!(saved(&rt, RANDOM).is_empty());
+}
+
+/// A saved draft in #random holding `text`, as the core stores it.
+fn put_aside(rt: &mut Runtime<State>, text: &str) -> i64 {
+    let (key, text) = (RANDOM.into(), text.into());
+    let swap = SavedDraftCommand::Swap {
+        key,
+        text,
+        open: None,
+    };
+    rt.state.send(Command::Drafts(DraftsCommand::Saved(swap)));
+    wait(rt, "the saved draft", |s| {
+        s.view_state().saved_drafts.contains_key(RANDOM)
+    });
+    saved(rt, RANDOM)[0].0
+}
+
+/// Also with a text the box does not hold exactly as it is stored: it keeps no list's first
+/// number.
+#[test]
+fn a_refused_open_leaves_the_box_empty() {
+    let mut rt = runtime_at(RANDOM);
+    let id = put_aside(&mut rt, "\u{1}3. third");
+    rt.state.refuse_writes(true);
+    click(&mut rt, "composer-saved-drafts");
+    settle(&mut rt);
+    click(&mut rt, &format!("saved-draft-{id}"));
+    wait(&mut rt, "the refusal", |s| {
+        !s.view_state().draft_reverts.is_empty()
+    });
+    assert_eq!(rt.state.composer_text(), "");
+    assert_eq!(saved(&rt, RANDOM).len(), 1);
+}
+
+/// The core refuses a swap whose saved draft is gone before the view says so.
+#[test]
+fn a_refused_send_from_the_list_sends_nothing() {
+    let mut rt = runtime_at(RANDOM);
+    let id = put_aside(&mut rt, "gone soon");
+    let key = format!("saved-{id}");
+    click(&mut rt, "top-drafts");
+    wait(&mut rt, "the row", |s| {
+        let view = s.view_state().view.as_ref();
+        view.is_some_and(|d| d.drafts().iter().any(|r| r.saved.is_some()))
+    });
+    hover(&mut rt, &format!("draft-open-{key}"));
+    settle(&mut rt);
+    let delete = SavedDraftCommand::Delete { id };
+    rt.state.send(Command::Drafts(DraftsCommand::Saved(delete)));
+    click(&mut rt, &format!("draft-send-{key}"));
+    wait(&mut rt, "the refusal", |s| {
+        !s.view_state().draft_reverts.is_empty() && s.view_state().view.is_none()
+    });
+    let sent = count(&rt, |c| matches!(c, Command::SendDoc { .. }));
+    assert_eq!(sent, 0);
 }
 
 #[test]

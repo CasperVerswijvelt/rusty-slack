@@ -199,6 +199,7 @@ fn draft(title: &str) -> DraftRow {
         note: None,
         text: "Notes".into(),
         full: None,
+        copy: None,
         time: "12:03".into(),
         full_time: String::new(),
         can_send: true,

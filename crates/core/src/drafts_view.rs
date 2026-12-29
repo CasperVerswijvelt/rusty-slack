@@ -99,6 +99,8 @@ pub struct DraftRow {
     /// All of the text, lines kept, for a draft that cannot be sent: there may be no message
     /// box to show it, so the row shows it whole and copies it.
     pub full: Option<String>,
+    /// The plain text the row's menu copies: `full`, and all of a saved draft.
+    pub copy: Option<String>,
     /// When it last changed: the time today, "Yesterday", the weekday, else the date.
     pub time: String,
     /// The tooltip of `time`.
@@ -239,6 +241,25 @@ impl Model {
         }
     }
 
+    /// What composer `key` submitted did not go: its draft is one again.
+    pub(crate) fn draft_returned(&mut self, key: &str) {
+        if self.draft_meta.submitted.remove(key) {
+            self.draft_meta.generation += 1;
+        }
+    }
+
+    /// [`crate::ViewState::drafts`]. A text on its way out is none: no box fills with it again,
+    /// so nothing puts it aside as a saved draft.
+    pub(crate) fn shown_drafts(&self) -> Arc<HashMap<String, String>> {
+        let submitted = &self.draft_meta.submitted;
+        if !submitted.iter().any(|k| self.drafts.contains_key(k)) {
+            return self.drafts.clone();
+        }
+        let mut shown = HashMap::clone(&self.drafts);
+        shown.retain(|key, _| !submitted.contains(key));
+        Arc::new(shown)
+    }
+
     /// Takes the workspace's unsent recordings; whether they changed.
     pub(crate) fn set_recordings(&mut self, list: Vec<UnsentRecording>) -> bool {
         if self.draft_meta.recordings == list {
@@ -374,6 +395,14 @@ impl Model {
             .or_else(|| self.waiting_since(key))
             .unwrap_or(0)
         };
+        // From the document: read as mrkdwn, typed markers would be taken as markup.
+        let plain = |draft: &str| {
+            let pill = |i: &Inline| {
+                let blocks = vec![DocBlock::Paragraph(vec![i.clone()])];
+                plain_lines(&Doc { blocks }.to_mrkdwn(), &names)
+            };
+            Doc::from_draft(draft).to_plain(pill)
+        };
         let row = |at: i64, key: &str, kept: Option<&str>| -> DraftRow {
             let (channel, root) = split_composer_key(key);
             let dest = self.destination(key);
@@ -397,14 +426,7 @@ impl Model {
                 None => "Unknown conversation".into(),
             };
             let text = kept.map_or_else(String::new, |d| draft_line(d, &names));
-            // From the document: read as mrkdwn, typed markers would be taken as markup.
-            let pill = |i: &Inline| {
-                let blocks = vec![DocBlock::Paragraph(vec![i.clone()])];
-                plain_lines(&Doc { blocks }.to_mrkdwn(), &names)
-            };
-            let full = kept
-                .filter(|_| !dest.send)
-                .map(|d| Doc::from_draft(d).to_plain(pill));
+            let full = kept.filter(|_| !dest.send).map(plain);
             DraftRow {
                 key: key.into(),
                 failed: None,
@@ -424,6 +446,7 @@ impl Model {
                 gifs,
                 note: dest.note,
                 text,
+                copy: full.clone(),
                 full,
                 time: dm_time_label(&(at / 1000).to_string(), now, tz, self.display.clock),
                 full_time: full_time(at, tz, self.display.clock),
@@ -463,6 +486,7 @@ impl Model {
                 recording: None,
                 files: 0,
                 gifs: 0,
+                copy: Some(plain(&d.text)),
                 ..row
             };
             (d.updated_at, row)

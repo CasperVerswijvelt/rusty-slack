@@ -2,7 +2,7 @@
 //! text belongs, when it changed and what it says; a click or Edit opens it there, and it can be
 //! sent or deleted. A message that failed says "Not sent"; its place has its Retry. A draft that
 //! cannot be sent shows its whole text and can be copied. Up and Down focus a row, Enter opens
-//! it, Space opens its actions as a menu. What the rows hold is `slack-core` view data.
+//! it, Space or a right click opens its actions as a menu. What the rows hold is `slack-core` view data.
 
 use super::{State, action_strip, conversation_name, empty_state};
 use crate::ui::{
@@ -174,6 +174,12 @@ fn item(s: &State, r: &DraftRow, rule: bool, focused: bool, t: &Theme) -> El {
         line
     };
     let line = clickable(line, t.row_hover, open).w_full();
+    let menu_key = key.clone();
+    let line = line.on_secondary_press(move |s: &mut State, p, _: &mut Tx| {
+        if let Some(r) = s.draft_row(&menu_key).cloned() {
+            s.open_draft_menu(&r, Some((p.x, p.y)));
+        }
+    });
     let line = if focused && !s.real_focus {
         line.a11y_focused()
     } else {
@@ -293,14 +299,16 @@ impl State {
                 true
             }
             _ if space && data.sent().is_none() => {
-                self.open_draft_menu(&data.drafts()[at]);
+                self.open_draft_menu(&data.drafts()[at], None);
                 true
             }
             _ => false,
         }
     }
 
-    fn open_draft_menu(&mut self, r: &DraftRow) {
+    /// The row's actions as a menu: at point `at` of a right click, else at the row's buttons
+    /// for the keyboard.
+    fn open_draft_menu(&mut self, r: &DraftRow, at: Option<(f32, f32)>) {
         let busy = r.recording.as_ref().is_some_and(|x| x.busy);
         let known = r.channel.is_some();
         let act = |id: &str, label: &str, icon| {
@@ -315,12 +323,15 @@ impl State {
         let delete = delete
             .danger()
             .on_if(!busy, move |s, tx| s.ask_delete_draft(&key, tx));
-        let anchor = Anchor::Element {
-            key: format!("draft-actions-{}", r.key),
-            placement: Placement::BottomEnd,
-            gap: MENU_GAP,
+        let anchor = match at {
+            Some((x, y)) => Anchor::Point(x, y),
+            None => Anchor::Element {
+                key: format!("draft-actions-{}", r.key),
+                placement: Placement::BottomEnd,
+                gap: MENU_GAP,
+            },
         };
-        let copy = r.full.clone().map(|full| {
+        let copy = r.copy.clone().map(|full| {
             Item::new("drafts-menu-copy", "Copy text")
                 .icon(&icons::COPY_16)
                 .on(move |s, tx| s.copy_confirmed(full.clone(), COPIED, tx))
@@ -333,7 +344,8 @@ impl State {
             Some(delete),
         ];
         let items = items.into_iter().flatten().collect();
-        self.open_menu(Menu::new(MENU_KEY, anchor, items).target(&r.key).keyed());
+        let menu = Menu::new(MENU_KEY, anchor, items).target(&r.key);
+        self.open_menu(if at.is_none() { menu.keyed() } else { menu });
     }
 
     /// A new view: a row that left the Drafts list on its own folds away. Several at once, as

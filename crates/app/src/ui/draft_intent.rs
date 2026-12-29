@@ -121,6 +121,10 @@ impl State {
         let saved = row.saved.map(|s| s.id);
         let (thread, writable) = (row.thread_ts.clone(), row.can_send);
         self.menu = None;
+        // A second pick before the view moved on: the first one is doing it.
+        if saved.is_some_and(|id| self.opening_saved(id)) {
+            return;
+        }
         let key = slack_core::composer_key(&channel, thread.as_deref());
         // A send leaves its box empty; a draft listed again after it fills the box.
         let emptied = |e| doc_from_edit(e).is_empty();

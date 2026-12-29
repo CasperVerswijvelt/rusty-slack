@@ -537,7 +537,7 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - "Save as draft" is last in the box's "+" menu, and "2 drafts" shows above a channel or thread box only when it has saved drafts. The New message pane and edit boxes have neither · alt: a button in the toolbar · cost: a crowded narrow box.
 - Only the text moves; files, GIFs and recordings stay in the box · alt: saved drafts with files · cost: keeping files per saved draft.
 - Opening one, or Edit or Send from the list, first saves the box's text as a draft. Send is off while files wait in that box.
-- If the disk refuses the swap during a Send from the list, the message may still go out and the saved draft stays · alt: send only once the swap is written · cost: a round trip before every such send.
+- A refused swap drops a Send from the list that waits for its box: nothing goes out and the saved draft stays · alt: send it all the same · cost: a message out that stays listed.
 - A saved draft gives no sidebar pencil · alt: mark the row as a draft does · cost: small.
 - Slack's desktop app was not compared for any of these.
 

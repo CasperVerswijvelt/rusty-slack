@@ -261,7 +261,7 @@ impl Model {
             // Set when published (it depends on the media options, not the model).
             can_download: false,
             custom_emoji: self.emoji.clone(),
-            drafts: self.drafts.clone(),
+            drafts: self.shown_drafts(),
             pill_names: self.pill_names.1.clone(),
             recents: self.recents.clone(),
             searches: self.searches.clone(),

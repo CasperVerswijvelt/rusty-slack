@@ -46,6 +46,10 @@ impl State {
     /// box, caret at its end. The core is told in the same press; a refusal comes back as a
     /// revert ([`State::apply_reverts`]).
     pub(super) fn swap_draft(&mut self, key: &str, open: Option<i64>) {
+        // A stale view still lists what is on its way into the box.
+        if open.is_some_and(|id| self.opening_saved(id)) {
+            return;
+        }
         let view = self.view.clone();
         let new = match open {
             Some(id) => {
@@ -61,6 +65,7 @@ impl State {
         if open.is_none() && old.is_empty() {
             return;
         }
+        self.opening.extend(open.map(|id| (key.to_string(), id)));
         self.set_box(key, &new, &view);
         let text = match old.is_empty() {
             true => String::new(),
@@ -75,6 +80,11 @@ impl State {
             },
         )));
         self.check_members(key);
+    }
+
+    /// Saved draft `id` was picked and the view still lists it.
+    pub(super) fn opening_saved(&self, id: i64) -> bool {
+        self.opening.iter().any(|(_, of)| *of == id)
     }
 
     /// Box `key` holds `doc`, the caret at its end.
@@ -94,9 +104,14 @@ impl State {
                 continue;
             }
             self.reverted = r.seq;
+            // A send waiting for this box would send something else.
+            self.drafts.edited(&r.key);
+            self.opening.retain(|(key, _)| *key != r.key);
             let back = Doc::from_draft(&r.back);
             let held = doc_from_edit(self.composer_with(&r.key, view));
-            if held == Doc::from_draft(&r.shown) {
+            // As the field holds it: not every stored text comes out of it unchanged.
+            let shown = edit_from_doc(&Doc::from_draft(&r.shown), &view.pill_names);
+            if held == doc_from_edit(&shown) {
                 self.set_box(&r.key, &back, view);
                 self.draft_edited(&r.key);
             } else if !back.is_empty() {
@@ -109,6 +124,11 @@ impl State {
                 },
             )));
         }
+        // A pick is over once the view lists its draft no more.
+        self.opening.retain(|(key, id)| {
+            let of = view.saved_drafts.get(key);
+            of.is_some_and(|b| b.items.iter().any(|d| d.id == *id))
+        });
     }
 
     /// The button's menu: each saved draft by its first line and time. The box has the focus

@@ -320,6 +320,7 @@ impl Unsaved {
             }
             outbox::put_lost(m, store);
             unsent::rewrite(m, self, store);
+            let _ = store.restore_saved_drafts(&m.saved.list);
             let _ = self.write_into(store);
         }
     }

@@ -33,6 +33,20 @@ impl Store {
         readable(rows)
     }
 
+    /// Writes `list` back under its ids, all or nothing; a row already there stays.
+    pub fn restore_saved_drafts(&self, list: &[SavedDraftRecord]) -> Result<()> {
+        self.in_one_write(|| {
+            for d in list {
+                self.conn.execute(
+                    "INSERT OR IGNORE INTO saved_drafts (id, key, text, updated_at)
+                     VALUES (?1, ?2, ?3, ?4)",
+                    params![d.id, d.key, d.text, d.updated_at],
+                )?;
+            }
+            Ok(())
+        })
+    }
+
     pub fn delete_saved_draft(&self, id: i64) -> Result<()> {
         self.conn
             .execute("DELETE FROM saved_drafts WHERE id = ?1", params![id])?;

@@ -3,6 +3,7 @@
 //! ([`DraftRevert`]) and until then the text counts as unsaved.
 
 use crate::SlackSource;
+use crate::drafts::split_composer_key;
 use crate::model::{Model, Names};
 use crate::notify::{plain_lines, truncate};
 use crate::richtext::Doc;
@@ -68,6 +69,8 @@ pub(crate) struct Saved {
     /// Newest first.
     pub list: Vec<SavedDraftRecord>,
     pub reverts: SeqList<DraftRevert>,
+    /// The cache was rebuilt and `list` is not in it yet.
+    pub lost: bool,
 }
 
 impl Saved {
@@ -107,6 +110,11 @@ impl Model {
             self.display,
         );
         for d in &self.saved.list {
+            // No box to open one into: it would go unseen.
+            let channel = split_composer_key(&d.key).0;
+            if self.composer_bar(channel).is_some() || self.refuses_sends(channel) {
+                continue;
+            }
             let all = plain_lines(&Doc::from_draft(&d.text).to_mrkdwn(), &names);
             let line = all.lines().find(|l| !l.trim().is_empty());
             let at = (d.updated_at / 1000).to_string();
@@ -133,6 +141,22 @@ impl Model {
     }
 }
 
+/// Writes the list into a rebuilt cache that lacks it. No swap or delete runs before this is
+/// done: a new row could take the id of one not written back.
+pub(crate) fn write_lost<S>(ctx: &Ctx<S>) -> slack_store::Result<()> {
+    let mut m = ctx.model.lock().unwrap();
+    if m.saved.lost {
+        let written = ctx
+            .store
+            .lock()
+            .unwrap()
+            .restore_saved_drafts(&m.saved.list);
+        written.inspect_err(|e| ctx.disk.failed(e))?;
+        m.saved.lost = false;
+    }
+    Ok(())
+}
+
 /// Reads the list again after a write.
 fn reload<S>(ctx: &Ctx<S>) {
     let list = ctx.store.lock().unwrap().saved_drafts();
@@ -145,7 +169,8 @@ pub(crate) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: SavedDraf
     match cmd {
         SavedDraftCommand::Swap { key, text, open } => swap(ctx, &key, &text, open),
         SavedDraftCommand::Delete { id } => {
-            let deleted = ctx.store.lock().unwrap().delete_saved_draft(id);
+            let deleted =
+                write_lost(ctx).and_then(|()| ctx.store.lock().unwrap().delete_saved_draft(id));
             match deleted {
                 Ok(()) => {
                     reload(ctx);
@@ -160,7 +185,7 @@ pub(crate) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: SavedDraf
 }
 
 fn swap<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, key: &str, text: &str, open: Option<i64>) {
-    match crate::drafts::swap(ctx, key, text, open) {
+    match write_lost(ctx).and_then(|()| crate::drafts::swap(ctx, key, text, open)) {
         Ok(taken) => {
             reload(ctx);
             if let Some(taken) = taken {

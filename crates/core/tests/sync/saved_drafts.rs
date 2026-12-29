@@ -100,6 +100,7 @@ fn two_saved_drafts_of_a_thread_survive_a_restart_and_are_listed_and_deleted() {
         row.action_label("Delete")
             .starts_with("Delete saved draft to ")
     );
+    assert_eq!(row.copy.as_deref(), Some("one"));
     let id = row.saved.unwrap().id;
     core.send(saved(SavedDraftCommand::Delete { id }));
     let v = wait_for(&core, &rx, |v| rows(v).len() == 2);
