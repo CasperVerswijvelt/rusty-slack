@@ -38,6 +38,8 @@ struct PaneFlash {
     seq: u64,
     /// The list mounted and the row was centred.
     centred: bool,
+    /// The jump landed in the list that was mounted already: it will not say it mounted.
+    in_place: bool,
     /// The tint is drawn and told to fade.
     fading: bool,
     /// The fade ended (or the list came back after it began): nothing left to show. Core was told.
@@ -73,11 +75,19 @@ impl State {
                 .clone()
                 .filter(|_| next.thread.is_some()),
         ];
-        for (p, id) in self.open.flash.panes.iter_mut().zip(ids) {
+        let root = |v: &slack_core::ViewState| v.thread.as_ref().map(|t| t.root_ts.clone());
+        // A list is mounted while it has told which rows it shows.
+        let same_channel = next.selected == self.view.selected;
+        let mounted = [
+            same_channel && !self.open.shown_rows.is_empty(),
+            same_channel && root(next) == root(&self.view) && !self.open.shown_replies.is_empty(),
+        ];
+        for ((p, id), in_place) in self.open.flash.panes.iter_mut().zip(ids).zip(mounted) {
             if p.ts != id || p.seq != next.highlight_seq {
                 *p = PaneFlash {
                     ts: id,
                     seq: next.highlight_seq,
+                    in_place,
                     ..PaneFlash::default()
                 };
             }
@@ -123,6 +133,21 @@ impl State {
             self.flash_finished(pane);
         } else {
             self.centre(pane, tx);
+        }
+    }
+
+    /// `pane`'s list unmounted: the next one centres as it mounts.
+    pub(super) fn flash_list_unmounted(&mut self, pane: Pane) {
+        self.conv_ui_mut(pane).flash.panes[slot(pane)].in_place = false;
+    }
+
+    /// Centres a highlight that landed in a mounted list. At every frame.
+    pub(super) fn flash_poll(&mut self, tx: &mut Tx) {
+        for pane in self.panes() {
+            let p = &self.conv_ui(pane).flash.panes[slot(pane)];
+            if p.in_place && !p.centred && !p.done && self.flash_row(pane).is_some() {
+                self.centre(pane, tx);
+            }
         }
     }
 

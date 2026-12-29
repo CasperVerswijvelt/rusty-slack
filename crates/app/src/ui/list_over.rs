@@ -181,7 +181,7 @@ pub(super) fn view(s: &State, t: &Theme, window_w: f32) -> Option<El> {
         .key(PANEL_KEY)
         .role("dialog")
         .label(PANEL_NAME)
-        .pin(Some(RAIL_W), Some(TITLE_BAR_H), None, Some(0.0))
+        .pin(Some(RAIL_W), Some(TITLE_BAR_H), None, Some(s.bar_room()))
         .w(w)
         .fill(t.sidebar_bg)
         .border(CHROME_BORDER, t.divider)

@@ -68,6 +68,7 @@ To the core of the workspace the window belongs to:
 ## Traps for 6b
 
 - The window's Rune key is `WinId::key()`, its poll starts with `poll_window`. `extra_view` and `extra_poll` in `test_hooks.rs` are stand-ins for tests: the real ones replace them.
+- The clip bar is the main window's. A clip started in an extra window has none and stops when its message is gone (`Playing::stays`, `clip_away`).
 - `frame.focused` of an extra window is false until something sets it (`on_focus`). `flash`, and what else asks whether the app is in front, must ask for any window. `sync_focus` sends only the main one.
 - `clip_poll`, `record_poll`, `recorder_shown`, `sync_posters`, `sync_pdf` and `focus_next` run in the main window's poll. For a clip or a recording in another window they must run in its turn. Each window has its own clock.
 - Opening a channel, a view or a workspace from an extra window acts on the main window: do it in the main window's turn (`turn_to(WinId::MAIN)`), or it writes to the extra one's `WinUi`. `ui::on_key` works in an extra window, its app shortcuts (Cmd+number, search, switcher) do not know that yet. The same for targets of `slash_open`, the profile, details and the app's dialogs.

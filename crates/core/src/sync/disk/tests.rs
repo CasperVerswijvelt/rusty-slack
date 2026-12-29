@@ -173,7 +173,7 @@ async fn a_draft_that_could_not_be_deleted_goes_later() {
 }
 
 /// [`started`] with its cache in a file.
-async fn started_in_file() -> (tempfile::TempDir, PathBuf, Core, Arc<Ctx<DemoSource>>) {
+pub(crate) async fn started_in_file() -> (tempfile::TempDir, PathBuf, Core, Arc<Ctx<DemoSource>>) {
     let tmp = tempfile::tempdir().unwrap();
     let path = tmp.path().join("cache.sqlite");
     let (core, ctx) = started().await;
@@ -500,4 +500,47 @@ fn a_repair_without_a_session_keeps_what_an_earlier_run_left() {
     let (pane, edits) = kept(&path);
     assert_eq!(pane, Some(Doc::from_draft("old pane")));
     assert_eq!(edits.len(), 2);
+}
+
+/// A rebuild that fails leaves what is on disk in doubt: a queued message counts again, with a
+/// session and without one.
+#[tokio::test(start_paused = true)]
+async fn a_queued_message_counts_again_after_a_failed_rebuild() {
+    let (_tmp, path, _core, ctx) = started_in_file().await;
+    let unsaved = ctx.unsaved();
+    unsaved.sending("C1", "sent".into());
+    unsaved.write_into(&ctx.store.lock().unwrap()).unwrap();
+    assert_eq!(unsaved.texts(), 0);
+    // No file can take the name of a folder.
+    std::fs::create_dir(aside(&path)).unwrap();
+    ctx.disk.damaged.store(true, Ordering::SeqCst);
+    repair(&ctx);
+    assert!(ctx.store.lock().unwrap().broken());
+    assert_eq!(unsaved.texts(), 1);
+
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("cache.sqlite");
+    let mut store = Store::open(&path).unwrap();
+    let unsaved = drafts::Unsaved::default();
+    unsaved.sending("C1", "sent".into());
+    unsaved.write_into(&store).unwrap();
+    std::fs::create_dir(aside(&path)).unwrap();
+    damage(&path, &["drafts"]);
+    unsaved.edited("C2", "typed since");
+    unsaved.write_or_repair(&mut store, &mut crate::model::Model::default());
+    assert!(store.broken());
+    assert_eq!(unsaved.texts(), 2);
+}
+
+/// A text given back that the disk refused leaves the draft in doubt: a queued message counts.
+#[tokio::test(start_paused = true)]
+async fn a_queued_message_counts_again_after_a_refused_take_over() {
+    let (_tmp, _path, _core, ctx) = started_in_file().await;
+    let unsaved = ctx.unsaved();
+    unsaved.sending("C1", "sent".into());
+    unsaved.write_into(&ctx.store.lock().unwrap()).unwrap();
+    assert_eq!(unsaved.texts(), 0);
+    ctx.store.lock().unwrap().read_only(true);
+    drafts::take_over(&ctx, "C1", "back", false).unwrap_err();
+    assert_eq!(unsaved.texts(), 1);
 }

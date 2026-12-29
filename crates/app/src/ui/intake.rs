@@ -60,7 +60,7 @@ impl State {
         self.drop_typed_by_another(&view);
         let typed = (self.new_message_taken(&view)).or_else(|| self.new_message_left(&view));
         if view.selected != self.view.selected {
-            self.forget_clips(&view.team_id, Some(self.win.id));
+            self.forget_clips(&view.team_id, self.win.id);
             // The first conversation a start shows leaves a restored pane alone.
             if self.view.selected.is_some() {
                 self.drop_new_message();

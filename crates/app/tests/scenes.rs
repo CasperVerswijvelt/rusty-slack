@@ -37,6 +37,8 @@ mod autocomplete;
 mod bulk_manage;
 #[path = "scenes/channels.rs"]
 mod channels;
+#[path = "clip_rig/mod.rs"]
+mod clip_rig;
 #[path = "scenes/compact.rs"]
 mod compact;
 #[path = "scenes/details.rs"]
@@ -353,6 +355,8 @@ const SCENES: &[(&str, Scene)] = &[
     ("viewer-sequence", pictures::viewer_sequence),
     ("download-all", pictures::download_all),
     ("clips", pictures::clips),
+    ("clip-player-voice", pictures::voice_away),
+    ("clip-player-video", pictures::video_away),
     ("text-cards", viewer_text::cards),
     ("snippet-expanded", snippets::expanded),
     ("snippet-failed", snippets::failed),
@@ -471,6 +475,8 @@ const HELD: &[&str] = &["jump-channel", "jump-thread", "jump-mention"];
 /// Scenes with a layer above the pane (menu, modal) or a change outside it (the sidebar) are shot
 /// as the whole window.
 const WHOLE_WINDOW: &[&str] = &[
+    "clip-player-voice",
+    "clip-player-video",
     "list-over",
     "list-over-row-menu",
     "list-over-add-channels",

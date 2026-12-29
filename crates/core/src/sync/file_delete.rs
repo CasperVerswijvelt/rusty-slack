@@ -10,6 +10,8 @@ pub(super) fn start<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: String) {
     if !ctx.model.lock().unwrap().deleting_file(&id) {
         return;
     }
+    // Now, as the file hides now.
+    crate::media::lose_clip(ctx, |k| k.file_id == id);
     ctx.publish();
     let ctx = ctx.clone();
     tokio::spawn(async move {
@@ -34,9 +36,10 @@ pub(super) fn already_gone(e: &slack_api::Error) -> bool {
 
 /// File `id` was deleted: it leaves the model and the cache. False when that was known.
 pub(crate) fn gone<S>(ctx: &Ctx<S>, id: &str) -> Result<bool, SyncError> {
+    let clip = crate::media::lose_clip(ctx, |k| k.file_id == id);
     let new = ctx.model.lock().unwrap().file_gone(id);
     if new {
         ctx.store.lock().unwrap().drop_file(id)?;
     }
-    Ok(new)
+    Ok(new || clip)
 }

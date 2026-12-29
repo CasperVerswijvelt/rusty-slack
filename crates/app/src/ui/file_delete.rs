@@ -104,7 +104,7 @@ impl State {
             return;
         }
         if v.is_video() {
-            self.free_clip();
+            self.free_clip_of(self.viewer_pane, &v.file_id);
         }
         match v.kind {
             ViewerKind::Text => self.drop_text(),

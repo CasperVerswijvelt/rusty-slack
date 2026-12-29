@@ -324,6 +324,8 @@ pub(super) fn delete<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: Strin
     if hidden.is_none() {
         return;
     }
+    // Now, as the row goes now: a refused delete puts the message back, not the clip.
+    crate::media::lose_clip_message(ctx, &channel, &ts);
     ctx.publish();
     let ctx = ctx.clone();
     tokio::spawn(async move { send_delete(&ctx, &channel, &ts, hidden).await });

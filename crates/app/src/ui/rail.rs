@@ -145,7 +145,7 @@ pub(super) struct Nav {
     pub more_open: bool,
     pub shown: Vec<RailTab>,
     pub hidden: Vec<RailTab>,
-    /// The window's height in view points, 0 before it is laid out.
+    /// The window's height less the clip bar's, in view points, 0 before it is laid out.
     pub window_h: f32,
     /// The items have no captions (`Settings::rail_icons_only`).
     pub icons_only: bool,
@@ -154,7 +154,7 @@ pub(super) struct Nav {
 impl Nav {
     pub(super) fn new(s: &State) -> Nav {
         let icons_only = s.settings.rail_icons_only;
-        let room = items_room(s.frame.window_h, icons_only);
+        let room = items_room(s.card_bottom(), icons_only);
         let (shown, hidden) = rail_split(&s.settings, room, item_pitch(icons_only));
         Nav {
             pane: s.view_kind(),
@@ -170,7 +170,7 @@ impl Nav {
             more_open: s.more_menu_open(),
             shown,
             hidden,
-            window_h: s.frame.window_h,
+            window_h: s.card_bottom(),
             icons_only,
         }
     }

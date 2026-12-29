@@ -136,8 +136,9 @@ fn focus_goes_to_download_when_a_large_clip_cannot_play() {
 }
 
 #[test]
-fn switching_channel_closes_the_large_clip() {
+fn what_closes_the_large_clip() {
     type Change = fn(&mut Runtime<State>, &ClipKey);
+    // Leaving closes the view and the clip plays on; the rest stops it.
     let changes: [(&str, Change); 5] = [
         ("channel", |rt, _| {
             let other = other_channel(rt);
@@ -175,7 +176,8 @@ fn switching_channel_closes_the_large_clip() {
             rt.invalidate();
             settle(&mut rt);
             assert_eq!(rt.state.viewer_file(), None, "{what}, ended: {ended}");
-            assert!(player(&players, 0).borrow().dropped, "{what}");
+            let leaves = matches!(what, "channel" | "workspace") && !ended;
+            assert_eq!(player(&players, 0).borrow().dropped, !leaves, "{what}");
         }
     }
 }

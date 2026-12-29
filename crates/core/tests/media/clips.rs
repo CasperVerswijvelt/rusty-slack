@@ -1,6 +1,7 @@
 //! Clips loaded to disk against a fake source. No network.
 
 use crate::media_support::*;
+use slack_core::clip::clip_info;
 
 const URL_A: &str = "https://files.slack.com/files-pri/T1-F1/a.mp4";
 const URL_B: &str = "https://files.slack.com/files-pri/T1-F2/b.m4a";
@@ -202,4 +203,68 @@ async fn a_sign_in_page_is_no_clip() {
     assert_eq!(load(&run, "F3").await, ClipLoadState::Failed);
     assert_eq!(load(&run, "F9").await, ClipLoadState::Failed);
     assert!(names(&dir).is_empty());
+}
+
+fn delete_message() -> Command {
+    Command::Delete {
+        channel: "C1".into(),
+        ts: TS.into(),
+    }
+}
+
+async fn gone(run: &Run) {
+    let gone = |v: &ViewState| matches!(&v.clip_load, Some(l) if l.state == ClipLoadState::Gone);
+    run.until(|_, v| gone(v)).await;
+}
+
+#[tokio::test]
+async fn your_own_delete_of_a_loaded_clip_releases_its_file() {
+    let (_tmp, dir) = scratch();
+    let mut f = fake();
+    let (url, answer) = png("https://files.slack.com/p.png", b"pppp");
+    f.media.insert(url.clone(), answer);
+    // Room for one of the two.
+    let run = start(f, &dir, 6).await;
+    let clip = path(load(&run, "F1").await);
+    run.core.send(delete_message());
+    gone(&run).await;
+    run.core.send(Command::LoadMedia(key(&url)));
+    run.settled(&key(&url)).await;
+    assert!(!clip.exists(), "no longer pinned");
+    cancel(&run, "F1").await;
+}
+
+#[tokio::test]
+async fn a_file_delete_stops_the_load_under_way() {
+    let (_tmp, dir) = scratch();
+    let mut f = fake();
+    let stalled = Arc::new(Notify::new());
+    f.stall_urls = vec![URL_A.into()];
+    f.stalled = stalled.clone();
+    f.files[0].user = Some(ME.into());
+    let run = start(f, &dir, 1000).await;
+    run.core.send(Command::LoadClip(clip_key("F1")));
+    stalled.notified().await;
+    run.core
+        .send(Command::Files(FilesCommand::Delete { id: "F1".into() }));
+    gone(&run).await;
+    handled(&run, "aborted").await;
+    assert!(names(&dir).is_empty(), "{:?}", names(&dir));
+    // Another clip loads as before.
+    path(load(&run, "F2").await);
+}
+
+#[tokio::test]
+async fn a_player_away_shows_the_rows_sender_and_the_files_title() {
+    let (_tmp, dir) = scratch();
+    let mut f = fake();
+    f.files[0].title = Some("Standup note".into());
+    let run = start(f, &dir, 1000).await;
+    let view = run.core.view();
+    let info = clip_info(&view.messages, TS, "F1").unwrap();
+    assert_eq!(info.sender, view.messages[0].author);
+    assert_eq!(info.title, "Standup note");
+    let file = &view.messages[0].files[0];
+    assert_eq!(info.poster, file.clip.as_ref().unwrap().poster);
+    assert_eq!(clip_info(&view.messages, "4.0", "F1"), None);
 }

@@ -160,6 +160,14 @@ impl State {
         was
     }
 
+    /// Runs `f` in the turn of window `win`, and gives the turn back.
+    pub(super) fn in_window<R>(&mut self, win: WinId, f: impl FnOnce(&mut State) -> R) -> R {
+        let was = self.turn_to(win);
+        let out = f(self);
+        self.turn_to(was);
+        out
+    }
+
     /// The window in turn, as core names it.
     pub(super) fn core_win(&self) -> Win {
         match &self.channel {
@@ -210,7 +218,7 @@ impl State {
         };
         let gone: Vec<WinId> = self.others.iter().filter(gone).map(|w| w.id).collect();
         for id in &gone {
-            self.forget_clips(&view.team_id, Some(*id));
+            self.drop_clips(&view.team_id, Some(*id));
         }
         let made = &mut self.windows_made;
         let Some(ws) = self.workspaces.get_mut(self.active) else {
