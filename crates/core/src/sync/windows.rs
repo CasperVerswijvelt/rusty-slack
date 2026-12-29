@@ -22,6 +22,16 @@ pub enum Win {
     Conv(String),
 }
 
+impl Win {
+    /// Whether `cmd`, sent from this window, acts in it. Any other acts in the main one.
+    pub fn takes(&self, cmd: &Command) -> bool {
+        match self {
+            Win::Main => true,
+            Win::Conv(channel) => acts_in(cmd, channel),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum WindowCommand {
     /// Opens a channel beside the main window's conversation, into

@@ -1,6 +1,6 @@
 //! [`Core`], the handle the app holds, and what it shares with the sync thread.
 
-use super::windows::{Win, WindowCommand, acts_in};
+use super::windows::{Win, WindowCommand};
 use super::{Command, FLUSH_WAIT, FlushTicket, ViewState, recording, sidebar_filter};
 use crate::drafts::{Unsaved, composer_key};
 use crate::media::{MediaCache, MediaKey, MediaOptions, MediaState};
@@ -357,7 +357,7 @@ impl Core {
         #[cfg(feature = "test-support")]
         self.shared.sent.fetch_add(1, Ordering::SeqCst);
         let cmd = match win {
-            Win::Conv(id) if acts_in(&cmd, id) => {
+            Win::Conv(id) if win.takes(&cmd) => {
                 Command::Window(WindowCommand::In(id.clone(), Box::new(cmd)))
             }
             _ => cmd,
