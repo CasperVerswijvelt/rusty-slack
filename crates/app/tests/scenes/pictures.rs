@@ -3,7 +3,7 @@
 //! middle of a sequence, and a message with "Download all".
 
 use super::shell::{design_images, hover_key, image_viewer, settle_images};
-use super::{open_channel, type_text, wait};
+use super::{clip_rig, open_channel, support, type_text, wait};
 use rune::{ImageCache, Key, KeyEvent, Mods, Runtime};
 use rusty_slack::ui::State;
 use slack_core::MessageRow;
@@ -150,4 +150,29 @@ pub fn download_all(rt: &mut Runtime<State>) {
     rt.frame(1.0 / 60.0);
     hover_key(rt, &ts);
     frames(rt);
+}
+
+/// `file` of #help-desk playing in the bar, with another channel open.
+fn clip_away(rt: &mut Runtime<State>, file: &str) {
+    // The bar follows the clip from the window's frames.
+    rt.poll = Some(rusty_slack::ui::poll);
+    clips(rt);
+    let players = clip_rig::fake_players(&mut rt.state);
+    clip_rig::play(rt, file);
+    // Part of the way in, so the slider shows it.
+    clip_rig::player(&players, 0).borrow_mut().time = 4.0;
+    let other = clip_rig::other_channel(rt);
+    clip_rig::open(rt, &other);
+    settle(rt);
+    assert!(support::info(rt, "clip-bar").is_some(), "no bar");
+}
+
+/// A voice clip's bar.
+pub fn voice_away(rt: &mut Runtime<State>) {
+    clip_away(rt, clip_rig::VOICE);
+}
+
+/// A video's bar.
+pub fn video_away(rt: &mut Runtime<State>) {
+    clip_away(rt, clip_rig::VIDEO);
 }

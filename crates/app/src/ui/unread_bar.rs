@@ -72,13 +72,15 @@ impl State {
         });
     }
 
-    /// The channel list shows the rows `shown` now. True when the bar comes or goes.
+    /// The channel list shows the rows `shown` now. True when the unread bar, or the clip's,
+    /// comes or goes.
     pub(super) fn channel_rows_shown(&mut self, pane: Pane, shown: Vec<String>) -> bool {
         let before = self.bar_sight(pane);
         self.conv_ui_mut(pane).shown_rows = shown;
         let now = self.bar_sight(pane);
         self.see_unread(pane);
-        (before == Some(BarSight::Above)) != (now == Some(BarSight::Above))
+        let clip = self.check_clip_away();
+        clip || (before == Some(BarSight::Above)) != (now == Some(BarSight::Above))
     }
 }
 

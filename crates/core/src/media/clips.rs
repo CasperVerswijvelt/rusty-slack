@@ -43,6 +43,9 @@ pub enum ClipLoadState {
     Failed,
     /// Larger than the media cache.
     TooLarge,
+    /// The message or file of the clip was deleted, or the message was edited to lose the file,
+    /// in whichever conversation; also after `Ready`. The file is no longer kept.
+    Gone,
 }
 
 /// Leaves the path out, so no log shows it.
@@ -53,6 +56,7 @@ impl fmt::Debug for ClipLoadState {
             ClipLoadState::Ready(_) => "Ready(..)",
             ClipLoadState::Failed => "Failed",
             ClipLoadState::TooLarge => "TooLarge",
+            ClipLoadState::Gone => "Gone",
         })
     }
 }
@@ -82,6 +86,15 @@ impl Clips {
         self.seq = next_seq();
         self.load = load.map(|l| ClipLoad { seq: self.seq, ..l });
         self.seq
+    }
+
+    /// The loaded clip becomes `Gone` when `lost` says so of it; returns the new number.
+    fn lose(&mut self, lost: impl FnOnce(&ClipKey) -> bool) -> Option<u64> {
+        let load = (self.load.as_ref())
+            .filter(|l| l.state != ClipLoadState::Gone && lost(&l.key))?
+            .clone();
+        let state = ClipLoadState::Gone;
+        Some(self.replace(Some(ClipLoad { state, ..load })))
     }
 
     /// Sign-out: stops the load and forgets the clip.
@@ -152,6 +165,24 @@ pub(crate) fn cancel<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, key: &ClipKey)
         disk.start(Pinned::Clip, seq);
     }
     ctx.publish();
+}
+
+/// Something was deleted: when `lost` says it takes the loaded clip's message or file, the clip
+/// is [`ClipLoadState::Gone`], its load stops and its file is no longer kept. True then;
+/// publishing is the caller's.
+pub(crate) fn lose<S>(ctx: &Ctx<S>, lost: impl FnOnce(&ClipKey) -> bool) -> bool {
+    let Some(seq) = ctx.model.lock().unwrap().clips.lose(lost) else {
+        return false;
+    };
+    if let Some(disk) = &ctx.media().clips {
+        disk.start(Pinned::Clip, seq);
+    }
+    true
+}
+
+/// [`lose`] for a deleted message.
+pub(crate) fn lose_message<S>(ctx: &Ctx<S>, channel: &str, ts: &str) -> bool {
+    lose(ctx, |k| k.channel == channel && k.ts == ts)
 }
 
 /// Publishes `state` for load `seq`, unless another load or a cancel came after it.

@@ -48,6 +48,7 @@ Casper's motion rules were written for a mobile app. They are adapted here to a 
 - A PDF's large view (`ui/viewer/pdf_view.rs`) does the same: loading, the first page and a failure fade through into each other. A page turned changes at once.
 - A text file or snippet in a message expanding, folding or failing eases its row as folding a picture does (`ui/text_files.rs`, `State::ease_texts`; `text_cards.rs`): the answer lands in a wake-up commit, which asks for `Tx::animated`. "Show less" with the row's top out of sight keeps the row below in place.
 - A loading clip's ring turns once per `SPIN`, only while it loads. Reduce Motion holds it still.
+- The bar of a clip whose message is away (`ui/mini_player.rs`) opens and closes over `MEDIUM` as a section folds (`switcher::fold`, `State::fold_flips`), keeping what it last showed until it has shut; then it has no element. A workspace switch and Reduce Motion bring and take it at once.
 - Scrolling is native momentum only. Never add scroll animations; the auto-scroll question rule above still applies.
 - Live feel is judged on the Mac, not on a phone.
 

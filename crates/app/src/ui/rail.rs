@@ -121,13 +121,13 @@ pub(super) struct Nav {
     pub more_open: bool,
     pub shown: Vec<RailTab>,
     pub hidden: Vec<RailTab>,
-    /// The window's height in view points, 0 before it is laid out.
+    /// The window's height less the clip bar's, in view points, 0 before it is laid out.
     pub window_h: f32,
 }
 
 impl Nav {
     pub(super) fn new(s: &State) -> Nav {
-        let room = items_room(s.window_h);
+        let room = items_room(s.card_bottom());
         let (shown, hidden) = rail_split(&s.settings, room, RAIL_ITEM_PITCH);
         Nav {
             pane: s.view_kind(),
@@ -137,7 +137,7 @@ impl Nav {
             more_open: s.more_menu_open(),
             shown,
             hidden,
-            window_h: s.window_h,
+            window_h: s.card_bottom(),
         }
     }
 

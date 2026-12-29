@@ -435,7 +435,7 @@ fn a_step_that_removes_the_focused_control_focuses_the_side_button() {
 }
 
 #[test]
-fn closing_on_a_playing_video_whose_message_is_out_of_sight_pauses_it() {
+fn closing_on_a_playing_video_whose_message_is_out_of_sight_plays_on_in_the_bar() {
     let (mut rt, players) = clip_rig::tall();
     let video = clip_rig::play(&mut rt, clip_rig::VIDEO);
     clip_rig::run(&mut rt, 1.0);
@@ -460,12 +460,10 @@ fn closing_on_a_playing_video_whose_message_is_out_of_sight_pauses_it() {
     settle(&mut rt);
     assert_eq!(rt.state.viewer_file(), None);
     let made = clip_rig::player(&players, 0);
-    assert_eq!(
-        made.borrow().calls.last().map(String::as_str),
-        Some("pause")
-    );
+    assert!(!made.borrow().calls.contains(&"pause".to_string()));
     let phase = clip_rig::view(&rt, Pane::Channel, &video).phase;
-    assert_eq!(phase, ClipPhase::Paused);
+    assert_eq!(phase, ClipPhase::Playing);
+    assert!(rt.state.clip_bar().is_some());
 }
 
 #[test]

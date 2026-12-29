@@ -1,7 +1,7 @@
 //! A video clip in the picture viewer: the same player, with the clip's one bar in place of
 //! rotate and zoom. What opens it, what closes it and what it draws in the viewer's stage.
 
-use super::clip_player::{gone, video_key};
+use super::clip_player::{Place, gone, video_key};
 use super::{Pane, State, clips, theme::*};
 use rune::{El, SurfaceFit, Tx, col, el};
 use slack_core::{ClipKey, ImageViewer, MessageRow, SendState, ViewState};
@@ -46,7 +46,7 @@ impl State {
         if self.viewer_shows(pane, &key.file_id) {
             self.viewer_thread = thread;
             tx.focus(
-                video_key(true, pane, "play", &key.file_id),
+                video_key(Place::Viewer, pane, "play", &key.file_id),
                 tx.focus_visible(),
             );
         }
@@ -60,7 +60,7 @@ impl State {
             super::ClipPhase::Playing | super::ClipPhase::Paused => "large",
             _ => "big",
         };
-        video_key(false, pane, part, &v.file_id)
+        video_key(Place::Inline, pane, part, &v.file_id)
     }
 
     /// Closes the large view of a clip; a picture's stays.
@@ -108,7 +108,7 @@ pub(super) fn video(s: &State, v: &ImageViewer, image: El) -> El {
             .radius(z(4.0))
             .video(&p, SurfaceFit::Fill)
     });
-    let play = video_key(true, s.viewer_pane, "play", &v.file_id);
+    let play = video_key(Place::Viewer, s.viewer_pane, "play", &v.file_id);
     image
         .hover_group_shared(HOVER)
         .cursor(rune::Cursor::Pointer)
