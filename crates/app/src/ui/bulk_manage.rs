@@ -6,19 +6,20 @@ use super::edit_flow::Return;
 use super::{
     State, avatar, checkbox,
     clickable::clickable,
-    empty, icons,
+    empty, icons, list_counts,
     menu::{Anchor, Item, Menu},
     modal::{self, Kind},
     switcher::fade_through,
     theme::*,
 };
 use rune::{
-    El, GrowthSpec, Key, KeyEvent, Mods, ScrollSpec, Spring, TextEdit, TextStyle, Tx, col,
-    edit_access_opt, el, icon, row, spacer, text, text_input,
+    El, FocusGroupAxis, GrowthSpec, Key, KeyEvent, Mods, ScrollSpec, Spring, TextEdit, TextStyle,
+    Tx, col, edit_access_opt, el, icon, row, spacer, text, text_input,
 };
 use rune_kit::Placement;
 use slack_core::{
     BulkEntry, BulkSelection, BulkTarget, ChannelKind, ChannelRow, bulk_entries, bulk_sections,
+    selected_label,
 };
 use std::borrow::Cow;
 use std::rc::Rc;
@@ -69,10 +70,19 @@ impl State {
         }
     }
 
-    fn bulk_toggle(&mut self, id: &str) {
+    fn bulk_toggle(&mut self, id: &str, tx: &mut Tx) {
         if let Some(b) = &mut self.bulk {
             b.checked.toggle(id);
+            let said = selected_label(self.bulk_checked().len());
+            self.say_words(said, tx);
         }
+    }
+
+    /// The rows of the find field's list, while it has the keys.
+    pub(super) fn bulk_listed(&self) -> Option<(usize, bool)> {
+        let b = self.bulk.as_ref().filter(|b| b.query.focused)?;
+        let rows = bulk_entries(&self.view.sections, &b.query.text).len();
+        Some((rows, false))
     }
 
     fn bulk_checked(&self) -> Vec<String> {
@@ -165,7 +175,6 @@ pub(super) fn view(s: &State, t: &Theme, window_h: f32) -> Option<El> {
         .on_edit_opt(edit_access_opt(|s: &mut State| {
             s.bulk.as_mut().map(|b| &mut b.query)
         }))
-        .on_input_change(|_: &mut State, tx: &mut Tx| tx.scroll_to_y(LIST_KEY, 0.0))
         .on_key_preview(|s: &mut State, ev: &KeyEvent, _: &mut Tx| {
             if ev.key == Key::Escape && ev.mods == Mods::NONE {
                 s.close_bulk_manage();
@@ -173,6 +182,7 @@ pub(super) fn view(s: &State, t: &Theme, window_h: f32) -> Option<El> {
             }
             false
         });
+    let field = list_counts::counted(field, |_, tx| tx.scroll_to_y(LIST_KEY, 0.0));
     let search = modal::search_field(field, t);
 
     let entries: Rc<[BulkEntry]> = bulk_entries(&s.view.sections, &b.query.text).into();
@@ -204,7 +214,7 @@ pub(super) fn view(s: &State, t: &Theme, window_h: f32) -> Option<El> {
         .gap(MODAL_BUTTON_GAP)
         .center_y()
         .child(
-            text(format!("{count} selected"))
+            text(selected_label(count))
                 .key("bulk-count")
                 .font(TextStyle::new(META_FONT, 400.0))
                 .color(t.text_secondary),
@@ -270,6 +280,12 @@ fn rows(entries: Rc<[BulkEntry]>, t: &Theme) -> El {
     let keys = entries.clone();
     col()
         .key("bulk-rows")
+        .role("group")
+        .label("Conversations")
+        // One Tab stop: Up and Down move over the check boxes, Space toggles.
+        .focus_group()
+        .focus_group_axis(FocusGroupAxis::Vertical)
+        .focus_group_memory(true)
         .w_full()
         .growth(growth)
         .no_scroll_anchor()
@@ -351,7 +367,7 @@ fn line(s: &State, r: &ChannelRow, section: &str, t: &Theme) -> El {
     clickable(
         line,
         t.hover_pane,
-        Some(move |s: &mut State| s.bulk_toggle(&id)),
+        Some(move |s: &mut State, tx: &mut Tx| s.bulk_toggle(&id, tx)),
     )
 }
 

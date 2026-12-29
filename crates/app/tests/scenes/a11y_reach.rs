@@ -235,8 +235,7 @@ fn proxied(name: &str, rt: &Runtime<State>) -> Vec<String> {
         let marked = nodes
             .iter()
             .any(|m| m.key.as_deref() == Some("focus-bar") && within(m.path.as_str(), &path));
-        // The channel browser is changed apart (T4).
-        if !marked && !matches("browse-*", &named(rt, i)) {
+        if !marked {
             let subject = named(rt, i);
             found.push(format!("{name}: {subject}: a reader is on it, unmarked"));
         }

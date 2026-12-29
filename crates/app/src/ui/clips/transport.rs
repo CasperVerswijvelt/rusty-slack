@@ -38,7 +38,7 @@ pub(in crate::ui) fn bars(heights: &[f32], played: f32, t: &Theme) -> El {
             el().grow(1.0)
                 .h((WAVE_H * v).max(z(2.0)))
                 .radius(1.0)
-                .fill(if done { t.accent_blue } else { t.border_strong })
+                .fill(if done { t.track_played } else { t.track_rest })
         }))
 }
 

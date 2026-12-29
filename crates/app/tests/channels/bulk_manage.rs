@@ -118,6 +118,7 @@ fn a_find_without_a_match_says_so() {
     let mut rt = open();
     find(&mut rt, "zzzz");
     assert!(has_text(&rt, "No conversations match \u{201c}zzzz\u{201d}"));
+    assert_eq!(rt.state.list_said(), Some("No matches"));
 }
 
 #[test]
@@ -130,10 +131,18 @@ fn tab_reaches_a_row_space_checks_it_and_escape_closes() {
         }
         press(&mut rt, Key::Tab, Mods::NONE);
     }
-    assert!(focused_key(&rt).is_some_and(|k| k.starts_with("bulk-row-")));
+    let first = focused_key(&rt).unwrap();
+    assert!(first.starts_with("bulk-row-"));
+    // One Tab stop: the arrows move over the rows.
+    press(&mut rt, Key::Down, Mods::NONE);
+    let second = focused_key(&rt).unwrap();
+    assert!(second.starts_with("bulk-row-") && second != first);
     press(&mut rt, Key::Text(" ".into()), Mods::NONE);
     settle(&mut rt);
     assert!(has_text(&rt, "1 selected"));
+    assert_eq!(rt.state.list_said(), Some("1 selected"));
+    press(&mut rt, Key::Tab, Mods::NONE);
+    assert!(!focused_key(&rt).unwrap().starts_with("bulk-row-"));
     click(&mut rt, "bulk-move");
     press(&mut rt, Key::Escape, Mods::NONE);
     settle(&mut rt);

@@ -74,6 +74,10 @@ pub(super) struct Picker {
     pub gif_search: TextEdit,
     /// The GIF query core was last asked for.
     pub gif_asked: String,
+    /// The GIF the arrow keys are on: Enter picks it.
+    pub gif_active: Option<usize>,
+    /// The GIF query last counted aloud and what was said.
+    pub gif_said: Option<(String, String)>,
     /// The emoji under the pointer, for the footer.
     pub hovered: Option<EmojiRef>,
     /// The cell the arrow keys are on: Enter picks it.
@@ -142,6 +146,8 @@ impl Picker {
             search: TextEdit::default(),
             gif_search: TextEdit::default(),
             gif_asked: String::new(),
+            gif_active: None,
+            gif_said: None,
             hovered: None,
             active: None,
             active_last: false,
@@ -406,6 +412,10 @@ fn emoji_body(s: &State, p: &Picker, t: &Theme) -> Vec<El> {
         .placeholder("Search emoji", t.text_tertiary)
         .no_focus_ring()
         .label("Search emoji")
+        // The grid's owner: a reader follows the arrows from here.
+        .role("combobox")
+        .controls(GRID_KEY)
+        .expanded(true)
         .on_mount({
             let take = p.focus_on_mount;
             move |_: &mut State, tx: &mut Tx| {
@@ -464,6 +474,8 @@ fn emoji_body(s: &State, p: &Picker, t: &Theme) -> Vec<El> {
             t.hover_pane,
             Some(move |s: &mut State| s.pick_emoji(&picked)),
         )
+        // Not a Tab stop: the arrows move over the cells from the search field.
+        .focusable(false)
         .on_hover_change(move |s: &mut State, on: bool, _: &mut Tx| s.hover_emoji(&hovered, on))
     };
     let grid = if let Some(found) = found {

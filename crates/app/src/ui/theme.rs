@@ -153,6 +153,14 @@ tokens! {
     link: Tok::solid(0x1264a3, 0x2ba5ce),
     /// The words of a mention chip: `link`, adjusted to read on its fills.
     mention_text: Tok::solid(0x1263a2, 0x66c1df),
+    /// Green words on the pane, hovered or selected too ("Joined").
+    success_text: Tok::solid(0x007a5a, 0x2eb67d),
+    /// A position bar or waveform: what is still to play and what has, 3:1 on the pane and on
+    /// tinted rows, and apart from each other.
+    track_rest: Tok::solid(0x8a888d, 0x7d8085),
+    track_played: Tok::solid(0x1264a3, 0x52c0e6),
+    /// A table's header row. Opaque: a tint over a hovered or saved row costs its words contrast.
+    table_head: Tok::solid(0xf8f8f8, 0x212428),
     /// Active presence dot: `base-inv-hgl-2` (not the 2019 #2bac76).
     presence_active: Tok::solid(hex(APP_PRESENCE), hex(APP_PRESENCE_DARK)),
     /// Mention of someone else in a message: `link` at 15% (25% in dark).
@@ -307,6 +315,8 @@ tokens! {
     hover_pane: Tok { light: 0x4544470f, dark: 0xf8f8f814 },
     /// Hover overlay on the primary button: A/B `base-inv-hgl-1-hover`.
     hover_accent: Tok { light: 0x122a5921, dark: 0xd8eef614 },
+    // Under white words the hover darkens in both modes, so they keep 4.5:1.
+    hover_on_accent: Tok { light: 0x122a5921, dark: 0x122a5921 },
     /// Hover overlay on a rail item: white at 15% (derived, unpublished).
     hover_rail: Tok { light: 0xffffff26, dark: 0xffffff26 },
     /// Text and icons on the frame: rail and title bar.
@@ -358,9 +368,13 @@ impl Theme {
             self.link_flash = s(0x0d4f85);
         }
         let coloured = if dark {
-            [0x7fcdea, 0xa4daec, 0xf0a3b8, 0xf08a70, 0xf2ad5e, 0xe6be30]
+            [
+                0x7fcdea, 0xa4daec, 0xf0a3b8, 0xf08a70, 0xf2ad5e, 0xe6be30, 0x7fd9b0, 0xa4daec,
+            ]
         } else {
-            [0x0d4f85, 0x0b4a7d, 0xa81543, 0xa81543, 0xa30f3f, 0x8a6308]
+            [
+                0x0d4f85, 0x0b4a7d, 0xa81543, 0xa81543, 0xa30f3f, 0x8a6308, 0x075e46, 0x0d4f85,
+            ]
         };
         for (t, v) in [
             &mut self.link,
@@ -369,6 +383,8 @@ impl Theme {
             &mut self.new_marker,
             &mut self.code_text,
             &mut self.star_on,
+            &mut self.success_text,
+            &mut self.track_played,
         ]
         .into_iter()
         .zip(coloured)

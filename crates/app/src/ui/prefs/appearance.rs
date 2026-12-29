@@ -4,7 +4,7 @@
 
 use super::{
     FIELD_H, FONT, Prefs, Section, custom_theme, heading, page,
-    rows::{radio_row, switch_row},
+    rows::{radio_group, radio_row, switch_row},
 };
 use crate::ui::{State, clickable::clickable, font_families, icons, theme::*, window};
 use rune::{Color, El, Icon, TextStyle, Tx, col, el, icon, row, text};
@@ -148,15 +148,18 @@ fn colour_mode(current: Appearance, t: &Theme) -> El {
         .w_full()
         .gap(8.0)
         .child(heading(t, "Colour mode"))
-        .children(APPEARANCES.map(|(choice, key, label)| {
-            radio_row(
-                key,
-                label,
-                choice == current,
-                move |s: &mut State| s.pick_appearance(choice),
-                t,
-            )
-        }))
+        .child(radio_group(
+            "Colour mode",
+            APPEARANCES.map(|(choice, key, label)| {
+                radio_row(
+                    key,
+                    label,
+                    choice == current,
+                    move |s: &mut State| s.pick_appearance(choice),
+                    t,
+                )
+            }),
+        ))
 }
 
 fn font_choice(current: UiFont, t: &Theme) -> El {
@@ -168,8 +171,13 @@ fn font_choice(current: UiFont, t: &Theme) -> El {
         .w_full()
         .gap(8.0)
         .child(heading(t, "Font"))
-        .child(choice("prefs-font-app", "App font (Lato)", UiFont::App))
-        .child(choice("prefs-font-system", "System font", UiFont::System))
+        .child(radio_group(
+            "Font",
+            [
+                choice("prefs-font-app", "App font (Lato)", UiFont::App),
+                choice("prefs-font-system", "System font", UiFont::System),
+            ],
+        ))
 }
 
 /// Out, the percentage, in and reset: the steps of Cmd - and Cmd +. A button with no step left

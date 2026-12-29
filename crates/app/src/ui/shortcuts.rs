@@ -3,7 +3,7 @@
 
 use super::edit_flow::Return;
 use super::workspace_menu::{Press, menu_row, pressable};
-use super::{State, empty, icons, modal, switcher::fade_through, theme::*};
+use super::{State, empty, icons, list_counts, modal, switcher::fade_through, theme::*};
 use rune::{
     El, Key, KeyEvent, Mods, ScrollPos, ScrollSpec, TextEdit, TextStyle, Tx, col, edit_access_opt,
     row, spacer, text, text_input,
@@ -61,6 +61,18 @@ impl State {
         if let Some(list) = self.shortcut_list.take() {
             self.restore_focus(list.from);
         }
+    }
+
+    /// The shortcuts found, while the find field has the keys.
+    pub(super) fn shortcuts_listed(&self) -> Option<(usize, bool)> {
+        let list = self.shortcut_list.as_ref().filter(|l| l.query.focused)?;
+        let sections = shortcuts::sections(
+            Platform::here(),
+            self.settings.enter,
+            self.settings.up_arrow,
+            &list.query.text,
+        );
+        Some((sections.iter().map(|s| s.rows.len()).sum(), false))
     }
 
     /// The find field's keys: Esc and Cmd+/ close, the arrows and Page keys scroll.
@@ -145,8 +157,8 @@ pub(super) fn view(s: &State, t: &Theme, window_h: f32) -> Option<El> {
         .on_edit_opt(edit_access_opt(|s: &mut State| {
             s.shortcut_list.as_mut().map(|l| &mut l.query)
         }))
-        .on_input_change(|_: &mut State, tx: &mut Tx| tx.scroll_to_y(LIST_KEY, 0.0))
         .on_key_preview(|s: &mut State, ev: &KeyEvent, tx: &mut Tx| s.shortcuts_key(ev, tx));
+    let field = list_counts::counted(field, |_, tx| tx.scroll_to_y(LIST_KEY, 0.0));
     let find = modal::search_field(field, t);
     let sections = shortcuts::sections(
         Platform::here(),

@@ -99,6 +99,15 @@ fn a_covering_thread_is_not_covered() {
 }
 
 #[test]
+fn the_rail_keeps_more_in_sight_over_the_bar_at_200_percent() {
+    let (mut rt, _players) = rig_sized((640.0, 387.5));
+    away(&mut rt, VOICE);
+    let (more, scroll) = (rect(&rt, "rail-tile-More"), rect(&rt, "rail-scroll"));
+    assert!(bottom(more) <= bottom(scroll) + 0.5, "{more:?} {scroll:?}");
+    assert!(rect(&rt, "rail-tile-Home")[1] >= scroll[1], "{scroll:?}");
+}
+
+#[test]
 fn the_bar_is_a_named_landmark_with_named_controls() {
     let (mut rt, _players) = rig_sized((732.0, 540.0));
     rt.on_key = Some(rusty_slack::ui::on_key);

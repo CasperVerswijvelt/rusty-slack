@@ -64,6 +64,11 @@ pub fn bulk_sections(sections: &[SidebarSection]) -> Vec<(String, String)> {
         .collect()
 }
 
+/// How many are checked: "2 selected".
+pub fn selected_label(n: usize) -> String {
+    format!("{n} selected")
+}
+
 /// The checked conversations. A filter never unchecks one.
 #[derive(Debug, Clone, Default)]
 pub struct BulkSelection(HashSet<String>);

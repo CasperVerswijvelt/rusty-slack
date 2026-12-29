@@ -36,7 +36,7 @@ pub(super) fn table(s: &State, table: &TableView, key: String, owner: Owner, t: 
             .w(width)
             .items_start();
         if n == 0 {
-            r = r.fill(t.code_fill);
+            r = r.fill(t.table_head);
         }
         grid = grid.child(r.children(cells.map(|(i, (spans, column))| {
             let align = match column.align {

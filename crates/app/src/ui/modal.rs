@@ -4,7 +4,7 @@
 
 use super::{
     State, bounds,
-    clickable::clickable,
+    clickable::{clickable, waiting},
     icons,
     motion::Motion,
     switcher::{dialog_panel, dialog_scrim},
@@ -266,7 +266,19 @@ pub(super) fn dialog_full(
     ok: Option<impl Fn(&mut State, &mut Tx) + 'static>,
     third: Option<El>,
 ) -> El {
-    dialog_over(d, t, move |s, _| cancel(s), ok, third)
+    dialog_over(d, t, move |s, _| cancel(s), ok, third, false)
+}
+
+/// As [`dialog_full`], whose button keeps the focus while `waiting` for its answer.
+pub(super) fn dialog_waiting(
+    waiting: bool,
+    d: Dialog,
+    t: &Theme,
+    cancel: impl Fn(&mut State) + Copy + 'static,
+    ok: Option<impl Fn(&mut State, &mut Tx) + 'static>,
+    third: Option<El>,
+) -> El {
+    dialog_over(d, t, move |s, _| cancel(s), ok, third, waiting)
 }
 
 /// As [`dialog_with`], for a `cancel` that needs the transaction too.
@@ -276,7 +288,7 @@ pub(super) fn dialog_cancel_tx(
     cancel: impl Fn(&mut State, &mut Tx) + Copy + 'static,
     ok: impl Fn(&mut State, &mut Tx) + 'static,
 ) -> El {
-    dialog_over(d, t, cancel, Some(ok), None)
+    dialog_over(d, t, cancel, Some(ok), None, false)
 }
 
 fn dialog_over(
@@ -285,6 +297,7 @@ fn dialog_over(
     cancel: impl Fn(&mut State, &mut Tx) + Copy + 'static,
     ok: Option<impl Fn(&mut State, &mut Tx) + 'static>,
     third: Option<El>,
+    pending: bool,
 ) -> El {
     let title = text(d.title.clone())
         .role("heading")
@@ -302,7 +315,13 @@ fn dialog_over(
             button(&key, &d.cancel_label, Kind::Outline, MEDIUM, t, cancel)
         }))
         .children(third)
-        .child(button_opt(d.ok_key, &d.ok_label, d.ok_kind, MEDIUM, t, ok));
+        .child({
+            let ok = button_opt(d.ok_key, &d.ok_label, d.ok_kind, MEDIUM, t, ok);
+            match pending {
+                true => waiting(ok.disabled(false)),
+                false => ok,
+            }
+        });
     let about = format!("{}-confirm-body", d.prefix);
     let frame = Frame {
         key: format!("{}-confirm", d.prefix),

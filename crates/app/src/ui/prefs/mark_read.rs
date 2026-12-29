@@ -5,7 +5,7 @@ use super::{
     Prefs, Section,
     notifications::section,
     page,
-    rows::{radio_row, switch_row},
+    rows::{radio_group, radio_row, switch_row},
 };
 use crate::ui::{Slot, State, theme::*};
 use rune::El;
@@ -47,22 +47,26 @@ fn pane(s: &State, _: &Prefs, t: &Theme, _: bool) -> El {
         let pick = move |s: &mut State| s.set_on_view(on_view);
         radio_row(key, label, s.settings.on_view == on_view, pick, t)
     };
-    let viewing = section("When I view a channel:", t)
-        .child(view(
-            "prefs-view-left-off",
-            "Start me where I left off, and mark the channel read",
-            OnView::LeftOff,
-        ))
-        .child(view(
-            "prefs-view-newest",
-            "Start me at the newest message, and mark the channel read",
-            OnView::Newest,
-        ))
-        .child(view(
-            "prefs-view-unread",
-            "Start me at the newest message, but leave unseen messages unread",
-            OnView::NewestUnread,
-        ));
+    let viewing = section("When I view a channel:", t).child(radio_group(
+        "When I view a channel",
+        [
+            view(
+                "prefs-view-left-off",
+                "Start me where I left off, and mark the channel read",
+                OnView::LeftOff,
+            ),
+            view(
+                "prefs-view-newest",
+                "Start me at the newest message, and mark the channel read",
+                OnView::Newest,
+            ),
+            view(
+                "prefs-view-unread",
+                "Start me at the newest message, but leave unseen messages unread",
+                OnView::NewestUnread,
+            ),
+        ],
+    ));
     let ask = s.settings.confirm_mark_all;
     page(22.0).child(viewing).child(switch_row(
         "prefs-confirm-mark-all",

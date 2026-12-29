@@ -75,7 +75,9 @@ pub(super) fn dialog(was: Posting, draft: Posting, t: &Theme) -> El {
             ),
         ],
         t,
-    );
+    )
+    .role("radiogroup")
+    .label("Who can post messages");
     // When everyone may post, everyone may reply: there is nothing to choose.
     let narrowed = draft.post == PostingWho::Admins;
     let threads = card(
@@ -94,7 +96,9 @@ pub(super) fn dialog(was: Posting, draft: Posting, t: &Theme) -> El {
             ),
         ],
         t,
-    );
+    )
+    .role("radiogroup")
+    .label("Who can reply in threads");
     let footer = row()
         .w_full()
         .gap(MODAL_BUTTON_GAP)

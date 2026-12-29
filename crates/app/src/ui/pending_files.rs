@@ -405,6 +405,16 @@ fn tile(s: &State, t: &Theme, pre: &str, id: &str, f: &PendingFileRow, sending: 
     if uploading {
         let w = if picture { TILE } else { CARD_W };
         let fraction = f.progress.unwrap_or(0.0).clamp(0.0, 1.0);
+        if picture {
+            // A picture may be any colour: the bar's own ground.
+            face = face.child(
+                el().pin(Some(0.0), None, None, Some(0.0))
+                    .w(w)
+                    .h(BAR_H)
+                    .radius(BAR_H / 2.0)
+                    .fill(t.pane_bg),
+            );
+        }
         face = face.child(
             el().key(format!("{key}-bar"))
                 .pin(Some(0.0), None, None, Some(0.0))

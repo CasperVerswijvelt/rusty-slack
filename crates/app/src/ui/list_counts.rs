@@ -21,6 +21,9 @@ impl State {
             .or_else(|| self.browser_listed().map(results))
             .or_else(|| self.vip_listed().map(results))
             .or_else(|| self.people_listed().map(results))
+            .or_else(|| self.bulk_listed().map(results))
+            .or_else(|| self.shortcuts_listed().map(results))
+            .or_else(|| self.members_listed().map(results))
     }
 
     /// Call after anything that may change that list.
@@ -29,18 +32,28 @@ impl State {
         let rows = list.map(|l| l.0);
         let pending = list.is_some_and(|l| l.1);
         let noun = list.map_or(ListNoun::Results, |l| l.2);
-        let said = self.list_count.say(rows, pending, noun);
-        #[cfg(feature = "test-support")]
-        if said.is_some() {
-            self.list_said.clone_from(&said);
+        if let Some(said) = self.list_count.say(rows, pending, noun) {
+            self.say_words(said, tx);
         }
-        say_count(said, tx);
+        self.say_gifs(tx);
+    }
+
+    /// Says `words` about a list, unasked.
+    pub(super) fn say_words(&mut self, words: String, tx: &mut Tx) {
+        #[cfg(feature = "test-support")]
+        {
+            self.list_said = Some(words.clone());
+        }
+        say_count(Some(words), tx);
     }
 
     /// A list's field took or lost the keys: its count is said anew.
     pub(super) fn list_focused(&mut self, focused: bool, tx: &mut Tx) {
         if focused {
             self.list_count = Default::default();
+            if let Some(p) = &mut self.picker {
+                p.gif_said = None;
+            }
         }
         self.say_list_count(tx);
     }

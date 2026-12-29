@@ -153,11 +153,11 @@ mod workspaces;
 
 pub use a11y::rows::{failed_action_label, has_links};
 pub use a11y::{
-    ListCount, ListNoun, OPENS_CONVERSATION, SEND_FAILED, TAB_IS_TEXT, bell_label, card_open_label,
-    details_label, feed_label, later_item_label, menu_value_label, more_item_label, option_label,
-    person_label, picture_name, rail_item_label, rail_self_label, rail_tile_label, row_actions,
-    schedule_time_name, spans_text, spoken_emoji, thread_line_label, top_item_label,
-    upload_bar_label, upload_label,
+    ListCount, ListNoun, OPENS_CONVERSATION, SEND_FAILED, TAB_IS_TEXT, bell_label, bell_name,
+    card_open_label, details_label, feed_label, gif_count_label, later_item_label,
+    menu_value_label, more_item_label, option_label, person_label, picture_name, rail_item_label,
+    rail_self_label, rail_tile_label, row_actions, schedule_time_name, spans_text, spoken_emoji,
+    thread_line_label, top_item_label, upload_bar_label, upload_label,
 };
 pub use absent::{
     Absent, AbsentInvite, AbsentPerson, AbsentWords, InviteState, Roster, mentioned_people,
@@ -169,7 +169,7 @@ pub use bookmarks::{
     bar_change as bookmarks_bar_change, bookmark_find, bookmark_remove_title,
     bookmark_remove_words, bookmark_step, same_bookmarks, split_visible,
 };
-pub use bulk::{BulkEntry, BulkSelection, BulkTarget, bulk_entries, bulk_sections};
+pub use bulk::{BulkEntry, BulkSelection, BulkTarget, bulk_entries, bulk_sections, selected_label};
 pub use channel_admin::{
     CONVERT_PRIVATE_AVAILABLE, ChannelSwitches, POSTING_PERMISSIONS_AVAILABLE, Posting, PostingWho,
     SettingRight,
@@ -270,7 +270,7 @@ pub use nav::{
 };
 pub use nav_prefs::{
     NavRow, hidden_tabs, move_tab, move_workspace, nav_rows, ordered_workspaces, rail_split,
-    set_tab_shown, shown_tabs, step_tab,
+    rail_tile_rows, set_tab_shown, shown_tabs, step_tab,
 };
 pub use notify::{NoticeTarget, Notification, NotifyKind, batch_sounds, flash, flash_switch};
 pub use notify_prefs::{

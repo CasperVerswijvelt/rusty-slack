@@ -5,7 +5,7 @@ use super::{
     Prefs, Section,
     notifications::{note, section},
     page,
-    rows::{radio_row, switch_row},
+    rows::{radio_group, radio_row, switch_row},
 };
 use crate::ui::{State, theme::*};
 use rune::El;
@@ -44,8 +44,13 @@ fn pane(s: &State, _: &Prefs, t: &Theme, _: bool) -> El {
         ));
     page(22.0).child(top).child(
         section("Sort channels", t)
-            .child(sort("prefs-sort-alpha", "Alphabetical", Sort::Alphabetical))
-            .child(sort("prefs-sort-recent", "Recent activity", Sort::Recent))
+            .child(radio_group(
+                "Sort channels",
+                [
+                    sort("prefs-sort-alpha", "Alphabetical", Sort::Alphabetical),
+                    sort("prefs-sort-recent", "Recent activity", Sort::Recent),
+                ],
+            ))
             .child(note(
                 "Sorting is saved to Slack, for the active workspace only. Direct messages \
                  stay sorted by recent activity.",
