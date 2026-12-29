@@ -490,6 +490,7 @@ fn main_window(
     // A list filled line by line, not a chain of iterators: each link of a chain is a frame deeper
     // and larger than the last, which overflowed a 2 MB thread.
     let mut over = Vec::new();
+    // Under every dialog and menu: they open over it.
     over.extend(list_over::view(s, t, window_w));
     over.extend(profile::edit_dialog(s, t));
     over.extend(status_modal::view(s, t));
@@ -544,7 +545,6 @@ fn main_window(
     over.extend(quit_confirm::view(s, t));
     // Last: over every dialog.
     over.push(toast::over_dialog(s, t));
-    // Under every dialog and menu: they open over it.
     root(window, over)
 }
 
