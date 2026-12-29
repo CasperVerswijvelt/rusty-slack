@@ -93,7 +93,7 @@ pub(super) fn body(s: &State, data: &ViewData, t: &Theme) -> (&'static str, El) 
                 }
             },
         );
-    ("list", side::scroll("side-list").child(rows))
+    ("list", side::scroll("side-list", "Activity").child(rows))
 }
 
 /// No item to draw: the Unreads switch first, else the kinds menu.
@@ -195,6 +195,15 @@ fn line(s: &State, item: &ActivityItem, focused: bool, t: &Theme) -> El {
         },
         t,
     );
+    // A row the arrows of the list reach takes the cursor, so R and C act on it.
+    let key = item.key.clone();
+    let row = row.on_focus_change(move |s: &mut State, focused, tx| {
+        if focused && tx.focus_visible() {
+            s.move_cursor(&key);
+        } else {
+            tx.live_only();
+        }
+    });
     if open { opens_on(s, row) } else { row }
 }
 
@@ -332,6 +341,8 @@ impl State {
                 self.side_hold.by_keys = true;
                 self.side_ui.focus_id = None;
                 self.side_ui.focus_idx = at;
+                // The row under the real focus goes: the cursor stands for it.
+                tx.blur();
                 self.command(Command::ActivityClear { key });
             }
             _ => return false,

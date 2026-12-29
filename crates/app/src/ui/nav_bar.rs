@@ -73,7 +73,7 @@ fn nav_button(
     t: &Theme,
     press: Option<fn(&mut State)>,
 ) -> El {
-    let button = row()
+    let mut button = row()
         .key(key)
         .role("button")
         .label(label)
@@ -82,6 +82,9 @@ fn nav_button(
         .radius(TOOLBAR_BUTTON_RADIUS)
         .center()
         .child(icon(glyph, NAV_GLYPH).color(t.frame_text));
+    if key == RECENT_KEY {
+        button = button.has_popup(rune::HasPopup::Menu);
+    }
     clickable(t.on_frame(button), t.hover_rail, press)
 }
 
@@ -131,8 +134,17 @@ pub(super) fn popover(s: &State, t: &Theme) -> Option<El> {
         return None;
     }
     let items = s.recent_list();
-    let rows = items.into_iter().map(|i| recent_row(s, t, i));
-    let list = bounds::scrolling(col().key("nav-recent-list").w_full().children(rows));
+    // The first row takes the focus, the arrows move among them.
+    let rows = items.into_iter().enumerate().map(|(n, i)| {
+        let row = recent_row(s, t, i);
+        if n == 0 { row.autofocus() } else { row }
+    });
+    let list = col()
+        .key("nav-recent-list")
+        .w_full()
+        .focus_group()
+        .children(rows);
+    let list = bounds::scrolling(list);
     let surface = bounds::surface(col().key("nav-recent-menu"))
         .role("menu")
         .label("Recent")

@@ -38,7 +38,7 @@ pub(super) fn tab_opt<M>(
         .key(key)
         .role("tab")
         .label(name)
-        .checked(on)
+        .a11y_selected(on)
         .h(h)
         .child(label)
         .child(underline);

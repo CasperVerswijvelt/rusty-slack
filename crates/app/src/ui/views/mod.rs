@@ -158,7 +158,11 @@ impl State {
                 .focused()
                 .is_some_and(|k| k.starts_with("section-header-"));
         let own = space || folds || matches!(ev.key, Key::Up | Key::Down | Key::Enter);
-        if own && tx.focus_visible() && (tx.focus_within("sidebar-rows") || tx.focus_within("rail"))
+        if own
+            && tx.focus_visible()
+            && (tx.focus_within("sidebar-rows")
+                || tx.focus_within("side-list")
+                || tx.focus_within("rail"))
         {
             return false;
         }

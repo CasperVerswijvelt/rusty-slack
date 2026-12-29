@@ -5,7 +5,7 @@
 //! Rows beyond those that a fold or a filter shows or hides ease together, as one gap in a fold.
 
 use super::{
-    State, arrange_drag,
+    Slot, State, arrange_drag,
     channel_browser::ADD_CHANNELS_KEY,
     folds::row_fold,
     geometry::*,
@@ -34,6 +34,9 @@ pub(super) struct SidebarWindow {
     built: Cell<[f32; 2]>,
     /// The row the keyboard or pointer focused last.
     pub(super) focus: Option<String>,
+    /// The row with the keyboard's focus, also under its own menu: held like a hovered one, and
+    /// when it leaves the list its neighbour takes the focus.
+    pub(super) keyed: Option<String>,
     typed: TypeSelect,
     /// The rows that move with their section's far rows, by their own fold: that fold's id.
     riding: HashMap<String, String>,
@@ -135,7 +138,11 @@ impl State {
     ) {
         let after = self.view.clone();
         self.drop_gone();
-        if std::ptr::eq(before, &*after) || before.team_id != after.team_id || Motion::reduced() {
+        if std::ptr::eq(before, &*after) || before.team_id != after.team_id {
+            return;
+        }
+        self.hand_focus_on(before, held, tx);
+        if Motion::reduced() {
             return;
         }
         let loaded = before.status != Status::Loading && after.status != Status::Loading;
@@ -207,10 +214,51 @@ impl State {
     }
 
     pub(super) fn sidebar_row_focused(&mut self, id: &str, focused: bool, tx: &mut Tx) {
+        if focused {
+            self.sidebar_window.keyed = tx.focus_visible().then(|| id.to_string());
+        } else if self.sidebar_window.keyed.as_deref() == Some(id) && self.menu_target() != Some(id)
+        {
+            self.sidebar_window.keyed = None;
+            if self.hold.rows.contains_key(id) {
+                self.release_hold(tx);
+                return;
+            }
+        }
         if focused && self.sidebar_window.focus.as_deref() != Some(id) {
             self.sidebar_window.focus = Some(id.to_string());
         } else {
             tx.live_only();
+        }
+    }
+
+    /// The keyed row left the list (left, closed): the next one still drawn takes the focus,
+    /// else the one before, else the message box. `held` is the hold before this view.
+    fn hand_focus_on(&mut self, before: &ViewState, held: &HashMap<String, String>, tx: &mut Tx) {
+        let Some(keyed) = self.sidebar_window.keyed.clone() else {
+            return;
+        };
+        let after = self.view.clone();
+        let drawn: HashSet<&str> = (after.sections.iter().flat_map(|s| &s.rows))
+            .filter(|r| self.row_drawn(r))
+            .map(|r| r.id.as_str())
+            .collect();
+        if drawn.contains(keyed.as_str()) {
+            return;
+        }
+        let was: Vec<&str> = (before.sections.iter().flat_map(|s| &s.rows))
+            .filter(|r| !r.out_of_sight || held.contains_key(&r.id))
+            .map(|r| r.id.as_str())
+            .collect();
+        let Some(at) = was.iter().position(|id| *id == keyed) else {
+            return;
+        };
+        self.sidebar_window.keyed = None;
+        let mut near = was[at + 1..].iter().chain(was[..at].iter().rev());
+        let next = near.find(|id| drawn.contains(**id));
+        let mut items = items(self);
+        match next.and_then(|id| items.iter().position(|i| i.key == *id)) {
+            Some(to) => self.reveal_and_focus(items.swap_remove(to), tx),
+            None => self.focus_composer(self.pane(Slot::Channel)),
         }
     }
 
@@ -269,9 +317,13 @@ impl State {
     /// Focuses `to` and scrolls to it, the window set there first: the list reports its new
     /// offset only after painting.
     fn jump(&mut self, to: Item, tx: &mut Tx) {
+        tx.instant();
+        self.reveal_and_focus(to, tx);
+    }
+
+    fn reveal_and_focus(&mut self, to: Item, tx: &mut Tx) {
         self.sidebar_window.reveal(to.y);
         self.sidebar_window.focus = Some(to.key.clone());
-        tx.instant();
         tx.scroll_into_view(to.key.clone());
         tx.focus(to.key, true);
     }

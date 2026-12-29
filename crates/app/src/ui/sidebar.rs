@@ -61,6 +61,7 @@ fn header(s: &State, t: &Theme) -> El {
         .key("workspace-header")
         .role("button")
         .label(v.workspace_name.clone())
+        .has_popup(rune::HasPopup::Menu)
         .h(WORKSPACE_HEADER_H)
         .center_y()
         .px(WORKSPACE_NAME_INSET - SIDEBAR_MARGIN)
@@ -306,6 +307,7 @@ fn top_item(s: &State, item: &TopItem, selected: bool, t: &Theme) -> El {
     let mut line = row()
         .key(format!("top-{slug}"))
         .role("button")
+        .a11y_selected(selected)
         .label(slack_core::top_item_label(
             &item.title,
             item.count,

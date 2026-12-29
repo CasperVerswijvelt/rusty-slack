@@ -497,6 +497,21 @@ mod tests {
     }
 
     #[test]
+    fn a_groups_mark_as_read_names_it() {
+        let group = crate::UnreadGroup {
+            channel: "C1".into(),
+            title: "#dev".into(),
+            kind: crate::ChannelKind::Channel,
+            avatar: None,
+            mentions: 0,
+            state: crate::ViewStatus::Ready,
+            more: false,
+            rows: Vec::new(),
+        };
+        assert_eq!(group.mark_read_label(), "Mark as read, #dev");
+    }
+
+    #[test]
     fn an_upload_says_its_state() {
         let said = |progress, failed, completing, sending| {
             upload_label("plan.pdf", progress, failed, completing, sending)

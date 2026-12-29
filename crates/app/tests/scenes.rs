@@ -280,6 +280,12 @@ const SCENES: &[(&str, Scene)] = &[
     ("view-unreads-filtered-empty", view_unreads_filtered_empty),
     ("view-unreads-sort-menu", view_unreads_sort_menu),
     ("view-unreads-filter-menu", view_unreads_filter_menu),
+    // The row the arrows marked, without the real focus.
+    ("keyed-unreads", |rt| keyed(rt, view_unreads)),
+    ("keyed-activity", |rt| keyed(rt, view_activity)),
+    ("keyed-drafts", |rt| keyed(rt, drafts::list)),
+    ("keyed-sent", |rt| keyed(rt, drafts::sent)),
+    ("keyed-scheduled", |rt| keyed(rt, schedule::view)),
     ("view-threads", view_threads),
     ("view-loading", view_loading),
     ("view-dms", view_dms),
@@ -474,6 +480,15 @@ const HELD: &[&str] = &["jump-channel", "jump-thread", "jump-mention"];
 
 /// Scenes with a layer above the pane (menu, modal) or a change outside it (the sidebar) are shot
 /// as the whole window.
+/// `view`, one arrow down: the keyed row is marked.
+fn keyed(rt: &mut Runtime<State>, view: fn(&mut Runtime<State>)) {
+    view(rt);
+    rt.on_key = Some(ui::on_key);
+    support::press(rt, rune::Key::Down, rune::Mods::NONE);
+    support::settle(rt);
+    assert!(support::has_key(rt, "focus-bar"), "no keyed row");
+}
+
 const WHOLE_WINDOW: &[&str] = &[
     "clip-player-voice",
     "clip-player-video",
