@@ -612,6 +612,7 @@ fn load_cache(store: &Store) -> Model {
     m.kept_edits = crate::kept_edits::load(store);
     m.recents = store.loaded(store.recents());
     m.emoji_use = store.loaded(store.emoji_use());
+    m.rank_buttons();
     m.searches = store.loaded(store.searches());
     m.status_kept.recents = store.loaded(store.status_recents());
     m.status_kept.pause = store.loaded(store.status_pause());

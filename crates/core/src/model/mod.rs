@@ -261,6 +261,8 @@ pub(crate) struct Model {
     pub quick_reactions: Vec<String>,
     /// The emoji you used here ([`crate::emoji_use`]).
     pub emoji_use: Vec<slack_store::EmojiUseRecord>,
+    /// Both of them, ranked.
+    pub(crate) ranking: crate::emoji_use::Ranking,
     /// Scheduled messages (D21) and the composer-cleared signal.
     pub scheduled: crate::scheduled::Scheduled,
     /// The team's user groups (`usergroups.list` with members) and a count bumped when they
@@ -481,6 +483,7 @@ impl Model {
         if *self.emoji != emoji {
             self.emoji = Arc::new(emoji);
             self.emoji_gen += 1;
+            self.rank_emoji();
         }
     }
 }

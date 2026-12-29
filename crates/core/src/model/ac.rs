@@ -22,7 +22,7 @@ struct AcKey {
     selected: Option<String>,
     member_set: MemberSet,
     skin_tone: Option<u8>,
-    frequent: Vec<String>,
+    frequent: Arc<Vec<String>>,
     /// The open channel is the workspace's general channel (known once its facts load).
     general: bool,
 }
@@ -195,15 +195,22 @@ impl Model {
         }
     }
 
-    /// The emoji you use most, ranked ([`crate::emoji_use::ranked`]).
-    pub fn frequent_emoji(&self) -> Vec<String> {
-        crate::emoji_use::ranked(&self.emoji_use, &self.quick_reactions, &self.emoji)
+    /// The emoji you use most changed: the counts, Slack's list or the custom emoji.
+    pub(crate) fn rank_emoji(&mut self) {
+        self.ranking
+            .rank(&self.emoji_use, &self.quick_reactions, &self.emoji);
+    }
+
+    /// A load or a sync: the one-click buttons take the new order. Whether it changed them.
+    pub(crate) fn rank_buttons(&mut self) -> bool {
+        self.ranking
+            .hold(&self.emoji_use, &self.quick_reactions, &self.emoji)
     }
 
     /// The lists' data, built again only when what it holds changed.
     pub fn ac_data(&mut self) -> Arc<AcData> {
         let member_set = self.member_set();
-        let frequent = self.frequent_emoji();
+        let frequent = self.ranking.names.clone();
         let in_general = self
             .open
             .selected
@@ -249,7 +256,7 @@ impl Model {
             presence: Arc::new(self.presence.clone()),
             statuses: people.statuses.clone(),
             custom_emoji: self.emoji.clone(),
-            frequent_emoji: frequent,
+            frequent_emoji: key.frequent.to_vec(),
             skin_tone: self.tone(),
             in_general,
             members_known: key.member_set.is_some(),

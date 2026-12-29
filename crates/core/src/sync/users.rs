@@ -194,7 +194,9 @@ pub(crate) fn authors(msgs: &[MessageRecord]) -> BTreeSet<String> {
     // Only a parent with replies names its repliers.
     let threads = msgs.iter().filter(|m| m.reply_count > 0);
     let repliers = threads.flat_map(|m| m.reply_users.iter().cloned());
-    wrote.chain(chosen).chain(repliers).collect()
+    // The line of a `/me` parent names its sender.
+    let parents = msgs.iter().filter_map(|m| m.root.as_ref()?.me_by.clone());
+    wrote.chain(chosen).chain(repliers).chain(parents).collect()
 }
 
 /// DM peers and group DM members, those of the latest conversation first.

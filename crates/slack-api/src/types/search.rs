@@ -3,6 +3,7 @@
 use serde_json::Value;
 use url::Url;
 
+use super::boot::conversation_name;
 use super::value::{bool_at, items_at, list_at, need_obj, need_str, need_ts, num_at, str_at};
 use super::words::words_of_message;
 use crate::decode::{Read, deserialize_by_reading};
@@ -102,7 +103,8 @@ impl SearchMatch {
         Some(Self {
             ts: need_ts(v, "ts")?,
             channel_id: need_str(channel, "id")?,
-            channel_name: str_at(channel, "name"),
+            channel_name: Some(conversation_name(channel, bool_at(channel, "is_mpim")))
+                .filter(|name| !name.is_empty()),
             is_im: bool_at(channel, "is_im"),
             is_mpim: bool_at(channel, "is_mpim"),
             files: list_at(v, "files").into_iter().filter_map(name).collect(),
@@ -114,5 +116,24 @@ impl SearchMatch {
                 .unwrap_or_default(),
             thread_ts: str_at(v, "permalink").and_then(thread_of),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_named_group_dm_match_has_its_name() {
+        let v = serde_json::json!({
+            "ts": "1700000000.000100",
+            "text": "hi",
+            "channel": {
+                "id": "G1", "is_mpim": true, "name": "mpdm-a--b-1",
+                "properties": { "name": "Crew" },
+            },
+        });
+        let found = SearchMatch::read(&v).unwrap();
+        assert_eq!(found.channel_name.as_deref(), Some("Crew"));
     }
 }

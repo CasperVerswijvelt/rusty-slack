@@ -226,23 +226,22 @@ fn item(s: &State, i: &SavedItem, tab: LaterTab, t: &Theme) -> El {
     }
     if let Some(m) = &i.message {
         let face = avatar::of_message(s, m, LATER_AVATAR, LATER_AVATAR / 4.0, z(8.0), t);
-        let words = col()
-            .w(0.0)
-            .grow(1.0)
-            .min_w(0.0)
-            .child(
-                text(m.author.clone())
+        let mut words = col().w(0.0).grow(1.0).min_w(0.0);
+        if !i.author().is_empty() {
+            words = words.child(
+                text(i.author().to_string())
                     .font(TextStyle::new(SIDEBAR_FONT, 700.0))
                     .color(t.sidebar_text_unread)
                     .truncate(),
-            )
-            .child(
-                text(i.preview.clone())
-                    .font(TextStyle::new(SECONDARY_FONT, 400.0))
-                    .color(t.sidebar_text)
-                    .wrap()
-                    .max_lines(LATER_PREVIEW_LINES),
             );
+        }
+        let words = words.child(
+            text(i.preview.clone())
+                .font(TextStyle::new(SECONDARY_FONT, 400.0))
+                .color(t.sidebar_text)
+                .wrap()
+                .max_lines(LATER_PREVIEW_LINES),
+        );
         lines = lines.child(row().w_full().gap(z(6.0)).child(face).child(words));
     }
     let (channel, ts) = (i.channel.clone(), i.ts.clone());

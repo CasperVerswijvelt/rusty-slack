@@ -3,9 +3,8 @@
 use crate::media::MediaKey;
 use crate::mrkdwn::NameLookup;
 use crate::section_rules::{all_sections, section_key, step};
-use crate::view::{
-    ChannelKind, ChannelRow, SidebarSection, conversation_name, has_custom_name, is_general, ts_key,
-};
+use crate::view::{ChannelKind, ChannelRow, SidebarSection, conversation_name, is_general, ts_key};
+use slack_api::is_custom_group_name;
 use slack_store::{ConversationKind, ConversationRecord, SectionRecord};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -444,7 +443,7 @@ pub(crate) fn channel_row(c: &ConversationRecord, names: &impl NameLookup) -> Ch
         ConversationKind::Mpim => ChannelRow {
             member_count: c.mpim_members.len() as u32 + 1,
             // A named group is still found by who is in it.
-            aliases: if has_custom_name(c) {
+            aliases: if is_custom_group_name(&c.name) {
                 let ids = c.mpim_members.iter();
                 ids.flat_map(|u| names.user(u).into_iter().chain(names.aliases(u)))
                     .collect()

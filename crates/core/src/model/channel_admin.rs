@@ -11,6 +11,7 @@ pub(crate) struct Settled {
     pub archived: Option<(u64, bool)>,
     /// `u64::MAX` while our change is unanswered.
     pub private: Option<(u64, bool)>,
+    pub renamed: Option<u64>,
     /// No list has it any more ([`Model::forget_channel`]).
     pub gone: Option<u64>,
 }
@@ -26,6 +27,12 @@ impl Model {
     pub(crate) fn private_since(&self, channel: &str, since: u64) -> Option<bool> {
         let (at, private) = self.details.settled.get(channel)?.private?;
         (at > since).then_some(private)
+    }
+
+    /// Whether `channel` was renamed after a read begun at `since`.
+    pub(crate) fn renamed_since(&self, channel: &str, since: u64) -> bool {
+        let renamed = self.details.settled.get(channel).and_then(|s| s.renamed);
+        renamed.is_some_and(|at| at > since)
     }
 
     /// A read begun at `since` says whether `channel` is archived and private: it replaces an

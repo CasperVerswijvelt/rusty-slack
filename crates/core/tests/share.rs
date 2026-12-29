@@ -539,3 +539,23 @@ async fn only_your_own_new_message_is_heard() {
         .await;
     assert!(!r.core.take_went_out(), "sent elsewhere");
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_counted_reaction_keeps_the_buttons_in_place_until_a_resync() {
+    let r = start(Shared::plain()).await;
+    r.open("C1").await;
+    r.settle().await;
+    let before = ["slightly_smiling_face", "heart", "+1"];
+    assert_eq!(names(&r.core.view()), before);
+    r.send(Command::ToggleReaction {
+        channel: "C1".into(),
+        ts: T1.into(),
+        name: "eyes".into(),
+    });
+    // The picker takes the count at once.
+    let v = r.until(|v| v.frequent_emoji[0].name == "eyes").await;
+    assert_eq!(names(&v), before);
+    r.send(Command::Refresh);
+    r.until(|v| names(v) == ["eyes", "slightly_smiling_face", "heart"])
+        .await;
+}

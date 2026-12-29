@@ -40,6 +40,7 @@ fn keep<S: Send + Sync + 'static>(ctx: &Ctx<S>, names: &[String]) {
         // Written under the model lock: an older count must not land over a newer one.
         let mut m = ctx.model.lock().unwrap();
         crate::emoji_use::count(&mut m.emoji_use, names, now_ms());
+        m.rank_emoji();
         let _ = ctx.store.lock().unwrap().replace_emoji_use(&m.emoji_use);
     }
     ctx.publish();
