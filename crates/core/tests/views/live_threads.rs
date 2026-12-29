@@ -21,7 +21,7 @@ fn text(m: &MessageRow) -> String {
 
 /// The replies of thread `root` as listed.
 fn replies(v: &ViewState, root: &str) -> Vec<String> {
-    item(v, root).map_or(vec![], |i| i.replies.iter().map(|m| text(m)).collect())
+    item(v, root).map_or(vec![], |i| i.replies().iter().map(|m| text(m)).collect())
 }
 
 fn hidden(v: &ViewState, root: &str) -> Option<u32> {
@@ -31,8 +31,7 @@ fn hidden(v: &ViewState, root: &str) -> Option<u32> {
 /// Listed message `ts` of thread `root`.
 fn listed<'a>(v: &'a ViewState, root: &str, ts: &str) -> Option<&'a MessageRow> {
     let i = item(v, root)?;
-    let mut all = std::iter::once(&i.root).chain(&i.replies);
-    all.find(|m| m.ts == ts).map(|m| &**m)
+    i.rows.iter().find(|m| m.ts == ts).map(|m| &**m)
 }
 
 /// C2 opened, then the Threads view with its first page: R3 unread, R2 unread, R1.
@@ -194,7 +193,7 @@ async fn a_listed_thread_shows_what_happens_live() {
     let order = [(R3.into(), 2), (R2.into(), 2), (R1.into(), 1)];
     let v = r.until(|v| threads(v) == order).await;
     assert_eq!(replies(&v, R1).last().unwrap(), "news");
-    let root = |v: &ViewState| item(v, R1).map(|i| i.root.reply_count);
+    let root = |v: &ViewState| item(v, R1).map(|i| i.root().reply_count);
     assert_eq!((root(&v), hidden(&v, R1)), (Some(4), Some(1)));
     // Told twice: shown and counted once.
     arrives(&r, reply(new, R1, "U1", "news"));
@@ -266,7 +265,7 @@ async fn a_reply_to_a_listed_thread_is_pending_then_sent_once() {
     hold(&r.s.post_gate);
     send(&r, R3, "mine");
     let v = r.until(|v| replies(v, R3).len() == 3).await;
-    let row = item(&v, R3).unwrap().replies[2].clone();
+    let row = item(&v, R3).unwrap().replies()[2].clone();
     assert_eq!(row.send_state, SendState::Pending);
     assert_eq!(hidden(&v, R3), Some(1));
     // Sent, not yet: the thread is as unread as before.
@@ -294,7 +293,7 @@ async fn a_reply_to_a_listed_thread_is_pending_then_sent_once() {
 async fn a_failed_reply_is_sent_again_or_dropped() {
     let r = loaded_list().await;
     let failed = |v: &ViewState| {
-        let last = item(v, R3)?.replies.last()?;
+        let last = item(v, R3)?.replies().last()?;
         last.local_id
             .filter(|_| last.send_state == SendState::Failed)
     };
@@ -345,7 +344,7 @@ async fn a_thread_in_the_pane_and_listed_is_the_same_in_both() {
         .await;
     // The pane is open: its reply is no unread one.
     assert_eq!(item(&v, R1).unwrap().unread, 0);
-    assert_eq!(item(&v, R1).unwrap().root.reactions.len(), 1);
+    assert_eq!(item(&v, R1).unwrap().root().reactions.len(), 1);
     delete(&r, T6);
     let pane = |v: &ViewState| v.thread.as_ref().unwrap().rows.len();
     let v = r.until(|v| replies(v, R1).len() == 1).await;

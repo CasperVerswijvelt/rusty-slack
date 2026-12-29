@@ -1,9 +1,12 @@
 //! Keyboard routing: the focused-message keys, the global keys and `on_key`.
 
 use super::edit_flow::Return;
+use super::menu::Anchor;
+use super::theme::MENU_GAP;
 use super::workspace_menu::WhichMenu;
 use super::{Pane, Slot, State, emoji_picker, files, saving, window};
 use rune::{Key, KeyEvent, Mods, PhysicalKeyCode, Tx};
+use rune_kit::Placement;
 use slack_core::UpArrow;
 use slack_core::shortcuts::{
     self, Action, BoxAction, Chord, MessageAction, Platform, Scope, WindowAction,
@@ -131,6 +134,12 @@ impl State {
         if self.message_tab(pane, &ts, ev, tx) {
             return true;
         }
+        let menu_key = (ev.key == Key::ContextMenu && ev.mods == Mods::NONE)
+            || (ev.key == Key::Function(10) && ev.mods == Mods::SHIFT);
+        if menu_key {
+            self.menu_of_focused_row(pane, &ts);
+            return true;
+        }
         let Some(Action::Message(action)) = find(ev, Scope::Message) else {
             return false;
         };
@@ -146,6 +155,9 @@ impl State {
         ts: &str,
         tx: &mut Tx,
     ) {
+        if pane.is_card() && self.card_move(action, pane, ts, tx) {
+            return;
+        }
         let Some(p) = self.pane_info(pane) else {
             return;
         };
@@ -227,7 +239,7 @@ impl State {
             }
             MessageAction::Forward => self.open_forward(pane, &ts, tx),
             MessageAction::MarkUnread => {
-                if !pane.is_thread() {
+                if pane.is_channel() {
                     self.mark_unread(&channel, &ts);
                 }
             }
@@ -239,7 +251,7 @@ impl State {
             MessageAction::OpenThread => {
                 // Replies have no thread of their own: T does nothing in the thread pane.
                 if !pane.is_thread() {
-                    // A broadcast reply opens its parent's thread.
+                    // A card opens its own thread. A broadcast reply opens its parent's thread.
                     let root = self
                         .message_in(pane, &ts)
                         .map_or(ts, |m| m.thread_root().to_string());
@@ -251,6 +263,19 @@ impl State {
 }
 
 impl State {
+    /// The menu key and Shift+F10: the More menu of the focused row. A run of join lines has none.
+    fn menu_of_focused_row(&mut self, pane: Pane, ts: &str) {
+        if self.message_in(pane, ts).is_none_or(|m| m.run.is_some()) {
+            return;
+        }
+        let anchor = Anchor::Element {
+            key: super::right_click::line_key(pane, ts),
+            placement: Placement::BottomStart,
+            gap: MENU_GAP,
+        };
+        self.open_message_menu(pane, ts, anchor, None);
+    }
+
     /// Home, End and the page and day keys: the focus goes further than a neighbour.
     fn focus_far(&mut self, action: MessageAction, pane: Pane, ts: &str, tx: &mut Tx) {
         let shown = self.conv_ui(pane).shown(pane.slot);
@@ -332,7 +357,7 @@ impl State {
         pane: Pane,
         fits: impl Fn(&slack_core::MessageRow) -> bool,
     ) -> Option<String> {
-        if !pane.is_thread() && !self.conversation_drawn() {
+        if pane.is_channel() && !self.conversation_drawn() {
             return None;
         }
         let shown = self.conv_ui(pane).shown(pane.slot);

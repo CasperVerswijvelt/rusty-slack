@@ -1,0 +1,201 @@
+//! A card of the Threads view as a [`Pane`] of its own: its thread, what [`State::pane_info`]
+//! says of it, and the keyboard over the rows of the list. The message actions are the lists'.
+
+use crate::ui::{Pane, PaneInfo, Slot, State};
+use rune::{Key, Tx};
+use slack_core::shortcuts::MessageAction;
+use slack_core::{Command, SendState, ThreadItem, ThreadList, ViewData, ViewState, composer_key};
+
+/// The scope that holds the list's scroll viewport.
+const SCOPE: &str = "view-threads";
+/// Rows a page key moves over.
+const PAGE: usize = 10;
+
+/// Key of the virtual row of a thread's card.
+pub(super) fn item_key(channel: &str, root: &str) -> String {
+    format!("thread-item-{channel}-{root}")
+}
+
+/// Key of the card itself, the Tab stop.
+pub(super) fn card_key(channel: &str, root: &str) -> String {
+    format!("thread-card-{channel}-{root}")
+}
+
+/// The rows the arrows go through, top to bottom: (item, ts).
+fn rows(list: &ThreadList) -> Vec<(&ThreadItem, &str)> {
+    let of = |i| {
+        let sent = |m: &&std::sync::Arc<slack_core::MessageRow>| m.send_state == SendState::Sent;
+        let item: &ThreadItem = i;
+        item.rows
+            .iter()
+            .filter(sent)
+            .map(move |m| (item, m.ts.as_str()))
+    };
+    list.items.iter().flat_map(of).collect()
+}
+
+impl State {
+    /// The pane of the card of thread `root` of `channel`.
+    pub(in crate::ui) fn card_pane(&self, channel: &str, root: &str) -> Pane {
+        let mut cards = self.cards.borrow_mut();
+        let known = cards.iter().position(|(c, r)| c == channel && r == root);
+        let id = known.unwrap_or_else(|| {
+            cards.push((channel.to_string(), root.to_string()));
+            cards.len() - 1
+        });
+        self.pane(Slot::Card(id as u32))
+    }
+
+    /// The listed thread of card `id` in the view `v`.
+    pub(in crate::ui) fn card_item<'a>(&self, v: &'a ViewState, id: u32) -> Option<&'a ThreadItem> {
+        let cards = self.cards.borrow();
+        let (channel, root) = cards.get(id as usize)?;
+        let items = &v.view.as_ref()?.threads()?.items;
+        items
+            .iter()
+            .find(|i| i.channel == *channel && i.thread_ts == *root)
+    }
+
+    pub(in crate::ui) fn card_info<'a>(&self, v: &'a ViewState, id: u32) -> Option<PaneInfo<'a>> {
+        let item = self.card_item(v, id)?;
+        Some(PaneInfo {
+            channel: &item.channel,
+            id: composer_key(&item.channel, Some(&item.thread_ts)),
+            thread_ts: Some(&item.thread_ts),
+            rows: &item.rows,
+            last_own_ts: item.last_own_ts.as_deref(),
+            list_key: SCOPE.to_string(),
+        })
+    }
+
+    /// Where to scroll for row `ts` of a card, also while its card is not drawn.
+    pub(in crate::ui) fn card_target(
+        &self,
+        channel: &str,
+        root: &str,
+        ts: &str,
+    ) -> (String, String) {
+        let row = format!("{}/card-{ts}", item_key(channel, root));
+        (SCOPE.to_string(), row)
+    }
+
+    /// Gives row `ts` of card `pane` the focus where it is, with no scroll.
+    pub(in crate::ui) fn focus_card_row(&mut self, pane: Pane, ts: &str) {
+        if !pane.is_card() || self.message_in(pane, ts).is_none() {
+            return;
+        }
+        if let Some(id) = self.pane_info(pane).map(|p| p.id) {
+            self.conv_ui_mut(pane).msg_focus = Some((pane, id, ts.to_string()));
+        }
+    }
+
+    /// The keys that move, on a card's row: over every card. False for any other action.
+    pub(in crate::ui) fn card_move(
+        &mut self,
+        action: MessageAction,
+        pane: Pane,
+        ts: &str,
+        tx: &mut Tx,
+    ) -> bool {
+        use MessageAction as A;
+        let step: fn(usize) -> usize = match action {
+            A::Previous => |at| at.saturating_sub(1),
+            A::Next => |at| at + 1,
+            A::First => |_| 0,
+            A::Last => |_| usize::MAX,
+            A::PageUp => |at| at.saturating_sub(PAGE),
+            A::PageDown => |at| at + PAGE,
+            // A card has no days.
+            A::PreviousDay | A::NextDay => return true,
+            _ => return false,
+        };
+        let Some(data) = self.view.view.clone() else {
+            return true;
+        };
+        let Some(list) = data.threads() else {
+            return true;
+        };
+        let Some((channel, root)) =
+            (self.pane_info(pane)).and_then(|p| Some((p.channel.to_string(), p.thread_ts?.into())))
+        else {
+            return true;
+        };
+        let root: String = root;
+        let all = rows(list);
+        let here =
+            |(i, t): &(&ThreadItem, &str)| i.channel == channel && i.thread_ts == root && *t == ts;
+        if let Some(at) = all.iter().position(here) {
+            self.focus_listed(all[step(at).min(all.len() - 1)], tx);
+        }
+        true
+    }
+
+    fn focus_listed(&mut self, (item, ts): (&ThreadItem, &str), tx: &mut Tx) {
+        let pane = self.card_pane(&item.channel, &item.thread_ts);
+        // The view draws no message box: one that left with the focus still says it has it.
+        self.composers.values_mut().for_each(|c| c.focused = false);
+        self.focus_message(pane, ts, tx);
+    }
+
+    /// Esc on a card's row: the card has the focus again.
+    pub(in crate::ui) fn leave_card_row(&mut self, pane: Pane, tx: &mut Tx) {
+        let key = self
+            .pane_info(pane)
+            .and_then(|p| Some(card_key(p.channel, p.thread_ts?)));
+        self.conv_ui_mut(pane).msg_focus = None;
+        if let Some(key) = key {
+            tx.focus(key, true);
+        }
+    }
+
+    /// Up, Down, Enter and Esc in the Threads view. False: the focused row's or the card's.
+    pub(super) fn threads_view_key(&mut self, key: &Key, data: &ViewData, tx: &mut Tx) -> bool {
+        let row = self
+            .focused(self.pane(Slot::Channel))
+            .map(|(pane, _)| pane)
+            .filter(|p| p.is_card());
+        let on_control = tx.focus_visible() && tx.focused().is_some();
+        match key {
+            // A row's Esc leaves it.
+            Key::Escape => row.is_none(),
+            Key::Enter => {
+                let Some(pane) = row.filter(|_| !on_control) else {
+                    return false;
+                };
+                let thread = (self.pane_info(pane))
+                    .and_then(|p| Some((p.channel.to_string(), p.thread_ts?.to_string())));
+                if let Some((channel, ts)) = thread {
+                    self.command(Command::OpenThreadFromView { channel, ts });
+                }
+                true
+            }
+            // From a card, or from nothing: into the rows.
+            Key::Up | Key::Down if row.is_none() => {
+                let Some(list) = data.threads() else {
+                    return false;
+                };
+                let card = tx.focused().and_then(|f| {
+                    let is = |i: &ThreadItem| f == card_key(&i.channel, &i.thread_ts);
+                    list.items.iter().position(is)
+                });
+                let all = rows(list);
+                let first_of = |n: usize| {
+                    let item = list.items.get(n)?;
+                    all.iter().position(|(i, _)| std::ptr::eq(*i, item))
+                };
+                let to = match card {
+                    // Up from a card: the last row above it.
+                    Some(n) if *key == Key::Up => first_of(n).map(|at| at.saturating_sub(1)),
+                    Some(n) => first_of(n),
+                    None => Some(0),
+                };
+                let Some(&to) = to.and_then(|at| all.get(at)).as_ref() else {
+                    return false;
+                };
+                self.focus_listed(*to, tx);
+                true
+            }
+            _ => false,
+        }
+    }
+}

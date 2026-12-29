@@ -638,7 +638,7 @@ fn overlay(s: &State, t: &Theme, pane: Pane) -> El {
     let label = match pane.slot {
         Slot::Channel if s.new_msg.is_some() => "Upload to new message".to_string(),
         Slot::Channel => format!("Upload to {}", s.conv(pane).channel_title),
-        Slot::Thread => "Upload to thread".to_string(),
+        Slot::Thread | Slot::Card(_) => "Upload to thread".to_string(),
     };
     let on = s.conv_ui(pane).drop_hover == Some(pane);
     el().key(format!("{}drop-overlay", pane.prefix()))

@@ -147,7 +147,7 @@ impl State {
             return;
         }
         let data = self.conv(pane).autocomplete.clone();
-        let channel = self.conv(pane).selected.clone();
+        let channel = self.pane_channel(pane).map(str::to_string);
         let u = self.ac.entry(id.to_string()).or_insert_with(|| AcUi {
             ac: Autocomplete::new(id),
             pane,

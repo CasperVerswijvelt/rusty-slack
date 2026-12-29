@@ -707,8 +707,10 @@ impl Model {
         let items = (t.items.iter_mut().filter(|e| !e.root_gone))
             .filter_map(|e| {
                 let local = local_rows(&self.local, &e.channel, Some(&e.root_ts));
-                let mut rows = e.msgs.rows(&local, &names, key.clone(), ctx).into_iter();
-                let root = rows.next()?;
+                let rows = e.msgs.rows(&local, &names, key.clone(), ctx);
+                if rows.is_empty() {
+                    return None;
+                }
                 let conv = self.convs.iter().find(|c| c.id == e.channel);
                 let row = conv.map(|c| channel_row(c, &names));
                 let reply = boxes.get(&e.channel).cloned().unwrap_or_default();
@@ -719,8 +721,7 @@ impl Model {
                     title: row.as_ref().map(title).unwrap_or_default(),
                     kind: row.as_ref().map_or(ChannelKind::Channel, |r| r.kind),
                     avatar: row.and_then(|r| r.avatar),
-                    root,
-                    replies: rows.collect(),
+                    rows: rows.into_iter().collect(),
                     hidden: e.hidden(),
                     unread: e.unread,
                     can_reply: reply.can_reply,

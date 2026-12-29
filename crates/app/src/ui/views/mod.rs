@@ -21,6 +21,7 @@ mod unreads;
 pub(super) use unreads::{FILTER_KEY, MARK_ALL_KEY};
 
 pub(in crate::ui) use drafts::can_send;
+mod thread_cards;
 pub(super) use files_bar::{FilesUi, picker as files_picker};
 pub(super) use people::PeopleUi;
 pub(super) use scheduled::ScheduledEdit;
@@ -206,6 +207,9 @@ impl State {
                 self.drafts_view_key(&ev.key, &data, tx)
             }
             (_, ViewKind::Drafts(_)) if space => self.drafts_view_key(&ev.key, &data, tx),
+            (Key::Up | Key::Down | Key::Enter | Key::Escape, ViewKind::Threads) => {
+                self.threads_view_key(&ev.key, &data, tx)
+            }
             (Key::Up | Key::Down, ViewKind::Scheduled) => {
                 self.move_scheduled_focus(ev.key == Key::Down, tx)
             }

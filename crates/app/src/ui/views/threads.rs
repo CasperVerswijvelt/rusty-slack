@@ -1,12 +1,14 @@
 //! The Threads view (D9): followed threads, unread first. An item is the conversation's name, the
-//! thread's root and its latest replies; a click opens the conversation with the thread pane.
+//! thread's root and its latest replies, with the rows' actions (`thread_cards.rs`); a press
+//! elsewhere on it opens the conversation with the thread pane.
 //! The list is virtual and asks for the next page when its end shows (once per page).
 
+use super::thread_cards::{card_key, item_key};
 use super::{State, conversation_name, error_line, footer_line, message_line, not_ready};
 use crate::ui::{clickable::clickable, compact_row, icons, messages, theme::*};
 use rune::{El, GrowthSpec, Spring, TextStyle, col, el, icon, row, spacer, text};
 use slack_core::{
-    Command, MessageLayout, ThreadItem, ViewData, ViewKind, ViewStatus, composer_key, has_links,
+    Command, MessageLayout, ThreadItem, ViewData, ViewKind, ViewStatus, composer_key,
 };
 use std::borrow::Cow;
 
@@ -50,7 +52,7 @@ pub(super) fn body(s: &State, data: &ViewData, t: &Theme) -> (&'static str, El) 
                     .as_ref()
                     .and_then(|d| d.threads())
                     .map(|l| match l.items.get(i) {
-                        Some(it) => format!("thread-item-{}-{}", it.channel, it.thread_ts),
+                        Some(it) => item_key(&it.channel, &it.thread_ts),
                         None => "thread-more".to_string(),
                     });
                 Cow::Owned(key.unwrap_or_default())
@@ -118,17 +120,15 @@ fn card(s: &State, item: &ThreadItem, index: usize, t: &Theme) -> El {
         );
     }
     let (channel, ts) = (item.channel.clone(), item.thread_ts.clone());
-    let readable = s.settings.layout == MessageLayout::Compact
-        || std::iter::once(&item.root)
-            .chain(&item.replies)
-            .any(|m| has_links(&m.spans));
-    let card = super::opening_row(col(), readable)
-        .label(item.a11y_label(recording, s.today))
+    let pane = s.card_pane(&item.channel, &item.thread_ts);
+    // Its rows are read and pressed on their own, so it is no button.
+    let card = super::opening_row(col(), true)
+        .key(card_key(&item.channel, &item.thread_ts))
+        .label(item.a11y_label(recording))
         .w_full()
         .pb(CARD_BOTTOM_PAD)
         .child(title.a11y_hidden())
-        .child(messages::view_message(s, &item.root, t))
-        .children(item.replies.iter().map(|m| messages::view_message(s, m, t)));
+        .children(item.rows.iter().map(|m| messages::message(s, m, t, pane)));
     col()
         .w_full()
         .children((index > 0).then(|| hairline(t.divider).w_full()))

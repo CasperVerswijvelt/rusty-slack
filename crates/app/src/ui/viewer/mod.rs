@@ -80,11 +80,13 @@ impl State {
         self.viewer = Some(viewer);
         self.viewer_pane = pane;
         self.viewer_return = None;
-        let list = match pane.slot {
-            Slot::Channel => GalleryList::Conversation,
-            Slot::Thread => GalleryList::Thread,
+        let list: &[GalleryList] = match pane.slot {
+            Slot::Channel => &[GalleryList::Conversation],
+            Slot::Thread => &[GalleryList::Thread],
+            // A card's picture is shown alone.
+            Slot::Card(_) => &[],
         };
-        self.open_steps(&[list]);
+        self.open_steps(list);
         if pane.is_thread() {
             self.viewer_thread = self.conv(pane).thread.as_ref().map(|t| t.root_ts.clone());
         }

@@ -305,6 +305,8 @@ impl State {
         let drawn = |pane: Pane| match pane.slot {
             Slot::Channel => channel,
             Slot::Thread => self.view.thread.is_some(),
+            // A card has no field yet.
+            Slot::Card(_) => false,
         };
         let composer = |pane| drawn(pane) && self.composer_of(pane).is_some_and(|c| c.focused);
         // A covering thread hides whatever the main pane holds.

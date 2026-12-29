@@ -24,7 +24,7 @@ pub(super) fn message(s: &State, m: &MessageRow, t: &Theme, pane: Pane) -> El {
     row_in(s, m, t, Some(pane))
 }
 
-/// A message row of a view (Unreads, Threads): the text only. It belongs to no list of the open
+/// A message row of a view (Unreads): the text only. It belongs to no list of the open
 /// conversation, so it has no toolbar, edit, reactions, files or day line.
 pub(super) fn view_message(s: &State, m: &MessageRow, t: &Theme) -> El {
     row_in(s, m, t, None)
@@ -39,15 +39,25 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
     // Only the rows whose saved toggle or fold plays carry the height glide (a view row sits in no
     // growth stack). A row that changes in a commit that is not animated lands whole.
     let glide = list.is_some() && s.conv_ui(pane).saved_glide.contains(&m.ts);
+    // A card of the Threads view has its rows' actions, and none of the list's day lines.
+    let card = list.is_some_and(Pane::is_card);
+    // A press on a control, its padding and disabled parts too, must not open the card.
+    let held_in = |e: El| {
+        if card {
+            e.on_background_press(|_: &mut State| {})
+        } else {
+            e
+        }
+    };
     let mut c = col().w_full();
     // Compact: the time in a column of its own, the name in front of the text.
     let compact = s.settings.layout == MessageLayout::Compact;
     let inset = content_inset(s.settings.layout, s.settings.clock);
     let line_start = if compact { inset } else { GUTTER };
-    if let (Some(label), Some(_)) = (m.day_label(s.today), list) {
+    if let (Some(label), false) = (m.day_label(s.today), card || list.is_none()) {
         c = c.child(day_chip::line(&label, line_start, t).key("day-line"));
     }
-    if m.new_divider && list.is_some() {
+    if m.new_divider && list.is_some() && !card {
         c = c.child(new_divider(line_start, t).key("new-divider-row"));
     }
     // The text swaps for the edit field and back (D16).
@@ -64,7 +74,7 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
     }
     let mut text_col = col().w(0.0).grow(1.0).shrink().min_w(0.0);
     // A reply also sent to the channel says where it came from (D22).
-    let broadcast = m.broadcast && list.is_some_and(|p| !p.is_thread());
+    let broadcast = m.broadcast && list.is_some_and(Pane::is_channel);
     // The name in front of the first paragraph; else, in compact, on a line of its own.
     let large_emoji = m.only_emoji && s.settings.large_emoji;
     // Large emoji have a line of their own: the name stays level with the time.
@@ -112,7 +122,7 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
     // The message menu, as on More: a sent row of a list, not the one being edited.
     let menu = list.filter(|_| m.send_state == SendState::Sent && editing.is_none());
     let body = match editing {
-        Some(e) => fade_through("edit", edit_box(s, e, t)),
+        Some(e) => held_in(fade_through("edit", edit_box(s, e, t))),
         None => {
             let spans = m
                 .spans
@@ -162,13 +172,15 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
         text_col = text_col.children(reactions::bar(s, m, t, pane));
     }
     // In a thread the root's count is the separator row under it instead.
-    if m.reply_count > 0 && list.is_some_and(|p| !p.is_thread()) {
+    if m.reply_count > 0 && list.is_some_and(Pane::is_channel) {
         text_col = text_col.child(reply_bar::bar(s, m, pane, t));
     }
     if let (SendState::Failed, Some(id), Some(_)) = (m.send_state, m.local_id, list) {
         let place = match (pane.slot, s.thread_shown(pane)) {
             (Slot::Thread, Some(th)) => format!("Thread in {}", th.title),
-            _ => s.conv(pane).channel_title.clone(),
+            (Slot::Card(id), _) => (s.card_item(&s.view, id))
+                .map_or_else(String::new, |i| format!("Thread in {}", i.title)),
+            (Slot::Channel, _) | (Slot::Thread, None) => s.conv(pane).channel_title.clone(),
         };
         let why = s.view_state().send_errors.get(&id).map(String::as_str);
         text_col = text_col.child(failed_line(id, why, &place, t));
@@ -241,7 +253,7 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
         .child(text_col);
     // The "Saved for later" label is part of the block: the hover fill and the toolbar start at
     // its top, and a pale band sits behind both.
-    let toolbar = list.and_then(|_| message_actions::toolbar(s, m, t, pane));
+    let toolbar = list.and_then(|_| message_actions::toolbar(s, m, t, pane).map(held_in));
     let focused = list.is_some() && s.is_message_focused(pane, &m.ts);
     // A toolbar follows its row, which reports where it is also while it is out of sight and
     // has none, where its place depends on that at all. Below the row it lies over the next one:
@@ -275,7 +287,7 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
         .children(strip)
         .children(toolbar);
     if !quiet {
-        let label = if list.is_some_and(|p| !p.is_thread()) {
+        let label = if list.is_some_and(Pane::is_channel) {
             m.channel_a11y_label(s.today)
         } else {
             m.a11y_label(s.today)
@@ -322,7 +334,7 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
             }
         });
     }
-    if list.is_some_and(|p| !p.is_thread()) && m.send_state == SendState::Sent {
+    if list.is_some_and(Pane::is_channel) && m.send_state == SendState::Sent {
         let (channel, ts) = (
             s.pane_channel(pane).unwrap_or_default().to_string(),
             m.ts.clone(),
@@ -334,7 +346,13 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
         line = line.opacity(PENDING_OPACITY);
         line = line.children(list.map(|pane| sending_mark(pane, &m.ts, t)));
     }
-    c.child(line.key(super::right_click::line_key(pane, &m.ts)))
+    let c = c.child(line.key(super::right_click::line_key(pane, &m.ts)));
+    // What the arrows scroll into view.
+    if card {
+        c.key(format!("card-{}", m.ts))
+    } else {
+        c
+    }
 }
 
 /// The empty avatar column of a message that follows another: the time in it on hover. It takes

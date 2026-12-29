@@ -11,9 +11,9 @@ async fn threads_unread_first_then_newest() {
     );
     let list = v.view.as_ref().unwrap().threads().unwrap();
     let item = &list.items[0];
-    assert_eq!(item.root.ts, R3);
+    assert_eq!(item.root().ts, R3);
     // The 2 newest replies.
-    let replies: Vec<&str> = item.replies.iter().map(|m| m.ts.as_str()).collect();
+    let replies: Vec<&str> = item.replies().iter().map(|m| m.ts.as_str()).collect();
     assert_eq!(replies, [T2, T6]);
     assert_eq!(item.title, "#general");
     assert!(list.has_more);

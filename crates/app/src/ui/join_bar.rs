@@ -15,6 +15,8 @@ fn pane_bar(view: &ViewState, pane: Pane) -> Option<&ComposerBar> {
     match pane.slot {
         Slot::Channel => view.composer_bar.as_ref(),
         Slot::Thread => view.thread.as_ref()?.composer_bar.as_ref(),
+        // Its button is in no card yet.
+        Slot::Card(_) => None,
     }
 }
 
@@ -217,6 +219,9 @@ impl State {
     /// A key that goes from a message of `pane` to its box. A bar in the box's place takes the
     /// keyboard on its first working button, and with none the message keeps it.
     pub(super) fn leave_for_box(&mut self, pane: Pane, tx: &mut Tx) {
+        if pane.is_card() {
+            return self.leave_card_row(pane, tx);
+        }
         if self.composer_bar(pane).is_none() {
             return self.focus_composer(pane);
         }
@@ -278,6 +283,10 @@ impl State {
             Slot::Channel if self.new_msg.is_some() => None,
             Slot::Channel => self.conv(pane).composer_bar.as_ref(),
             Slot::Thread => self.thread_shown(pane)?.composer_bar.as_ref(),
+            Slot::Card(id) => self
+                .card_item(&self.win_ui(pane.win).view, id)?
+                .composer_bar
+                .as_ref(),
         }
     }
 
@@ -316,6 +325,7 @@ impl State {
         let went = |pane: Pane| match pane.slot {
             Slot::Channel => same_channel && matches!(channel, (Some(_), None)),
             Slot::Thread => same_thread && matches!(thread, (Some(_), None)),
+            Slot::Card(_) => false,
         };
         let mut held = tx.focused().map(str::to_string);
         let started = |p: Pane| !bar_busy(pane_bar(before, p)) && bar_busy(self.composer_bar(p));
@@ -364,6 +374,7 @@ impl State {
             let here = match p.slot {
                 Slot::Channel => same_channel && replaced(channel),
                 Slot::Thread => same_thread && replaced(thread),
+                Slot::Card(_) => false,
             };
             here && held.as_deref() == Some(close_key(*p).as_str())
         });

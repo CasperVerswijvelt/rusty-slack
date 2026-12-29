@@ -289,8 +289,10 @@ fn switching_layout_keeps_the_top_message_of_a_view() {
         rt.wheel(r[0] + r[2] / 2.0, r[1] + r[3] / 2.0, -by);
         settle(&mut rt);
         assert_eq!(rt.scroll_offset_f64("list").unwrap().1, f64::from(by));
+        // A card's rows are keyed as their pane's.
+        let line = if key == 't' { "card-line-" } else { "line-" };
         for layout in [MessageLayout::Compact, MessageLayout::Clean] {
-            let before = top_row(&rt, "list", "line-");
+            let before = top_row(&rt, "list", line);
             pick(&mut rt, layout);
             let now = rt.elements().into_iter().find(|e| e.path == before.path);
             let (at, now) = (before.rect[1], now.expect("the message").rect[1]);

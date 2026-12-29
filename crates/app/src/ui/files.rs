@@ -43,6 +43,8 @@ pub(super) fn files(s: &State, m: &MessageRow, t: &Theme, pane: Pane) -> Vec<El>
     let mut after_image = false;
     for (i, f) in m.files.iter().enumerate() {
         match f.look(previews) {
+            // A card of the Threads view plays nothing: the player belongs to a list.
+            FileLook::Clip(_) if pane.is_card() => out.push(card(s, m, f, t, pane)),
             FileLook::Clip(c) => out.extend(super::clips::clip(s, m, f, c, t, pane)),
             FileLook::Image(p) => {
                 if let Some(line) = line.as_ref().filter(|l| l.first == i) {

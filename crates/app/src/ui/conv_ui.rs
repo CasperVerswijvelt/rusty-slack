@@ -20,7 +20,15 @@ impl State {
 
     /// What `pane`'s list and composer are about, in the published view.
     pub(super) fn pane_info(&self, pane: Pane) -> Option<PaneInfo<'_>> {
-        pane_info_in(self.conv(pane), pane.slot)
+        self.slot_info(&self.win_ui(pane.win).view, pane.slot)
+    }
+
+    /// [`State::pane_info`] of `v`, a view before or after the published one.
+    pub(super) fn slot_info<'a>(&self, v: &'a ViewState, slot: Slot) -> Option<PaneInfo<'a>> {
+        match slot {
+            Slot::Channel | Slot::Thread => pane_info_in(&v.open, slot),
+            Slot::Card(id) => self.card_info(v, id),
+        }
     }
 
     /// The box of `pane`'s composer.
@@ -127,6 +135,8 @@ impl ConvUi {
         match slot {
             Slot::Channel => &self.shown_rows,
             Slot::Thread => &self.shown_replies,
+            // A card's rows are all drawn or none: nothing pages through them.
+            Slot::Card(_) => &[],
         }
     }
 

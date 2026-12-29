@@ -117,7 +117,7 @@ fn build(
             c.composer_placeholder.clone(),
             format!("Message {}", c.channel_title),
         ),
-        Slot::Thread => ("Reply...".to_string(), "Reply in thread".to_string()),
+        Slot::Thread | Slot::Card(_) => ("Reply...".to_string(), "Reply in thread".to_string()),
     };
 
     let key = id.clone();
@@ -268,7 +268,7 @@ fn around(s: &State, t: &Theme, pane: Pane, new: bool, id: &str, boxed: El) -> E
     let line = match pane.slot {
         Slot::Channel if new => None,
         Slot::Channel => c.selected.as_deref().and_then(|c| v.typing_line(c, None)),
-        Slot::Thread => s
+        Slot::Thread | Slot::Card(_) => s
             .thread_shown(pane)
             .and_then(|t| v.typing_line(&t.channel, Some(&t.root_ts))),
     };
@@ -285,7 +285,7 @@ fn around(s: &State, t: &Theme, pane: Pane, new: bool, id: &str, boxed: El) -> E
             .child(super::long_paste::slot(s, t, pane))
             .child(boxed)
             .child(typing_row(pre, line, TYPING_ROW_H + COMPOSER_MARGIN, t)),
-        Slot::Thread => col()
+        Slot::Thread | Slot::Card(_) => col()
             .w_full()
             .px(COMPOSER_MARGIN)
             .pt(THREAD_COMPOSER_MARGIN_TOP)
@@ -310,7 +310,7 @@ fn framed(s: &State, pane: Pane, new: bool, kind: &str, outer: El) -> El {
             .as_deref()
             .unwrap_or_default()
             .to_string(),
-        Slot::Thread => s
+        Slot::Thread | Slot::Card(_) => s
             .thread_shown(pane)
             .map(|t| t.root_ts.clone())
             .unwrap_or_default(),

@@ -368,17 +368,20 @@ async fn demo_threads_take_a_reaction_and_a_reply() {
     });
     settle().await;
     let live = listed();
-    assert_eq!(live.replies.len(), before.replies.len() + 1);
+    assert_eq!(live.replies().len(), before.replies().len() + 1);
     assert_eq!((live.unread, live.hidden), (0, before.hidden));
-    assert_eq!(live.root.reactions.len(), before.root.reactions.len() + 1);
-    let mine = live.replies.last().unwrap().ts.clone();
+    assert_eq!(
+        live.root().reactions.len(),
+        before.root().reactions.len() + 1
+    );
+    let mine = live.replies().last().unwrap().ts.clone();
     // Asked again, the demo says the same.
     core.send(Command::OpenView(ViewKind::Home));
     open().await;
     let again = listed();
-    assert_eq!(again.root, live.root);
+    assert_eq!(again.root(), live.root());
     assert_eq!(
-        (again.unread, &again.replies.last().unwrap().ts),
+        (again.unread, &again.replies().last().unwrap().ts),
         (0, &mine)
     );
     core.send(Command::Delete { channel, ts: mine });
@@ -386,9 +389,9 @@ async fn demo_threads_take_a_reaction_and_a_reply() {
     let live = listed();
     open().await;
     let again = listed();
-    assert_eq!(again.root.reply_count, before.root.reply_count);
+    assert_eq!(again.root().reply_count, before.root().reply_count);
     assert_eq!(
-        live.replies.len() as u32 + live.hidden,
-        again.root.reply_count
+        live.replies().len() as u32 + live.hidden,
+        again.root().reply_count
     );
 }

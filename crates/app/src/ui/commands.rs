@@ -128,6 +128,10 @@ impl State {
                 Some(t) => (Some(t.channel.clone()), Some(t.root_ts.clone())),
                 None => return,
             },
+            Slot::Card(_) => match self.pane_info(pane) {
+                Some(p) => (Some(p.channel.to_string()), p.thread_ts.map(str::to_string)),
+                None => return,
+            },
         };
         if let Some(channel) = channel {
             self.command(Command::Typing { channel, thread_ts });
@@ -546,12 +550,14 @@ impl State {
 
     /// Opens the thread with root `ts`.
     pub(super) fn open_thread(&mut self, pane: Pane, ts: &str) {
-        if let Some(channel) = self.conv(pane).selected.clone() {
-            self.command(Command::OpenThread {
-                channel,
-                ts: ts.to_string(),
-            });
-        }
+        let Some(channel) = self.pane_channel(pane).map(str::to_string) else {
+            return;
+        };
+        let ts = ts.to_string();
+        self.command(match pane.slot {
+            Slot::Channel | Slot::Thread => Command::OpenThread { channel, ts },
+            Slot::Card(_) => Command::OpenThreadFromView { channel, ts },
+        });
     }
 
     /// The sent message `ts` of `pane`'s list.
@@ -571,7 +577,7 @@ impl State {
         let p = self.pane_info(*pane)?;
         let list_shown = self.view.search.is_none() && !self.search.field.focused;
         let typing = self.composers.values().any(|c| c.focused);
-        let tabbed = !pane.is_thread() && self.files_tab(*pane);
+        let tabbed = pane.is_channel() && self.files_tab(*pane);
         let free = !self.edit_focused() && !typing && !tabbed && !self.overlay_open();
         (p.id == *id && list_shown && free).then_some(())?;
         self.message_in(*pane, ts).map(|m| (*pane, m.ts.as_str()))
@@ -599,14 +605,20 @@ impl State {
         let Some(p) = self.pane_info(pane) else {
             return;
         };
-        let (scope, key) = jump::centre_target(pane, p.channel, &self.element_ts(pane, ts));
+        let (scope, key) = match pane.slot {
+            Slot::Channel | Slot::Thread => {
+                jump::centre_target(pane, p.channel, &self.element_ts(pane, ts))
+            }
+            // Its row may be out of the list's sight, so named through its virtual row.
+            Slot::Card(_) => self.card_target(p.channel, p.thread_ts.unwrap_or_default(), ts),
+        };
         let id = p.id.clone();
         self.composer_mut(&id).focused = false;
         tx.blur();
         (self.frame.real_focus, self.frame.focus_in_row) = (false, false);
         self.conv_ui_mut(pane).bar_ask = None;
         tx.scroll_center_unless_visible_in_instant(scope, key);
-        if !pane.is_thread() {
+        if pane.is_channel() {
             self.conv_ui_mut(pane).last_message = Some((id.clone(), ts.to_string()));
         }
         self.conv_ui_mut(pane).msg_focus = Some((pane, id, ts.to_string()));

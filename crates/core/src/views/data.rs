@@ -214,11 +214,10 @@ pub struct ThreadItem {
     pub kind: ChannelKind,
     /// The person's profile image, for a DM.
     pub avatar: Option<MediaKey>,
-    pub root: Arc<MessageRow>,
-    /// The newest replies, oldest first: 2, and those that came or were sent since. Then the
-    /// replies being sent or not sent, as in the thread pane.
-    pub replies: Vec<Arc<MessageRow>>,
-    /// Replies of the thread not among `replies`.
+    /// The root, then the newest replies, oldest first: 2, and those that came or were sent
+    /// since. Then the replies being sent or not sent, as in the thread pane.
+    pub rows: Vec<Arc<MessageRow>>,
+    /// Replies of the thread not among `rows`.
     pub hidden: u32,
     /// Unread replies; 0 when read.
     pub unread: u32,
@@ -231,6 +230,17 @@ pub struct ThreadItem {
     pub broadcast_target: Option<String>,
     /// Your newest message shown here that Up in the empty box edits.
     pub last_own_ts: Option<String>,
+}
+
+impl ThreadItem {
+    pub fn root(&self) -> &Arc<MessageRow> {
+        &self.rows[0]
+    }
+
+    /// The replies among `rows`.
+    pub fn replies(&self) -> &[Arc<MessageRow>] {
+        &self.rows[1..]
+    }
 }
 
 /// One direct message or group DM of the DMs view, newest first.
