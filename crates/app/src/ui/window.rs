@@ -188,6 +188,7 @@ pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
         s.window_title = title;
     }
     s.apply_edit_reveal(tx);
+    s.flash_poll(tx);
     s.poll_dialog_focus(tx);
     // The system's text size moved while the app runs: the minimum follows.
     if s.text_scale.get() != s.min_text_scale {
@@ -472,7 +473,8 @@ fn main_window(
                     t,
                 ))
                 .child(card),
-        );
+        )
+        .children(mini_player::view(s, t, window_w));
     root(
         window,
         // Under every dialog and menu: they open over it.

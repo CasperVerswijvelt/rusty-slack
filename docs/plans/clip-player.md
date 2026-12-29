@@ -24,7 +24,7 @@ Goal: a clip you started keeps playing, with its controls in reach, when its mes
 
 1. [x] Core (`clip.rs`, `media/clips.rs`, `realtime*.rs`, `file_delete`): `ClipLoadState::Gone`: a message or file deleted, or edited to lose the file, in any conversation of that workspace while it is the loaded clip publishes `Gone` and releases the pin. A pure function that tells "deleted" apart from "not shown now". A pure function for what the bar needs of the message (sender's name, title). Tests: delete, file delete, edit, another message's delete leaves it, thread reply; not shown is not gone.
 2. [x] App behaviour (`clip_player.rs`, new `clip_player/away.rs`, `intake.rs`, `workspaces.rs`, `new_message.rs`): keep playing when away, `clip_away()`, the message's info kept with the clip, stops as listed. Tests in `tests/media/clips_away.rs`; the five tests that pin a stop on leaving change.
-3. The bar (new `ui/mini_player.rs`, `window.rs`, `clips/transport.rs`): drawing, keys, focus, motion, docs, scenes light, dark, narrow, zoom200. Tests: covers nothing, newest message stays, focus, no wakes while idle or paused.
+3. [x] The bar (new `ui/mini_player.rs`, `window.rs`, `clips/transport.rs`): drawing, keys, focus, motion, docs, scenes light, dark, narrow, zoom200. Tests: covers nothing, newest message stays, focus, no wakes while idle or paused.
 
 ## Defaults taken
 

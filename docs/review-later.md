@@ -895,3 +895,8 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - Messages left by an earlier run are looked for too, whatever stopped them.
 - Whether files may be there already is forgotten at a quit: after a restart they are uploaded and sent as new.
 - A read mark that did not reach Slack is not said, and waits in memory for the next mark or connection · alt: a toast · cost: one per conversation while offline.
+- A clip whose message is away plays in a bar that takes 44 pt under the window · alt: a floating picture · cost: a second layout and what it covers.
+- Closing the window stops the clip · alt: a voice clip plays on · cost: controls outside the window.
+- A clip is in sight while any of its message's row is, not only its player · alt: the player's own rect.
+- A clip paused before you leave opens no bar and is freed · alt: a bar for it too.
+- A message deleted while offline, in a conversation that is not open, is not noticed and its clip plays on · alt: check it on reconnect · cost: a request per clip.

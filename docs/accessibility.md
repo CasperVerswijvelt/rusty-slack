@@ -8,6 +8,7 @@ The bar for every screen:
 - Contrast is at least 4.5:1 for text and 3:1 for rings, marks and other parts that must be seen.
 - A press target is at least 24 pt.
 - A dialog has a name, keeps Tab inside, closes on Esc and gives the focus back to what opened it or to the message box.
+- What comes by itself takes no focus. When it goes with the focus in it, the focus goes to what it stood for, else to the message box.
 - With Reduce Motion on nothing moves or scales, fades stay (`docs/motion.md`).
 - Sentences for screen readers are made in `slack-core`, with tests.
 

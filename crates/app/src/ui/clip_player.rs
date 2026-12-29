@@ -5,12 +5,15 @@ mod away;
 mod backend;
 mod playing;
 mod posters;
+mod strip;
 
 pub use away::ClipBar;
 use backend::platform_player;
 pub use backend::{ClipPlayer, ClipPlayers};
 use playing::{Kept, Playing, Read};
 use posters::Posters;
+use strip::BarState;
+pub(super) use strip::{BAR_H, Strip};
 
 use super::files::fallback_key;
 use super::motion::Motion;
@@ -80,7 +83,6 @@ pub(super) enum Place {
     /// The large view.
     Viewer,
     /// The bar of a clip whose message is away.
-    #[allow(dead_code)] // The bar is not drawn yet.
     Bar,
 }
 
@@ -163,6 +165,7 @@ pub(super) struct Clips {
     focus_next: Option<(String, bool)>,
     /// What the last redraw showed.
     drawn: Option<Drawn>,
+    bar: BarState,
 }
 
 impl Default for Clips {
@@ -176,6 +179,7 @@ impl Default for Clips {
             focused: None,
             focus_next: None,
             drawn: None,
+            bar: BarState::default(),
         }
     }
 }
@@ -620,7 +624,8 @@ impl State {
                 None => {}
             }
         }
-        let flipped = self.check_clip_away();
+        // Both run: the check opens or ends the bar that the second draws.
+        let flipped = self.check_clip_away() | self.sync_clip_bar(tx);
         if let Some((key, ring)) = self.clips.focus_next.take() {
             tx.focus(key, ring);
         }

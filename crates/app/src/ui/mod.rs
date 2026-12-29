@@ -79,6 +79,7 @@ mod message_focus;
 mod message_parts;
 mod message_row;
 mod messages;
+mod mini_player;
 mod modal;
 pub mod motion;
 mod nav_bar;

@@ -19,6 +19,7 @@ mod files_large;
 mod files_view;
 mod fold_motion;
 mod media;
+mod mini_player;
 mod picture_sizes;
 mod previews;
 mod show_media;

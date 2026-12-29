@@ -4,7 +4,7 @@
 use super::super::{
     ClipPhase, ClipSource, ClipView, Pane, State,
     clickable::clickable,
-    clip_player::{Place, control_key},
+    clip_player::{Place, Strip, control_key},
     files::overlay_button_fill,
     icons,
     motion::Motion,
@@ -83,6 +83,25 @@ impl<'a> Transport<'a> {
         }
     }
 
+    /// The controls of the bar, on the clip under way, whatever workspace is active.
+    pub(in crate::ui) fn of_bar(s: &'a State, t: &'a Theme, strip: Strip<'_>) -> Transport<'a> {
+        Transport {
+            s,
+            t,
+            pane: strip.pane,
+            source: strip.source.clone(),
+            name: strip.bar.title,
+            duration: strip.bar.clip.duration,
+            view: strip.bar.clip,
+            place: Place::Bar,
+            enabled: true,
+        }
+    }
+
+    fn in_bar(&self) -> bool {
+        self.place == Place::Bar
+    }
+
     /// Without it Play and the position bar are off.
     pub(in crate::ui) fn enabled(mut self, enabled: bool) -> Self {
         self.enabled = enabled;
@@ -98,7 +117,14 @@ impl<'a> Transport<'a> {
     pub(in crate::ui) fn press(&self) -> Option<impl Fn(&mut State) + 'static + use<>> {
         let (pane, source) = (self.pane, self.source.clone());
         let free = self.enabled && !self.s.mic_busy();
-        let press = move |s: &mut State| s.press_clip(pane, &source);
+        let bar = self.in_bar();
+        let press = move |s: &mut State| {
+            if bar {
+                s.press_bar_clip();
+            } else {
+                s.press_clip(pane, &source);
+            }
+        };
         free.then_some(press)
     }
 
@@ -156,6 +182,10 @@ impl<'a> Transport<'a> {
     /// Tells the state when this clip's control keyed `control` has the focus, so it can move
     /// when the control goes.
     pub(in crate::ui) fn tracked(&self, b: El, control: String) -> El {
+        // The bar tracks the focus of all of its own.
+        if self.in_bar() {
+            return b;
+        }
         let (pane, source) = (self.pane, self.source.clone());
         b.on_focus_change(move |s: &mut State, focused, tx: &mut Tx| {
             s.clip_control_focus(pane, &source, &control, focused, tx.focus_visible());
@@ -209,20 +239,37 @@ impl<'a> Transport<'a> {
         };
         let (pane, source) = (self.pane, self.source.clone());
         let (step_source, limit_source) = (source.clone(), source.clone());
+        let bar = self.in_bar();
         self.tracked(e, self.id("seek"))
             .focusable(true)
             .cursor(rune::Cursor::Pointer)
             .on_drag(move |s: &mut State, d: &mut Drag, _| {
                 if !d.cancelled() {
-                    s.drag_clip(pane, &source, seek_at(d.x, d.w, knob, length));
+                    let to = seek_at(d.x, d.w, knob, length);
+                    if bar {
+                        s.drag_bar_clip(to);
+                    } else {
+                        s.drag_clip(pane, &source, to);
+                    }
                 }
                 if d.phase == Phase::Up {
                     s.end_clip_drag();
                 }
             })
-            .on_step(move |s: &mut State, delta, _| s.step_source(pane, &step_source, delta > 0))
+            .on_step(move |s: &mut State, delta, _| {
+                if bar {
+                    s.step_bar_clip(delta > 0);
+                } else {
+                    s.step_source(pane, &step_source, delta > 0);
+                }
+            })
             .on_step_limit(move |s: &mut State, to_end, _| {
-                s.seek_source(pane, &limit_source, if to_end { length } else { 0.0 })
+                let to = if to_end { length } else { 0.0 };
+                if bar {
+                    s.seek_bar_clip(to);
+                } else {
+                    s.seek_source(pane, &limit_source, to);
+                }
             })
     }
 
@@ -241,19 +288,20 @@ impl<'a> Transport<'a> {
         action: Option<impl rune::IntoPressHandler<M>>,
     ) -> El {
         let name = control_name(tip, &self.name);
-        let b = glyph_box(
-            &self.id(part),
-            &name,
-            icon(glyph, z(14.0)).color(Color::WHITE),
-        );
-        self.tracked(
-            clickable(
-                dark_ring(b.help(tip.to_string()), GLYPH_RADIUS, self.t),
-                bar_hover(),
-                action,
-            ),
-            self.id(part),
-        )
+        // The bar lies on the pane, a video's controls on the picture.
+        let color = if self.in_bar() {
+            self.t.text_secondary
+        } else {
+            Color::WHITE
+        };
+        let b = glyph_box(&self.id(part), &name, icon(glyph, z(14.0)).color(color))
+            .help(tip.to_string());
+        let (b, hover) = if self.in_bar() {
+            (b, self.t.hover_pane)
+        } else {
+            (dark_ring(b, GLYPH_RADIUS, self.t), bar_hover())
+        };
+        self.tracked(clickable(b, hover, action), self.id(part))
     }
 
     /// The position bar: a track, its played part and a knob.

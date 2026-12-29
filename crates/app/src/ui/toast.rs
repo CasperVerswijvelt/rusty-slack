@@ -133,7 +133,12 @@ pub(super) fn over_dialog(s: &State, t: &Theme) -> El {
         .key("toast-over-dialog")
         .w_full()
         .px(TOAST_PAD_X)
-        .pin(Some(0.0), None, Some(0.0), Some(TOAST_OVER_DIALOG_BOTTOM))
+        .pin(
+            Some(0.0),
+            None,
+            Some(0.0),
+            Some(TOAST_OVER_DIALOG_BOTTOM + s.bar_room()),
+        )
 }
 
 /// A slot that holds the pill only `here`. The pill moves between the pane and the window with no

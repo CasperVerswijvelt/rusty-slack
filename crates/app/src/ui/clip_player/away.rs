@@ -5,7 +5,7 @@ use super::{ClipSource, ClipView, fold_key, gone};
 use crate::ui::side_pane::profile_shown;
 use crate::ui::{Pane, State};
 use slack_core::clip::{clip_gone, clip_info};
-use slack_core::{ClipKind, ClipLoadState, NoticeTarget, Status};
+use slack_core::{ClipKey, ClipKind, ClipLoadState, NoticeTarget, Status};
 
 /// What the bar of an away clip shows.
 pub struct ClipBar {
@@ -17,9 +17,16 @@ pub struct ClipBar {
 }
 
 impl State {
+    /// A video's card goes with file previews, and folds.
+    fn card_gone(&self, kind: ClipKind, pane: Pane, key: &ClipKey) -> bool {
+        kind == ClipKind::Video
+            && (!self.settings.file_previews
+                || self.is_folded(&fold_key(&key.ts, &key.file_id), pane))
+    }
+
     /// Whether the message of the clip under way is off screen. `None` while its list has not
     /// yet said which rows it shows. A recording's preview is never away.
-    fn clip_away(&self) -> Option<bool> {
+    pub(super) fn clip_away(&self) -> Option<bool> {
         let p = self.clips.playing.as_ref()?;
         let ClipSource::Message(key) = &p.at.source else {
             return Some(false);
@@ -46,11 +53,7 @@ impl State {
                     && profile_shown(self).is_none()
             }
         };
-        // A video's card goes with file previews, and folds.
-        let card_gone = p.kind == ClipKind::Video
-            && (!self.settings.file_previews
-                || self.is_folded(&fold_key(&key.ts, &key.file_id), pane));
-        if !drawn || card_gone {
+        if !drawn || self.card_gone(p.kind, pane, key) {
             return Some(true);
         }
         // Emptied as its list unmounts (`list_unmounted`), so these are the drawn list's.
@@ -78,6 +81,7 @@ impl State {
             return;
         };
         self.at(i, |s| {
+            s.flash_list_unmounted(pane);
             let ui = s.conv_ui_mut(pane);
             match pane {
                 Pane::Channel => ui.shown_rows.clear(),
@@ -287,6 +291,14 @@ impl State {
                 thread_ts: thread.clone(),
             },
         };
+        let (key, kind, pane) = (key.clone(), p.kind, p.at.pane);
+        if p.thread.as_ref() == Some(&key.ts) {
+            self.ask_reveal(key.clone());
+        }
+        // A folded card leaves the bar where it is.
+        if !self.card_gone(kind, pane, &key) {
+            self.keep_bar_focus(key);
+        }
         self.notice_clicked(&team, target);
     }
 }
