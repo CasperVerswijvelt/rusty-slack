@@ -315,6 +315,8 @@ pub(crate) struct Fetch {
     channel: String,
     thread: Option<String>,
     arrived: Vec<MessageRecord>,
+    /// The answer to a later one landed.
+    late: bool,
 }
 
 impl Fetch {

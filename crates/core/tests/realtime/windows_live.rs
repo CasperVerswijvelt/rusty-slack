@@ -2,7 +2,7 @@
 
 use crate::realtime_support::*;
 use crate::windows::*;
-use slack_api::DndInfo;
+use slack_api::{DndInfo, ProxyError};
 
 /// C1 in the main window, and `extras` loaded in windows of their own.
 pub async fn start_with(f: Fake, gw: UnboundedSender<GatewayEvent>, extras: &[&str]) -> Run {
@@ -186,22 +186,112 @@ async fn a_reconnect_fills_the_rows_and_threads_of_every_window() {
 #[tokio::test(start_paused = true)]
 async fn a_failed_page_is_asked_for_again_though_another_came() {
     let (f, gw) = three();
-    let (history, unreached) = (f.history.clone(), f.history_unreached.clone());
+    let (history, fails) = (f.history.clone(), f.history_fails.clone());
+    let fail = |e| fails.lock().unwrap().insert("C1".into(), e);
     let r = start_with(f, gw, &["C2"]).await;
     let missed = page(&[(B, "U2", "two"), (D, "U1", "missed")], true);
     history.lock().unwrap().insert("C1".into(), missed);
-    unreached.lock().unwrap().insert("C1".into());
+    fail(ProxyError::Unreachable.into());
     reconnect(&r).await;
     let v = r.until(|v| v.messages.len() == 3).await;
     assert_eq!(texts(&v.messages), ["one", "two", "missed"]);
     assert_eq!(v.status, Status::Ready);
 
     // A refresh does not ask again: it says so.
-    unreached.lock().unwrap().insert("C1".into());
+    fail(ProxyError::Unreachable.into());
     r.send(Command::Refresh);
     r.until(|v| v.status == Status::Offline).await;
     r.settle().await;
     assert_eq!(r.core.view().status, Status::Offline);
+
+    // Nor does the other page hide a refusal.
+    fail(refused());
+    r.send(Command::Refresh);
+    let failed = |v: &ViewState| matches!(v.status, Status::Error(_));
+    r.until(failed).await;
+    r.settle().await;
+    assert!(failed(&r.core.view()));
+
+    // A catch-up says so too, and does not ask again: Slack would refuse again.
+    r.send(Command::Refresh);
+    r.until(|v| v.status == Status::Ready).await;
+    fail(refused());
+    reconnect(&r).await;
+    r.until(failed).await;
+    tokio::time::sleep(Duration::from_secs(600)).await;
+    assert!(failed(&r.core.view()));
+}
+
+fn refused() -> slack_api::Error {
+    let code = "internal_error".into();
+    slack_api::Error::Slack { code }
+}
+
+/// The main window jumps to reply B of thread A, then the other window on C1 opens the thread.
+/// Returns what lets each answer go.
+async fn ask_twice(r: &Run, gate: &Gate) -> [Arc<Semaphore>; 2] {
+    let older = hold_next(gate);
+    r.send(Command::JumpToMessage {
+        channel: "C1".into(),
+        ts: B.into(),
+        thread_ts: Some(A.into()),
+    });
+    r.settle().await;
+    let newer = hold_next(gate);
+    send_in(r, "C1", thread("C1", A));
+    r.settle().await;
+    [older, newer]
+}
+
+/// An answer counts though a newer request was made, as long as that one has none.
+#[tokio::test(start_paused = true)]
+async fn a_newer_thread_request_that_fails_drops_nothing() {
+    for older_first in [true, false] {
+        let (f, gw) = three();
+        let answer = thread_page((A, "one"), &[(B, "reply")]);
+        f.threads.lock().unwrap().insert(A.into(), answer);
+        let (gate, gone) = (f.replies_gate.clone(), f.replies_gone.clone());
+        let r = start_with(f, gw, &["C1"]).await;
+        let [older, newer] = ask_twice(&r, &gate).await;
+        for good in [older_first, !older_first] {
+            gone.store(!good, Ordering::SeqCst);
+            let answer = if good { &older } else { &newer };
+            answer.add_permits(1);
+            r.settle().await;
+        }
+        let v = r.core.view();
+        for c in both(&v) {
+            assert_eq!(said(c), ["one", "reply"], "older first: {older_first}");
+        }
+        assert_eq!(v.thread_highlight.as_deref(), Some(B));
+        // In the cache too.
+        hold(&gate);
+        r.send(Command::CloseThread);
+        r.until(|v| v.thread.is_none()).await;
+        r.send(thread("C1", A));
+        let v = r.until(|v| v.thread.is_some()).await;
+        assert_eq!(said(&v.open), ["one", "reply"]);
+    }
+}
+
+/// The newer answer still waits for a name as the older one is dropped.
+#[tokio::test(start_paused = true)]
+async fn a_dropped_thread_answer_leaves_the_jump_to_the_newer_one() {
+    let (f, gw) = three();
+    let mut answer = thread_page((A, "one"), &[(B, "reply")]);
+    answer.messages[1].user = Some("U77".into());
+    f.threads.lock().unwrap().insert(A.into(), answer);
+    let (gate, names) = (f.replies_gate.clone(), f.user_gate.clone());
+    let r = start_with(f, gw, &["C1"]).await;
+    let [older, newer] = ask_twice(&r, &gate).await;
+    hold(&names);
+    newer.add_permits(1);
+    r.settle().await;
+    older.add_permits(1);
+    r.settle().await;
+    release(&names);
+    let v = r.until(|v| said(&v.open) == ["one", "reply"]).await;
+    assert_eq!(v.thread_highlight.as_deref(), Some(B));
 }
 
 /// Both windows ask, and the older answer comes last.

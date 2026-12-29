@@ -6,7 +6,7 @@ use crate::in_turn::ReactionOf;
 use crate::realtime_messages::{on_changed, on_message};
 use crate::source::SlackSource;
 use crate::sync::{
-    Ctx, List, Status, SyncError, closed_elsewhere, conv_record, counts_arrived, dialogs,
+    Ctx, List, Pass, Status, SyncError, closed_elsewhere, conv_record, counts_arrived, dialogs,
     fetch_history_in_pass, fetch_thread, opened_elsewhere, refresh_activity_badge, spelled,
     sync_fresh, sync_fresh_or_limit, sync_or_limit, thread_fetch_failed, toggle,
 };
@@ -265,9 +265,9 @@ async fn catch_up_once<S: SlackSource + 'static>(
     {
         return Some(wait);
     }
-    let mut unreached = false;
+    let mut pass = Pass::default();
     for id in open {
-        match fetch_history_in_pass(ctx, id, true, &mut unreached).await {
+        match fetch_history_in_pass(ctx, id, true, &mut pass).await {
             Ok(true) => {
                 if let Some(wait) = sync_or_limit(ctx.clone()).await {
                     return Some(wait);
@@ -283,13 +283,13 @@ async fn catch_up_once<S: SlackSource + 'static>(
             Err(e) => match e.retry_after() {
                 Some(wait) => return Some(wait),
                 None => {
-                    unreached |= e.unreached();
+                    pass.unreached |= e.unreached();
                     thread_fetch_failed(ctx, e)
                 }
             },
         }
     }
-    unreached.then_some(UNREACHED)
+    pass.unreached.then_some(UNREACHED)
 }
 
 /// A rate limit's `Retry-After`; any other error is reported.
