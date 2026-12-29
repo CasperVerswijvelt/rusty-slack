@@ -245,6 +245,7 @@ impl SlackSource for Fake {
             username: None,
             text: query.into(),
             thread_ts: None,
+            me: false,
         });
         Ok(SearchPage {
             total: 4,
@@ -278,6 +279,7 @@ impl SlackSource for Fake {
             username: None,
             text: order.clone(),
             thread_ts: None,
+            me: false,
         });
         Ok(SearchPage {
             total: 4,

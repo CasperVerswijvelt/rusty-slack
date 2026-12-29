@@ -10,6 +10,7 @@ pub(crate) fn api_message(m: MessageRecord) -> Message {
             ts,
             text: r.text,
             files: r.files,
+            me_by: r.me_by,
         }),
         ts: m.ts,
         user: m.user,

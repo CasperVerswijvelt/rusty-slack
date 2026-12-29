@@ -21,6 +21,14 @@ pub(crate) fn preview(root: &RootRecord, names: &impl NameLookup) -> Option<Stri
             named.join(", ")
         };
     }
+    if let Some(id) = &root.me_by
+        && !line.is_empty()
+    {
+        let who = names
+            .user(id)
+            .unwrap_or_else(|| crate::said::UNKNOWN_USER.into());
+        line = crate::said::attributed(&who, &line, Some("me_message"));
+    }
     line.truncate(crate::cut::cut(&line, PREVIEW_MAX).len());
     (!line.is_empty()).then_some(line)
 }

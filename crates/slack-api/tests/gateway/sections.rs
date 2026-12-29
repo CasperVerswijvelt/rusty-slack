@@ -365,7 +365,7 @@ async fn gateway_parses_dnd_rename_archive_member_events() {
             },
         }
     );
-    for kind in ["channel_rename", "group_rename"] {
+    for kind in ["channel_rename", "group_rename", "mpim_rename"] {
         conn.send(json!({"type": kind, "channel": {"id": "C1", "name": "new", "created": 1}}))
             .await;
         assert_eq!(

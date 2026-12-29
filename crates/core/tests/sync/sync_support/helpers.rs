@@ -238,6 +238,7 @@ pub fn search_match(channel: &str, ts: &str, user: &str, text: &str) -> slack_ap
         username: None,
         text: text.into(),
         thread_ts: None,
+        me: false,
     }
 }
 

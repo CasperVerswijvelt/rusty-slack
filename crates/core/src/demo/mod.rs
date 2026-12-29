@@ -431,6 +431,10 @@ pub(crate) fn build() -> Data {
         };
         let mut broadcast_in = None;
         if c.id == "CDEMOGEN" {
+            // A `/me` message, in view.
+            let n = top.len();
+            top[n - 2].subtype = Some("me_message".into());
+            top[n - 2].text = "is heading out for coffee, back in ten :coffee:".into();
             // A thread with a reply also sent to the channel, and reactions in view.
             let n = top.len();
             top[n - 6].reply_count = 3;

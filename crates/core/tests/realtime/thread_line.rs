@@ -18,6 +18,7 @@ fn broadcast(root: Option<&str>) -> Message {
             ts: ROOT.into(),
             text: text.into(),
             files: Vec::new(),
+            me_by: None,
         }),
         ..reply(REPLY, ROOT, "U2", "shipped")
     }

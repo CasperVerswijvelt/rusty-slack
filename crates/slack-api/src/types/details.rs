@@ -2,6 +2,7 @@
 
 use serde_json::Value;
 
+use super::boot::conversation_name;
 use super::value::{bool_at, flag_at, int_at, need_obj, need_str, num_at, str_at};
 
 /// A conversation's topic or purpose.
@@ -60,7 +61,7 @@ impl ConversationInfo {
         let c = need_obj(body, "channel")?;
         Some(Self {
             id: need_str(c, "id")?,
-            name: str_at(c, "name").unwrap_or_default(),
+            name: conversation_name(c, bool_at(c, "is_mpim")),
             is_private: bool_at(c, "is_private"),
             is_general: bool_at(c, "is_general"),
             is_archived: bool_at(c, "is_archived"),

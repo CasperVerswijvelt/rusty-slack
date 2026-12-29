@@ -130,6 +130,9 @@ pub struct RootRecord {
     pub text: String,
     /// File names; empty for a file without one.
     pub files: Vec<String>,
+    /// The sender of a parent that is a `/me` message: its line names them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub me_by: Option<String>,
 }
 
 impl RootRecord {
@@ -144,6 +147,9 @@ impl RootRecord {
             files: (parent.files.iter())
                 .map(|f| name(f).unwrap_or_default())
                 .collect(),
+            me_by: (parent.subtype.as_deref() == Some("me_message"))
+                .then(|| parent.user.clone())
+                .flatten(),
         }
     }
 }

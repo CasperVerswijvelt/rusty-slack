@@ -275,7 +275,11 @@ pub(crate) fn build_row(
         Some(_) => Vec::new(),
     };
     let attachments = attachment_rows(m, own, !files.is_empty(), names, tz, &controls);
-    let spans = body_spans(m, &files, &blocks, &attachments, names);
+    let me = crate::said::is_me(m.subtype.as_deref());
+    let mut spans = body_spans(m, &files, &blocks, &attachments, names);
+    if me {
+        crate::said::slant(&mut spans);
+    }
     crate::text_files::apply(&mut files, ctx.texts);
     let reactions: Vec<ReactionRow> = m
         .reactions
@@ -293,8 +297,12 @@ pub(crate) fn build_row(
             }
         })
         .collect();
-    let only_emoji =
-        blocks.is_empty() && attachments.is_empty() && files.is_empty() && only_emoji(&spans);
+    // A `/me` of emoji alone is still a sentence: not drawn large.
+    let only_emoji = !me
+        && blocks.is_empty()
+        && attachments.is_empty()
+        && files.is_empty()
+        && only_emoji(&spans);
     let time_label = clock_label(&m.ts, tz, names.clock());
     let mut row = MessageRow {
         theme: crate::theme::theme_in_message(&spans, &blocks),
@@ -326,6 +334,7 @@ pub(crate) fn build_row(
         app: bot.is_some(),
         notes,
         files,
+        me,
         is_own: is_own(m, ctx),
         edit_text: own.then(|| edit_text(&m.text)),
         // Block Kit blocks beside the text (not `rich_text`) have no place in the editor, and a

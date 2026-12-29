@@ -483,6 +483,13 @@ impl Model {
                 {
                     preview = crate::stand_in::line(body, &names, &self.hidden_files.deleted);
                 }
+                if let Some(body) = body
+                    && let subtype = body.subtype.as_deref()
+                    && crate::said::is_me(subtype)
+                {
+                    let who = crate::said::sender(body, &names);
+                    preview = crate::said::attributed(&who, &preview, subtype);
+                }
                 let due = e.due.filter(|_| tab == LaterTab::InProgress);
                 SavedItem {
                     channel: e.channel.clone(),

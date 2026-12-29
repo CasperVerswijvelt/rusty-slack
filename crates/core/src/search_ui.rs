@@ -445,6 +445,7 @@ mod tests {
             app: false,
             files: vec![],
             notes: Vec::new(),
+            me: false,
             is_own: false,
             edit_text: None,
             edit_doc: None,
