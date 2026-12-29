@@ -3,6 +3,7 @@
 use super::{Older, Thread, ac};
 use crate::rows::{EntryRows, Messages};
 use crate::window::Window;
+use slack_store::MessageRecord;
 use std::collections::HashMap;
 
 /// Hands out numbers that are never given twice, so a late answer never matches what another
@@ -71,5 +72,36 @@ impl OpenConv {
     /// It is not the main window's: views, search, history and profiles are not its business.
     pub fn is_extra(&self) -> bool {
         self.opening != 0
+    }
+
+    /// It shows the latest messages of `channel`, so a new one joins the rows.
+    pub fn shows_latest(&self, channel: &str) -> bool {
+        self.selected.as_deref() == Some(channel) && !self.window.newer
+    }
+
+    /// Its loaded rows and its thread's.
+    pub fn loaded(&self) -> impl Iterator<Item = &MessageRecord> {
+        let thread = self.thread.iter().flat_map(|t| t.messages.iter());
+        self.messages.iter().chain(thread)
+    }
+
+    /// The lists [`OpenConv::loaded`] reads.
+    pub fn lists_mut(&mut self) -> impl Iterator<Item = &mut Messages> {
+        let thread = self.thread.as_mut().map(|t| &mut t.messages);
+        std::iter::once(&mut self.messages).chain(thread)
+    }
+
+    /// Its rows when they are of `channel`, then its thread's when that is.
+    pub fn rows_of(&self, channel: &str) -> impl Iterator<Item = &Messages> {
+        let rows = (self.selected.as_deref() == Some(channel)).then_some(&self.messages);
+        let thread = self.thread.as_ref().filter(|t| t.channel == channel);
+        rows.into_iter().chain(thread.map(|t| &t.messages))
+    }
+
+    /// What [`OpenConv::rows_of`] gives.
+    pub fn rows_of_mut(&mut self, channel: &str) -> impl Iterator<Item = &mut Messages> {
+        let rows = (self.selected.as_deref() == Some(channel)).then_some(&mut self.messages);
+        let thread = self.thread.as_mut().filter(|t| t.channel == channel);
+        rows.into_iter().chain(thread.map(|t| &mut t.messages))
     }
 }

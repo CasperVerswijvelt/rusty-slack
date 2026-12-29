@@ -1,7 +1,7 @@
 //! Realtime message events: a new message and an edit, with the notification a message earns.
 
 use crate::announce::{AnnounceCtx, announcement};
-use crate::model::{Model, Names, insert_sorted, mentions_user};
+use crate::model::{Model, Names, mentions_user};
 use crate::notify::{Notification, NotifyCtx, author, should_notify};
 use crate::reactors::NAMED_MAX;
 use crate::source::SlackSource;
@@ -89,16 +89,11 @@ pub(super) fn on_message<S: SlackSource + 'static>(
         let in_channel = root.is_none() || rec.subtype.as_deref() == Some("thread_broadcast");
         let at_latest = m.at_latest(channel);
         let mut to_store = vec![rec.clone()];
-        if in_channel && m.shows_latest(channel) {
-            if !own && !m.open.messages.iter().any(|r| r.ts == rec.ts) {
-                m.restart_unread(channel, &rec.ts);
-            }
-            insert_sorted(&mut m.open.messages, rec.clone());
+        if in_channel && !own && !m.open.messages.iter().any(|r| r.ts == rec.ts) {
+            m.restart_unread(channel, &rec.ts);
         }
+        m.add_new(&rec);
         if let Some(root) = &root {
-            if let Some(t) = m.open.thread.as_mut().filter(|t| t.is(channel, root)) {
-                insert_sorted(&mut t.messages, rec.clone());
-            }
             to_store.extend(m.reply_added(channel, root, &rec.ts, rec.user.as_deref()));
         }
         let mentions = m.convs.iter().find(|c| c.id == channel).map(|c| c.mentions);

@@ -11,7 +11,6 @@ impl Model {
         self.track_channel_names();
         self.settle_uses();
         self.show_wishes();
-        self.each_extra(Self::show_wishes);
         let gen_now = (
             self.users.generation,
             self.channel_names.1,

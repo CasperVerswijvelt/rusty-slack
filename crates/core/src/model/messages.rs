@@ -3,6 +3,13 @@
 use super::*;
 use crate::replies::MAX_REPLIERS;
 
+/// A message [`Model::remove`] took, to put back with [`Model::restore`].
+pub(crate) struct Removed {
+    pub rec: MessageRecord,
+    /// The windows that had it, by [`OpenConv::opening`], and whether in the thread.
+    from: Vec<(u64, bool)>,
+}
+
 impl Model {
     /// Adds a pending message; returns its local id. `rich` for a document send.
     #[allow(clippy::too_many_arguments)]
@@ -129,17 +136,26 @@ impl Model {
         self.views.sent.posted(&rec);
         self.views.touch();
         let channel = rec.channel.clone();
-        let root = rec.thread_ts.clone().filter(|t| *t != rec.ts);
-        let in_channel = root.is_none() || rec.subtype.as_deref() == Some("thread_broadcast");
-        if in_channel && self.shows_latest(&channel) {
-            insert_sorted(&mut self.open.messages, rec.clone());
-        }
-        let root = root?;
+        self.add_new(&rec);
+        let root = rec.thread_ts.clone().filter(|t| *t != rec.ts)?;
         self.follows.set(&channel, &root, true);
-        if let Some(t) = self.open.thread.as_mut().filter(|t| t.is(&channel, &root)) {
-            insert_sorted(&mut t.messages, rec.clone());
-        }
         self.reply_added(&channel, &root, &rec.ts, rec.user.as_deref())
+    }
+
+    /// Puts `rec`, a message just posted, in every window that shows its place, once.
+    pub fn add_new(&mut self, rec: &MessageRecord) {
+        let root = rec.thread_ts.as_deref().filter(|t| *t != rec.ts);
+        let in_channel = root.is_none() || rec.subtype.as_deref() == Some("thread_broadcast");
+        for c in self.conversations_mut() {
+            if in_channel && c.shows_latest(&rec.channel) {
+                insert_sorted(&mut c.messages, rec.clone());
+            }
+            if let Some(root) = root
+                && let Some(t) = c.thread.as_mut().filter(|t| t.is(&rec.channel, root))
+            {
+                insert_sorted(&mut t.messages, rec.clone());
+            }
+        }
     }
 
     /// Counts reply `ts` on the loaded copies of parent `root`, once: only a reply newer than
@@ -235,7 +251,13 @@ impl Model {
         }
     }
 
-    /// Runs `f` on every loaded copy of message `ts` (channel rows and the open thread).
+    /// The loaded lists of `channel` and its threads, in every window.
+    fn rows_mut(&mut self, channel: &str) -> impl Iterator<Item = &mut Messages> {
+        self.conversations_mut()
+            .flat_map(move |c| c.rows_of_mut(channel))
+    }
+
+    /// Runs `f` on every loaded copy of message `ts` (channel rows and threads, in every window).
     /// Returns whether one was found.
     pub fn update(
         &mut self,
@@ -253,23 +275,15 @@ impl Model {
             f(r);
         }
         let mut found = false;
-        if self.open.selected.as_deref() == Some(channel) {
-            found |= self.open.messages.update(ts, &mut f);
-        }
-        if let Some(t) = self.open.thread.as_mut().filter(|t| t.channel == channel) {
-            found |= t.messages.update(ts, &mut f);
+        for rows in self.rows_mut(channel) {
+            found |= rows.update(ts, &mut f);
         }
         found
     }
 
     /// Builds the loaded rows of message `ts` again.
     pub fn redraw(&mut self, channel: &str, ts: &str) {
-        if self.open.selected.as_deref() == Some(channel) {
-            self.open.messages.redraw(ts);
-        }
-        if let Some(t) = self.open.thread.as_mut().filter(|t| t.channel == channel) {
-            t.messages.redraw(ts);
-        }
+        self.rows_mut(channel).for_each(|rows| rows.redraw(ts));
     }
 
     /// Takes over what a refetch changed in the messages whose controls were used.
@@ -307,19 +321,11 @@ impl Model {
         self.copies(channel, ts).next()
     }
 
-    /// The loaded copies of message `ts`: the channel's, then the open thread's.
+    /// The loaded copies of message `ts`: the channel's, then the open thread's, then those in
+    /// the other windows.
     pub fn copies(&self, channel: &str, ts: &str) -> impl Iterator<Item = &MessageRecord> {
-        let channel_rows =
-            (self.open.selected.as_deref() == Some(channel)).then_some(&self.open.messages);
-        let thread_rows = self
-            .open
-            .thread
-            .as_ref()
-            .filter(|t| t.channel == channel)
-            .map(|t| &t.messages);
-        channel_rows
-            .into_iter()
-            .chain(thread_rows)
+        self.conversations()
+            .flat_map(move |c| c.rows_of(channel))
             .filter_map(move |rows| rows.iter().find(|m| m.ts == ts))
     }
 
@@ -343,55 +349,54 @@ impl Model {
         rows.into_iter().map(|r| self.cached(r)).collect()
     }
 
-    /// Removes every loaded copy of message `ts`; returns it and whether it was in the
-    /// channel rows and in the thread, to put back with [`Model::restore`].
-    pub fn remove(&mut self, channel: &str, ts: &str) -> Option<(MessageRecord, bool, bool)> {
+    /// Removes every loaded copy of message `ts`; returns what [`Model::restore`] puts back.
+    pub fn remove(&mut self, channel: &str, ts: &str) -> Option<Removed> {
         self.uses.remove(channel, ts);
         for f in &mut self.fetches {
             f.arrived.retain(|r| r.channel != channel || r.ts != ts);
         }
         let mut found = None;
-        let take = |rows: &mut Messages| {
-            let at = rows.iter().position(|m| m.ts == ts)?;
-            Some(rows.remove(at))
+        let mut from = Vec::new();
+        let mut take = |rows: &mut Messages, place| {
+            if let Some(at) = rows.iter().position(|m| m.ts == ts) {
+                found = Some(rows.remove(at));
+                from.push(place);
+            }
         };
-        let mut in_channel = false;
-        if self.open.selected.as_deref() == Some(channel)
-            && let Some(m) = take(&mut self.open.messages)
-        {
-            in_channel = true;
-            found = Some(m);
-        }
-        let mut in_thread = false;
-        if let Some(t) = self.open.thread.as_mut().filter(|t| t.channel == channel)
-            && let Some(m) = take(&mut t.messages)
-        {
-            in_thread = true;
-            found = Some(m);
+        for c in self.conversations_mut() {
+            if c.selected.as_deref() == Some(channel) {
+                take(&mut c.messages, (c.opening, false));
+            }
+            if let Some(t) = c.thread.as_mut().filter(|t| t.channel == channel) {
+                take(&mut t.messages, (c.opening, true));
+            }
         }
         // The replies sent to the channel no longer quote a parent that is gone. A delete
         // that fails puts it back, and they quote it again (`thread_line::fill`).
-        let quoting: Vec<String> = (self.open.messages.iter())
+        let quoting: Vec<String> = (self.conversations().flat_map(|c| c.messages.iter()))
             .filter(|r| r.channel == channel && r.broadcast_of() == Some(ts))
             .map(|r| r.ts.clone())
             .collect();
         for reply in quoting {
             self.update(channel, &reply, |r| r.root = Some(RootRecord::default()));
         }
-        found.map(|m| (m, in_channel, in_thread))
+        found.map(|rec| Removed { rec, from })
     }
 
-    /// Puts back a message [`Model::remove`] took, where it still fits.
-    pub fn restore(&mut self, rec: MessageRecord, in_channel: bool, in_thread: bool) {
-        let channel = rec.channel.clone();
-        if in_channel && self.open.selected.as_deref() == Some(channel.as_str()) {
-            insert_sorted(&mut self.open.messages, rec.clone());
-        }
-        if in_thread
-            && let Some(t) = self.open.thread.as_mut().filter(|t| t.channel == channel)
-            && (t.root_ts == rec.ts || rec.thread_ts.as_deref() == Some(t.root_ts.as_str()))
-        {
-            insert_sorted(&mut t.messages, rec);
+    /// Puts back a message [`Model::remove`] took, in the windows that had it and where it
+    /// still fits.
+    pub fn restore(&mut self, Removed { rec, from }: Removed) {
+        let channel = rec.channel.as_str();
+        for c in self.conversations_mut() {
+            if from.contains(&(c.opening, false)) && c.selected.as_deref() == Some(channel) {
+                insert_sorted(&mut c.messages, rec.clone());
+            }
+            if from.contains(&(c.opening, true))
+                && let Some(t) = c.thread.as_mut().filter(|t| t.channel == channel)
+                && (t.root_ts == rec.ts || rec.thread_ts.as_deref() == Some(t.root_ts.as_str()))
+            {
+                insert_sorted(&mut t.messages, rec.clone());
+            }
         }
     }
 }

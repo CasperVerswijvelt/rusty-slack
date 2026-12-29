@@ -114,6 +114,24 @@ impl<S> Ctx<S> {
         }
     }
 
+    /// This context, then that of each other window that shows `channel`.
+    pub(super) fn showing(self: &Arc<Self>, channel: &str) -> Vec<Arc<Self>> {
+        let mut all = vec![self.clone()];
+        let (main, extra) = {
+            let m = self.model.lock_main().unwrap();
+            let main = m.open.selected.as_deref() == Some(channel);
+            let extra = m.extra.contains_key(channel);
+            (main, extra.then(|| m.slot_of(channel)))
+        };
+        if main && self.is_window() {
+            all.push(self.at(None));
+        }
+        if self.model.window() != Some(channel) && extra.is_some() {
+            all.push(self.at(extra));
+        }
+        all
+    }
+
     /// It is the context of an extra conversation's window.
     pub(crate) fn is_window(&self) -> bool {
         self.model.window().is_some()

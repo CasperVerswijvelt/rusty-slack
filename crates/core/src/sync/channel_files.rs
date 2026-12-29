@@ -241,8 +241,14 @@ fn ended<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, seq: u64) {
     }
 }
 
-/// Something with a file or link happened in `channel`: an open tab of it reads page 1 again.
+/// Something with a file or link happened in `channel`: each open tab of it reads page 1 again.
 pub(crate) fn changed<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: &str) {
+    for window in ctx.showing(channel) {
+        stale(&window, channel);
+    }
+}
+
+fn stale<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: &str) {
     let seq = {
         let mut m = ctx.model.lock().unwrap();
         let f = &mut m.open.channel_files;

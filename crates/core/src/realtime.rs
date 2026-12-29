@@ -183,9 +183,11 @@ fn went_offline<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
         m.link_gen += 1;
         m.dnd.known = false;
         // An earlier gap still waiting for its page stays.
-        if m.open.gap.is_none() {
-            m.note_gap(true);
-        }
+        m.each_conversation(|m| {
+            if m.open.gap.is_none() {
+                m.note_gap(true);
+            }
+        });
         m.link_gen
     };
     let ctx = ctx.clone();
@@ -202,8 +204,8 @@ fn went_offline<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
     });
 }
 
-/// After every (re)connect: counts, the open conversation's latest page (merged, D29) and the
-/// open thread, so no gap from the time offline stays (D5). `full`: a full sync, which reads
+/// After every (re)connect: counts, the latest page of each open conversation (merged, D29) and
+/// the open threads, so no gap from the time offline stays (D5). `full`: a full sync, which reads
 /// the counts too. A rate limit on any of them keeps the connected status: the whole catch-up
 /// runs again once after its `Retry-After`, unless link `link` was replaced by then; a second
 /// one gives up quietly (D6). It also runs again when it could not reach Slack: a network that
@@ -251,16 +253,19 @@ async fn catch_up_once<S: SlackSource + 'static>(
         ctx.publish();
     }
     crate::sync::resend_marks(ctx);
-    let (selected, thread) = {
+    let (open, threads, offline) = {
         let m = ctx.model.lock().unwrap();
-        let thread = m
-            .open
-            .thread
-            .as_ref()
-            .map(|t| (t.channel.clone(), t.root_ts.clone()));
-        (m.open.selected.clone(), thread)
+        let offline = m.status == Status::Offline;
+        (m.open_channels(), m.open_threads(), offline)
     };
-    if let Some(id) = selected {
+    // Nothing open whose history says that Slack is back.
+    if open.is_empty()
+        && offline
+        && let Some(wait) = sync_or_limit(ctx.clone()).await
+    {
+        return Some(wait);
+    }
+    for id in open {
         match fetch_history_or_limit(ctx, id).await {
             Ok(true) => {
                 if let Some(wait) = sync_or_limit(ctx.clone()).await {
@@ -270,13 +275,8 @@ async fn catch_up_once<S: SlackSource + 'static>(
             Ok(false) => {}
             Err(wait) => return Some(wait),
         }
-    } else if ctx.model.lock().unwrap().status == Status::Offline {
-        // Nothing open whose history says that Slack is back.
-        if let Some(wait) = sync_or_limit(ctx.clone()).await {
-            return Some(wait);
-        }
     }
-    if let Some((channel, root)) = thread {
+    for (channel, root) in threads {
         match fetch_thread(ctx, &channel, &root).await {
             Ok(()) => ctx.publish(),
             Err(e) => match e.retry_after() {
@@ -379,9 +379,9 @@ fn handle_other<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, e: Event) -> Result
                 let mut m = ctx.model.lock().unwrap();
                 let conv = m.details_conv(&channel).cloned();
                 let archived = m.details.facts.get(&channel).is_some_and(|f| f.archived);
-                // Archived while open: it stays to be read.
+                // Archived while open: it stays to be read, in the main window.
                 if archived && conv.is_some() && m.open.selected.as_deref() == Some(&channel) {
-                    return Ok(false);
+                    return Ok(m.drop_extra(&channel));
                 }
                 if conv.is_some_and(|c| c.is_private) {
                     m.forget_channel(&channel);

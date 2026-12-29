@@ -90,7 +90,15 @@ pub(super) fn acts_in(cmd: &Command, channel: &str) -> bool {
         | Command::HighlightSeen { .. }
         | Command::RowsShown { .. }
         | Command::ConversationSeen(_)
-        | Command::RetrySend { .. } => return true,
+        | Command::RetrySend { .. }
+        // From its "Files and links" tab: only its list may have the file.
+        | Command::Files(
+            FilesCommand::DownloadViewFile { .. }
+            | FilesCommand::Delete { .. }
+            | FilesCommand::Jump { .. },
+        )
+        | Command::Pdf(PdfCommand::Open { message: None, .. })
+        | Command::TextFiles(TextFilesCommand::Open { message: None, .. }) => return true,
         Command::OpenThread { channel, .. }
         | Command::UnreadSeen { channel }
         | Command::JumpToUnread { channel }

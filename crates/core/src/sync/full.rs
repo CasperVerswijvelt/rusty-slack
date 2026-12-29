@@ -25,8 +25,8 @@ pub(crate) async fn sync_fresh<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>) {
     sync(ctx, false).await;
 }
 
-pub(crate) async fn sync<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, refetch_selected: bool) {
-    sync_run(ctx, refetch_selected, false).await;
+pub(crate) async fn sync<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, refetch_open: bool) {
+    sync_run(ctx, refetch_open, false).await;
 }
 
 /// [`sync`] for catch-up: a rate limit that ends it is not reported but returns its
@@ -45,7 +45,7 @@ pub(crate) async fn sync_fresh_or_limit<S: SlackSource + 'static>(
 
 async fn sync_run<S: SlackSource + 'static>(
     ctx: Arc<Ctx<S>>,
-    mut refetch_selected: bool,
+    mut refetch_open: bool,
     quiet_limit: bool,
 ) -> Option<Duration> {
     let ctx = ctx.main();
@@ -55,7 +55,7 @@ async fn sync_run<S: SlackSource + 'static>(
         }
         // This sync answers every ask made before it started.
         ctx.sync_again.store(false, Ordering::SeqCst);
-        refetch_selected |= ctx.refetch_again.swap(false, Ordering::SeqCst);
+        refetch_open |= ctx.refetch_again.swap(false, Ordering::SeqCst);
         // Held until the loads that start after a sync are counted themselves: Ready is set
         // before they begin.
         let sync_pending = ctx.pending();
@@ -81,14 +81,16 @@ async fn sync_run<S: SlackSource + 'static>(
         super::views::load_follows(&ctx);
         drop(sync_pending);
         ctx.publish();
-        let selected = ctx.model.lock().unwrap().open.selected.clone();
-        if refetch_selected && let Some(id) = selected {
-            fetch_history(&ctx, id).await;
+        if refetch_open {
+            let open = ctx.model.lock().unwrap().open_channels();
+            for id in open {
+                fetch_history(&ctx, id).await;
+            }
         }
         if !ctx.sync_again.load(Ordering::SeqCst) {
             return None;
         }
-        refetch_selected = false;
+        refetch_open = false;
     }
 }
 

@@ -21,6 +21,7 @@ pub(crate) use channel_admin::Settled;
 pub(crate) use extra::{Parked, Slot};
 pub(crate) use local_changes::{Change, LEGACY_MUTES, LocalChanges};
 pub(crate) use menu::takes_public;
+pub(crate) use messages::Removed;
 pub(crate) use names::Names;
 pub(crate) use open::{OpenConv, Seqs};
 

@@ -91,8 +91,73 @@ fn open_latest<S>(
     Ok(())
 }
 
+/// What a history request does to one window that shows its conversation.
+struct Landing<S> {
+    ctx: Arc<Ctx<S>>,
+    req: u64,
+    jumped: bool,
+    left_off: Option<String>,
+    timer: Option<u64>,
+}
+
+impl<S> Landing<S> {
+    fn begin(ctx: Arc<Ctx<S>>, id: &str) -> Self {
+        let (req, jumped) = {
+            let mut m = ctx.model.lock().unwrap();
+            let jumped = m.jumped(id) || m.jump_loading(id);
+            let req = match jumped {
+                true => m.history_now(id),
+                false => m.bump_history(id),
+            };
+            (req, jumped)
+        };
+        Landing {
+            ctx,
+            req,
+            jumped,
+            left_off: None,
+            timer: None,
+        }
+    }
+
+    /// No newer request of `id` was made for the window.
+    fn current(&self, m: &Model, id: &str) -> bool {
+        m.history_now(id) == self.req
+    }
+
+    /// Merges page `recs` of request `fetch`. Returns the rows the cache must take.
+    fn merge(
+        &mut self,
+        id: &str,
+        fetch: u64,
+        recs: Vec<MessageRecord>,
+        has_more: bool,
+        cached_older: bool,
+    ) -> Vec<MessageRecord> {
+        let mut m = self.ctx.model.lock().unwrap();
+        if self.jumped || !self.current(&m, id) || !m.shows_latest(id) {
+            return Vec::new();
+        }
+        let arrived = m.arrivals(fetch, &recs);
+        m.caught_up(id, &recs, has_more);
+        let joined = m.merge_latest(recs, has_more, cached_older, arrived);
+        self.left_off = m.left_off_page(true);
+        self.timer = m.open_mark_page(true);
+        m.cached_all(joined)
+    }
+
+    fn failed(&self, id: &str) {
+        let mut m = self.ctx.model.lock().unwrap();
+        if self.current(&m, id) && m.open.selected.as_deref() == Some(id) {
+            m.left_off_page(false);
+            m.open_mark_page(false);
+        }
+    }
+}
+
 /// Fetches the latest messages and their unknown authors, drops cached
-/// messages Slack no longer has, then publishes. Messages that arrive meanwhile stay (D29).
+/// messages Slack no longer has, then publishes. Every window that shows `id` takes the page.
+/// Messages that arrive meanwhile stay (D29).
 /// A newer history request of `id` drops the answer (#5). While `id` shows a jumped window
 /// with newer messages, only the cache takes the page.
 /// Returns true when the fetch worked but the last full sync did not: the caller should sync
@@ -114,19 +179,9 @@ async fn fetch_history_run<S: SlackSource + 'static>(
     id: String,
     quiet_limit: bool,
 ) -> Result<bool, Duration> {
-    let (fetch, req, jumped) = {
-        let mut m = ctx.model.lock().unwrap();
-        let jumped = m.jumped(&id) || m.jump_loading(&id);
-        let req = if jumped {
-            m.history_now(&id)
-        } else {
-            m.bump_history(&id)
-        };
-        (m.begin_fetch(&id, None), req, jumped)
-    };
-    let current = |m: &Model| m.history_now(&id) == req;
-    let mut left_off = None;
-    let mut timer = None;
+    let windows = ctx.showing(&id).into_iter();
+    let mut windows: Vec<_> = windows.map(|w| Landing::begin(w, &id)).collect();
+    let fetch = ctx.model.lock().unwrap().begin_fetch(&id, None);
     let r = async {
         let page = ctx
             .source
@@ -137,11 +192,12 @@ async fn fetch_history_run<S: SlackSource + 'static>(
         // The page covers everything from its oldest message on, or the
         // whole history when there is no more.
         let oldest = recs.first();
+        let current = |w: &Landing<S>| w.current(&w.ctx.model.lock().unwrap(), &id);
+        if !windows.iter().any(current) {
+            return Ok(false);
+        }
         let arrived = {
             let m = ctx.model.lock().unwrap();
-            if !current(&m) {
-                return Ok(false);
-            }
             m.cached_all(m.arrivals(fetch, &recs))
         };
         let cached_older = {
@@ -156,28 +212,20 @@ async fn fetch_history_run<S: SlackSource + 'static>(
         ctx.know_users(authors(&recs)).await?;
         let page_from = recs.first().map(|m| m.ts.clone());
         let mut m = ctx.model.lock().unwrap();
-        let joined = if !jumped && current(&m) && m.shows_latest(&id) {
-            let arrived = m.arrivals(fetch, &recs);
-            m.caught_up(&id, &recs, page.has_more);
-            let joined = m.merge_latest(recs, page.has_more, cached_older, arrived);
-            left_off = m.left_off_page(true);
-            timer = m.open_mark_page(true);
-            m.cached_all(joined)
-        } else {
-            Vec::new()
-        };
         let resync = !ctx.sync_ok.load(Ordering::SeqCst);
         if !resync && matches!(m.status, Status::Offline | Status::Error(_)) {
             m.status = Status::Ready;
         }
         drop(m);
-        // The cache now backs a window that reached the latest: it takes the window's rows.
-        if let (Some(first), Some(to)) = (joined.first(), page_from) {
-            let from = first.ts.clone();
-            ctx.store
-                .lock()
-                .unwrap()
-                .replace_range(&id, &joined, &from, &to)?;
+        let pages = std::iter::repeat_n(recs, windows.len());
+        for (w, recs) in windows.iter_mut().zip(pages) {
+            let joined = w.merge(&id, fetch, recs, page.has_more, cached_older);
+            // The cache now backs a window that reached the latest: it takes the window's rows.
+            if let (Some(first), Some(to)) = (joined.first(), &page_from) {
+                let from = first.ts.clone();
+                let store = ctx.store.lock().unwrap();
+                store.replace_range(&id, &joined, &from, to)?;
+            }
         }
         Ok::<bool, SyncError>(resync)
     }
@@ -187,22 +235,18 @@ async fn fetch_history_run<S: SlackSource + 'static>(
         Ok(resync) => {
             ctx.publish();
             super::take_back::check(ctx, Some(&id));
-            on_view::start_timer(ctx, timer);
-            if let Some(cursor) = left_off {
-                window::jump_after(ctx, id, cursor, LeftOff::Window);
+            for w in windows {
+                on_view::start_timer(&w.ctx, w.timer);
+                if let Some(cursor) = w.left_off {
+                    window::jump_after(&w.ctx, id.clone(), cursor, LeftOff::Window);
+                }
             }
             Ok(resync)
         }
         Err(e) => match e.retry_after().filter(|_| quiet_limit) {
             Some(wait) => Err(wait),
             None => {
-                {
-                    let mut m = ctx.model.lock().unwrap();
-                    if current(&m) && m.open.selected.as_deref() == Some(id.as_str()) {
-                        m.left_off_page(false);
-                        m.open_mark_page(false);
-                    }
-                }
+                windows.iter().for_each(|w| w.failed(&id));
                 load_failed(ctx, &id, None);
                 ctx.fail(e);
                 Ok(false)
@@ -366,7 +410,8 @@ pub(crate) fn thread_fetch_failed<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, e
     }
 }
 
-/// Fetches all of thread `ts` (D31) and stores it (D30). Replies that arrive meanwhile stay.
+/// Fetches all of thread `ts` (D31) for every window that shows it, and stores it (D30).
+/// Replies that arrive meanwhile stay.
 pub(crate) async fn fetch_thread<S: SlackSource + 'static>(
     ctx: &Ctx<S>,
     channel: &str,
@@ -430,7 +475,10 @@ async fn fetch_thread_inner<S: SlackSource + 'static>(
     ctx.know_users(authors(&recs)).await?;
     let mut m = ctx.model.lock().unwrap();
     let arrived = m.arrivals(fetch, &recs);
-    if let Some(t) = m.open.thread.as_mut().filter(|t| t.is(channel, ts)) {
+    let threads = m.conversations_mut().filter_map(|c| c.thread.as_mut());
+    let threads: Vec<_> = threads.filter(|t| t.is(channel, ts)).collect();
+    let answers = std::iter::repeat_n((recs, arrived), threads.len());
+    for (t, (recs, arrived)) in threads.into_iter().zip(answers) {
         t.messages.set(recs);
         for rec in arrived {
             insert_sorted(&mut t.messages, rec);

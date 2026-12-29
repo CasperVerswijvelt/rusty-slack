@@ -3,7 +3,7 @@
 use crate::realtime_support::*;
 
 /// C1 with A and B, C2 with C and D, G1 with E; each has an older page.
-fn three() -> (Fake, UnboundedSender<GatewayEvent>) {
+pub fn three() -> (Fake, UnboundedSender<GatewayEvent>) {
     let (mut f, gw) = fake();
     {
         let mut h = f.history.lock().unwrap();
@@ -25,20 +25,20 @@ fn three() -> (Fake, UnboundedSender<GatewayEvent>) {
     (f, gw)
 }
 
-fn open(channel: &str) -> Command {
+pub fn open(channel: &str) -> Command {
     Command::Window(WindowCommand::Open(channel.into()))
 }
 
-fn close(channel: &str) -> Command {
+pub fn close(channel: &str) -> Command {
     Command::Window(WindowCommand::Close(channel.into()))
 }
 
 /// Sends to the window of `channel`.
-fn send_in(r: &Run, channel: &str, cmd: Command) {
+pub fn send_in(r: &Run, channel: &str, cmd: Command) {
     r.core.send_in(&Win::Conv(channel.into()), cmd);
 }
 
-fn thread(channel: &str, ts: &str) -> Command {
+pub fn thread(channel: &str, ts: &str) -> Command {
     Command::OpenThread {
         channel: channel.into(),
         ts: ts.into(),
@@ -46,12 +46,12 @@ fn thread(channel: &str, ts: &str) -> Command {
 }
 
 /// The texts in the window of `channel`; `None` when there is none.
-fn extra(v: &ViewState, channel: &str) -> Option<Vec<String>> {
+pub fn extra(v: &ViewState, channel: &str) -> Option<Vec<String>> {
     v.extra.get(channel).map(|c| texts(&c.messages))
 }
 
 /// Holds the calls from now on behind a gate of their own.
-fn hold_next(gate: &Gate) -> Arc<Semaphore> {
+pub fn hold_next(gate: &Gate) -> Arc<Semaphore> {
     hold(gate);
     gate.lock().unwrap().clone().unwrap()
 }

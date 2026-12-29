@@ -94,12 +94,49 @@ impl Model {
         all
     }
 
+    /// Runs `f` with the main conversation in place, then with each extra one.
+    pub fn each_conversation<T>(&mut self, mut f: impl FnMut(&mut Self) -> T) -> Vec<T> {
+        let mut all = vec![f(self)];
+        all.extend(self.each_extra(f));
+        all
+    }
+
     /// Every open conversation, the one in place first.
     pub fn conversations(&self) -> impl Iterator<Item = &OpenConv> {
         let main = self.parked.iter().map(|p| &p.main);
         std::iter::once(&self.open)
             .chain(main)
             .chain(self.extra.values())
+    }
+
+    /// What [`Model::conversations`] gives, to change.
+    pub fn conversations_mut(&mut self) -> impl Iterator<Item = &mut OpenConv> {
+        let main = self.parked.iter_mut().map(|p| &mut p.main);
+        std::iter::once(&mut self.open)
+            .chain(main)
+            .chain(self.extra.values_mut())
+    }
+
+    /// The conversations some window shows, each once.
+    pub fn open_channels(&self) -> Vec<String> {
+        let mut ids: Vec<String> = Vec::new();
+        for id in self.conversations().filter_map(|c| c.selected.as_ref()) {
+            if !ids.contains(id) {
+                ids.push(id.clone());
+            }
+        }
+        ids
+    }
+
+    /// The threads some window shows, each once: (channel, parent).
+    pub fn open_threads(&self) -> Vec<(String, String)> {
+        let mut threads: Vec<(String, String)> = Vec::new();
+        for t in self.conversations().filter_map(|c| c.thread.as_ref()) {
+            if !threads.iter().any(|(c, root)| t.is(c, root)) {
+                threads.push((t.channel.clone(), t.root_ts.clone()));
+            }
+        }
+        threads
     }
 
     /// What some window shows of conversation `id`, which the sidebar lacks.
@@ -112,10 +149,7 @@ impl Model {
 
     /// Changes the records [`Model::visited`] reads.
     pub fn visited_mut(&mut self, id: &str) -> impl Iterator<Item = &mut ConversationRecord> {
-        let main = self.parked.iter_mut().map(|p| &mut p.main);
-        std::iter::once(&mut self.open)
-            .chain(main)
-            .chain(self.extra.values_mut())
+        self.conversations_mut()
             .filter_map(|c| c.window.visiting.as_mut())
             .filter(move |v| v.id == id)
     }

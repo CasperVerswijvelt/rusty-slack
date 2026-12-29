@@ -95,12 +95,14 @@ impl Model {
         let on_view = self.choices.on_view;
         // The app reports again under the new choice: the mark waits anew.
         self.choices_gen += 1;
-        self.open.pending_mark = None;
-        if on_view != OnView::LeftOff {
-            self.open.open_mark = None;
-        }
-        if on_view == OnView::NewestUnread {
-            self.open.viewed = None;
+        for c in self.conversations_mut() {
+            c.pending_mark = None;
+            if on_view != OnView::LeftOff {
+                c.open_mark = None;
+            }
+            if on_view == OnView::NewestUnread {
+                c.viewed = None;
+            }
         }
         shows
     }

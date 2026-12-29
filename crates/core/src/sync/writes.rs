@@ -9,13 +9,13 @@ use crate::compose::{Outgoing, rich_values};
 use crate::custom_emoji::CustomEmoji;
 use crate::drafts::{self, composer_key};
 use crate::emoji_names::send_name;
-use crate::model::Model;
+use crate::model::{Model, Removed};
 use crate::outbox;
 use crate::pending_edits::Content;
 use crate::source::SlackSource;
 use crate::take_back::Answer;
 use crate::view::ts_num;
-use slack_store::{MessageRecord, ReactionRecord};
+use slack_store::ReactionRecord;
 use std::sync::Arc;
 
 /// Now as a Slack ts, on Slack's clock: the time label of a message being sent.
@@ -326,7 +326,7 @@ pub(super) fn delete<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: Strin
 }
 
 /// What [`Model::remove`] took of a message being deleted; `None` when it was not loaded.
-type Hidden = Option<(MessageRecord, bool, bool)>;
+type Hidden = Option<Removed>;
 
 pub(super) fn hide(m: &mut Model, channel: &str, ts: &str) -> Hidden {
     m.pending_edits.deleting(channel, ts);
@@ -344,7 +344,7 @@ pub(super) async fn send_delete<S: SlackSource + 'static>(
     let mut m = ctx.model.lock().unwrap();
     let stored = hidden
         .as_mut()
-        .and_then(|(rec, ..)| m.pending_edits.delete_answered(rec, r.is_err()));
+        .and_then(|h| m.pending_edits.delete_answered(&mut h.rec, r.is_err()));
     match r {
         Ok(()) => {
             drop(m);
@@ -357,8 +357,8 @@ pub(super) async fn send_delete<S: SlackSource + 'static>(
             Answer::Deleted
         }
         Err(e) => {
-            if let Some((rec, in_channel, in_thread)) = hidden {
-                m.restore(rec, in_channel, in_thread);
+            if let Some(hidden) = hidden {
+                m.restore(hidden);
             }
             drop(m);
             let answer = match unclear(&e) {

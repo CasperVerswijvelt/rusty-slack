@@ -272,8 +272,11 @@ fn jump<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: String, channel: Option
     });
 }
 
+/// Another conversation than the window's shows in the main one.
 fn go<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, s: FileShare) {
-    jump_to(ctx, s.channel, s.ts, s.thread_ts)
+    let here = ctx.model.window().is_none_or(|w| w == s.channel);
+    let ctx = if here { ctx.clone() } else { ctx.main() };
+    jump_to(&ctx, s.channel, s.ts, s.thread_ts)
 }
 
 /// [`FilesCommand::People`]: answered from the cache before the next command is read.
