@@ -370,18 +370,18 @@ fn load_more<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
     tokio::spawn(load_threads(ctx.clone(), next.0, next.1));
 }
 
-/// A followed thread's unread replies: `unread_replies` when Slack sends it, else the latest
-/// replies newer than the thread's read cursor (real `getView` threads lack the key), so at
-/// most the `latest_replies` count.
-fn thread_unread(t: &slack_api::ThreadSummary) -> u32 {
-    if let Some(unread) = &t.unread_replies {
-        return unread.len() as u32;
-    }
-    let Some(read) = t.last_read.as_deref().map(ts_num) else {
-        return 0;
+/// Where a followed thread is read up to, `None` to its end: the reply before the oldest of
+/// `unread_replies` when Slack sends them, else its read cursor (real `getView` threads lack
+/// the key).
+fn thread_read(t: &slack_api::ThreadSummary) -> Option<String> {
+    let Some(unread) = &t.unread_replies else {
+        return t.last_read.clone();
     };
-    let newer = t.latest_replies.iter().filter(|m| ts_num(&m.ts) > read);
-    newer.count() as u32
+    let first = unread.iter().map(|m| ts_num(&m.ts)).min()?;
+    let known = t.latest_replies.iter().map(|m| m.ts.as_str());
+    let before = known.filter(|ts| ts_num(ts) < first);
+    let read = before.max_by_key(|ts| ts_num(ts));
+    Some(read.unwrap_or(thread_root(t)).to_string())
 }
 
 fn thread_root(t: &slack_api::ThreadSummary) -> &str {
@@ -437,18 +437,14 @@ async fn load_threads<S: SlackSource + 'static>(
             .threads
             .into_iter()
             .filter_map(|t| {
-                let unread = thread_unread(&t);
+                let read = thread_read(&t);
                 let root = records(&t.channel, vec![t.root]).pop()?;
-                let replies = records(&t.channel, t.latest_replies);
+                let unread = t.unread_replies.into_iter().flatten();
+                let replies = t.latest_replies.into_iter().chain(unread).collect();
+                let replies = records(&t.channel, replies);
                 all.push(root.clone());
                 all.extend(replies.iter().cloned());
-                Some(thread_entry(
-                    t.channel,
-                    root,
-                    replies,
-                    unread,
-                    me.as_deref(),
-                ))
+                Some(thread_entry(t.channel, root, replies, read, me.as_deref()))
             })
             .collect();
         need_authors(&ctx, &all).await?;

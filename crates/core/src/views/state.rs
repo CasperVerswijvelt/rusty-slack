@@ -31,7 +31,7 @@ pub(crate) struct Views {
     pub previews: HashMap<String, MessageRecord>,
     /// The once-per-run preview fetch ran.
     pub previews_fetched: bool,
-    /// Followed threads, from counts and the Threads view.
+    /// Followed threads, as Slack last counted them. [`Views::threads_bold`] says what is unread.
     pub thread_counts: ThreadCounts,
     pub activity: crate::activity::Activity,
     pub saved: crate::saved::Saved,
@@ -107,14 +107,16 @@ impl Views {
     }
 
     /// Slack's counts are in. They do not say which threads are unread: with an unread item, it
-    /// may be the only one.
+    /// may be the only one. With none unread, the listed ones were read elsewhere.
     pub fn set_thread_counts(&mut self, counts: ThreadCounts) {
+        let listed = self.threads.items.iter().any(|e| e.state.bold());
         let t = &mut self.threads;
-        t.others_unread = counts.has_unreads && (t.others_unread || !t.any_unread);
-        if self.thread_counts != counts {
-            self.thread_counts = counts;
-            self.touch();
+        t.others_unread = counts.has_unreads && (t.others_unread || !listed);
+        if !counts.has_unreads {
+            t.items.iter_mut().for_each(|e| e.state.leave_out());
         }
+        self.thread_counts = counts;
+        self.touch();
     }
 
     /// A top-level message `rec` arrived: it becomes its DM's preview when newer. `dm`: its
