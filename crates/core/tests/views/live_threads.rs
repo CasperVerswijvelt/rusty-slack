@@ -570,3 +570,103 @@ async fn a_refused_mark_brings_back_every_unread_reply() {
     r.settle().await;
     assert_eq!(threads(&r.core.view())[0].1, 4);
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_mark_from_elsewhere_wins_over_a_reply_seen_in_the_pane() {
+    let s = Shared::default();
+    *s.read_threads.lock().unwrap() = [R2.into(), R3.into()].into();
+    let r = listing(s).await;
+    r.send(Command::OpenThreadFromView {
+        channel: "C1".into(),
+        ts: R1.into(),
+    });
+    r.until(|v| v.thread.is_some()).await;
+    hold(&r.s.threads_gate);
+    r.show(ViewKind::Threads).await;
+    r.settle().await;
+    arrives(&r, reply(NEWS, R1, "U1", "news"));
+    r.until(|v| replies(v, R1).len() == 3).await;
+    let state = || {
+        let v = r.core.view();
+        (item(&v, R1).unwrap().unread, v.top_items[1].bold)
+    };
+    assert_eq!(state(), (0, false));
+    marked(&r, R1, T5);
+    r.settle().await;
+    assert_eq!(state(), (1, true));
+    // The page on its way does not bring back that it was seen.
+    release(&r.s.threads_gate);
+    r.settle().await;
+    assert_eq!(state(), (1, true));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_reply_after_counts_without_unread_threads_makes_the_row_bold() {
+    let r = loaded_list().await;
+    let bold = |v: &ViewState| v.top_items[1].bold;
+    assert!(bold(&r.core.view()));
+    // R3 and R2 were read elsewhere meanwhile.
+    let retry_in = Duration::from_secs(1);
+    r.gw.send(GatewayEvent::Disconnected { retry_in }).unwrap();
+    r.gw.send(GatewayEvent::Connected).unwrap();
+    r.until(|v| !bold(v)).await;
+    r.settle().await;
+    arrives(&r, reply(NEWS, R1, "U1", "news"));
+    r.until(|v| replies(v, R1).last().unwrap() == "news").await;
+    assert!(bold(&r.core.view()));
+}
+
+/// Root R3 with 2 replies left, up to T2.
+fn one_less(r: &Run) {
+    let mut message = thread(R3, T2, true).root;
+    message.reply_count = 2;
+    let channel = "C1".into();
+    event(r, Event::MessageChanged { channel, message });
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_fetch_before_the_answer_to_a_delete_does_not_bring_the_reply_back() {
+    let r = loaded_list().await;
+    hold(&r.s.delete_gate);
+    delete(&r, T6);
+    r.until(|v| replies(v, R3).len() == 1).await;
+    let page = thread(R3, T6, true);
+    let msgs = std::iter::once(page.root).chain(page.latest_replies);
+    (r.s.replies.lock().unwrap()).insert(R3.into(), msgs.collect());
+    hold(&r.s.replies_gate);
+    let (channel, ts) = ("C1".into(), R3.into());
+    r.send(Command::OpenThreadFromView { channel, ts });
+    r.until(|v| v.thread.is_some()).await;
+    r.show(ViewKind::Threads).await;
+    r.settle().await;
+    // Slack takes the delete, then the older fetch lands before the event.
+    release(&r.s.delete_gate);
+    r.settle().await;
+    release(&r.s.replies_gate);
+    r.settle().await;
+    let state = || {
+        let v = r.core.view();
+        (replies(&v, R3).len(), hidden(&v, R3))
+    };
+    assert_eq!(state(), (1, Some(1)));
+    deleted(&r, T6);
+    one_less(&r);
+    r.settle().await;
+    assert_eq!(state(), (1, Some(1)));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_page_older_than_a_delete_and_its_count_keeps_the_hidden_count() {
+    let r = loaded_list().await;
+    r.open("C2").await;
+    hold(&r.s.threads_gate);
+    r.send(Command::OpenView(ViewKind::Threads));
+    r.settle().await;
+    deleted(&r, T6);
+    one_less(&r);
+    r.settle().await;
+    release(&r.s.threads_gate);
+    r.settle().await;
+    let v = r.core.view();
+    assert_eq!((replies(&v, R3).len(), hidden(&v, R3)), (1, Some(1)));
+}

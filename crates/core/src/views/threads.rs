@@ -2,6 +2,7 @@
 //! A listed row is one more loaded copy of its message; [`crate::model::Model`] asks here for a
 //! thread that is not on the list too, which is one map lookup.
 
+use super::thread_state::{Kind, ThreadState};
 use super::{ThreadItem, ThreadList, ViewKind, ViewStatus, Views};
 use crate::ComposerBar;
 use crate::model::{Model, Names, insert_sorted, last_own, local_rows};
@@ -10,11 +11,6 @@ use crate::view::{ChannelKind, RowContext, broadcast_label, title, ts_num};
 use crate::view_sidebar::channel_row;
 use slack_store::MessageRecord;
 use std::collections::HashMap;
-
-/// Replies an item shows when its page lands.
-const THREAD_REPLIES: usize = 2;
-/// Most replies an item shows as new ones arrive: then its oldest counts as hidden.
-const MOST_REPLIES: usize = 20;
 
 /// Where an entry goes: unread first, then the newest reply first.
 type Rank = (bool, (i64, u32));
@@ -35,8 +31,6 @@ pub(crate) struct Threads {
     loads: Vec<Load>,
     /// The (channel, root) of the item whose reply box is open.
     card: Option<(String, String)>,
-    /// Whether an item is unread, as the Threads row last heard it.
-    pub any_unread: bool,
     /// Slack's counts said that a thread is unread while no item was.
     pub others_unread: bool,
 }
@@ -44,34 +38,14 @@ pub(crate) struct Threads {
 pub(crate) struct ThreadEntry {
     pub channel: String,
     pub root_ts: String,
-    /// The ts it is read up to. The shown replies after it are unread, but for `quiet`.
-    read: String,
-    /// Replies that are never unread: yours, and those seen as they came.
-    quiet: Vec<String>,
-    /// Unread replies the item does not show.
-    unread_hidden: u32,
-    /// The root, then its newest replies, oldest first.
+    pub(super) state: ThreadState,
+    /// The root, then the replies `state` shows, oldest first.
     pub msgs: Messages,
     /// Set as the page lands: nothing that happens later moves an item on screen.
     rank: Rank,
-    /// The replies removed since the page landed.
-    gone: Vec<Gone>,
     /// The root was deleted: the item is left out until it comes back, or its tombstone does.
     root_gone: bool,
 }
-
-#[derive(Clone)]
-struct Gone {
-    rec: MessageRecord,
-    /// The root's count still has it.
-    counted: bool,
-    /// Slack said that it is deleted: else your delete is on its way.
-    confirmed: bool,
-}
-
-/// What [`Views::read_thread`] changed: where the thread was read up to, and how many hidden
-/// replies were unread.
-pub(crate) type WasRead = (String, u32);
 
 /// What happened while an answer was on its way: it may be older than this.
 #[derive(Default)]
@@ -80,8 +54,7 @@ struct Load {
     /// (channel, ts).
     changed: Vec<(String, String)>,
     removed: Vec<(String, String)>,
-    /// With whether it was seen as it came.
-    arrived: Vec<(MessageRecord, bool)>,
+    arrived: Vec<(MessageRecord, Kind)>,
     /// (channel, root, last_read).
     read: Vec<(String, String, Option<String>)>,
 }
@@ -95,99 +68,55 @@ fn root_of(rec: &MessageRecord) -> Option<&str> {
     rec.thread_ts.as_deref().filter(|t| *t != rec.ts)
 }
 
-/// A thread entry from the root and its newest replies (any order), `unread` of them unread.
+/// A thread entry from the root and its newest replies (any order), read up to `read`; `None`:
+/// all of it.
 pub(crate) fn thread_entry(
     channel: String,
     root: MessageRecord,
     mut replies: Vec<MessageRecord>,
-    unread: u32,
+    read: Option<String>,
     me: Option<&str>,
 ) -> ThreadEntry {
     replies.sort_by_key(|m| ts_num(&m.ts));
-    let skip = replies.len().saturating_sub(THREAD_REPLIES);
-    let root_ts = root.ts.clone();
-    let msgs: Vec<MessageRecord> = std::iter::once(root)
-        .chain(replies.into_iter().skip(skip))
-        .collect();
-    let (own, others): (Vec<_>, Vec<_>) = (msgs[1..].iter().rev())
-        .map(|m| (m.ts.clone(), me.is_some() && m.user.as_deref() == me))
-        .partition(|(_, own)| *own);
+    replies.dedup_by(|a, b| a.ts == b.ts);
+    let known = replies.iter().map(|m| {
+        let mine = me.is_some() && m.user.as_deref() == me;
+        (m.ts.clone(), if mine { Kind::Mine } else { Kind::Theirs })
+    });
+    let read = read
+        .or_else(|| replies.last().map(|m| m.ts.clone()))
+        .unwrap_or_else(|| root.ts.clone());
+    let state = ThreadState::new(root.reply_count, known.collect(), read);
     let mut e = ThreadEntry {
         channel,
-        read: root_ts.clone(),
-        root_ts,
-        quiet: own.into_iter().map(|(ts, _)| ts).collect(),
-        unread_hidden: unread.saturating_sub(others.len() as u32),
-        msgs: msgs.into(),
+        root_ts: root.ts.clone(),
+        state,
+        msgs: std::iter::once(root)
+            .chain(replies)
+            .collect::<Vec<_>>()
+            .into(),
         rank: Rank::default(),
-        gone: Vec::new(),
         root_gone: false,
     };
-    if unread == 0 {
-        e.read = e.latest().to_string();
-    } else if let Some((ts, _)) = others.get(unread as usize) {
-        e.read = ts.clone();
-    }
+    e.trim();
     e
 }
 
 impl ThreadEntry {
-    fn replies(&self) -> &[MessageRecord] {
-        self.msgs.get(1..).unwrap_or_default()
-    }
-
-    /// Replies the root counts and the item does not show.
-    fn hidden(&self) -> u32 {
-        let count = self.msgs.first().map_or(0, |r| r.reply_count);
-        let gone = self.gone.iter().filter(|g| g.counted).count();
-        count.saturating_sub((self.replies().len() + gone) as u32)
-    }
-
     /// The newest reply's ts, as far as known.
     fn latest(&self) -> &str {
         let root = self.msgs.first().and_then(|r| r.latest_reply.as_deref());
-        let left = root.filter(|ts| self.gone.iter().all(|g| g.rec.ts != *ts));
-        let shown = self.replies().last().map(|m| m.ts.as_str());
-        shown.or(left).unwrap_or(&self.root_ts)
+        let left = root.filter(|ts| !self.state.removed(ts));
+        self.state.latest().or(left).unwrap_or(&self.root_ts)
     }
 
-    fn is_unread(&self, m: &MessageRecord) -> bool {
-        ts_num(&m.ts) > ts_num(&self.read) && !self.quiet.contains(&m.ts)
-    }
-
-    fn unread(&self) -> u32 {
-        let shown = self.replies().iter().filter(|m| self.is_unread(m));
-        self.unread_hidden + shown.count() as u32
-    }
-
-    /// Whether reply `rec` goes among the shown ones: not when it is there, was removed, or is
-    /// an older one the item hides.
-    fn takes(&self, rec: &MessageRecord) -> bool {
-        let key = ts_num(&rec.ts);
-        let known = self.replies().iter().any(|m| m.ts == rec.ts)
-            || self.gone.iter().any(|g| g.rec.ts == rec.ts);
-        let after = (self.replies().first()).map_or(self.latest(), |f| f.ts.as_str());
-        !known && (self.hidden() == 0 || key > ts_num(after))
-    }
-
-    /// Shows reply `rec`; returns the ts of those that no longer fit.
-    fn show(&mut self, rec: MessageRecord) -> Vec<String> {
-        insert_sorted(&mut self.msgs, rec);
-        let over = self.replies().len().saturating_sub(MOST_REPLIES);
-        let out = self.msgs.splice(1..1 + over, Vec::new());
-        self.unread_hidden += out.iter().filter(|m| self.is_unread(m)).count() as u32;
-        out.into_iter().map(|m| m.ts).collect()
-    }
-
-    /// Read up to `last_read`, all of it without one.
-    fn mark(&mut self, last_read: Option<&str>) {
-        let read = last_read.unwrap_or(self.latest()).to_string();
-        let first = self.replies().first();
-        // The hidden ones are older than those shown.
-        if first.is_none_or(|f| ts_num(&read) >= ts_num(&f.ts)) {
-            self.unread_hidden = 0;
+    /// Drops the replies the item does not show any more; returns their ts.
+    fn trim(&mut self) -> Vec<String> {
+        let mut out = Vec::new();
+        while let Some(at) = (self.msgs.iter().skip(1)).position(|m| !self.state.shows(&m.ts)) {
+            out.push(self.msgs.remove(at + 1).ts);
         }
-        self.read = read;
+        out
     }
 }
 
@@ -233,23 +162,22 @@ impl Threads {
         }
     }
 
-    /// Shows reply `rec` in item `i`.
+    /// Reply `rec` joined the state of item `i`: it shows, if there.
     fn show(&mut self, i: usize, rec: MessageRecord) {
-        let at = self.at.entry(rec.channel.clone()).or_default();
-        at.insert(rec.ts.clone(), i);
-        for ts in self.items[i].show(rec) {
-            at.remove(&ts);
+        let e = &mut self.items[i];
+        if e.state.shows(&rec.ts) {
+            let at = self.at.entry(rec.channel.clone()).or_default();
+            at.insert(rec.ts.clone(), i);
+            insert_sorted(&mut e.msgs, rec);
         }
+        self.trim(i);
     }
 
-    /// Takes reply `ts` out of item `i`.
-    fn take(&mut self, i: usize, ts: &str) -> Option<MessageRecord> {
+    fn trim(&mut self, i: usize) {
         let e = &mut self.items[i];
-        let pos = e.msgs.iter().position(|m| m.ts == ts)?;
-        if let Some(at) = self.at.get_mut(&e.channel) {
-            at.remove(ts);
+        for ts in e.trim() {
+            self.at.get_mut(&e.channel).and_then(|at| at.remove(&ts));
         }
-        Some(e.msgs.remove(pos))
     }
 
     fn update(&mut self, channel: &str, ts: &str, f: &mut impl FnMut(&mut MessageRecord)) -> bool {
@@ -261,49 +189,36 @@ impl Threads {
             return false;
         };
         let e = &mut self.items[i];
-        let count = |e: &ThreadEntry| e.msgs.first().map_or(0, |r| r.reply_count);
-        let before = count(e);
         e.msgs.update(ts, f);
-        // Slack counted that many removed replies out: those it confirmed first.
-        for _ in 0..before.saturating_sub(count(e)) {
-            let gone = e.gone.iter_mut().filter(|g| g.counted);
-            if let Some(g) = gone.min_by_key(|g| !g.confirmed) {
-                g.counted = false;
-            }
-        }
+        e.state.counted(e.msgs[0].reply_count);
         if e.msgs[0].subtype.as_deref() == Some("tombstone") {
             e.root_gone = false;
         }
         !(e.root_gone && e.root_ts == ts)
     }
 
-    fn remove(&mut self, channel: &str, ts: &str) -> Option<MessageRecord> {
+    /// `None`: not listed. A known reply the item does not show has no copy to return.
+    fn remove(&mut self, channel: &str, ts: &str) -> Option<Option<MessageRecord>> {
         for l in &mut self.loads {
-            l.arrived
-                .retain(|(r, _)| r.channel != channel || r.ts != ts);
             l.removed.push((channel.into(), ts.into()));
         }
-        let i = self.slot(channel, ts)?;
+        let known = |e: &ThreadEntry| e.channel == channel && e.state.knows(ts);
+        let i = (self.slot(channel, ts)).or_else(|| self.items.iter().position(known))?;
         let e = &mut self.items[i];
         if e.root_ts == ts {
             let was_gone = std::mem::replace(&mut e.root_gone, true);
-            return e.msgs.first().filter(|_| !was_gone).cloned();
+            return (!was_gone).then(|| e.msgs.first().cloned());
         }
-        let rec = self.take(i, ts)?;
-        self.items[i].gone.push(Gone {
-            rec: rec.clone(),
-            counted: true,
-            confirmed: false,
-        });
+        let rec = e.msgs.iter().find(|m| m.ts == ts).cloned();
+        e.state.remove(ts);
+        self.trim(i);
         Some(rec)
     }
 
-    /// Slack said that message `ts`, removed before, is deleted.
-    pub fn confirm_removed(&mut self, channel: &str, ts: &str) {
+    /// Your delete of a message of `channel` begins.
+    pub fn deleting(&mut self, channel: &str) {
         let items = self.items.iter_mut().filter(|e| e.channel == channel);
-        for g in items.flat_map(|e| &mut e.gone).filter(|g| g.rec.ts == ts) {
-            g.confirmed = true;
-        }
+        items.for_each(|e| e.state.settle());
     }
 
     /// Puts back a message [`Threads::remove`] took.
@@ -319,34 +234,35 @@ impl Threads {
         let e = &mut self.items[i];
         if root == rec.ts {
             e.root_gone = false;
-            e.msgs.update(root, |m| *m = rec.clone());
-        } else if let Some(at) = e.gone.iter().position(|g| g.rec.ts == rec.ts) {
-            e.gone.remove(at);
+            e.msgs.update(root, |m| {
+                // Replies may have come and gone since.
+                *m = MessageRecord {
+                    reply_count: m.reply_count,
+                    latest_reply: m.latest_reply.take(),
+                    reply_users: std::mem::take(&mut m.reply_users),
+                    ..rec.clone()
+                }
+            });
+        } else {
+            e.state.put_back(&rec.ts);
             self.show(i, rec.clone());
         }
     }
 
-    /// A reply came in, or yours was posted. `seen`: it does not count as unread. Returns
-    /// whether its thread is listed and shows it now.
-    fn arrived(&mut self, rec: &MessageRecord, seen: bool) -> bool {
+    /// A reply came in, or yours was posted. Returns whether its thread is listed.
+    fn arrived(&mut self, rec: &MessageRecord, kind: Kind) -> bool {
         let Some(root) = root_of(rec) else {
             return false;
         };
         for l in &mut self.loads {
             l.arrived
                 .retain(|(r, _)| r.channel != rec.channel || r.ts != rec.ts);
-            l.arrived.push((rec.clone(), seen));
+            l.arrived.push((rec.clone(), kind));
         }
         let Some(i) = self.slot(&rec.channel, root) else {
             return false;
         };
-        let e = &mut self.items[i];
-        if !e.takes(rec) {
-            return false;
-        }
-        if seen {
-            e.quiet.push(rec.ts.clone());
-        }
+        self.items[i].state.arrive(&rec.ts, kind);
         self.show(i, rec.clone());
         true
     }
@@ -385,13 +301,8 @@ impl Threads {
 
 impl Views {
     /// The Threads row is bold while a listed thread is unread, or Slack counted another one.
-    fn threads_changed(&mut self) {
-        let any = self.threads.items.iter().any(|e| e.unread() > 0);
-        if any != self.threads.any_unread {
-            self.threads.any_unread = any;
-            self.thread_counts.has_unreads = any || self.threads.others_unread;
-        }
-        self.touch();
+    pub fn threads_bold(&self) -> bool {
+        self.threads.others_unread || self.threads.items.iter().any(|e| e.state.bold())
     }
 
     /// Thread `thread_ts` of `channel` was marked read up to `last_read` (elsewhere too):
@@ -402,51 +313,65 @@ impl Views {
         thread_ts: &str,
         last_read: Option<&str>,
     ) -> bool {
-        self.threads.note_read(channel, thread_ts, last_read);
-        let Some(e) = self.threads.entry_mut(channel, thread_ts) else {
+        let listed = self.threads.entry(channel, thread_ts);
+        let last_read = last_read.or_else(|| listed.map(|e| e.latest()));
+        let last_read = last_read.map(str::to_string);
+        self.threads
+            .note_read(channel, thread_ts, last_read.as_deref());
+        // What came before the mark and after its place is unread, seen or not.
+        for (r, kind) in self.threads.loads.iter_mut().flat_map(|l| &mut l.arrived) {
+            let after = last_read
+                .as_ref()
+                .is_some_and(|l| ts_num(&r.ts) > ts_num(l));
+            if *kind == Kind::Seen && after && r.channel == channel && root_of(r) == Some(thread_ts)
+            {
+                *kind = Kind::Theirs;
+            }
+        }
+        let e = self.threads.entry_mut(channel, thread_ts);
+        let (Some(e), Some(last_read)) = (e, last_read) else {
             return false;
         };
-        let before = e.unread();
-        e.mark(last_read);
-        let changed = e.unread() != before;
+        let before = (e.state.unread(), e.state.bold());
+        e.state.mark(&last_read);
+        let changed = (e.state.unread(), e.state.bold()) != before;
         if changed {
-            self.threads_changed();
+            self.touch();
         }
         changed
     }
 
     /// You read listed thread `root` up to `upto`, or to its end. Returns the ts to mark it at
-    /// and what a refusal puts back; `None` when it is not listed as unread.
+    /// and where it was read up to, for a refusal; `None` when it is not listed as unread.
     pub fn read_thread(
         &mut self,
         channel: &str,
         root: &str,
         upto: Option<&str>,
-    ) -> Option<(String, WasRead)> {
+    ) -> Option<(String, String)> {
         let e = self.threads.entry_mut(channel, root)?;
-        if e.unread() == 0 {
+        if e.state.unread() == 0 {
             return None;
         }
         let upto = upto.unwrap_or(e.latest()).to_string();
-        let (read, hidden) = (e.read.clone(), e.unread_hidden);
-        e.mark(Some(&upto));
-        let before = (read, hidden - e.unread_hidden);
+        let before = e.state.read().to_string();
+        e.state.read_to(&upto);
         self.threads.note_read(channel, root, Some(&upto));
-        self.threads_changed();
+        self.touch();
         Some((upto, before))
     }
 
     /// Slack did not take the mark of [`Views::read_thread`] at `upto`.
-    pub fn thread_not_read(&mut self, channel: &str, root: &str, upto: &str, before: WasRead) {
+    pub fn thread_not_read(&mut self, channel: &str, root: &str, upto: &str, before: String) {
         for l in &mut self.threads.loads {
-            l.read.retain(|(c, r, _)| c != channel || r != root);
+            l.read
+                .retain(|(c, r, read)| c != channel || r != root || read.as_deref() != Some(upto));
         }
         if let Some(e) = self.threads.entry_mut(channel, root)
-            && e.read == upto
+            && e.state.read() == upto
         {
-            e.read = before.0;
-            e.unread_hidden += before.1;
-            self.threads_changed();
+            e.state.read_to(&before);
+            self.touch();
         }
     }
 
@@ -477,13 +402,13 @@ impl Views {
 
     pub fn remove_listed(&mut self, channel: &str, ts: &str) -> Option<MessageRecord> {
         let rec = self.threads.remove(channel, ts)?;
-        self.threads_changed();
-        Some(rec)
+        self.touch();
+        rec
     }
 
     pub fn restore_listed(&mut self, rec: &MessageRecord) {
         self.threads.restore(rec);
-        self.threads_changed();
+        self.touch();
     }
 
     /// File `id` was deleted.
@@ -544,9 +469,13 @@ impl Model {
             let thread = self.front_conv().and_then(|c| c.thread.as_ref());
             thread.is_some_and(|t| t.is(&rec.channel, root))
         };
-        let seen = mine || open();
-        if self.views.threads.arrived(rec, seen) {
-            self.views.threads_changed();
+        let kind = match mine {
+            true => Kind::Mine,
+            false if open() => Kind::Seen,
+            false => Kind::Theirs,
+        };
+        if self.views.threads.arrived(rec, kind) {
+            self.views.touch();
         }
     }
 
@@ -590,6 +519,8 @@ impl Model {
             self.catch_up(&load, e);
         }
         let t = &mut self.views.threads;
+        let bold = |t: &Threads| t.items.iter().any(|e| e.state.bold());
+        let was_bold = bold(t);
         if first {
             t.items.clear();
             t.at.clear();
@@ -597,69 +528,55 @@ impl Model {
         t.add(page);
         t.has_more = has_more;
         // Slack's counts meant a thread this page brought, or one read since.
-        let any = t.items.iter().any(|e| e.unread() > 0);
-        t.others_unread &= has_more && (t.any_unread || !any);
-        t.any_unread = any;
-        self.views.thread_counts.has_unreads = any || t.others_unread;
+        t.others_unread &= has_more && (was_bold || !bold(t));
         self.views.touch();
     }
 
     /// Brings `e`, as a page has it, up to date with what happened during `load`.
     fn catch_up(&self, load: &Load, e: &mut ThreadEntry) {
         let channel = e.channel.clone();
-        let latest = ts_num(e.latest());
         let listed = self.views.threads.entry(&channel, &e.root_ts);
-        let was_gone = listed.map_or(&[][..], |l| &l.gone);
         e.root_gone = has(&load.removed, &channel, &e.root_ts)
             || listed.is_some_and(|l| l.root_gone)
                 && e.msgs[0].subtype.as_deref() != Some("tombstone");
+        let newer = |ts: &str| {
+            let moved = self.moved_on(load, &channel, ts);
+            self.find(&channel, ts).filter(|_| moved)
+        };
         let shown: Vec<String> = e.msgs.iter().map(|m| m.ts.clone()).collect();
         for ts in &shown {
-            let gone = was_gone.iter().find(|g| g.rec.ts == *ts);
-            if *ts != e.root_ts && (gone.is_some() || has(&load.removed, &channel, ts)) {
-                let at = e.msgs.iter().position(|m| m.ts == *ts).unwrap_or_default();
-                e.gone.push(Gone {
-                    rec: e.msgs.remove(at),
-                    counted: true,
-                    confirmed: gone.is_some_and(|g| g.confirmed),
-                });
-            } else if self.moved_on(load, &channel, ts)
-                && let Some(loaded) = self.find(&channel, ts).cloned()
-            {
+            if let Some(loaded) = newer(ts) {
                 e.msgs.update(ts, |m| *m = loaded.clone());
-                if *ts == e.root_ts {
-                    // The loaded root still counts what it did.
-                    let kept = was_gone.iter().filter(|g| !shown.contains(&g.rec.ts));
-                    e.gone.extend(kept.cloned());
-                }
             }
         }
-        let root = e.root_ts.clone();
         let mut arrived: Vec<_> = (load.arrived.iter())
-            .filter(|(r, _)| r.channel == channel && root_of(r) == Some(&root))
+            .filter(|(r, _)| r.channel == channel && root_of(r) == Some(&e.root_ts))
             .collect();
         arrived.sort_by_key(|(r, _)| ts_num(&r.ts));
-        for (r, seen) in arrived {
-            if *seen {
-                e.quiet.push(r.ts.clone());
-            }
-            if ts_num(&r.ts) <= latest {
-                continue;
-            }
-            e.show(r.clone());
-            e.msgs.update(&root, |p| {
-                let counted = p.latest_reply.as_deref().map(ts_num) >= Some(ts_num(&r.ts));
-                if !counted {
-                    p.reply_count += 1;
-                    p.latest_reply = Some(r.ts.clone());
+        let came: Vec<_> = arrived.iter().map(|(r, k)| (r.ts.as_str(), *k)).collect();
+        let count = newer(&e.root_ts).map(|r| r.reply_count);
+        let was = listed.map(|l| &l.state);
+        let gone = |ts: &str| has(&load.removed, &channel, ts);
+        e.state.catch_up(was, count, &came, gone);
+        for (r, _) in arrived.into_iter().filter(|(r, _)| e.state.shows(&r.ts)) {
+            insert_sorted(&mut e.msgs, r.clone());
+        }
+        e.trim();
+        if count.is_none() {
+            let latest = e.state.latest().map(str::to_string);
+            e.msgs.update(&e.root_ts, |p| {
+                p.reply_count = e.state.count();
+                if latest.as_deref().map(ts_num) > p.latest_reply.as_deref().map(ts_num) {
+                    p.latest_reply = latest.clone();
                 }
             });
         }
-        for (_, _, last_read) in (load.read.iter()).filter(|(c, r, _)| *c == channel && *r == root)
+        for (_, _, read) in (load.read.iter()).filter(|(c, r, _)| *c == channel && *r == e.root_ts)
         {
-            e.mark(last_read.as_deref());
+            let read = read.as_deref().unwrap_or(e.latest()).to_string();
+            e.state.read_to(&read);
         }
-        e.rank = (e.unread() > 0, ts_num(e.latest()));
+        e.rank = (e.state.unread() > 0, ts_num(e.latest()));
     }
 
     /// The thread pane's fetch `id` brought `recs`, thread `root` with its newest replies: its
@@ -684,32 +601,24 @@ impl Model {
             .filter(|r| !has(&load.removed, channel, &r.ts) && same(r))
             .collect();
         let threads = &mut self.views.threads;
+        let e = &mut threads.items[i];
+        // The replies it lacks were deleted while no event could say so.
+        let has = |ts: &str| {
+            let arrived = load.arrived.iter().map(|(r, _)| r);
+            recs.iter().chain(arrived).any(|r| r.ts == ts)
+        };
+        let latest = ts_num(e.latest());
+        let count = newer.iter().find(|r| r.ts == root).map(|r| r.reply_count);
+        e.state.fetched(count, has);
+        threads.trim(i);
         for r in newer {
-            if threads.items[i].msgs.update(&r.ts, |m| *m = r.clone()) {
-                if r.ts == root {
-                    threads.items[i].gone.retain_mut(|g| {
-                        g.counted = recs.iter().any(|r| r.ts == g.rec.ts);
-                        g.counted
-                    });
-                }
-            } else if ts_num(&r.ts) > ts_num(threads.items[i].latest()) {
-                threads.items[i].quiet.push(r.ts.clone());
+            let e = &mut threads.items[i];
+            if !e.msgs.update(&r.ts, |m| *m = r.clone()) && ts_num(&r.ts) > latest {
+                e.state.arrive(&r.ts, Kind::Seen);
                 threads.show(i, r.clone());
             }
         }
-        // Deleted while no event could say so.
-        let kept = |m: &MessageRecord| {
-            let here = |r: &MessageRecord| r.ts == m.ts;
-            recs.iter().any(here) || load.arrived.iter().any(|(r, _)| here(r))
-        };
-        let out: Vec<String> = (threads.items[i].replies().iter())
-            .filter(|m| !kept(m))
-            .map(|m| m.ts.clone())
-            .collect();
-        for ts in out {
-            threads.take(i, &ts);
-        }
-        self.views.threads_changed();
+        self.views.touch();
     }
 
     pub(super) fn threads_key(&self) -> ThreadsKey {
@@ -776,8 +685,8 @@ impl Model {
                     kind: row.as_ref().map_or(ChannelKind::Channel, |r| r.kind),
                     avatar: row.and_then(|r| r.avatar),
                     rows: rows.into_iter().collect(),
-                    hidden: e.hidden(),
-                    unread: e.unread(),
+                    hidden: e.state.hidden(),
+                    unread: e.state.unread(),
                     can_reply: reply.can_reply,
                     composer_bar: reply.bar,
                     broadcast_label: label,

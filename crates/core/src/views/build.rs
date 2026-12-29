@@ -150,7 +150,7 @@ impl Model {
             TopItem {
                 kind: ViewKind::Threads,
                 title: crate::TopSlot::Threads.label().into(),
-                bold: t.has_unreads,
+                bold: self.views.threads_bold(),
                 count: t.mention_count,
                 plain: 0,
             },
