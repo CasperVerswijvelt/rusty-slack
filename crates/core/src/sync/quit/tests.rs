@@ -1,7 +1,10 @@
 use super::*;
+use crate::compose::Outgoing;
 use crate::demo::DemoSource;
 use crate::drafts::Unsaved;
+use crate::sync::disk::started_in_file;
 use crate::sync::serve::serve;
+use crate::uploads::{PendingFile, SendJob, Source};
 use crate::{Command, DemoWorkspace, Prefs};
 use std::sync::Arc;
 use std::time::Duration;
@@ -123,6 +126,176 @@ async fn an_unsent_message_and_its_held_draft_count_once() {
     crate::outbox::keep(&ctx, id, Some(generation).into());
     assert!(crate::outbox::unkept(&ctx));
     assert_eq!(count(&ctx), 1);
+}
+
+/// A core whose cache file has the draft `text` of C1, typed in this run, and takes no write.
+async fn draft_then_full(
+    text: &str,
+) -> (
+    tempfile::TempDir,
+    std::path::PathBuf,
+    Core,
+    Arc<Ctx<DemoSource>>,
+) {
+    let (tmp, path, core, ctx) = started_in_file().await;
+    type_draft(&core, &ctx, text).await;
+    ctx.store.lock().unwrap().read_only(true);
+    (tmp, path, core, ctx)
+}
+
+async fn type_draft(core: &Core, ctx: &Ctx<DemoSource>, text: &str) {
+    core.send(Command::SaveDraft {
+        key: "C1".into(),
+        text: text.into(),
+    });
+    until("the draft is stored", || {
+        draft(&ctx.store.lock().unwrap(), "C1").as_deref() == Some(text)
+    })
+    .await;
+}
+
+/// A Send from C1 as the core takes it, which no post follows.
+fn send_unposted(ctx: &Ctx<DemoSource>, text: &str) {
+    let generation = crate::drafts::submit(ctx, "C1");
+    let id = {
+        let mut m = ctx.model.lock().unwrap();
+        let (wire, ts) = (format!("wire of {text}"), "1.0".into());
+        let id = m.add_local("C1".into(), None, wire, false, ts, Some(generation), None);
+        m.local_mut(id).unwrap().out = Some(Outgoing::Text(text.into()));
+        id
+    };
+    crate::outbox::keep(ctx, id, Some(generation).into());
+}
+
+/// [`send_unposted`] with a file that waits in C1.
+fn send_with_file(ctx: &Ctx<DemoSource>, text: &str) {
+    let draft = Some(ctx.drafts.lock().unwrap().generation("C1"));
+    let mut m = ctx.model.lock().unwrap();
+    m.uploads.composers.get_mut("C1").unwrap().send = Some(SendJob {
+        channel: "C1".into(),
+        thread_ts: None,
+        broadcast: false,
+        out: Outgoing::Text(text.into()),
+        draft,
+        stored: None,
+        unkept: false,
+        completing: false,
+        posting: Vec::new(),
+        recording: None,
+    });
+    drop(m);
+    crate::outbox::keep_files(ctx, "C1", false);
+}
+
+/// What a quit counts, after its flush.
+fn at_quit(ctx: &Ctx<DemoSource>) -> usize {
+    crate::sync::disk::flush(ctx);
+    count(ctx)
+}
+
+/// The outbox refused a message whose draft was written before: the next start has the text,
+/// and the files it was to go with.
+#[tokio::test(start_paused = true)]
+async fn an_unsent_message_whose_draft_is_on_disk_does_not_count() {
+    for file in [false, true] {
+        let (_tmp, path, _core, ctx) = draft_then_full("thanks :)").await;
+        // It goes out with its emoticon as an emoji.
+        let sent = crate::emoticons::sent(&crate::Doc::from_draft("thanks :)")).to_draft();
+        assert_ne!(sent, "thanks :)");
+        if file {
+            ctx.store.lock().unwrap().read_only(false);
+            {
+                let mut m = ctx.model.lock().unwrap();
+                let source = Source::Path("a.txt".into());
+                let f = PendingFile::new(m.uploads.next_id(), "a.txt".into(), 3, None, source);
+                m.uploads
+                    .composers
+                    .entry("C1".into())
+                    .or_default()
+                    .files
+                    .push(f);
+            }
+            crate::unsent::files::keep(&ctx, &["C1"], None);
+            ctx.store.lock().unwrap().read_only(true);
+            send_with_file(&ctx, &sent);
+        } else {
+            send_unposted(&ctx, &sent);
+        }
+        assert!(crate::outbox::unkept(&ctx));
+        assert_eq!(at_quit(&ctx), 0, "file: {file}");
+
+        let (store, _) = Store::open_repaired(&path).unwrap();
+        let mut m = crate::model::Model::default();
+        m.load_drafts(store.drafts_timed().unwrap());
+        crate::outbox::load(&store, &mut m);
+        crate::unsent::load(&store, &mut m);
+        assert_eq!(m.drafts.get("C1").map(String::as_str), Some("thanks :)"));
+        let files = m.uploads.composers.get("C1").map_or(0, |c| c.files.len());
+        assert_eq!(files, usize::from(file));
+    }
+}
+
+/// The draft on disk is not that of the refused message, or not of it alone.
+#[tokio::test(start_paused = true)]
+async fn an_unsent_message_the_draft_on_disk_does_not_hold_counts() {
+    // Typed on, which overwrote the draft.
+    let (_tmp, _path, core, ctx) = draft_then_full("one").await;
+    send_unposted(&ctx, "one");
+    assert_eq!(at_quit(&ctx), 0);
+    ctx.store.lock().unwrap().read_only(false);
+    type_draft(&core, &ctx, "two").await;
+    ctx.store.lock().unwrap().read_only(true);
+    assert_eq!(at_quit(&ctx), 1, "typed on");
+    // The new text is refused as well.
+    core.send(Command::SaveDraft {
+        key: "C1".into(),
+        text: "three".into(),
+    });
+    until("refused", || crate::drafts::failed(&ctx)).await;
+    assert_eq!(at_quit(&ctx), 2, "typed on, refused");
+
+    // One draft gives one of two messages back.
+    let (_tmp, _path, _core, ctx) = draft_then_full("one").await;
+    send_unposted(&ctx, "one");
+    send_unposted(&ctx, "one");
+    assert_eq!(at_quit(&ctx), 1, "sent twice");
+    send_unposted(&ctx, "other");
+    assert_eq!(at_quit(&ctx), 2, "another text");
+
+    // The same words again, still on their way to the core.
+    let (_tmp, _path, _core, ctx) = draft_then_full("one").await;
+    send_unposted(&ctx, "one");
+    ctx.unsaved().sending("C1", "one".into());
+    assert_eq!(count(&ctx), 1, "queued again");
+    ctx.unsaved().taken("C1", "one");
+    assert_eq!(count(&ctx), 0);
+    ctx.unsaved().edited("C1", "one");
+    assert_eq!(count(&ctx), 1, "typed again");
+}
+
+/// The row went, or may have: a refused message counts again.
+#[tokio::test(start_paused = true)]
+async fn an_unsent_message_counts_when_its_draft_is_gone_or_in_doubt() {
+    // Another message of that text was posted, which deleted the draft.
+    let (_tmp, _path, _core, ctx) = draft_then_full("one").await;
+    send_unposted(&ctx, "one");
+    ctx.store.lock().unwrap().read_only(false);
+    let generation = ctx.drafts.lock().unwrap().generation("C1");
+    crate::drafts::sent(&ctx, "C1", generation).unwrap();
+    ctx.store.lock().unwrap().read_only(true);
+    assert_eq!(at_quit(&ctx), 1, "deleted");
+
+    let (_tmp, _path, _core, ctx) = draft_then_full("one").await;
+    send_unposted(&ctx, "one");
+    assert_eq!(count(&ctx), 0);
+    ctx.unsaved().doubt_stored();
+    assert_eq!(count(&ctx), 1, "rebuilt");
+
+    // Damage no repair has ended.
+    let (_tmp, _path, _core, ctx) = draft_then_full("one").await;
+    send_unposted(&ctx, "one");
+    ctx.disk.met(slack_store::Trouble::Damaged);
+    assert_eq!(count(&ctx), 1, "damaged");
 }
 
 /// A cache file and the texts sent to a core that takes nothing off its queue.
@@ -256,7 +429,7 @@ fn a_retry_the_core_does_not_answer_confirms_nothing() {
 #[test]
 fn the_question_says_how_many_and_why() {
     let (title, one, again) = quit_question(1, 0);
-    assert_eq!(title, "Quit now?");
+    assert_eq!(title, "Quit without saving?");
     let why = "the disk is full or can't be written.";
     assert_eq!(one, format!("Something you typed isn't saved yet: {why}"));
     assert_eq!(again, None);

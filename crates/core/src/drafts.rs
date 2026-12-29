@@ -1,6 +1,7 @@
 //! Composer drafts, saved into the cache's `drafts` table 400 ms after the last edit
 //! (docs/decisions.md: kept over a schema bump), and recently opened conversations.
 
+use crate::emoticons;
 use crate::kept_edits;
 use crate::model::Model;
 use crate::richtext::Doc;
@@ -304,11 +305,19 @@ impl Unsaved {
     /// Each is tried; a failed one stays. The last error is returned.
     pub fn write_into(&self, store: &Store) -> slack_store::Result<()> {
         let mut done = self.write_new_message(store);
+        let damage = |e: &slack_store::Error| e.trouble() == Some(Trouble::Damaged);
+        let mut damaged = done.as_ref().is_err_and(damage);
         for (key, text, left) in self.unwritten() {
             match self.put(store, &key, &left) {
                 Ok(()) => self.written(&key, &text),
-                Err(e) => done = Err(e),
+                Err(e) => {
+                    damaged |= damage(&e);
+                    done = Err(e);
+                }
             }
+        }
+        if damaged {
+            self.doubt_stored();
         }
         done
     }
@@ -320,9 +329,6 @@ impl Unsaved {
             return;
         };
         let damaged = store.broken() || e.trouble() == Some(Trouble::Damaged);
-        if damaged {
-            self.doubt_stored();
-        }
         if damaged && store.repair().is_ok() {
             let lost = lost(m, self.lost(store), store);
             {
@@ -368,9 +374,19 @@ impl Unsaved {
         if refused { self.texts() } else { 0 }
     }
 
-    /// Whether a draft of `key` with text is still to be written.
-    pub fn holds(&self, key: &str) -> bool {
-        self.waiting(key).is_some_and(|t| !t.trim().is_empty())
+    /// Whether the draft of `key` is `text` and nothing else: on disk for the next start, or
+    /// still to be written and counted by [`Unsaved::texts`]. False when that is in doubt, and
+    /// while the core has something of `key` to take.
+    pub fn holds(&self, key: &str, text: &str) -> bool {
+        let edits = self.edits.lock().unwrap();
+        let taken = |e: &&Edit| e.handled == e.sent && e.messages.is_empty();
+        let draft = edits.get(key).filter(taken).and_then(|e| match e.waits() {
+            true => Some(&e.text),
+            false => e.stored.as_ref(),
+        });
+        // A Send turns the emoticons of the box into emoji.
+        let as_sent = |d: &String| emoticons::sent(&Doc::from_draft(d)).to_draft();
+        draft.is_some_and(|d| d == text || as_sent(d) == text)
     }
 
     /// The texts the user typed that are not on disk: drafts, edits, messages the core has not

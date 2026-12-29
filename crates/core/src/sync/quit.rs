@@ -17,7 +17,7 @@ pub fn quit_question(count: usize, tries: u32) -> (&'static str, String, Option<
         n => format!("{n} things you typed aren't"),
     };
     (
-        "Quit now?",
+        "Quit without saving?",
         format!("{texts} saved yet: the disk is full or can't be written."),
         match tries {
             0 => None,
@@ -96,6 +96,9 @@ impl Shared {
 pub(super) fn count<S>(ctx: &Ctx<S>) -> usize {
     if ctx.signed_out() {
         return 0;
+    }
+    if ctx.disk.is_damaged() {
+        ctx.unsaved().doubt_stored();
     }
     ctx.shared.refused_texts(|| ctx.store.lock().unwrap()) + outbox::unkept_texts(ctx)
 }

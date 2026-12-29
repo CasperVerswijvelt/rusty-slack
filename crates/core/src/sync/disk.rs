@@ -67,6 +67,11 @@ impl Disk {
         self.wake.notify_one();
     }
 
+    /// Damage was met and no repair has ended it.
+    pub(super) fn is_damaged(&self) -> bool {
+        self.damaged.load(Ordering::SeqCst)
+    }
+
     /// [`Disk::met`] when that is why `e` failed.
     pub(crate) fn failed(&self, e: &slack_store::Error) {
         if let Some(trouble) = e.trouble() {
@@ -249,4 +254,4 @@ pub(super) fn write_again<S: SlackSource>(ctx: &Ctx<S>) {
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
-pub(super) use tests::damage;
+pub(super) use tests::{damage, started_in_file};
