@@ -239,7 +239,8 @@ impl State {
             || self.new_msg.is_some();
         let has = |rows: &[std::sync::Arc<MessageRow>]| rows.iter().any(|m| m.ts == g.key.ts);
         let missed = match root {
-            None => !view.newer.loading && !has(&view.messages),
+            // No highlight: the jump failed, and what shows are the cached rows.
+            None => !view.newer.loading && (view.highlight.is_none() || !has(&view.messages)),
             // Its replies are in.
             Some(_) => thread.is_some_and(|t| t.latest_ts.is_some() && !has(&t.rows)),
         };

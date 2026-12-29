@@ -184,7 +184,8 @@ fn in_shown(v: &ViewState, thread_root: Option<&str>, key: &ClipKey) -> Option<b
         None if v.selected.as_deref() == Some(key.channel.as_str()) => {
             // After a page that did not arrive, the list still has more beyond that end.
             let older = v.has_older || v.older.failed;
-            let newer = v.has_newer || v.newer.failed;
+            // Cached rows may not reach the newest message until Slack sent it.
+            let newer = v.has_newer || v.newer.failed || !v.latest_known;
             // Loaded and empty, with nothing beyond: its last message is gone.
             let loaded = v.status == Status::Ready && !older && !newer;
             if v.messages.is_empty() && loaded {
@@ -194,7 +195,10 @@ fn in_shown(v: &ViewState, thread_root: Option<&str>, key: &ClipKey) -> Option<b
         }
         None => return None,
         Some(root) => match &v.thread {
-            Some(t) if t.channel == key.channel && t.root_ts == root => (&t.rows, false, false),
+            // Cached replies may not reach the newest one either.
+            Some(t) if t.channel == key.channel && t.root_ts == root => {
+                (&t.rows, false, t.latest_ts.is_none())
+            }
             _ => return None,
         },
     };

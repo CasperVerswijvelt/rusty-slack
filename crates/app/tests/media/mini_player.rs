@@ -4,7 +4,7 @@
 use crate::clip_rig::*;
 use crate::support;
 use rune::{Key, Mods, Runtime};
-use rusty_slack::ui::{Pane, State};
+use rusty_slack::ui::{ClipPhase, Pane, State};
 use slack_core::{ClipKey, ClipLoadState, Command, MessageRow};
 use std::sync::Arc;
 use std::time::Duration;
@@ -271,35 +271,41 @@ fn focus_in_the_bar_goes_on_where_there_is_no_message_box() {
     assert!(path.contains("/main-pane/"), "{path}");
 }
 
-/// The jump ends without the message: a later return of it takes the focus from nobody.
+/// The jump ends without the message, or with cached rows that have it out of sight: its later
+/// return takes the focus from nobody.
 #[test]
 fn a_failed_go_to_message_is_forgotten() {
-    let (mut rt, _players) = rig_sized((732.0, 540.0));
-    let all = rt.state.view_state().messages.clone();
-    let clip = away(&mut rt, VIDEO);
-    rt.state.press_bar_clip();
-    redraw(&mut rt);
-    rt.update(|_, tx| tx.focus(GO, true));
-    rt.frame(1.0 / 60.0);
-    rt.state.go_to_clip_message();
-    let later: Vec<_> = all.iter().filter(|m| m.ts > clip.ts).cloned().collect();
-    // Core's answer: the conversation, without the message.
-    publish(&mut rt, |v| {
-        v.open.selected = Some(HELP_DESK.into());
-        v.open.messages = later;
-        v.open.has_older = true;
-        v.open.highlight_seq += 1;
-        v.open.thread = None;
-    });
-    redraw(&mut rt);
-    assert!(has_key(&rt, BAR));
-    rt.update(|_, tx| tx.focus("composer-input", true));
-    rt.frame(1.0 / 60.0);
-    publish(&mut rt, |v| v.open.messages = all);
-    rt.update(|_, tx| tx.scroll_into_view(clip.ts.clone()));
-    redraw(&mut rt);
-    assert!(!has_key(&rt, BAR), "the message is back");
-    assert_eq!(focused_key(&rt).as_deref(), Some("composer-input"));
+    for cached in [false, true] {
+        let (mut rt, _players) = rig_sized((732.0, 540.0));
+        let all = rt.state.view_state().messages.clone();
+        let clip = away(&mut rt, VIDEO);
+        rt.state.press_bar_clip();
+        redraw(&mut rt);
+        rt.update(|_, tx| tx.focus(GO, true));
+        rt.frame(1.0 / 60.0);
+        rt.state.go_to_clip_message();
+        let later: Vec<_> = all.iter().filter(|m| m.ts > clip.ts).cloned().collect();
+        // Core's answer: the conversation without the message, or as cached, not highlighted.
+        let rows = if cached { all.clone() } else { later };
+        publish(&mut rt, |v| {
+            v.open.selected = Some(HELP_DESK.into());
+            v.open.messages = rows;
+            v.open.has_older = true;
+            v.open.highlight = None;
+            v.open.highlight_seq += 1;
+            v.open.thread = None;
+        });
+        redraw(&mut rt);
+        assert!(has_key(&rt, BAR), "cached: {cached}");
+        rt.update(|_, tx| tx.focus("composer-input", true));
+        rt.frame(1.0 / 60.0);
+        publish(&mut rt, |v| v.open.messages = all);
+        rt.update(|_, tx| tx.scroll_into_view(clip.ts.clone()));
+        redraw(&mut rt);
+        assert!(!has_key(&rt, BAR), "the message is back");
+        let at = focused_key(&rt);
+        assert_eq!(at.as_deref(), Some("composer-input"), "cached: {cached}");
+    }
 }
 
 /// Its player is refused in the same view as the switch, before anything looked where it is.
@@ -325,9 +331,9 @@ fn a_clip_that_cannot_play_as_you_leave_is_toasted() {
 /// A thread list that comes back during its exit fade: the bar follows it all the same.
 #[test]
 fn a_thread_swapped_away_and_back_mid_fade_leaves_no_bar() {
-    let (mut rt, _players) = tall();
+    let (mut rt, players) = tall();
     open_thread(&mut rt);
-    play_in(&mut rt, Pane::Thread, VIDEO);
+    let clip = play_in(&mut rt, Pane::Thread, VIDEO);
     redraw(&mut rt);
     assert!(!has_key(&rt, BAR));
     let here = rt.state.view_state().thread.clone().unwrap();
@@ -338,13 +344,19 @@ fn a_thread_swapped_away_and_back_mid_fade_leaves_no_bar() {
     row.ts = "other".into();
     row.files = Default::default();
     there.rows = vec![Arc::new(row)];
-    for thread in [there, here] {
+    let swap = |rt: &mut Runtime<State>, thread| {
         rt.state.edit_view(|v| v.thread = Some(thread));
         rt.invalidate();
-        step(&mut rt, 1.0 / 60.0);
-    }
+        step(rt, 1.0 / 60.0);
+    };
+    swap(&mut rt, there);
+    step(&mut rt, 1.0 / 60.0);
+    assert!(has_key(&rt, BAR), "the bar opened in between");
+    swap(&mut rt, here);
     redraw(&mut rt);
     assert!(!has_key(&rt, BAR), "its message is in sight");
+    assert_eq!(view(&rt, Pane::Thread, &clip).phase, ClipPhase::Playing);
+    assert!(!player(&players, 0).borrow().dropped);
 }
 
 /// Nothing ticks while it is paused: the message coming back has to draw its own frames.
@@ -356,8 +368,16 @@ fn a_paused_bar_goes_when_its_message_comes_back_with_no_input() {
     redraw(&mut rt);
     rt.state.notification_clicked(HELP_DESK, None);
     settle(&mut rt);
+    assert!(has_key(&rt, BAR), "out of sight");
     rt.update(|_, tx| tx.scroll_into_view(clip.ts.clone()));
-    settle(&mut rt);
+    // The scroll's own frame, then only the frames the app asks for.
+    step(&mut rt, 1.0 / 60.0);
+    for _ in 0..600 {
+        if !rt.animating() && !rt.stale() {
+            break;
+        }
+        step(&mut rt, 1.0 / 60.0);
+    }
     assert!(rt.state.clip_bar().is_none() && !has_key(&rt, BAR));
 }
 

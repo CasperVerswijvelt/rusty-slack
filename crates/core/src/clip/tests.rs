@@ -278,6 +278,7 @@ fn an_emptied_channel_is_not_a_loading_one() {
         status: Status::Ready,
         open: ConvView {
             selected: Some("C1".into()),
+            latest_known: true,
             ..Default::default()
         },
         ..ViewState::default()
@@ -312,6 +313,7 @@ fn a_list_with_a_failed_page_is_not_complete() {
             |ts: &&str| serde_json::from_value(serde_json::json!({"ts": ts, "text": "x"})).unwrap();
         let messages = ts.iter().map(message).collect();
         m.open.messages.set(crate::sync::records("C1", messages));
+        m.open.window.latest_known = true;
         let mut v = m.view(chrono_tz::UTC);
         v.status = Status::Ready;
         v
@@ -332,6 +334,52 @@ fn a_list_with_a_failed_page_is_not_complete() {
     assert!(!clip_gone(&v, None, &key), "no rows, and a failed page");
 }
 
+/// Cached rows shown while Slack is asked may end before the clip, or be none at all.
+#[test]
+fn cached_rows_are_not_the_newest_until_slack_sent_them() {
+    let key = ClipKey {
+        channel: "C1".into(),
+        ts: "5.0".into(),
+        file_id: "F1".into(),
+    };
+    let message =
+        |ts: &str| serde_json::from_value(serde_json::json!({"ts": ts, "text": "x"})).unwrap();
+    for cached in [&["1.0"][..], &[]] {
+        let mut m = crate::model::Model::default();
+        let rows = cached.iter().map(|ts| message(ts)).collect();
+        m.open("C1".into(), crate::sync::records("C1", rows), false);
+        let mut v = m.view(chrono_tz::UTC);
+        v.status = Status::Ready;
+        assert!(!clip_gone(&v, None, &key), "cached: {cached:?}");
+        v.latest_known = true;
+        v.has_older = false;
+        assert!(clip_gone(&v, None, &key), "Slack's rows: {cached:?}");
+    }
+}
+
+/// The same for a thread: its cached replies show while the replies are fetched.
+#[test]
+fn a_cached_thread_is_not_complete() {
+    let key = ClipKey {
+        channel: "C1".into(),
+        ts: "5.0".into(),
+        file_id: "F1".into(),
+    };
+    let reply = serde_json::from_value(serde_json::json!({"ts": "4.0", "text": "x"})).unwrap();
+    let mut m = crate::model::Model::default();
+    m.open.thread = Some(crate::model::Thread {
+        channel: "C1".into(),
+        root_ts: "4.0".into(),
+        messages: crate::sync::records("C1", vec![reply]).into(),
+        complete: false,
+    });
+    let v = m.view(chrono_tz::UTC);
+    assert!(!clip_gone(&v, Some("4.0"), &key));
+    m.open.thread.as_mut().unwrap().complete = true;
+    let v = m.view(chrono_tz::UTC);
+    assert!(clip_gone(&v, Some("4.0"), &key));
+}
+
 #[test]
 fn not_shown_is_not_gone() {
     let key = ClipKey {
@@ -343,6 +391,7 @@ fn not_shown_is_not_gone() {
         status: Status::Ready,
         open: ConvView {
             selected: Some("C2".into()),
+            latest_known: true,
             ..Default::default()
         },
         ..ViewState::default()
