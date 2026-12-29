@@ -9,6 +9,7 @@ mod kept;
 mod outbox;
 mod records;
 mod rows;
+mod saved_drafts;
 mod schema;
 mod sections;
 mod status;
@@ -28,6 +29,7 @@ pub use records::{
     MessageRecord, OutboxRecord, ReactionRecord, RootRecord, SectionRecord, StatusRecentRecord,
     ThumbRecord, UserRecord, WorkspaceRecord,
 };
+pub use saved_drafts::SavedDraftRecord;
 
 use kept::Waiting;
 use rows::{message_row, readable, unreadable};

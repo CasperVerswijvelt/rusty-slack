@@ -5,10 +5,10 @@
 //! A new table is listed in `KEPT` or in `DISPOSABLE`: what Slack can give back may drop, what
 //! only this computer knows may not. A test fails for a table in neither.
 
-pub const VERSION: i32 = 25;
+pub const VERSION: i32 = 26;
 
 /// The tables a version change keeps, each created on every open.
-pub const KEPT: [(&str, &str); 14] = [
+pub const KEPT: [(&str, &str); 15] = [
     (DRAFTS_TABLE, DRAFTS_SQL),
     (EDITS_TABLE, EDITS_SQL),
     (OUTBOX_TABLE, OUTBOX_SQL),
@@ -23,6 +23,7 @@ pub const KEPT: [(&str, &str); 14] = [
     (RECENTS_TABLE, RECENTS_SQL),
     (SEARCHES_TABLE, SEARCHES_SQL),
     (EMOJI_USE_TABLE, EMOJI_USE_SQL),
+    (SAVED_DRAFTS_TABLE, SAVED_DRAFTS_SQL),
 ];
 
 /// What a composer holds that no draft does: user-authored like drafts, and kept the same way.
@@ -40,6 +41,17 @@ const DRAFTS_TABLE: &str = "drafts";
 const DRAFTS_SQL: &str = "
 CREATE TABLE IF NOT EXISTS drafts (
     key TEXT PRIMARY KEY,
+    text TEXT NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+";
+
+/// Drafts put aside with "Save as draft": user-authored like drafts, and kept the same way.
+const SAVED_DRAFTS_TABLE: &str = "saved_drafts";
+const SAVED_DRAFTS_SQL: &str = "
+CREATE TABLE IF NOT EXISTS saved_drafts (
+    id INTEGER PRIMARY KEY,
+    key TEXT NOT NULL,
     text TEXT NOT NULL,
     updated_at INTEGER NOT NULL
 );

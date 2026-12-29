@@ -177,6 +177,22 @@ impl Unsaved {
         }
     }
 
+    /// The swap of `key`'s box landed: `from` is among the saved drafts, and the box's draft
+    /// on disk is `to` unless an edit is still queued.
+    fn swapped(&self, key: &str, from: &str, to: Option<&str>) {
+        self.taken(key, from);
+        if let (Some(to), Some(e)) = (to, self.edits.lock().unwrap().get_mut(key)) {
+            e.text = to.to_string();
+            e.on_disk = true;
+        }
+    }
+
+    /// Whether an edit of `key` is still queued for the core.
+    fn newer(&self, key: &str) -> bool {
+        let edits = self.edits.lock().unwrap();
+        edits.get(key).is_some_and(|e| e.handled != e.sent)
+    }
+
     /// `key`'s draft on disk is `text` now; marked written when that is its newest edit.
     fn written(&self, key: &str, text: &str) {
         if let Some(e) = self.edits.lock().unwrap().get_mut(key)
@@ -304,6 +320,7 @@ impl Unsaved {
             }
             outbox::put_lost(m, store);
             unsent::rewrite(m, self, store);
+            let _ = store.restore_saved_drafts(&m.saved.list);
             let _ = self.write_into(store);
         }
     }
@@ -606,6 +623,29 @@ pub(crate) fn take_over<S>(
     let generation = d.next;
     d.latest.insert(key.to_string(), generation);
     Ok(())
+}
+
+/// Moves `text`, what composer `key` held, to the saved drafts and takes saved draft `open` out,
+/// in one transaction. An older write of the box still waiting is dropped, so it cannot bring
+/// the moved text back. Returns the box's draft now; `None` when a newer edit is on its way.
+pub(crate) fn swap<S>(
+    ctx: &Ctx<S>,
+    key: &str,
+    text: &str,
+    open: Option<i64>,
+) -> slack_store::Result<Option<String>> {
+    let mut d = ctx.drafts.lock().unwrap();
+    let _disk = ctx.unsaved().lock_disk();
+    let newer = ctx.unsaved().newer(key);
+    let taken = (ctx.store.lock().unwrap()).swap_draft(key, text, open, !newer, now_ms())?;
+    let to = (!newer).then_some(taken);
+    ctx.unsaved().swapped(key, text, to.as_deref());
+    d.pending.remove(key);
+    // A send from before no longer deletes the box's draft.
+    d.next += 1;
+    let generation = d.next;
+    d.latest.insert(key.to_string(), generation);
+    Ok(to)
 }
 
 /// Records that conversation `id` was opened. Recents are cache: a failed write is dropped.

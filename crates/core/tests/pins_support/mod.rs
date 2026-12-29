@@ -88,6 +88,10 @@ fn refused() -> slack_api::Error {
 impl AppSource for Fake {
     async fn me_message(&self, channel: &str, text: &str) -> slack_api::Result<String> {
         self.log(format!("me {channel} {text}"));
+        if self.s.me_hold.load(Ordering::SeqCst) {
+            self.s.me_release.notified().await;
+            return Err(refused());
+        }
         Ok("1700000990.000000".into())
     }
     async fn bot_info(&self, _: &str) -> slack_api::Result<slack_api::Bot> {

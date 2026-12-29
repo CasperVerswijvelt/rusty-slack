@@ -29,7 +29,10 @@ mod dm_notice;
 mod drafts;
 mod drafts_view;
 mod outbox;
-pub use drafts_view::{DraftRecording, DraftRow, DraftsCommand, SentList, UnsentRecording};
+pub use drafts_view::{
+    DraftRecording, DraftRow, DraftsCommand, SavedRef, SentList, UnsentRecording,
+};
+pub use saved_drafts::{DraftRevert, SavedBox, SavedDraftCommand, SavedEntry};
 mod due;
 mod emoji_add;
 mod emoji_names;
@@ -96,6 +99,7 @@ mod richtext;
 mod rows;
 mod said;
 mod saved;
+mod saved_drafts;
 mod schedule;
 mod scheduled;
 mod search;

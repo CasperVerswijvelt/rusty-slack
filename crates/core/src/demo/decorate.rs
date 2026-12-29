@@ -150,10 +150,33 @@ pub(super) const DRAFTS: [DemoDraft; 4] = [
 
 /// The demo's drafts as (composer key, text, edited at in milliseconds).
 pub(crate) fn drafts(data: &Data) -> Vec<(String, &'static str, i64)> {
+    keyed(data, data.profile.drafts)
+}
+
+/// Two drafts of one DM put aside, beside the one in its box.
+pub(super) const SAVED_DRAFTS: [DemoDraft; 2] = [
+    DemoDraft {
+        channel: "DDEMO4",
+        thread: false,
+        text: "Should we move lunch to half past twelve?",
+        minutes: 90,
+    },
+    DemoDraft {
+        channel: "DDEMO4",
+        thread: false,
+        text: "The table by the window is free on Friday",
+        minutes: 1500,
+    },
+];
+
+/// The demo's saved drafts, as [`drafts`].
+pub(crate) fn saved_drafts(data: &Data) -> Vec<(String, &'static str, i64)> {
+    keyed(data, data.profile.saved_drafts)
+}
+
+fn keyed(data: &Data, list: &'static [DemoDraft]) -> Vec<(String, &'static str, i64)> {
     let ts = |ts: &str| crate::view::ts_num(ts).0;
-    data.profile
-        .drafts
-        .iter()
+    list.iter()
         .filter_map(|d| {
             let here = data.messages.iter().filter(|m| m.channel == d.channel);
             let newest = here.clone().map(|m| ts(&m.ts)).max()?;

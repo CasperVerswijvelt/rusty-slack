@@ -181,6 +181,11 @@ pub struct ViewState {
     /// The sends with files and slash commands that failed, oldest first: put each one's
     /// text back into its composer once, by `seq`.
     pub composer_restores: Arc<Vec<crate::uploads::ComposerRestore>>,
+    /// The saved drafts of each composer that has any, by its key.
+    pub saved_drafts: Arc<HashMap<String, crate::SavedBox>>,
+    /// The swaps the disk refused, oldest first: give each box its text back once, by `seq`,
+    /// then say so with [`crate::SavedDraftCommand::Reverted`].
+    pub draft_reverts: Arc<Vec<crate::DraftRevert>>,
     /// How many messages [`Command::TakeBack`] deleted: one more says so, its text is in
     /// [`ViewState::composer_restores`].
     pub taken_back: u64,

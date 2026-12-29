@@ -62,6 +62,7 @@ impl Place {
     pub(super) fn failed<S>(&self, ctx: &Arc<Ctx<S>>) {
         let mut m = ctx.model.lock().unwrap();
         let out = Outgoing::Doc(self.doc.clone());
+        m.draft_returned(&self.draft.0);
         m.uploads.restore(&self.draft.0, out);
     }
 }
@@ -246,6 +247,8 @@ fn run<S: SlackSource + 'static>(
         return give_back(ctx, &key, Outgoing::Doc(doc.clone()));
     }
     let generation = drafts::submit(ctx, &key);
+    // Now, not with the answer: the app fills an unbuilt box from the drafts it was last told.
+    ctx.publish();
     let place = Place {
         pane: false,
         seen: slash_write::seen(&ctx.model.lock().unwrap()),
