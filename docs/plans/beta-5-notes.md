@@ -32,6 +32,9 @@ Fifth beta of 0.2.0, with voice messages, a much larger Preferences, custom them
 - People who join or leave one after another take one line.
 - Type `- ` or `1. ` to start a list. Send `+:emoji:` to react to the latest message.
 - A very long paste can be sent as a text snippet.
+- The emoji picker starts with the emoji you use most.
+- `/me` messages read in italics.
+- A group DM with its own name shows that name.
 - Tables from apps show as real tables, with more rows on request.
 - Editing a message or a draft keeps the dates in it.
 
@@ -120,6 +123,7 @@ Fifth beta of 0.2.0, with voice messages, a much larger Preferences, custom them
 - Create a snippet with Cmd+Shift+Enter (Ctrl+Shift+Enter on Windows and Linux) or from the + menu.
 
 **Notifications**
+- Optional sound when you send a message, off by default (Preferences).
 - Replies in threads you follow notify you, as far as the app knows that you follow them.
 - Messages from your VIPs notify you during a pause, and have their own section at the top of the sidebar. Choosing your VIPs still happens in Slack itself.
 - `@channel`, `@everyone` and `@here` in a thread reply only notify its followers.
