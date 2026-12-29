@@ -142,44 +142,40 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
                 )),
         )
         .children(mini_player::view(s, &t, cx.window_width()));
-    let popups = surfaces(s, &t, dark, size);
-    measured(root(window, popups.into_iter().chain(dialogs(s, &t, dark))))
+    measured(root(window, popups(s, &t, dark, size)))
 }
 
-/// The popups of a conversation window, in the order of the main window's.
-fn surfaces(s: &State, t: &Theme, dark: bool, size: Option<(f32, f32)>) -> Vec<El> {
+/// The popups of a conversation window, in the order of the main window's. A list filled line by
+/// line, as there.
+fn popups(s: &State, t: &Theme, dark: bool, size: Option<(f32, f32)>) -> Vec<El> {
     let pane = s.pane(Slot::Channel);
-    (schedule_modal::view(s, t).into_iter())
-        .chain(forward::view(s, t))
-        .chain(size.and_then(|size| viewer::view(s, t, size)))
-        .chain(day_jump::calendar(s, t, pane, dark))
-        .chain(reaction_tip::view(s, t))
-        .chain(emoji_picker::popover(s, t, false))
-        .chain(autocomplete::popover(s, t))
-        .chain(pins::popover(s, t, pane))
-        .collect()
-}
-
-/// What goes over those.
-fn dialogs(s: &State, t: &Theme, dark: bool) -> Vec<El> {
-    (modal::delete_confirm(s, t).into_iter())
-        .chain(super::file_delete::confirm(s, t))
-        .chain(modal::delete_scheduled_confirm(s, t))
-        .chain(bookmarks::confirm(s, t))
-        .chain(broadcast_confirm::view(s, t))
-        .chain(absent_confirm::view(s, t))
-        .chain(form_modal::view(s, t))
-        .chain(snippet_modal::view(s, t))
-        .chain(link_dialog::view(s, t))
-        .chain(details::confirm(s, t))
-        .chain(emoji_add::view(s, t))
-        .chain(emoji_picker::popover(s, t, true))
-        .chain(menu::view(s, t))
-        .chain(controls::popover_view(s, t))
-        .chain(controls::picker_view(s, t, dark))
-        .chain(controls::confirm_view(s, t))
-        .chain([toast::over_dialog(s, t)])
-        .collect()
+    let mut over = Vec::new();
+    over.extend(schedule_modal::view(s, t));
+    over.extend(forward::view(s, t));
+    over.extend(size.and_then(|size| viewer::view(s, t, size)));
+    over.extend(day_jump::calendar(s, t, pane, dark));
+    over.extend(reaction_tip::view(s, t));
+    over.extend(emoji_picker::popover(s, t, false));
+    over.extend(autocomplete::popover(s, t));
+    over.extend(pins::popover(s, t, pane));
+    over.extend(modal::delete_confirm(s, t));
+    over.extend(super::file_delete::confirm(s, t));
+    over.extend(modal::delete_scheduled_confirm(s, t));
+    over.extend(bookmarks::confirm(s, t));
+    over.extend(broadcast_confirm::view(s, t));
+    over.extend(absent_confirm::view(s, t));
+    over.extend(form_modal::view(s, t));
+    over.extend(snippet_modal::view(s, t));
+    over.extend(link_dialog::view(s, t));
+    over.extend(details::confirm(s, t));
+    over.extend(emoji_add::view(s, t));
+    over.extend(emoji_picker::popover(s, t, true));
+    over.extend(menu::view(s, t));
+    over.extend(controls::popover_view(s, t));
+    over.extend(controls::picker_view(s, t, dark));
+    over.extend(controls::confirm_view(s, t));
+    over.push(toast::over_dialog(s, t));
+    over
 }
 
 impl State {

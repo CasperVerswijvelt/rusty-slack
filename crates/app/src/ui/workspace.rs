@@ -28,7 +28,7 @@ impl DerefMut for Workspace {
 /// code about "the open conversation" reads `self.view`, `self.open`, `self.composers` and so on.
 pub struct WsUi {
     /// The window in turn: the main one, or the extra whose turn it is (`windows.rs`).
-    /// Boxed: it is 28 KB, and debug builds copy a state several times over on a 2 MB stack.
+    /// Boxed: inline it was two thirds of a [`State`], which is moved by value.
     pub(super) win: Box<WinUi>,
     /// The workspace's other windows. While one has its turn, the main one stands in its place.
     pub(super) others: Vec<Box<WinUi>>,

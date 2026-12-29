@@ -262,7 +262,9 @@ impl State {
             return &self.win;
         }
         let here = self.ws().into_iter().chain(&self.workspaces);
-        let mut all = here.flat_map(|w| w.ui.others.iter().chain([&w.ui.win]));
+        let mut all = here
+            .flat_map(|w| w.ui.others.iter().chain([&w.ui.win]))
+            .map(|w| &**w);
         all.find(|w| w.id == id).unwrap_or(&self.idle.win)
     }
 
