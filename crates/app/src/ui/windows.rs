@@ -109,7 +109,7 @@ impl WsUi {
                 self.win.focused_boxes.push(id.clone());
             }
         }
-        std::mem::swap(&mut self.win, &mut self.others[i]);
+        std::mem::swap(&mut *self.win, &mut self.others[i]);
         for id in std::mem::take(&mut self.win.focused_boxes) {
             if let Some(c) = self.composers.get_mut(&id) {
                 c.focused = true;
@@ -183,7 +183,7 @@ impl State {
             return &self.win;
         }
         let here = self.ws().into_iter().chain(&self.workspaces);
-        let mut all = here.flat_map(|w| w.ui.others.iter().chain([&w.ui.win]));
+        let mut all = here.flat_map(|w| w.ui.others.iter().chain([&*w.ui.win]));
         all.find(|w| w.id == id).unwrap_or(&self.idle.win)
     }
 

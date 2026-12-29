@@ -13,6 +13,7 @@ mod quit;
 mod row_names;
 mod settle;
 mod shortcut_list;
+mod stack;
 mod startup;
 mod steady;
 #[path = "../support/mod.rs"]
