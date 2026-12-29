@@ -154,6 +154,10 @@ pub struct WsUi {
     pub(super) hovered_picture: Option<MediaKey>,
     /// The `seq` of the newest composer restore applied (`ViewState::composer_restores`).
     pub(super) restored: u64,
+    /// The same of the refused swaps (`ViewState::draft_reverts`).
+    pub(super) reverted: u64,
+    /// The saved drafts picked and still listed: `(composer key, id)`.
+    pub(super) opening: Vec<(String, i64)>,
     /// The set-status modal (Cmd+Shift+Y), while open.
     pub(super) status_modal: Option<status_modal::StatusModal>,
     /// The calendar of the status dialog's date field.
@@ -302,6 +306,8 @@ impl WsUi {
             folds: Folds::default(),
             hovered_picture: None,
             restored: 0,
+            reverted: 0,
+            opening: Vec::new(),
             status_modal: None,
             status_calendar: Default::default(),
             status_seq: 0,

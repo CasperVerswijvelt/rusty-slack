@@ -11,6 +11,7 @@ use crate::quick_reactions::OneClick;
 use crate::read_state::Wish;
 use crate::source::SlackSource;
 use crate::sync::{Ctx, VIEWED_DELAY, send_wishes};
+use crate::top_slots::TopSlot;
 use crate::view::ts_num;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -36,6 +37,8 @@ pub struct Choices {
     /// The skin tone chosen here (1 is none); `None` is the account's.
     pub skin_tone: Option<u8>,
     pub notifications: NotifyChoices,
+    /// Items the sidebar's top group leaves out.
+    pub hidden_top: Vec<TopSlot>,
 }
 
 /// The settings a core starts with ([`crate::Settings::prefs`]).
@@ -86,7 +89,8 @@ impl Model {
             return false;
         }
         let shows = (&self.choices.one_click, self.choices.skin_tone)
-            != (&choices.one_click, choices.skin_tone);
+            != (&choices.one_click, choices.skin_tone)
+            || self.choices.hidden_top != choices.hidden_top;
         let same_view = self.choices.on_view == choices.on_view;
         self.choices = choices;
         if same_view {

@@ -43,3 +43,18 @@ pub fn sent(rt: &mut Runtime<State>) {
             .is_some_and(|l| !l.rows.is_empty())
     });
 }
+
+/// A DM with two saved drafts: the button over its box.
+pub fn saved(rt: &mut Runtime<State>) {
+    rt.state.open_channel("DDEMO4");
+    wait(rt, "the saved drafts", |s| {
+        s.view_state().selected.as_deref() == Some("DDEMO4")
+            && s.view_state().saved_drafts.contains_key("DDEMO4")
+    });
+    support::settle(rt);
+}
+
+pub fn saved_menu(rt: &mut Runtime<State>) {
+    saved(rt);
+    rt.click("composer-saved-drafts");
+}

@@ -4,12 +4,39 @@ use super::{At, ClipPlayer, STARTED};
 use rune::PlayerState;
 use slack_core::ClipKind;
 
+/// How many chosen speeds are remembered.
+const SPEEDS_KEPT: usize = 100;
+
+/// The speeds chosen by clip, newest last. They outlive the rest a clip keeps: for as long as
+/// the app runs, or until sign-out.
+#[derive(Default)]
+pub(super) struct Speeds(Vec<(At, f64)>);
+
+impl Speeds {
+    pub(super) fn get(&self, at: &At) -> Option<f64> {
+        self.0.iter().find(|(of, _)| of == at).map(|(_, s)| *s)
+    }
+
+    pub(super) fn set(&mut self, at: At, speed: f64) {
+        self.0.retain(|(of, _)| *of != at);
+        if self.0.len() == SPEEDS_KEPT {
+            self.0.remove(0);
+        }
+        self.0.push((at, speed));
+    }
+
+    pub(super) fn forget(&mut self, team: &str) {
+        self.0.retain(|(of, _)| of.team != team);
+    }
+}
+
 /// What a clip keeps without a player, until its channel changes.
 #[derive(Clone, Copy)]
 pub(super) struct Kept {
     pub(super) position: f64,
     pub(super) duration: Option<f64>,
-    pub(super) speed: f64,
+    /// Set by the clip's own button; `None` follows the default.
+    pub(super) speed: Option<f64>,
     pub(super) muted: bool,
     pub(super) cant_play: bool,
 }
@@ -19,7 +46,7 @@ impl Default for Kept {
         Kept {
             position: 0.0,
             duration: None,
-            speed: 1.0,
+            speed: None,
             muted: false,
             cant_play: false,
         }
@@ -100,7 +127,8 @@ impl Playing {
             && running
             && let Some(before) = self.clock
         {
-            let by = (clock - before) * self.kept.speed;
+            // Only a video gets here, and the default speed is not for videos.
+            let by = (clock - before) * self.kept.speed.unwrap_or(1.0);
             self.kept.seek(self.kept.position + by);
         }
         self.clock = running.then_some(clock);

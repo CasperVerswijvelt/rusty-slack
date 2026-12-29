@@ -15,8 +15,8 @@ use rune::{
 };
 use slack_core::shortcuts::{self, Action, Platform, WindowAction};
 use slack_core::{
-    ChannelKind, ChannelRow, SectionKind, Show, SidebarSection, Status, TopItem, ViewKind,
-    badge_text, composer_key,
+    ChannelKind, ChannelRow, SectionKind, Show, SidebarSection, Status, TopItem, TopSlot, ViewKind,
+    ViewState, badge_text, composer_key,
     record::{Marker, composer_marker},
 };
 
@@ -199,20 +199,71 @@ fn sections(s: &State, t: &Theme) -> Vec<El> {
         .collect()
 }
 
-/// Unread messages, Threads and Later, then the divider.
+/// The fold of the top item named `title`; a slot's own item is named by its label.
+fn top_fold(title: &str) -> String {
+    format!("top:{title}")
+}
+
+/// Where the item of `kind` stands among the slots.
+fn top_place(kind: ViewKind) -> Option<usize> {
+    let slot = TopSlot::of(kind)?;
+    TopSlot::ALL.iter().position(|s| *s == slot)
+}
+
+/// The fold of the divider under the top items.
+const TOP_RULE: &str = "top:rule";
+
+impl State {
+    /// A top item hidden or shown folds, and the divider with the last one.
+    pub(super) fn fold_top(&mut self, before: &ViewState, tx: &mut Tx) {
+        // Whether `v` draws `slot`; `None` when it has no such item at all.
+        let drawn = |v: &ViewState, slot| {
+            let is = |i: &TopItem| TopSlot::of(i.kind) == Some(slot);
+            let shown = v.top_items.iter().any(is);
+            (shown || v.hidden_top_items.iter().any(is)).then_some(shown)
+        };
+        let after = self.view.clone();
+        let mut turned = false;
+        for slot in TopSlot::ALL {
+            if let (Some(was), Some(now)) = (drawn(before, slot), drawn(&after, slot))
+                && was != now
+            {
+                self.fold_flips(&top_fold(slot.label()), tx);
+                turned = true;
+            }
+        }
+        if turned && before.top_items.is_empty() != after.top_items.is_empty() {
+            self.fold_flips(TOP_RULE, tx);
+        }
+    }
+}
+
+/// The top items that are not hidden, then the divider; nothing when all are. Each in a fold,
+/// and one just hidden stays until its fold has shut.
 fn top_group(s: &State, t: &Theme) -> Vec<El> {
     let v = s.view_state();
-    let items = &v.top_items;
-    if items.is_empty() {
-        return Vec::new();
+    let open = v.view.as_ref().map(|d| d.kind);
+    let fold = |id: &str, there: bool, content: El| {
+        let content = if there { content } else { content.inert() };
+        super::switcher::fold(format!("fold-{id}"), there != s.fold_waits(id), content)
+    };
+    let mut items: Vec<(&TopItem, bool)> = v.top_items.iter().map(|i| (i, true)).collect();
+    for gone in &v.hidden_top_items {
+        if s.fold_moving(&top_fold(&gone.title)) {
+            let after = |(i, _): &(&TopItem, bool)| top_place(i.kind) > top_place(gone.kind);
+            let at = items.iter().position(after).unwrap_or(items.len());
+            items.insert(at, (gone, false));
+        }
     }
-    let shown = v.view.as_ref().map(|d| d.kind);
-    let mut out: Vec<El> = items
-        .iter()
-        .map(|i| top_item(s, i, shown == Some(i.kind), t))
+    let mut out: Vec<El> = (items.into_iter())
+        .map(|(item, there)| {
+            let row = top_item(s, item, open == Some(item.kind), t);
+            fold(&top_fold(&item.title), there, row)
+        })
         .collect();
-    out.push(
-        col()
+    let there = !v.top_items.is_empty();
+    if there || s.fold_moving(TOP_RULE) {
+        let rule = col()
             .key("sidebar-rule")
             .w_full()
             .pt(SIDEBAR_RULE_GAP_ABOVE)
@@ -222,8 +273,9 @@ fn top_group(s: &State, t: &Theme) -> Vec<El> {
                 hairline(t.sidebar_text)
                     .w_full()
                     .opacity(SIDEBAR_RULE_OPACITY),
-            ),
-    );
+            );
+        out.push(fold(TOP_RULE, there, rule));
+    }
     out
 }
 
@@ -299,6 +351,9 @@ fn top_item(s: &State, item: &TopItem, selected: bool, t: &Theme) -> El {
     } else {
         t.hover_sidebar
     };
+    if s.menu_target() == Some(slug) && !selected {
+        line = line.fill(t.hover_sidebar);
+    }
     let item = clickable(
         t.sidebar_row(line, selected),
         hover,
@@ -307,7 +362,8 @@ fn top_item(s: &State, item: &TopItem, selected: bool, t: &Theme) -> El {
             _ => s.open_view(kind),
         }),
     )
-    .press_on_return();
+    .press_on_return()
+    .on_secondary_press(move |s: &mut State, p, _: &mut Tx| s.open_top_menu(kind, (p.x, p.y)));
     // F6 and Tab enter the sidebar on the selected row.
     if selected {
         opens_on(s, item.landmark_entry().focus_selected(true))

@@ -309,3 +309,24 @@ async fn scheduled_messages_are_refused_but_can_be_deleted() {
     r.send(cmd(ScheduledCommand::DeleteScheduled { channel, id }));
     r.until(|v| listed(v) == 0).await;
 }
+
+/// Where there is no box, the saved drafts are not offered: one opened would go unseen.
+#[tokio::test(start_paused = true)]
+async fn saved_drafts_are_offered_only_over_a_box() {
+    let r = start(Shared::plain()).await;
+    r.open("C1").await;
+    let swap = SavedDraftCommand::Swap {
+        key: "C1".into(),
+        text: "kept".into(),
+        open: None,
+    };
+    r.send(Command::Drafts(DraftsCommand::Saved(swap)));
+    r.until(|v| v.saved_drafts.contains_key("C1")).await;
+    archive(&r).await;
+    r.until(|v| !v.saved_drafts.contains_key("C1")).await;
+    r.event(Event::ChannelArchived {
+        channel: "C1".into(),
+        archived: false,
+    });
+    r.until(|v| v.saved_drafts.contains_key("C1")).await;
+}

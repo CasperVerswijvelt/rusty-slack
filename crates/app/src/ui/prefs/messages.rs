@@ -8,6 +8,7 @@ use super::{
 };
 use crate::ui::{State, theme::*};
 use rune::{El, Tx};
+use slack_core::clip::ClipSpeed;
 use slack_core::shortcuts::{self, Action, BoxAction, Platform};
 use slack_core::{Command, EnterKey, HourClock, MessageLayout, NameForm, Settings, UpArrow};
 use std::sync::LazyLock;
@@ -114,6 +115,27 @@ fn pane(s: &State, _: &Prefs, t: &Theme, _: bool) -> El {
         None,
         t,
     );
+    let spell = s.settings.spell_check;
+    let spelling = switch_row(
+        "prefs-spell-check",
+        "Check spelling",
+        spell,
+        Some(move |s: &mut State| s.change_settings(|set| set.spell_check = !spell)),
+        None,
+        t,
+    );
+    let speed = |choice: ClipSpeed| {
+        let (key, label) = match choice {
+            ClipSpeed::Normal => ("prefs-clip-speed-1", "1x"),
+            ClipSpeed::Faster => ("prefs-clip-speed-15", "1.5x"),
+            ClipSpeed::Double => ("prefs-clip-speed-2", "2x"),
+        };
+        let pick = move |s: &mut State| s.set_clip_speed(choice);
+        radio_row(key, label, s.settings.clip_speed == choice, pick, t)
+    };
+    let clips = section("Play audio clips at", t)
+        .children(ClipSpeed::ALL.map(speed))
+        .child(note("A clip whose speed you change keeps its own.", t));
     let (links, files) = (s.settings.link_previews, s.settings.file_previews);
     let pictures = section("Pictures and previews", t)
         .child(switch_row(
@@ -164,5 +186,7 @@ fn pane(s: &State, _: &Prefs, t: &Theme, _: bool) -> El {
         .child(keys)
         .child(arrow)
         .child(typed)
+        .child(spelling)
         .child(pictures)
+        .child(clips)
 }
