@@ -189,6 +189,7 @@ fn repair<S: SlackSource>(ctx: &Ctx<S>) {
             return;
         }
         let Ok(rebuilt) = ctx.store.lock().unwrap().repair() else {
+            ctx.unsaved().doubt_stored();
             return;
         };
         ctx.disk.damaged.store(false, Ordering::SeqCst);

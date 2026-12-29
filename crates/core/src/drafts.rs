@@ -55,12 +55,14 @@ struct Edit {
     /// The messages sent from it that the core has not taken off its queue, oldest first, each
     /// with `sent` as it went. No outbox has them yet.
     messages: Vec<(String, u64)>,
+    /// The draft in the cache file, when this run wrote it last. `None`: not known.
+    stored: Option<String>,
 }
 
 impl Edit {
-    /// The edit is not on disk, or a message is not taken.
+    /// The edit is not on disk, or a message is not taken; not when the file has just that text.
     fn waits(&self) -> bool {
-        !self.on_disk || !self.messages.is_empty()
+        (!self.on_disk || !self.messages.is_empty()) && self.stored.as_ref() != Some(&self.left())
     }
 
     /// The draft that loses nothing: the messages, then the text typed after them.
@@ -177,6 +179,32 @@ impl Unsaved {
         }
     }
 
+    /// The draft of `key` in the cache file is `text`; `None` when that is in doubt.
+    fn stored(&self, key: &str, text: Option<&str>) {
+        // The row of a message edit also goes with its message.
+        if kept_edits::message_of(key).is_none()
+            && let Some(e) = self.edits.lock().unwrap().get_mut(key)
+        {
+            e.stored = text.map(str::to_string);
+        }
+    }
+
+    /// No draft is known to be on disk: the cache file is damaged or was rebuilt.
+    pub fn doubt_stored(&self) {
+        for e in self.edits.lock().unwrap().values_mut() {
+            e.stored = None;
+        }
+    }
+
+    /// [`put`], and remembers what is on disk; the caller holds [`Unsaved::lock_disk`].
+    fn put(&self, store: &Store, key: &str, text: &str) -> slack_store::Result<()> {
+        let done = put(store, key, text);
+        // A cache in memory is not on disk.
+        let known = done.is_ok() && store.path().is_some();
+        self.stored(key, known.then_some(text));
+        done
+    }
+
     /// `key`'s draft on disk is `text` now; marked written when that is its newest edit.
     fn written(&self, key: &str, text: &str) {
         if let Some(e) = self.edits.lock().unwrap().get_mut(key)
@@ -256,6 +284,7 @@ impl Unsaved {
     /// be written again. The caller holds [`Unsaved::lock_disk`] since before the rebuild, so a
     /// quit skips none of it. Returns those edits, for [`rewrite`].
     pub fn lost(&self, store: &Store) -> Vec<(String, String)> {
+        self.doubt_stored();
         let rows = store.unsent().unwrap_or_default();
         if rows.iter().all(|(name, _)| name != unsent::NEW_MESSAGE) {
             self.lost_new_message(None);
@@ -276,7 +305,7 @@ impl Unsaved {
     pub fn write_into(&self, store: &Store) -> slack_store::Result<()> {
         let mut done = self.write_new_message(store);
         for (key, text, left) in self.unwritten() {
-            match put(store, &key, &left) {
+            match self.put(store, &key, &left) {
                 Ok(()) => self.written(&key, &text),
                 Err(e) => done = Err(e),
             }
@@ -290,7 +319,11 @@ impl Unsaved {
         let Err(e) = self.write_into(store) else {
             return;
         };
-        if (store.broken() || e.trouble() == Some(Trouble::Damaged)) && store.repair().is_ok() {
+        let damaged = store.broken() || e.trouble() == Some(Trouble::Damaged);
+        if damaged {
+            self.doubt_stored();
+        }
+        if damaged && store.repair().is_ok() {
             let lost = lost(m, self.lost(store), store);
             {
                 let mut edits = self.edits.lock().unwrap();
@@ -432,8 +465,10 @@ fn put(store: &Store, key: &str, text: &str) -> slack_store::Result<()> {
 /// Writes `text` (blank deletes) for `key`. The caller holds the drafts lock, so writes of one
 /// key land in edit order.
 fn write<S>(ctx: &Ctx<S>, key: &str, text: &str) -> slack_store::Result<()> {
-    ctx.unsaved()
-        .write(key, text, || put(&ctx.store.lock().unwrap(), key, text))
+    let unsaved = ctx.unsaved();
+    unsaved.write(key, text, || {
+        unsaved.put(&ctx.store.lock().unwrap(), key, text)
+    })
 }
 
 /// Shows the edit and writes it once `key` has had no edit for [`DEBOUNCE`]. Publishes at
@@ -553,7 +588,7 @@ pub(crate) fn sent<S>(ctx: &Ctx<S>, key: &str, generation: u64) -> slack_store::
         let _disk = ctx.unsaved().lock_disk();
         // What is still queued for the core may be on disk already, written at quit.
         let queued = ctx.unsaved().queued(key);
-        let written = put(&ctx.store.lock().unwrap(), key, &queued);
+        let written = ctx.unsaved().put(&ctx.store.lock().unwrap(), key, &queued);
         ctx.unsaved().posted(key);
         if let Err(e) = written {
             // Else the next start offers a sent message again.
@@ -598,6 +633,8 @@ pub(crate) fn take_over<S>(
     };
     let text = joined(&held, text);
     let from = kept.then(|| crate::unsent::NEW_MESSAGE.to_string());
+    // In doubt until the whole move is written.
+    ctx.unsaved().stored(key, None);
     crate::unsent::moving(&store, from.as_slice(), || put(&store, key, &text))?;
     ctx.unsaved().covered(key);
     d.pending.remove(key);

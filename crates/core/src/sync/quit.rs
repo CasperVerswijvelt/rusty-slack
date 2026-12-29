@@ -12,11 +12,12 @@ use std::time::Duration;
 /// `tries` counts the "Try again" presses that could not save them: each says something new.
 pub fn quit_question(count: usize, tries: u32) -> (&'static str, String, Option<String>) {
     let texts = match count {
-        1 => "1 text you typed isn't".to_string(),
-        n => format!("{n} texts you typed aren't"),
+        1 => "Something you typed isn't".to_string(),
+        // Drafts, unsent messages and message edits.
+        n => format!("{n} things you typed aren't"),
     };
     (
-        "Some text isn't saved",
+        "Quit now?",
         format!("{texts} saved yet: the disk is full or can't be written."),
         match tries {
             0 => None,
