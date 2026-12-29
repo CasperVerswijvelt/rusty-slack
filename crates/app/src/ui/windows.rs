@@ -2,6 +2,7 @@
 //! for that turn an extra window's state stands where the main window's does, as `Model::enter`
 //! does in core. So `self.view`, `self.open`, `self.menu` and `self.frame` are always those of the
 //! window in turn, and only what keeps a [`Pane`] over turns has to name its window.
+//! The whole picture: `docs/windows.md`.
 
 use super::*;
 use rune_kit::shell::PaneState;

@@ -59,6 +59,16 @@ By hand in the app (`scripts/run`), writing only in a test channel or the self-D
 - Emoji picker sections.
 - Scheduling, scheduled list and editing an older scheduled message (waits for #69).
 
+## Conversation windows, by hand
+
+What headless runs cannot show, with `scripts/run`:
+
+- Focus moves right between windows and to another app and back, and only the window in front marks as read. A covered window marks nothing.
+- With the main window closed, a Dock click brings it back. Minimise and restore keep a window's place and what is typed.
+- The title bar buttons and the drag area work, and Cmd+W closes only the window in front.
+- A window moved to a second screen stays usable, and one opened from there appears on that screen.
+- VoiceOver names each window by its conversation. Sign out closes that workspace's windows.
+
 ## What it may do
 
 - `call <method> [params]`: read methods on the allowlist only (`slack-live methods` prints it).

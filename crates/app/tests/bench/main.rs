@@ -19,3 +19,5 @@ mod slow_source;
 #[path = "../support/mod.rs"]
 mod support;
 mod table_bench;
+#[cfg(target_os = "macos")]
+mod window_bench;

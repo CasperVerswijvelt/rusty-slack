@@ -27,7 +27,7 @@ Decide small details yourself, follow what Slack does, and note a default in `do
 
 - [ ] E1 Threads view: hover toolbar, reactions, message menu and Later on its rows, through the existing toolbar and menu.
 - [ ] E2 Threads view: reply box per thread, one draft per thread shared with the thread pane, made only for threads in view.
-  Detailed on top of what multi-window has landed by then.
+  Detailed on top of the conversation windows (docs/windows.md).
 
 ## Defaults and rulings
 

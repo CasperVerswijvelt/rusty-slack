@@ -483,6 +483,14 @@ pub static BINDINGS: &[Binding] = &[
         &[shift_esc()]
     ),
     toolkit!(
+        OpenWindowClick,
+        Window,
+        Conversations,
+        "Open a conversation in its own window",
+        &[C::cmd(Key::Click)],
+        &[C::win(Key::Click)]
+    ),
+    toolkit!(
         FoldAllClick,
         Window,
         Conversations,

@@ -163,6 +163,8 @@ fn each_toolkit_chord_does_its_thing_in_a_box() {
             }
             // Clicks, not chords: `read_keys.rs` and `sections.rs` test them.
             T::MarkUnreadClick | T::FoldAllClick => {}
+            // A click too: `system/conversation_window.rs`.
+            T::OpenWindowClick => {}
             // Keys on a focused row: tests/sidebar/arrows.rs.
             T::MoveList | T::FoldSection => {}
             // `pending_edit.rs` and `viewer/steps.rs`, with tests of their own.

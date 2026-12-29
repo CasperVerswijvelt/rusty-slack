@@ -419,6 +419,8 @@ pub enum ToolkitAction {
     MarkUnreadClick,
     /// A click on a sidebar section's heading.
     FoldAllClick,
+    /// A click on a conversation of the sidebar or the DMs list.
+    OpenWindowClick,
     /// The arrows, Home and End on a row of the sidebar or the rail.
     MoveList,
     /// Left and Right on a sidebar section's heading.
