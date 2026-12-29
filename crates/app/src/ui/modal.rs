@@ -257,7 +257,8 @@ pub(super) fn dialog_with(
     dialog_full(d, t, cancel, Some(ok), None)
 }
 
-/// As [`dialog_with`]; with no `ok` its button is disabled, and `third` stands before it.
+/// As [`dialog_with`]; with no `ok` its button is disabled, and `third` stands before it. With
+/// an empty `d.cancel_label`, `third` stands where Cancel does and Esc still calls `cancel`.
 pub(super) fn dialog_full(
     d: Dialog,
     t: &Theme,
@@ -296,14 +297,10 @@ fn dialog_over(
         .w_full()
         .gap(MODAL_BUTTON_GAP)
         .child(spacer())
-        .child(button(
-            &format!("{}-confirm-cancel", d.prefix),
-            &d.cancel_label,
-            Kind::Outline,
-            MEDIUM,
-            t,
-            cancel,
-        ))
+        .children((!d.cancel_label.is_empty()).then(|| {
+            let key = format!("{}-confirm-cancel", d.prefix);
+            button(&key, &d.cancel_label, Kind::Outline, MEDIUM, t, cancel)
+        }))
         .children(third)
         .child(button_opt(d.ok_key, &d.ok_label, d.ok_kind, MEDIUM, t, ok));
     let about = format!("{}-confirm-body", d.prefix);

@@ -170,6 +170,7 @@ fn main() {
     .on_power(ui::on_power)
     // Drafts still waiting out their delay are written before the app exits. Rune skips the
     // cleanup hook on a session end, so `on_quit` flushes too (each wait is bounded by core).
+    .on_quit_request_with_reason(ui::on_quit_request)
     .on_quit(ui::on_quit)
     .on_quit_cleanup(
         ui::motion::Motion::QUIT_CLEANUP,

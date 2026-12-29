@@ -271,7 +271,8 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     cx.focus_ring(theme::RING_W, t.ring_offset, t.focus_ring);
     cx.help_look(tooltip::look(dark, &t));
     let window = if s.shows_signin() {
-        signin::screen(s, &t)
+        // A quit can be held here too.
+        root(signin::screen(s, &t), quit_confirm::view(s, &t))
     } else {
         // Read only while the viewer is open: a resize rebuilds the view only then.
         let size = s.viewer.is_some().then(|| cx.window_size());
@@ -521,6 +522,8 @@ fn main_window(
             .chain(controls::popover_view(s, t))
             .chain(controls::picker_view(s, t, dark))
             .chain(controls::confirm_view(s, t))
+            // A held quit asks over everything.
+            .chain(quit_confirm::view(s, t))
             // Last: over every dialog.
             .chain([toast::over_dialog(s, t)]),
     )

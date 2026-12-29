@@ -16,7 +16,7 @@ use crate::support;
 
 const DT: f64 = 1.0 / 120.0;
 
-fn demo_runtime(size: (f32, f32)) -> Runtime<State> {
+pub(crate) fn demo_runtime(size: (f32, f32)) -> Runtime<State> {
     let state = State::new(
         None,
         Some(Source::Demo {
@@ -47,7 +47,7 @@ fn pct(v: &mut [f64], p: f64) -> f64 {
 
 /// Flicks: a finger phase of small deltas, then a decaying momentum tail, one event per frame.
 /// `signs` gives the direction of each flick.
-fn scroll(rt: &mut Runtime<State>, name: &str, x: f32, y: f32, signs: &[f32]) -> f64 {
+pub(crate) fn scroll(rt: &mut Runtime<State>, name: &str, x: f32, y: f32, signs: &[f32]) -> f64 {
     rt.pointer_move(x, y);
     for _ in 0..10 {
         rt.frame(DT);

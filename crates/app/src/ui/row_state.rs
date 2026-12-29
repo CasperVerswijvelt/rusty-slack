@@ -55,4 +55,27 @@ impl State {
             tx.keep_on_screen(keep);
         }
     }
+
+    /// A control under the content of row `ts` ("Show less", "Show fewer rows") folded it:
+    /// with the row's top out of sight, what follows the row stays, not its top. Called after
+    /// [`State::glide_row`].
+    pub(super) fn keep_what_follows(&self, ts: &str, pane: Pane, tx: &mut Tx) {
+        let shown = self.conv_ui(pane).shown(pane);
+        if shown.first().is_none_or(|first| first != ts) {
+            return;
+        }
+        let below = match pane {
+            Pane::Channel => {
+                let mut rows = self.conv(pane).messages.iter().skip_while(|m| m.ts != ts);
+                rows.nth(1).map(|m| m.key().to_string())
+            }
+            Pane::Thread => self.thread_shown(pane).and_then(|th| {
+                let mut rows = th.rows.iter().skip_while(|m| m.ts != ts);
+                rows.nth(1).map(|m| super::thread::row_key(m.key()))
+            }),
+        };
+        if let Some(below) = below {
+            tx.keep_on_screen(below);
+        }
+    }
 }

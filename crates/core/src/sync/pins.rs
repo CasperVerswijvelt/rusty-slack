@@ -237,6 +237,9 @@ pub(crate) fn on_added<S>(
         .flatten();
     drop(m);
     store(ctx, rec)?;
+    if was.is_none() {
+        store_unloaded(ctx, &channel, &ts, true)?;
+    }
     Ok(!known || was == Some(false))
 }
 
@@ -257,6 +260,7 @@ pub(crate) fn on_removed<S>(
     let mut m = ctx.model.lock().unwrap();
     let mut changed = false;
     let mut rec = None;
+    let mut unloaded = None;
     let unpinned = Pin {
         pinned: false,
         item: None,
@@ -265,10 +269,11 @@ pub(crate) fn on_removed<S>(
         && !m.turns.pins.heard(&pin_of(&channel, ts), unpinned)
     {
         changed |= m.pins.remove(&channel, ts).is_some();
-        let was = m
-            .find(&channel, ts)
-            .is_some_and(|r| r.pinned_to.contains(&channel));
-        if was {
+        let was = m.find(&channel, ts).map(|r| r.pinned_to.contains(&channel));
+        if was.is_none() {
+            unloaded = Some(ts);
+        }
+        if was == Some(true) {
             m.update(&channel, ts, |r| set_pinned(r, &channel, false));
             rec = m.find_cached(&channel, ts);
             changed = true;
@@ -279,7 +284,20 @@ pub(crate) fn on_removed<S>(
     }
     drop(m);
     store(ctx, rec)?;
+    if let Some(ts) = unloaded {
+        store_unloaded(ctx, &channel, ts, false)?;
+    }
     Ok(changed)
+}
+
+/// A cached message no view holds takes the pin too: its channel's next open draws the cache.
+fn store_unloaded<S>(ctx: &Ctx<S>, channel: &str, ts: &str, pinned: bool) -> Result<(), SyncError> {
+    let store = ctx.store.lock().unwrap();
+    if let Some(mut rec) = store.message(channel, ts)? {
+        set_pinned(&mut rec, channel, pinned);
+        store.put_messages(channel, &[rec])?;
+    }
+    Ok(())
 }
 
 fn store<S>(ctx: &Ctx<S>, rec: Option<slack_store::MessageRecord>) -> Result<(), SyncError> {

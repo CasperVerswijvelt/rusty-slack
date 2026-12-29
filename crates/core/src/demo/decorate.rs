@@ -281,6 +281,7 @@ pub(crate) fn fill(store: &Store, data: &Data) -> slack_store::Result<()> {
         .map(crate::sync::section_record)
         .collect();
     store.replace_sections(&sections)?;
+    let pins = super::pins::DemoPins::new(data);
     let mut by_channel: BTreeMap<&str, Vec<MessageRecord>> = BTreeMap::new();
     for m in &data.messages {
         by_channel.entry(&m.channel).or_default().push(m.clone());
@@ -289,6 +290,12 @@ pub(crate) fn fill(store: &Store, data: &Data) -> slack_store::Result<()> {
         for m in &mut msgs {
             for f in &mut m.files {
                 f.user = m.user.clone();
+            }
+        }
+        for m in &mut msgs {
+            // The stored state: a first view draws its "Pinned" lines.
+            if pins.has(channel, &m.ts) {
+                crate::pins::set_pinned(m, channel, true);
             }
         }
         store.put_messages(channel, &msgs)?;

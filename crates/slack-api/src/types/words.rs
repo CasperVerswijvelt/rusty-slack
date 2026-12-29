@@ -93,22 +93,29 @@ fn said(v: &Value, depth: usize) -> String {
         "broadcast" => at("range").map(|r| format!("<!{r}>")),
         "emoji" => at("name").map(|n| format!(":{n}:")),
         "link" => at("url").map(|u| linked(Some(u), escape(&at("text").unwrap_or_default()))),
-        "raw_number" => v
-            .get("value")
-            .filter(|n| n.is_number())
-            .map(Value::to_string),
+        "raw_number" => at("text").map(|t| escape(&t)).or_else(|| {
+            let value = v.get("value").filter(|n| n.is_number());
+            value.map(Value::to_string)
+        }),
         "rich_text_section" | "rich_text_quote" | "rich_text_preformatted" => {
             let inline = list_at(v, "elements");
             Some(inline.into_iter().map(|e| said(e, depth - 1)).collect())
         }
-        "table" => {
-            let cells = |row: &Value| {
+        "action_cell" => action_shown(v).map(|s| said(s, depth - 1)),
+        "table" | "data_table" => {
+            let cells = |row: &Value| -> Vec<String> {
                 let cells = list_of(row).unwrap_or_default().into_iter();
-                let cells: Vec<String> =
-                    (cells.map(|c| said(c, depth - 1).replace('\n', " "))).collect();
-                cells.join(" | ")
+                (cells.map(|c| said(c, depth - 1).replace('\n', " "))).collect()
             };
-            Some(lines(list_at(v, "rows").into_iter().map(cells)))
+            let rows: Vec<_> = list_at(v, "rows").into_iter().map(cells).collect();
+            // Else the separators alone would hide the message's `text`.
+            if rows.iter().flatten().all(|c| c.trim().is_empty()) {
+                Some(String::new())
+            } else {
+                let caption = v.get("caption").map(|c| said(c, depth - 1));
+                let rows = rows.iter().map(|cells| cells.join(" | "));
+                Some(lines(caption.into_iter().chain(rows)))
+            }
         }
         _ => None,
     };
@@ -122,6 +129,14 @@ fn said(v: &Value, depth: usize) -> String {
         none if none.is_empty() => read(&LAST),
         found => found,
     })
+}
+
+/// What an `action_cell` shows: its `fallback`, else what its button says.
+pub(super) fn action_shown(v: &Value) -> Option<&Value> {
+    let fallback = v.get("fallback");
+    fallback
+        .filter(|f| f.is_object() || f.is_string())
+        .or_else(|| v.pointer("/element/text"))
 }
 
 fn lines(parts: impl IntoIterator<Item = String>) -> String {

@@ -18,6 +18,7 @@ fn block(v: Value) -> Block {
 fn words(v: Value) -> String {
     match block(v.clone()) {
         Block::Section { text: Some(t), .. } => t.text,
+        Block::Table(t) => t.words,
         other => panic!("{v}: {other:?}"),
     }
 }

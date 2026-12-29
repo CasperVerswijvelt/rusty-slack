@@ -2,12 +2,14 @@
 //! (a link with an emoji, a link with an icon, a file without a link, and a folder).
 
 use crate::support;
-use rune::{Key, Mods, Runtime};
+use rune::{Key, Mods, Runtime, Tx};
 use rusty_slack::ui::State;
-use slack_core::{ArchivedBar, BookmarkChange, BookmarkCommand, Command, ComposerBar};
+use slack_core::{ArchivedBar, BookmarkChange, BookmarkCommand, Command, ComposerBar, MessageRow};
+use std::sync::Arc;
 use support::{count, demo_runtime_keys, has_key, has_text, info, press, settle, type_text, wait};
 
 const GENERAL: &str = "CDEMOGEN";
+const LIST: &str = "message-list";
 
 fn open_general() -> Runtime<State> {
     let mut rt = demo_runtime_keys();
@@ -554,4 +556,56 @@ fn a_pinned_message_that_starts_with_a_quote_previews_on_one_line() {
         .expect("the preview");
     assert!(preview.rect[3] < 30.0, "one line: {:?}", preview.rect);
     assert!(preview.text.as_deref().unwrap().contains("answer"));
+}
+
+/// Wakes the UI with its own view, message `ts` pinned as `by` says.
+fn wake_pinned(rt: &mut Runtime<State>, ts: &str, by: Option<&str>) {
+    let mut v = rt.state.view_state().clone();
+    let row = v.messages.iter_mut().find(|m| m.ts == ts).expect("the row");
+    Arc::make_mut(row).pinned_by = by.map(Into::into);
+    rt.update(move |s, tx: &mut Tx| s.wake_with(v, tx));
+    settle(rt);
+}
+
+/// A line that comes late above the first row in sight keeps that row's text where it is: the
+/// row grows upwards. The pinner arriving changes the words only.
+#[test]
+fn a_late_pinned_line_keeps_the_top_row_in_place() {
+    let mut rt = open_general();
+    let to = rt.scroll_max_f64(LIST).unwrap().1 - 600.0;
+    rt.update(|_, tx| tx.scroll_to_instant(LIST, 0.0, to as f32));
+    rt.settle_all();
+    settle(&mut rt);
+    let [_, top, _, height] = info(&rt, LIST).expect("the list").rect;
+    let messages = rt.state.view_state().messages.clone();
+    let drawn = |m: &&Arc<MessageRow>| {
+        info(&rt, m.key()).is_some_and(|i| {
+            let [_, y, _, h] = i.rect;
+            y + h > top + 1.0 && y < top + height
+        })
+    };
+    let mut in_sight = messages.iter().filter(drawn);
+    let first = in_sight.next().expect("a row in sight").clone();
+    let below = in_sight.next().expect("another").key().to_string();
+    let y = |rt: &Runtime<State>| info(rt, &below).expect("the row below").rect[1];
+    let h = |rt: &Runtime<State>| info(rt, first.key()).expect("the first row").rect[3];
+    let (was_pinned, y0, h0) = (first.pinned_by.clone(), y(&rt), h(&rt));
+    let other = match was_pinned {
+        Some(_) => None,
+        None => Some("Pinned"),
+    };
+    wake_pinned(&mut rt, &first.ts, other);
+    assert!((h(&rt) - h0).abs() > 10.0, "the line came or went");
+    assert!((y(&rt) - y0).abs() < 0.5, "{} from {y0}", y(&rt));
+    wake_pinned(&mut rt, &first.ts, was_pinned.as_deref());
+    assert!((y(&rt) - y0).abs() < 0.5, "{} from {y0}", y(&rt));
+
+    wake_pinned(&mut rt, &first.ts, Some("Pinned"));
+    let h1 = h(&rt);
+    wake_pinned(
+        &mut rt,
+        &first.ts,
+        Some("Pinned by Somebody With A Very Long Display Name Indeed"),
+    );
+    assert!((h(&rt) - h1).abs() < 0.5, "{} from {h1}", h(&rt));
 }

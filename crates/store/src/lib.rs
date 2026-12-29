@@ -15,7 +15,7 @@ mod status;
 
 pub use content::{
     AttachmentFieldRecord, AttachmentRecord, BlockImageRecord, BlockRecord, BlockTextRecord,
-    ContextElementRecord,
+    ContextElementRecord, TableAlignRecord, TableCellRecord, TableColumnRecord, TableRecord,
 };
 pub use elements::{
     ButtonRecord, ChoicesRecord, ConfirmRecord, ControlRecord, ConversationFilterRecord,

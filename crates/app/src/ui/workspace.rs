@@ -144,6 +144,10 @@ pub struct WsUi {
     pub(super) files_ui: views::FilesUi,
     /// Attachments whose long text is expanded: `(message ts, attachment id)`.
     pub(super) shown_more: HashSet<(String, i64)>,
+    /// Presses of "Show N more rows" per table block, by the block's key.
+    pub(super) table_presses: HashMap<String, usize>,
+    /// The blocks whose table is wider than its box, which the keyboard can scroll.
+    pub(super) wide_tables: HashSet<String>,
     /// Which pictures are folded away (`media_fold.rs`).
     pub(super) folds: Folds,
     /// The picture under the pointer, which plays while animations are off.
@@ -293,6 +297,8 @@ impl WsUi {
             side_ui: views::ViewUi::default(),
             files_ui: Default::default(),
             shown_more: HashSet::new(),
+            table_presses: HashMap::new(),
+            wide_tables: HashSet::new(),
             folds: Folds::default(),
             hovered_picture: None,
             restored: 0,

@@ -75,7 +75,7 @@ impl DemoSource {
     pub fn new(data: &Data, live: bool, tz: Tz) -> Self {
         let store = Store::open_in_memory().expect("in-memory SQLite");
         fill(&store, data).expect("demo data");
-        let src = DemoSource {
+        DemoSource {
             p: data.profile,
             store: Mutex::new(store),
             last_ts: Mutex::new((0, 0)),
@@ -108,9 +108,7 @@ impl DemoSource {
             dialogs: Default::default(),
             people: Default::default(),
             away: Default::default(),
-        };
-        src.pin_state.mark(&src);
-        src
+        }
     }
 
     /// Records the demo's scheduled messages in `cache` as top level, as if scheduled here, so
