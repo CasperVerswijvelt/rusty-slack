@@ -365,7 +365,9 @@ fn top_item(s: &State, item: &TopItem, selected: bool, t: &Theme) -> El {
         }),
     )
     .press_on_return()
-    .on_secondary_press(move |s: &mut State, p, _: &mut Tx| s.open_top_menu(kind, (p.x, p.y)));
+    .on_secondary_press(move |s: &mut State, p, tx: &mut Tx| {
+        s.open_top_menu(kind, (p.x, p.y), tx.by_keys())
+    });
     // F6 and Tab enter the sidebar on the selected row.
     if selected {
         opens_on(s, item.landmark_entry().focus_selected(true))
@@ -573,8 +575,8 @@ pub(super) fn section_header(s: &State, sec: &SidebarSection, t: &Theme) -> El {
     .on_press_with(Mods::ALT, move |s: &mut State| {
         s.set_all_collapsed(!collapsed)
     })
-    .on_secondary_press(move |s: &mut State, p, _: &mut Tx| {
-        s.open_header_menu(&menu_id, (p.x, p.y))
+    .on_secondary_press(move |s: &mut State, p, tx: &mut Tx| {
+        s.open_header_menu(&menu_id, (p.x, p.y), tx.by_keys())
     })
     // Left folds and Right unfolds, as in a tree.
     .on_key(move |s: &mut State, ev: &KeyEvent, _: &mut Tx| {
@@ -728,8 +730,8 @@ pub(super) fn channel_row(s: &State, r: &ChannelRow, selected: bool, t: &Theme) 
     let line = t.sidebar_row(line, selected);
     let mut line = clickable(line, hover, Some(move |s: &mut State| s.sidebar_open(&id)))
         .press_on_return()
-        .on_secondary_press(move |s: &mut State, p, _: &mut Tx| {
-            s.open_row_menu(&menu_id, (p.x, p.y))
+        .on_secondary_press(move |s: &mut State, p, tx: &mut Tx| {
+            s.open_row_menu(&menu_id, (p.x, p.y), tx.by_keys())
         });
     // F6 and Tab enter the sidebar on the selected row.
     if selected {

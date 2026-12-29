@@ -16,7 +16,7 @@ Out: huddles, canvases, lists, Slack AI, workflow builder. Undocumented Slack wr
 Audit of 2026-12-29 (source plus zoom and narrow snaps): 1 class blocks (Sent cursor silent, invisible Join button in the channel browser), about 35 hard, 25 polish. Tasks:
 
 - [x] T1 Lists and cursors: one visible mark and `a11y_focused` for the keyed row in Drafts, Scheduled, Sent, Unreads, Activity; DMs and Later get arrows; sidebar top items say selected; names and roles of tabs, Recent, overlay, rail; a sidebar row that folds away hands its focus on
-- [ ] T4 What is seen and stepped over: channel browser Join, link colours in dark, clip track, table header fill, list-over edge, upload track, More at 200% with the clip bar, radio groups and tablists, emoji and GIF grids, bulk manage arrows; contrast table extended
+- [x] T4 What is seen and stepped over: channel browser Join, link colours in dark, clip track, table header fill, list-over edge, upload track, More at 200% with the clip bar, radio groups and tablists, emoji and GIF grids, bulk manage arrows; contrast table extended
 - [ ] Part 1 reviewed and landed (T1, T4)
 - [ ] T2 Controls that take themselves away hand the focus on: toasts, banners, filters, files, pending files, preferences; rule test presses each button in every scene
 - [ ] T3a Messages: sentence for block, table and card messages, ephemeral replies said, who reacted without a pointer, file names on file buttons, focus kept in rows
