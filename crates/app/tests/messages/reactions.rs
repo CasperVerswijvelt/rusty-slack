@@ -412,3 +412,25 @@ fn pick_plus_one(rt: &mut Runtime<State>, button: &str) -> String {
         other => panic!("{other:?}"),
     }
 }
+
+#[test]
+fn picker_starts_with_frequently_used_and_the_keyboard_reaches_it() {
+    let (mut rt, rows) = demo_runtime();
+    rt.state.edit_view(|v| {
+        v.frequent_emoji = [slack_core::emoji_ref("eyes")].into();
+    });
+    open_picker_from_toolbar(&mut rt, &rows.plain);
+    let tab = info(&rt, "emoji-tab-0").and_then(|e| e.label);
+    assert_eq!(tab.as_deref(), Some("Frequently used"));
+    assert!(has_key(&rt, "emoji-frequent-eyes"));
+    press(&mut rt, Key::Down, Mods::NONE);
+    press(&mut rt, Key::Enter, Mods::NONE);
+    assert_eq!(
+        rt.state.sent_commands(),
+        [Command::ToggleReaction {
+            channel: channel(&rt),
+            ts: rows.plain.clone(),
+            name: "eyes".into()
+        }]
+    );
+}

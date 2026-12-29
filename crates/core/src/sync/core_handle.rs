@@ -1,5 +1,6 @@
 //! [`Core`], the handle the app holds, and what it shares with the sync thread.
 
+use super::windows::{Win, WindowCommand, acts_in};
 use super::{Command, FLUSH_WAIT, FlushTicket, ViewState, recording, sidebar_filter};
 use crate::drafts::{Unsaved, composer_key};
 use crate::media::{MediaCache, MediaKey, MediaOptions, MediaState};
@@ -19,6 +20,8 @@ pub(super) struct Shared {
     pub(super) wakes: Arc<AtomicU64>,
     #[cfg(feature = "test-support")]
     pub(super) sent: AtomicU64,
+    /// Behind [`Core::take_went_out`].
+    pub(super) went_out: AtomicBool,
     pub(super) media: MediaCache,
     /// The last [`Command::FlushDrafts`] ticket issued, and the last one done.
     pub(super) flush_ticket: AtomicU64,
@@ -141,6 +144,7 @@ impl Core {
             wakes,
             #[cfg(feature = "test-support")]
             sent: AtomicU64::new(0),
+            went_out: AtomicBool::new(false),
             media: MediaCache::new(media),
             flush_ticket: AtomicU64::new(0),
             flushed: (Mutex::new(0), Condvar::new()),
@@ -271,6 +275,11 @@ impl Core {
         self.shared.notices.lock().unwrap().take()
     }
 
+    /// Whether a message you wrote here went out since the last call. Call it on every wake.
+    pub fn take_went_out(&self) -> bool {
+        self.shared.went_out.swap(false, Ordering::SeqCst)
+    }
+
     /// The ids ([`Notification::id`]) of posted notifications to take back: read, deleted or
     /// signed out. Call it on every wake, after posting.
     pub fn take_withdrawn(&self) -> Vec<String> {
@@ -295,6 +304,12 @@ impl Core {
     }
 
     pub fn send(&self, cmd: Command) {
+        self.send_in(&Win::Main, cmd);
+    }
+
+    /// Sends `cmd` for the conversation `win` shows. One that goes to another conversation, or
+    /// is not about one, is the main window's all the same.
+    pub fn send_in(&self, win: &Win, cmd: Command) {
         let cmd = match &cmd {
             Command::KeepEdit {
                 channel,
@@ -341,6 +356,12 @@ impl Core {
         }
         #[cfg(feature = "test-support")]
         self.shared.sent.fetch_add(1, Ordering::SeqCst);
+        let cmd = match win {
+            Win::Conv(id) if acts_in(&cmd, id) => {
+                Command::Window(WindowCommand::In(id.clone(), Box::new(cmd)))
+            }
+            _ => cmd,
+        };
         // Fails only once the sync thread is gone: only a recording still wants an answer.
         if let Err(unsent) = self.tx.send(cmd) {
             recording::refuse_signed_out(&self.shared, unsent.0);

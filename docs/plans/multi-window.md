@@ -17,18 +17,32 @@ Each lands on main by itself, green, with main releasable. 1 to 3 change no beha
 - [x] 2. App: `WsUi.open: ConvUi` holds what the UI keeps for the shown conversation and its thread.
 - [x] 3a. Drawing: header, tabs, bookmarks, message list, unread bar, composer and thread take a `Pane` and ask `State::conv(pane)` and `State::conv_ui(pane)` for their conversation, the only place that knows which one it is. Step 6 lets `Pane` name a window; what drawing still assumes about two panes is under "For steps 5 and 6".
 - [x] 3b. The handlers and bookkeeping of those pieces do the same, in place of `view.selected` and `open`. What still reads those afterwards means the main window.
-- [ ] 4. Core opens and closes extra conversations: loading, live events, read marks, typing, drafts, jumps. `Model: opus`
+- [x] 4a. Core opens, loads, drives, closes and publishes conversations beside the main one: `WindowCommand`, `Core::send_in(&Win, Command)`, `ViewState.extra`. `Model: opus`
+- [ ] 4b. Live events, read state and catch-up over all open conversations. `Model: opus`
 - [ ] 5. Focus, notifications, Dock count and sounds per window.
 - [ ] 6. The window: "Open in new window" in the menus as in Slack, the modifier click if Slack has it, close, title, keyboard, screen reader. README, decisions, this file deleted.
 
 First version: header, messages, composer, thread in place. Search, Preferences and dialogs stay in the main window. Windows are not restored after a restart. Closing the main window leaves the others open; signing out closes them.
 
-## For step 4
+## How extra conversations work (4a)
 
-- `open_timer`, `dm_pause.generation` and `channel_files.seq` drop late answers and live in `OpenConv`: a second one starts them at 0, so an old answer could match the wrong conversation. Number them on `Model` or key them by conversation.
-- `dm_pause.linked` belongs to the connection, not to a conversation.
-- `seen` is what the app last reported in sight. It may name another conversation than `selected`.
-- All core code works on `model.open`. Swapping an extra `OpenConv` into it (`mem::swap`) while an event or command for that conversation is handled reuses that code as it is. Weigh this before threading a conversation through every function.
+- `Model.extra` holds one `OpenConv` per channel. `ctx.model` is a `ModelHandle`: locking it for a window swaps that conversation into `model.open` (`Model::enter`), dropping the guard puts it back. `ctx.at(slot)` makes a handler, its answers and its timers work on that window. `ctx.main()` gives the main window's.
+- `OpenConv.opening` numbers each opening (0 is the main one, `is_extra()`). A late answer for a closed window, or an earlier opening, gets an empty throwaway.
+- Numbers that tell late answers apart come from `Model.seqs` and live in `OpenConv`.
+- `windows::acts_in` lists the commands that act in the window they are sent to. All others go to the main window.
+- `Model::conversations`, `visited` and `box_shown` look over all windows, `each_extra` runs code for each extra one. Publishing builds from the unswapped state.
+- An extra one goes when you close or leave the channel, on `Left`, archive, delete, or a sync that lost its channel. A DM closed on another device stays, as in the main window.
+
+## For step 4b
+
+- These change only the main window's rows today: `update`, `copies`, `remove`, `restore`, `confirmed`, `redraw`, `settle_uses`, and live inserts. A post from an extra window goes into `recent_posts`, so a main window on the same channel misses the echo.
+- Catch-up and gaps after a reconnect, and the refetch on `Refresh`.
+- Read state: `at_latest`, notifications, `marked`, `apply_counts`, mark unread, and `ConversationSeen` per window (`take_back::before` ends every take back on `None`).
+- `dm_notice` on connect and its do not disturb events, presence subscriptions, `file_event`, text files, hidden files, `set_choices`, `menu_view` of app controls.
+- `Left` returns early for an archived channel.
+- Two windows on one channel both write its cached pages.
+- Live pins (`pins::on_added`, `on_removed`) look for the row with `find`: one that only an extra window holds counts as unloaded, so the cache takes the pin and the window does not show it.
+- App: taking a view holds the list for a saved line, a "Pinned" line and the bookmarks bar (`intake.rs`, `saved_toggle.rs`) from `view` and `open`, the main window's only. An extra window needs its own.
 
 ## For steps 5 and 6
 
@@ -39,8 +53,14 @@ First version: header, messages, composer, thread in place. Search, Preferences 
 - View switches must keep meaning the main window: `views/` clears `open.msg_focus` and `open.reported`, search and `workspaces.rs` clear `open.msg_focus`.
 - The bookmark bar's drag knows only the main window (`ListDrag` takes plain `fn`s).
 - The bookmark removal dialog keeps its state in the main `open`. `plus_target` (core) still reads the main conversation.
+- `WsUi.table_presses` and `wide_tables` are per conversation: move them with it. Two windows of different widths must not share `wide_tables`.
+- The quit question (`quit_confirm.rs`) is drawn and opened in the main window. It must work when only an extra window is open, and closing the main window then must not quit past it.
+- The clip player (branch `clip-player`) is one per app, not one per window.
 
 ## Defaults taken
 
 - `ViewState` derefs to `ConvView`, `Model` does not · alt: write `.open.` at every read · cost: a rename of about 2,000 test lines. In `Model` the plain field is needed anyway, to borrow it beside the rest.
 - The conversation argument is the `Pane`, not a reference to the conversation · alt: pass `&ConvView` and `&ConvUi` · why: rows and handlers have the pane already, and a handler cannot hold a reference.
+- Opening an unknown channel shows the toast a bad link shows and opens nothing. A cache that cannot be read closes the window again · alt: an error in the window.
+- A command to a closed window still runs, so a message is not lost, and changes nothing shown.
+- App controls, slash commands, recordings and files with a message run for the main window until step 6 needs them · cost: answers such as an ephemeral show there.

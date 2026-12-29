@@ -19,6 +19,7 @@ fn found(channel: &str, at: i64, text: &str) -> SearchMatch {
         username: None,
         text: text.into(),
         thread_ts: None,
+        me: false,
     }
 }
 
@@ -448,4 +449,31 @@ async fn a_deleted_file_in_no_list_is_told_too() {
         file_id: "F1".into(),
     });
     t.r.until(deleted).await;
+}
+
+/// The tab in a window of its own: a late answer lands in its own window, and closing the tab in
+/// one leaves the other's.
+#[tokio::test(start_paused = true)]
+async fn two_windows_have_a_tab_each() {
+    let t = Tab::on(vec![vec![pdf("F1", 30)]], vec![vec![]]).await;
+    t.r.core
+        .send(Command::Window(WindowCommand::Open("C2".into())));
+    t.r.until(|v| v.extra.contains_key("C2")).await;
+    let gate = t.r.s.gate(LIST);
+    t.show(ChannelTab::Files);
+    t.r.settle().await;
+    let window = Win::Conv("C2".into());
+    let show = |tab| t.r.core.send_in(&window, Command::SetChannelTab(tab));
+    show(ChannelTab::Files);
+    let ready = |c: &ConvView| {
+        let files = c.channel_files.as_ref();
+        files.is_some_and(|f| f.status != ViewStatus::Loading && f.rows.len() == 1)
+    };
+    let v = t.r.until(|v| ready(&v.extra["C2"])).await;
+    assert!(!ready(&v.open));
+    gate.add_permits(1);
+    t.shows(&["F1"]).await;
+    show(ChannelTab::Messages);
+    let v = t.r.until(|v| v.extra["C2"].channel_files.is_none()).await;
+    assert!(ready(&v.open));
 }

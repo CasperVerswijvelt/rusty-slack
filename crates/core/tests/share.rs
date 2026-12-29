@@ -5,6 +5,7 @@ mod pins_support;
 
 use pins_support::*;
 use serde_json::{Map, Value, json};
+use slack_api::Event;
 use slack_core::*;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -446,4 +447,115 @@ async fn an_empty_note_or_a_success_keeps_nothing() {
         assert!(kept(&r).is_empty(), "{words}");
         assert!(r.core.view().drafts.is_empty(), "{words}");
     }
+}
+
+/// The names counted in the cache at `path`, with their counts.
+fn counted(path: &std::path::Path) -> Vec<(String, u32)> {
+    let used = slack_store::Store::open(path).unwrap().emoji_use();
+    used.unwrap()
+        .into_iter()
+        .map(|u| (u.name, u.count))
+        .collect()
+}
+
+#[tokio::test(start_paused = true)]
+async fn emoji_count_once_per_message_and_added_reaction_only() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("cache.sqlite");
+    let store = slack_store::Store::open(&path).unwrap();
+    let r = start_with(Shared::plain(), store).await;
+    r.open("C1").await;
+    // A failed message counts at the press, its retry does not.
+    r.s.post_ok.store(false, Ordering::SeqCst);
+    r.send(Command::Send {
+        channel: "C1".into(),
+        thread_ts: None,
+        text: ":dog: \u{1f436} :dog:".into(),
+        broadcast: false,
+    });
+    let v = r.until(|v| !v.send_errors.is_empty()).await;
+    let local_id = *v.send_errors.keys().next().unwrap();
+    r.s.post_ok.store(true, Ordering::SeqCst);
+    r.send(Command::RetrySend { local_id });
+    r.until(|v| v.send_errors.is_empty()).await;
+    assert_eq!(counted(&path), [("dog".to_string(), 1)]);
+    let react = |name: &str| Command::ToggleReaction {
+        channel: "C1".into(),
+        ts: T1.into(),
+        name: name.into(),
+    };
+    r.send(react("eyes"));
+    r.until(|v| v.frequent_emoji.iter().take(2).any(|e| e.name == "eyes"))
+        .await;
+    // Taken back, and one Slack refuses: neither counts.
+    r.send(react("eyes"));
+    r.settle().await;
+    *r.s.write_code.lock().unwrap() = Some("too_many_reactions");
+    r.send(react("fire"));
+    r.until(|v| v.toast.is_some()).await;
+    assert_eq!(
+        counted(&path),
+        [("dog".to_string(), 1), ("eyes".to_string(), 1)]
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn only_your_own_new_message_is_heard() {
+    let r = start(Shared::plain()).await;
+    r.open("C1").await;
+    assert!(!r.core.take_went_out());
+    let send = |thread_ts: Option<String>| Command::Send {
+        channel: "C1".into(),
+        thread_ts,
+        text: "hi".into(),
+        broadcast: false,
+    };
+    r.s.post_ok.store(false, Ordering::SeqCst);
+    r.send(send(None));
+    let v = r.until(|v| !v.send_errors.is_empty()).await;
+    assert!(r.core.take_went_out(), "it left at the press");
+    assert!(!r.core.take_went_out(), "once");
+    r.s.post_ok.store(true, Ordering::SeqCst);
+    let local_id = *v.send_errors.keys().next().unwrap();
+    r.send(Command::RetrySend { local_id });
+    r.until(|v| v.send_errors.is_empty()).await;
+    assert!(!r.core.take_went_out(), "a retry");
+    r.send(send(Some(T1.into())));
+    r.settle().await;
+    assert!(r.core.take_went_out(), "a thread reply");
+    r.send(Command::Send {
+        channel: "CGONE".into(),
+        thread_ts: None,
+        text: "hi".into(),
+        broadcast: false,
+    });
+    r.until(|v| v.toast.is_some()).await;
+    assert!(!r.core.take_went_out(), "refused before it left");
+    r.event(Event::Message {
+        channel: "C1".into(),
+        message: msg("1800000000.000100", ME, &[]),
+    });
+    r.until(|v| v.messages.iter().any(|m| m.ts == "1800000000.000100"))
+        .await;
+    assert!(!r.core.take_went_out(), "sent elsewhere");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_counted_reaction_keeps_the_buttons_in_place_until_a_resync() {
+    let r = start(Shared::plain()).await;
+    r.open("C1").await;
+    r.settle().await;
+    let before = ["slightly_smiling_face", "heart", "+1"];
+    assert_eq!(names(&r.core.view()), before);
+    r.send(Command::ToggleReaction {
+        channel: "C1".into(),
+        ts: T1.into(),
+        name: "eyes".into(),
+    });
+    // The picker takes the count at once.
+    let v = r.until(|v| v.frequent_emoji[0].name == "eyes").await;
+    assert_eq!(names(&v), before);
+    r.send(Command::Refresh);
+    r.until(|v| names(v) == ["eyes", "slightly_smiling_face", "heart"])
+        .await;
 }

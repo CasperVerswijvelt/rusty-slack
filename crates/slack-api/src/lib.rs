@@ -59,5 +59,5 @@ pub use types::{
     SlashCommand, StarsPage, SubmitReply, Table, TableAlign, TableCell, TableColumn, Team,
     TeamProfile, TextInput, TextInputKind, TextStyle, ThreadCounts, ThreadSummary, ThreadsView,
     UploadSlot, User, UserBoot, UserGroup, View, ViewBlock, ViewClose, ViewOpened, ViewSubmit,
-    ViewUpdated, muted_in_pref,
+    ViewUpdated, is_custom_group_name, muted_in_pref,
 };

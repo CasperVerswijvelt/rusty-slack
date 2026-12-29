@@ -38,6 +38,7 @@ mod kept_files;
 mod later;
 mod launch;
 mod link_open;
+mod model_handle;
 mod mute;
 mod new_message;
 mod no_session;
@@ -85,12 +86,14 @@ mod text_files;
 mod toast;
 mod unfurl;
 mod uploads;
+mod used;
 mod user_store;
 mod users;
 mod view_state;
 mod views;
 mod vip;
 pub(crate) use vip::name_people as name_vips;
+mod windows;
 mod writes;
 
 pub(crate) use ac::refresh_groups;
@@ -162,6 +165,7 @@ pub(crate) use users::{authors, conv_record, drop_token, file_record, records, u
 pub use view_state::{RailBadge, Status, ViewState};
 pub(crate) use view_state::{jump_item, jump_items_of};
 pub use vip::VipCommand;
+pub use windows::{Win, WindowCommand};
 pub(crate) use writes::now_ts;
 pub(crate) use writes::{spelled, toggle};
 

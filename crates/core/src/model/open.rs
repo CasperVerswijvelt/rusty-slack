@@ -1,12 +1,27 @@
 //! What the model holds for the open conversation.
 
-use super::{Older, Thread};
-use crate::rows::Messages;
+use super::{Older, Thread, ac};
+use crate::rows::{EntryRows, Messages};
 use crate::window::Window;
+use std::collections::HashMap;
+
+/// Hands out numbers that are never given twice, so a late answer never matches what another
+/// conversation, or a later opening of the same one, waits for.
+#[derive(Default)]
+pub(crate) struct Seqs(u64);
+
+impl Seqs {
+    pub fn next(&mut self) -> u64 {
+        self.0 += 1;
+        self.0
+    }
+}
 
 /// The open conversation: its messages, its thread pane, and what was seen and read of it.
 #[derive(Default)]
 pub(crate) struct OpenConv {
+    /// Numbers the openings of extra conversations; 0 for the main one.
+    pub opening: u64,
     pub selected: Option<String>,
     /// Messages of the selected conversation, oldest first.
     pub messages: Messages,
@@ -40,4 +55,21 @@ pub(crate) struct OpenConv {
     pub channel_files: crate::channel_files::ChannelFiles,
     /// The pause of the open DM's other person.
     pub dm_pause: crate::dm_notice::DmPause,
+    /// The last jump: a second jump to the same message starts its flash again.
+    pub jump_seq: u64,
+    /// The last thread open: a fetch that ends after a newer one leaves the highlight alone.
+    pub thread_seq: u64,
+    /// The newest history request by conversation, set on open, refresh and jump: an answer to
+    /// an earlier one is dropped (#5).
+    pub history_gen: HashMap<String, u64>,
+    /// The rows of the pinned list.
+    pub pin_rows: EntryRows<(String, String)>,
+    pub ac_cache: ac::AcCache,
+}
+
+impl OpenConv {
+    /// It is not the main window's: views, search, history and profiles are not its business.
+    pub fn is_extra(&self) -> bool {
+        self.opening != 0
+    }
 }

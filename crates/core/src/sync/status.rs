@@ -198,7 +198,10 @@ pub(super) async fn watch_expiry<S: Send + Sync + 'static>(ctx: Arc<Ctx<S>>) {
         let now = now_secs();
         let (status, pause) = {
             let m = ctx.model.lock().unwrap();
-            (m.users.next_expiry(now), m.open.dm_pause.next_change(now))
+            let pauses = m
+                .conversations()
+                .filter_map(|c| c.dm_pause.next_change(now));
+            (m.users.next_expiry(now), pauses.min())
         };
         let Some(end) = status.into_iter().chain(pause).min() else {
             ctx.status_wake.notified().await;

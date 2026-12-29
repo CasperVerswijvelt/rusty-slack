@@ -10,7 +10,7 @@ use crate::search_tabs::SearchView;
 use crate::typing::TypingEntry;
 use crate::view::{ChannelKind, ChannelRow, SidebarSection};
 use slack_api::Presence;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ops::{Deref, DerefMut};
 use std::sync::Arc;
 
@@ -72,7 +72,9 @@ pub struct ViewState {
     pub hide_muted: bool,
     /// The main window's open conversation; `ViewState` derefs to it.
     pub open: ConvView,
-    /// The open channel and the open thread's, by id, as a mention of everyone sees them.
+    /// The conversations open beside it by channel ([`super::WindowCommand::Open`]).
+    pub extra: BTreeMap<String, Arc<ConvView>>,
+    /// The open channels and those of the open threads, by id, as a mention of everyone sees them.
     pub audiences: HashMap<String, crate::send_check::Audience>,
     /// The invite the member check's question started.
     pub absent_invite: crate::AbsentInvite,
@@ -222,6 +224,8 @@ pub struct ViewState {
     pub forward_targets: Vec<ForwardTarget>,
     /// The quick reaction chips (D19): three, or none when they are not shown.
     pub quick_reactions: Vec<crate::EmojiRef>,
+    /// The emoji you use most, ranked, without skin tone: the picker's first section.
+    pub frequent_emoji: Arc<[crate::EmojiRef]>,
     /// The skin tone new emoji take (2 to 6), `None` for none.
     pub skin_tone: Option<u8>,
     /// The answer to the last [`Command::AutocompleteSearch`].

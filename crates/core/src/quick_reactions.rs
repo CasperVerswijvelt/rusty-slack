@@ -1,6 +1,6 @@
 //! The three quick reaction chips (D19): your own three ([`OneClick`]), or the first of
-//! Slack's frequently used emoji, read from the `frecency` pref, else `emoji_use`, padded with
-//! Slack's defaults. Read only.
+//! frequently used emoji ([`crate::emoji_use`]). Slack's own list is read from the `frecency`
+//! pref, else `emoji_use`; never written.
 
 use crate::custom_emoji::CustomEmoji;
 use crate::emoji_add::name_char;
@@ -11,6 +11,8 @@ use serde_json::{Map, Value};
 
 /// How many chips the hover toolbar shows.
 pub(crate) const COUNT: usize = 3;
+/// How much of Slack's list is taken.
+const LISTED: usize = 100;
 /// Slack's list for someone with no history.
 pub(crate) const DEFAULTS: [&str; COUNT] = ["slightly_smiling_face", "heart", "+1"];
 /// The prefs to ask for.
@@ -138,7 +140,7 @@ fn emoji_use(v: &Value) -> Vec<(String, u64)> {
         .collect()
 }
 
-/// The three names: most used first, ties in the order Slack listed them.
+/// Slack's own list: most used first, ties in the order Slack listed them.
 pub(crate) fn from_prefs(prefs: &Map<String, Value>) -> Vec<String> {
     let mut used = prefs
         .get("frecency")
@@ -149,12 +151,8 @@ pub(crate) fn from_prefs(prefs: &Map<String, Value>) -> Vec<String> {
         .unwrap_or_default();
     used.sort_by_key(|(_, count)| std::cmp::Reverse(*count));
     let mut out: Vec<String> = Vec::new();
-    let known = used
-        .into_iter()
-        .map(|(n, _)| n)
-        .chain(DEFAULTS.iter().map(|d| d.to_string()));
-    for name in known {
-        if out.len() < COUNT && !out.contains(&name) {
+    for (name, _) in used {
+        if out.len() < LISTED && !out.contains(&name) {
             out.push(name);
         }
     }
@@ -212,7 +210,7 @@ mod tests {
     fn custom_names_in_any_script_count_as_used() {
         let prefs = serde_json::json!({ "emoji_use": { "優勝": 5, "Not a name": 9 } });
         let most = from_prefs(prefs.as_object().unwrap());
-        assert_eq!(most, ["優勝", "slightly_smiling_face", "heart"]);
+        assert_eq!(most, ["優勝"]);
     }
 
     #[test]

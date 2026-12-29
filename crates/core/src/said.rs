@@ -1,7 +1,7 @@
 //! What a message says and who says it. [`text_of`] fills a message's `text` as it arrives, so
 //! that every place that draws, reads out, searches, previews or copies one reads only that.
 
-use crate::mrkdwn::NameLookup;
+use crate::mrkdwn::{NameLookup, Span};
 use crate::richtext::Doc;
 use slack_api::RichTextBlock;
 use slack_store::{BlockRecord, BlockTextRecord, ContextElementRecord, MessageRecord};
@@ -136,5 +136,35 @@ pub(crate) fn sender(m: &MessageRecord, names: &impl NameLookup) -> String {
     })
 }
 
+/// Whether `subtype` is a `/me` message: what its sender does, not what they say.
+pub(crate) fn is_me(subtype: Option<&str>) -> bool {
+    subtype == Some("me_message")
+}
+
+/// One line that names who said it: "Ana: text", a `/me` message as "Ana text".
+pub(crate) fn attributed(who: &str, text: &str, subtype: Option<&str>) -> String {
+    match is_me(subtype) {
+        true => format!("{who} {text}"),
+        false => format!("{who}: {text}"),
+    }
+}
+
+/// Slants the words of a `/me` message. Emoji and code blocks stay as they are.
+pub(crate) fn slant(spans: &mut [Span]) {
+    for span in spans {
+        if let Span::Text { style, .. }
+        | Span::Link { style, .. }
+        | Span::UserMention { style, .. }
+        | Span::GroupMention { style, .. }
+        | Span::ChannelMention { style, .. }
+        | Span::Broadcast { style, .. } = span
+        {
+            style.italic = true;
+        }
+    }
+}
+
+#[cfg(test)]
+mod me_tests;
 #[cfg(test)]
 mod tests;

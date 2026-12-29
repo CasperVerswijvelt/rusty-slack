@@ -11,8 +11,20 @@ pub(crate) struct Settled {
     pub archived: Option<(u64, bool)>,
     /// `u64::MAX` while our change is unanswered.
     pub private: Option<(u64, bool)>,
+    pub renamed: Option<u64>,
     /// No list has it any more ([`Model::forget_channel`]).
     pub gone: Option<u64>,
+}
+
+impl OpenConv {
+    /// It stays open, without its row.
+    fn visit(&mut self, row: ConversationRecord) {
+        self.window.visiting = Some(ConversationRecord {
+            unread: false,
+            mentions: 0,
+            ..row
+        });
+    }
 }
 
 impl Model {
@@ -26,6 +38,12 @@ impl Model {
     pub(crate) fn private_since(&self, channel: &str, since: u64) -> Option<bool> {
         let (at, private) = self.details.settled.get(channel)?.private?;
         (at > since).then_some(private)
+    }
+
+    /// Whether `channel` was renamed after a read begun at `since`.
+    pub(crate) fn renamed_since(&self, channel: &str, since: u64) -> bool {
+        let renamed = self.details.settled.get(channel).and_then(|s| s.renamed);
+        renamed.is_some_and(|at| at > since)
     }
 
     /// A read begun at `since` says whether `channel` is archived and private: it replaces an
@@ -102,7 +120,8 @@ impl Model {
         self.details.settled.insert(channel.into(), settled);
     }
 
-    /// `channel` was archived: its row goes. Open, it stays readable as a visited one.
+    /// `channel` was archived: its row goes. Open in the main window, it stays readable as a
+    /// visited one.
     pub(crate) fn archived(&mut self, channel: &str) {
         self.settle_archived(channel, true);
         if let Some(mut info) = self.channel_info(channel) {
@@ -113,10 +132,11 @@ impl Model {
         let row = at.map(|at| self.convs.remove(at));
         self.changes.heard_member(channel, false);
         self.drop_mark(channel);
+        self.drop_extra(channel);
         if self.open.selected.as_deref() == Some(channel) {
             (self.details.facts.entry(channel.into()).or_default()).archived = true;
             if let Some(row) = row {
-                self.visit(row);
+                self.open.visit(row);
             }
             return;
         }
@@ -131,15 +151,6 @@ impl Model {
         }
     }
 
-    /// The open conversation stays, without its row.
-    fn visit(&mut self, row: ConversationRecord) {
-        self.open.window.visiting = Some(ConversationRecord {
-            unread: false,
-            mentions: 0,
-            ..row
-        });
-    }
-
     /// `at` is `u64::MAX` for a change Slack has not taken yet.
     pub(crate) fn settle_private(&mut self, channel: &str, private: bool, at: u64) {
         let settled = self.details.settled.entry(channel.into()).or_default();
@@ -147,9 +158,11 @@ impl Model {
         if let Some(f) = self.details.facts.get_mut(channel) {
             f.private = private;
         }
-        let shown = self.convs.iter_mut().chain(&mut self.open.window.visiting);
-        for c in shown.filter(|c| c.id == channel) {
+        for c in self.convs.iter_mut().filter(|c| c.id == channel) {
             c.is_private = private;
+        }
+        for v in self.visited_mut(channel) {
+            v.is_private = private;
         }
         self.list_channel(channel);
     }
@@ -251,13 +264,26 @@ impl Model {
                 self.details.archived_infos.remove(&c.id);
             }
         }
+        // The window of a channel closes with its row. That of a DM stays: it was only closed on
+        // another device, or opened here since the sync began.
+        let lost = |c: &&ConversationRecord| {
+            self.extra.contains_key(&c.id) && !convs.iter().any(|new| new.id == c.id)
+        };
+        let lost: Vec<_> = self.convs.iter().filter(lost).cloned().collect();
+        for row in lost {
+            if row.kind == ConversationKind::Channel {
+                self.drop_extra(&row.id);
+            } else if let Some(conv) = self.extra.get_mut(&row.id) {
+                conv.visit(row);
+            }
+        }
         let open = self.open.selected.clone()?;
         let row = self.convs.iter().find(|c| c.id == open);
         let row = row.filter(|c| c.kind == ConversationKind::Channel)?.clone();
         if convs.iter().any(|c| c.id == open) {
             return None;
         }
-        self.visit(row);
+        self.open.visit(row);
         let read = boot.iter().any(|c| c.id == open && c.is_archived);
         let archived = self.archived_since(&open, since).unwrap_or(read);
         let f = self.details.facts.entry(open.clone()).or_default();

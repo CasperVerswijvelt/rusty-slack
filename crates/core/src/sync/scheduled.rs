@@ -367,6 +367,7 @@ async fn send_now<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, channel: String, i
         Err(e) if unclear(&e) => return unsure(&ctx, MAYBE_SENT),
         Err(e) => return ctx.write_failed(e, Some("Couldn't send the message now. Try again.")),
     }
+    super::used::message(&ctx, &item.text);
     let open = ctx.model.lock().unwrap().open.selected.as_deref() == Some(channel.as_str());
     if open {
         super::history::fetch_history(&ctx, channel.clone()).await;

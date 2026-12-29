@@ -1,0 +1,138 @@
+//! The conversations open beside the main one, one per channel, each for a window of its own.
+//! The code that works on [`Model::open`] works on them too: while something for such a window
+//! holds the lock, its conversation is swapped in there ([`crate::sync::ModelHandle`]).
+
+use super::{Model, OpenConv};
+use slack_store::ConversationRecord;
+
+/// The window of an extra conversation. `opening` tells it from a later one of its channel.
+#[derive(Clone, Debug)]
+pub(crate) struct Slot {
+    pub channel: String,
+    opening: u64,
+}
+
+/// The main conversation while an extra one is in its place.
+pub(crate) struct Parked {
+    main: OpenConv,
+    /// Where the extra one goes back; `None` when its window closed.
+    back: Option<String>,
+}
+
+impl Model {
+    /// Opens a conversation for `channel` beside the main one, with nothing in it yet. `None`
+    /// when it is there.
+    pub fn open_extra(&mut self, channel: &str) -> Option<Slot> {
+        if self.extra.contains_key(channel) {
+            return None;
+        }
+        let opening = self.seqs.next();
+        let conv = OpenConv {
+            opening,
+            ..OpenConv::default()
+        };
+        self.extra.insert(channel.into(), conv);
+        Some(Slot {
+            channel: channel.into(),
+            opening,
+        })
+    }
+
+    /// The window of `channel` as it is now; one that matches nothing when it is closed.
+    pub fn slot_of(&self, channel: &str) -> Slot {
+        Slot {
+            channel: channel.into(),
+            opening: self.extra.get(channel).map_or(0, |c| c.opening),
+        }
+    }
+
+    /// The extra conversation of `channel` closes. What still runs for it changes nothing shown.
+    pub fn drop_extra(&mut self, channel: &str) -> bool {
+        if let Some(parked) = &mut self.parked
+            && parked.back.take_if(|c| c == channel).is_some()
+        {
+            self.open = closed(self.open.opening);
+            return true;
+        }
+        self.extra.remove(channel).is_some()
+    }
+
+    /// Puts the conversation of `slot` in place of the main one until [`Model::leave`]; an empty
+    /// one when its window closed, so a late answer finds nothing to change.
+    pub fn enter(&mut self, slot: &Slot) {
+        let there = (self.extra.get(&slot.channel)).is_some_and(|c| c.opening == slot.opening);
+        let conv = there.then(|| self.extra.remove_entry(&slot.channel));
+        let (back, conv) = match conv.flatten() {
+            Some((channel, conv)) => (Some(channel), conv),
+            None => (None, closed(slot.opening.max(1))),
+        };
+        let main = std::mem::replace(&mut self.open, conv);
+        self.parked = Some(Parked { main, back });
+    }
+
+    /// Puts the main conversation back, if another is in its place.
+    pub fn leave(&mut self) {
+        if let Some(Parked { main, back }) = self.parked.take() {
+            let conv = std::mem::replace(&mut self.open, main);
+            if let Some(channel) = back {
+                self.extra.insert(channel, conv);
+            }
+        }
+    }
+
+    /// Runs `f` with each extra conversation in place of the main one, by channel.
+    pub fn each_extra<T>(&mut self, mut f: impl FnMut(&mut Self) -> T) -> Vec<T> {
+        let mut extra = std::mem::take(&mut self.extra);
+        let run = |conv: &mut OpenConv| {
+            std::mem::swap(&mut self.open, conv);
+            let r = f(self);
+            std::mem::swap(&mut self.open, conv);
+            r
+        };
+        let all = extra.values_mut().map(run).collect();
+        self.extra = extra;
+        all
+    }
+
+    /// Every open conversation, the one in place first.
+    pub fn conversations(&self) -> impl Iterator<Item = &OpenConv> {
+        let main = self.parked.iter().map(|p| &p.main);
+        std::iter::once(&self.open)
+            .chain(main)
+            .chain(self.extra.values())
+    }
+
+    /// What some window shows of conversation `id`, which the sidebar lacks.
+    pub fn visited(&self, id: &str) -> Option<&ConversationRecord> {
+        let mut visited = self
+            .conversations()
+            .filter_map(|c| c.window.visiting.as_ref());
+        visited.find(|v| v.id == id)
+    }
+
+    /// Changes the records [`Model::visited`] reads.
+    pub fn visited_mut(&mut self, id: &str) -> impl Iterator<Item = &mut ConversationRecord> {
+        let main = self.parked.iter_mut().map(|p| &mut p.main);
+        std::iter::once(&mut self.open)
+            .chain(main)
+            .chain(self.extra.values_mut())
+            .filter_map(|c| c.window.visiting.as_mut())
+            .filter(move |v| v.id == id)
+    }
+
+    /// The message box of `channel`, or of its thread `root`, is on screen in some window.
+    pub fn box_shown(&self, channel: &str, root: Option<&str>) -> bool {
+        self.conversations().any(|c| match root {
+            None => self.shown_in(c) == Some(channel),
+            Some(root) => c.thread.as_ref().is_some_and(|t| t.is(channel, root)),
+        })
+    }
+}
+
+/// What stands in for the conversation of a closed window.
+fn closed(opening: u64) -> OpenConv {
+    OpenConv {
+        opening,
+        ..OpenConv::default()
+    }
+}

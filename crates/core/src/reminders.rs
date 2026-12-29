@@ -6,6 +6,7 @@ use crate::mrkdwn::NameLookup;
 use crate::notify::{Notification, NotifyKind, author, title, truncate};
 use crate::notify_prefs::{Level, dnd_active};
 use crate::notify_sound::Sound;
+use crate::said::{attributed, is_me};
 use crate::saved::{Entry, Saved};
 use chrono_tz::Tz;
 use serde::{Deserialize, Serialize};
@@ -181,6 +182,18 @@ impl Model {
             crate::stand_in::line(b, &names, deleted)
         });
         let body_line = match (&who, text.filter(|t| t != crate::said::NOTHING)) {
+            // A `/me` is a sentence, so where it was said goes in front.
+            (_, Some(text))
+                if let Some(b) = body
+                    && is_me(b.subtype.as_deref()) =>
+            {
+                let line = attributed(&author(b, &names), &text, b.subtype.as_deref());
+                let at = at.trim_start();
+                match at.split_at_checked(1) {
+                    Some((first, rest)) => format!("{}{rest}: {line}", first.to_uppercase()),
+                    None => line,
+                }
+            }
             (Some(who), Some(text)) => format!("{who}{at}: {text}"),
             (Some(_), None) if own => format!("Your message{at}"),
             (Some(who), None) => format!("A message from {who}{at}"),

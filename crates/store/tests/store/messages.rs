@@ -288,6 +288,7 @@ fn a_broadcasts_root_is_kept_until_its_parent_is_deleted() {
     let root = RootRecord {
         text: "parent".into(),
         files: vec!["plan.pdf".into()],
+        me_by: None,
     };
     let mut full = bare.clone();
     full.root = Some(root.clone());

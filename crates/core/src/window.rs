@@ -9,7 +9,6 @@ use crate::drafts;
 use crate::left_off::LeftOff;
 use crate::model::{Model, Older, insert_sorted};
 use crate::search_state;
-use crate::search_state::mpdm_handles;
 use crate::source::SlackSource;
 use crate::sync::{Ctx, SyncError, authors, open_thread, records};
 use crate::view::ts_num;
@@ -78,14 +77,14 @@ pub(crate) struct Window {
 impl Model {
     /// Starts a history request of `channel`; returns its generation.
     pub fn bump_history(&mut self, channel: &str) -> u64 {
-        let g = self.history_gen.entry(channel.to_string()).or_default();
-        *g += 1;
-        *g
+        let g = self.seqs.next();
+        self.open.history_gen.insert(channel.to_string(), g);
+        g
     }
 
     /// The generation of the newest history request of `channel`.
     pub fn history_now(&self, channel: &str) -> u64 {
-        self.history_gen.get(channel).copied().unwrap_or(0)
+        self.open.history_gen.get(channel).copied().unwrap_or(0)
     }
 
     /// Whether `channel` is open and shows its latest messages, so a new one joins the rows.
@@ -105,7 +104,8 @@ impl Model {
 }
 
 /// A conversation the sidebar lacks, named from the open search when it has a match there:
-/// a channel by its name, a DM by its person, a group DM by its handles. Else a channel named
+/// a channel by its name, a DM by its person, a group DM by its name or
+/// handles. Else a channel named
 /// by its id.
 fn visiting_record(m: &Model, channel: &str) -> ConversationRecord {
     let found = m.search.as_ref().and_then(|s| s.match_in(channel));
@@ -114,7 +114,7 @@ fn visiting_record(m: &Model, channel: &str) -> ConversationRecord {
         Some(f) if f.is_im => (ConversationKind::Im, String::new(), name),
         Some(f) if f.is_mpim => (
             ConversationKind::Mpim,
-            mpdm_handles(name.as_deref().unwrap_or(channel)),
+            name.unwrap_or_else(|| channel.to_string()),
             None,
         ),
         _ => (
@@ -152,24 +152,27 @@ pub(crate) fn jump<S: SlackSource + 'static>(
     } else {
         ts.clone()
     };
-    drafts::opened(ctx, &channel);
+    if !ctx.is_window() {
+        drafts::opened(ctx, &channel);
+    }
     let (req, fetch, seq) = {
         let mut m = ctx.model.lock().unwrap();
         let in_sidebar = m.convs.iter().any(|c| c.id == channel);
-        let entering = m.entering.take_if(|v| v.id == channel);
-        let visiting = entering.or_else(|| match &m.open.window.visiting {
-            Some(v) if v.id == channel => Some(v.clone()),
-            _ => (!in_sidebar).then(|| visiting_record(&m, &channel)),
+        let extra = m.open.is_extra();
+        let entering = m.entering.take_if(|v| !extra && v.id == channel);
+        let visiting = entering.or_else(|| match m.visited(&channel) {
+            Some(v) => Some(v.clone()),
+            None => (!in_sidebar).then(|| visiting_record(&m, &channel)),
         });
         // Closed once the record has its name from the results; Back returns to them.
-        if m.search.is_some() {
+        if m.search.is_some() && !m.open.is_extra() {
             search_state::close(&mut m);
         }
         m.scrolled_away(&channel);
         // It is asked about again: an earlier failure says nothing about this visit.
         m.details.info_failed.remove(&channel);
-        m.jump_seq += 1;
-        m.thread_seq += 1;
+        m.open.jump_seq = m.seqs.next();
+        m.open.thread_seq = m.seqs.next();
         m.open(channel.clone(), Vec::new(), false);
         m.show_messages();
         m.close_right_pane();
@@ -185,7 +188,7 @@ pub(crate) fn jump<S: SlackSource + 'static>(
         (
             m.bump_history(&channel),
             m.begin_fetch(&channel, None),
-            m.thread_seq,
+            m.open.thread_seq,
         )
     };
     crate::sync::opening_dm(ctx, &channel);
@@ -333,9 +336,8 @@ impl Model {
     fn scroll_to(&mut self, to: Option<String>) {
         // Asked for since the open: the first unread message is no longer the place.
         self.open.window.left_off = LeftOff::None;
-        self.day_seq += 1;
         self.open.window.scroll = Some(DayScroll {
-            seq: self.day_seq,
+            seq: self.seqs.next(),
             to,
             row: false,
         });
@@ -566,7 +568,7 @@ pub(crate) fn settle_channel(m: &mut Model) -> bool {
 /// the thread's fetch ended. A fetch of an open that a newer one replaced settles nothing.
 /// Returns whether it cleared.
 pub(crate) fn settle_thread(m: &mut Model, channel: &str, root: &str, seq: u64) -> bool {
-    if m.thread_seq != seq {
+    if m.open.thread_seq != seq {
         return false;
     }
     let Some(ts) = m.open.window.thread_highlight.as_ref() else {

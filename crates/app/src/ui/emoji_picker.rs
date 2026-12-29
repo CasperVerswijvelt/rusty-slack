@@ -26,8 +26,8 @@ use rune::{
 };
 use rune_kit::{FloatingPlacement, Placement};
 use slack_core::{
-    Command, EmojiGroup, EmojiRef, ListCount, ViewState, emoji_groups, in_tone, search_emoji,
-    spoken_emoji,
+    Command, EmojiGroup, EmojiRef, FREQUENT, ListCount, ViewState, in_tone, picker_groups,
+    search_emoji, spoken_emoji,
 };
 use std::borrow::Cow;
 use std::rc::Rc;
@@ -132,7 +132,8 @@ fn query(text: &str) -> &str {
 
 impl Picker {
     pub fn new(target: Target, anchor: String, v: &ViewState) -> Self {
-        let groups = emoji_groups(&v.custom_emoji);
+        // Taken once: the order stays while the picker is open.
+        let groups = picker_groups(&v.custom_emoji, &v.frequent_emoji, PICKER_COLUMNS);
         Picker {
             target,
             anchor,
@@ -438,12 +439,17 @@ fn emoji_body(s: &State, p: &Picker, t: &Theme) -> Vec<El> {
     let shown_active = p.active.as_ref().filter(|_| active.is_some());
     let focused = p.search.focused;
     // `at`: the cell's row in the grid and its column.
-    let cell = move |s: &State, e: &EmojiRef, at: (usize, usize)| {
+    // `group`: keeps apart the keys of an emoji that is also "Frequently used".
+    let cell = move |s: &State, e: &EmojiRef, at: (usize, usize), group: &str| {
         let picked = e.clone();
         let hovered = e.clone();
         let on = active == Some(at);
+        let key = match group {
+            FREQUENT => format!("emoji-frequent-{}", e.name),
+            _ => format!("emoji-{}", e.name),
+        };
         let mut frame = row()
-            .key(format!("emoji-{}", e.name))
+            .key(key)
             .role("option")
             .label(spoken_emoji(&e.name))
             .size(PICKER_CELL_W, PICKER_CELL_H)
@@ -474,7 +480,12 @@ fn emoji_body(s: &State, p: &Picker, t: &Theme) -> Vec<El> {
                         .key(format!("emoji-row-found-{i}"))
                         .pb(PICKER_CELL_GAP)
                         .gap(PICKER_CELL_GAP)
-                        .children(chunk.iter().enumerate().map(|(c, e)| cell(s, e, (i, c))))
+                        .children(
+                            chunk
+                                .iter()
+                                .enumerate()
+                                .map(|(c, e)| cell(s, e, (i, c), "")),
+                        )
                 },
             )))
         }
@@ -519,7 +530,7 @@ fn emoji_body(s: &State, p: &Picker, t: &Theme) -> Vec<El> {
                                     groups[g].emoji[at..end]
                                         .iter()
                                         .enumerate()
-                                        .map(|(c, e)| cell(s, e, (i, c))),
+                                        .map(|(c, e)| cell(s, e, (i, c), groups[g].name)),
                                 )
                             }
                         },
@@ -610,7 +621,8 @@ fn tab_row(p: &Picker, searching: bool, t: &Theme) -> El {
         .key("emoji-tabs")
         .w_full()
         .h(PICKER_TAB_H)
-        .px(PICKER_PAD_X)
+        // Eleven tabs take nearly the whole width.
+        .px(z(2.0))
         // Centred: the tabs do not fill the inner width, so equal insets left and right.
         .center()
         .children(p.groups.iter().enumerate().map(|(i, g)| {

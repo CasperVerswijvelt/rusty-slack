@@ -8,7 +8,7 @@ use crate::mrkdwn::NameLookup;
 use crate::notify::truncate;
 use crate::rows::EntryRows;
 use crate::said::UNKNOWN_CONVERSATION;
-use crate::stand_in::line;
+use crate::stand_in::named_line;
 use crate::view::{MessageRow, RowContext, title, ts_num};
 use crate::view_sidebar::channel_row;
 use crate::views::{ActivityFilter, ActivityKinds, SideChoices, ViewStatus};
@@ -502,7 +502,7 @@ impl Model {
             full_time: crate::search_state::full_stamp(&local, names.clock()),
             time_short: crate::views::dm_time_label(&i.feed_ts, now, tz, names.clock()),
             preview: e.msg.as_ref().map_or_else(String::new, |m| {
-                truncate(&line(m, names, &self.hidden_files.deleted))
+                truncate(&named_line(m, names, &self.hidden_files.deleted))
             }),
             message: e
                 .msg

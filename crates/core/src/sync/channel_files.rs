@@ -53,7 +53,8 @@ fn open(m: &mut Model) -> Option<(u64, Pages, bool)> {
     }
     if m.open.channel_files.channel != channel {
         let no_links = links_query(m).is_none();
-        m.open.channel_files.reset(channel, no_links);
+        let seq = m.seqs.next();
+        m.open.channel_files.reset(channel, no_links, seq);
     }
     // The messages are not seen: no mark waits for them.
     m.open.pending_mark = None;
