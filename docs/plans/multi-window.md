@@ -41,9 +41,9 @@ First version: header, messages, composer, thread in place. Search, Preferences 
 
 - `Model.front` is the window in front: `Command::WindowFocus(Option<Win>)`, the main one until the app says otherwise. It is cleared when that window's conversation closes.
 - `in_front(conv)`, `in_sight(channel)` (this window, in front, its messages shown) and `front_conv()` are the only questions about it. Both mark timers, `ViewedLatest`, `at_latest`, `ThreadSeen`, the announcement and the notification ask them.
-- A window that leaves the front drops its waiting marks. An open mark starts its whole second again when the window is back; the other mark waits for a new `ViewedLatest`.
+- A window that leaves the front, or closes there, sends the mark of what the sidebar already shows read at once (`read_unmarked`) and drops its other waiting marks. An open mark starts its whole second again when the window is back; the other mark waits for a new `ViewedLatest`.
 - One read position per channel. The divider, the bar and the missed messages are per window. `Model::mark` ends the bars it covers in the other windows, `read_elsewhere` in all, `MarkRead` and mark all read in all. The "New" line stays, as after a read on another device. `mark_unread` moves the line in all, and its hold is per channel.
-- A message seen in front as it comes starts no bar in a covered window on that channel. Any other starts one in every covered window.
+- A message seen in front as it comes starts no bar and no "New" line in a covered window on that channel. Any other starts one in every covered window.
 - A page fetched for one window can still ready the open mark of another: its second runs only in front.
 - `None` seen ends only the take backs whose message box no other window shows.
 - The Dock count comes from the sidebar's rows, so it needs nothing.

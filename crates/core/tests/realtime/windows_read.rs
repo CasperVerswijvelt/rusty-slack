@@ -227,3 +227,92 @@ async fn leaving_one_window_keeps_the_take_back_of_the_other() {
     let v = r.until(|v| v.taken_back == 1).await;
     assert_eq!((v.messages.len(), v.extra["C2"].messages.len()), (2, 3));
 }
+
+/// Opened with nothing unread, so no bar or line is there to stay.
+#[tokio::test(start_paused = true)]
+async fn seen_in_front_is_new_in_no_covered_window() {
+    let (f, gw) = three();
+    *f.counts.lock().unwrap() = counts(&[("C1", false, 0, B, B)]);
+    let r = start_with(f, gw, &["C1"]).await;
+    front(&r, conv("C1"));
+    send_in(&r, "C1", viewed("C1"));
+    r.settle().await;
+    r.event(new_message("C1", msg(C, "U1", "watched")));
+    let v = r
+        .until(|v| both(v).iter().all(|c| c.messages.len() == 3))
+        .await;
+    assert_eq!(starts(&v.open), (None, None));
+    front(&r, None);
+    r.event(new_message("C1", msg(D, "U1", "away")));
+    let v = r
+        .until(|v| both(v).iter().all(|c| c.messages.len() == 4))
+        .await;
+    assert_eq!(starts(&v.open), (Some(D), Some(D)));
+}
+
+#[tokio::test(start_paused = true)]
+async fn mark_all_read_ends_the_bar_in_every_window() {
+    let (f, gw, _) = unread();
+    let r = start_with(f, gw, &["C1"]).await;
+    let v = r.core.view();
+    assert!(both(&v).iter().all(|c| c.unread_bar.is_some()));
+    r.send(Command::MarkAllRead);
+    let v = r.until(|v| !row(v, "C1").unread).await;
+    assert!(both(&v).iter().all(|c| c.unread_bar.is_none()));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_window_opened_again_is_not_in_front_by_itself() {
+    let (f, gw, calls) = unread();
+    let r = start_with(f, gw, &["C1"]).await;
+    front(&r, conv("C1"));
+    r.send(close("C1"));
+    r.until(|v| v.extra.is_empty()).await;
+    r.send(open("C1"));
+    r.until(|v| extra(v, "C1").is_some_and(|t| t.len() == 2))
+        .await;
+    send_in(&r, "C1", viewed("C1"));
+    assert_eq!(calls.marks().await, [""; 0]);
+    r.event(new_message("C1", msg(C, "U1", "<@U0> hi")));
+    assert_eq!(notified(&r).await, ["C1"]);
+}
+
+/// The sidebar shows it read at once, so Slack is told also when the window leaves before the
+/// second is over.
+#[tokio::test(start_paused = true)]
+async fn what_counted_as_read_is_marked_as_its_window_leaves() {
+    let (f, gw) = three();
+    *f.counts.lock().unwrap() = counts(&[("C1", false, 0, B, B), ("C2", false, 0, D, D)]);
+    let calls = Calls(f.calls.clone());
+    let r = start_with(f, gw, &["C2"]).await;
+    front(&r, conv("C2"));
+    send_in(&r, "C2", viewed("C2"));
+    r.settle().await;
+    r.event(new_message("C2", msg(E, "U1", "watched")));
+    r.settle().await;
+    send_in(&r, "C2", viewed("C2"));
+    r.send(close("C2"));
+    assert_eq!(calls.marks().await, [format!("mark C2 {E}")]);
+
+    front(&r, Some(Win::Main));
+    r.send(viewed("C1"));
+    r.settle().await;
+    r.event(new_message("C1", msg(E, "U1", "watched")));
+    r.settle().await;
+    // Not even reported yet.
+    front(&r, None);
+    assert_eq!(calls.marks().await[1..], [format!("mark C1 {E}")]);
+
+    // Marked unread within the second: nothing but that goes out.
+    front(&r, Some(Win::Main));
+    r.send(viewed("C1"));
+    r.settle().await;
+    r.event(new_message("C1", msg(F, "U1", "later")));
+    r.settle().await;
+    r.send(viewed("C1"));
+    let (channel, ts) = ("C1".into(), F.into());
+    r.send(Command::MarkUnread { channel, ts });
+    front(&r, None);
+    assert_eq!(calls.marks().await.len(), 3);
+    assert!(row(&r.core.view(), "C1").unread);
+}

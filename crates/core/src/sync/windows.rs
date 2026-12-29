@@ -3,6 +3,7 @@
 
 use super::history::{refresh_channel, show_cached};
 use super::serve::Ctx;
+use super::writes::mark;
 use super::{
     ChannelAdminCommand, Command, FilesCommand, NoticeCommand, PdfCommand, ShareCommand,
     TextFilesCommand, closed_dms, link_open,
@@ -75,6 +76,9 @@ fn open<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: String) {
 
 /// [`Command::WindowFocus`].
 pub(super) fn focus<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, front: Option<Win>) {
+    if ctx.model.lock().unwrap().front.0 != front {
+        mark_read_here(ctx);
+    }
     let (started, window) = {
         let mut m = ctx.model.lock().unwrap();
         let slot = match &front {
@@ -93,7 +97,26 @@ pub(super) fn focus<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, front: Option<W
     on_view::start_timer(&window, timer);
 }
 
+/// The window in front is about to leave: what it already counted as read is marked at once.
+fn mark_read_here<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
+    let window = {
+        let m = ctx.model.lock().unwrap();
+        ctx.at(match &m.front.0 {
+            Some(Win::Conv(channel)) => Some(m.slot_of(channel)),
+            _ => None,
+        })
+    };
+    let read = window.model.lock().unwrap().read_unmarked();
+    if let Some((channel, ts)) = read {
+        mark(&window, channel, ts);
+    }
+}
+
 pub(super) fn close<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: &str) {
+    let front = ctx.model.lock().unwrap().front.0.clone();
+    if front == Some(Win::Conv(channel.into())) {
+        mark_read_here(ctx);
+    }
     if ctx.model.lock().unwrap().drop_extra(channel) {
         ctx.publish();
     }

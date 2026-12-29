@@ -242,14 +242,18 @@ impl Model {
         if !self.shows_latest(channel) || self.auto_read_held(channel) {
             return;
         }
-        if seen || self.in_front(&self.open) {
+        if !self.in_front(&self.open) {
+            if seen {
+                self.hold_line(ts);
+            } else if self.unread_bar().is_none() {
+                self.open.start_unread(ts_before(ts));
+            }
+        } else {
             // Whether older ones were missed is still open: the line waits for that.
             let lost = |g: &Gap| g.lost && g.channel == channel;
             if self.open.missed.is_some() || self.open.gap.as_ref().is_some_and(lost) {
                 self.hold_line(ts);
             }
-        } else if self.unread_bar().is_none() {
-            self.open.start_unread(ts_before(ts));
         }
     }
 

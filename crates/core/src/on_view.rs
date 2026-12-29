@@ -159,6 +159,23 @@ impl Model {
         self.time_open_mark()
     }
 
+    /// What the window in front, about to leave, showed read here before its mark went out: the
+    /// conversation and its newest message. Not after a lost link, when some may be missed.
+    pub(crate) fn read_unmarked(&self) -> Option<(String, String)> {
+        let (channel, _) = self.open.viewed.as_ref()?;
+        let ts = &self.open.messages.last()?.ts;
+        let conv = self.convs.iter().find(|c| c.id == *channel)?;
+        let read = !conv.unread && conv.mentions == 0;
+        let whole = self.open.gap.is_none() && self.open.missed.is_none();
+        (read
+            && whole
+            && self.in_sight(channel)
+            && self.shows_latest(channel)
+            && self.auto_mark_allowed(channel)
+            && self.needs_mark(channel, ts))
+        .then(|| (channel.clone(), ts.clone()))
+    }
+
     /// The window of the open conversation is no longer the one in front: no mark waits out its
     /// second, and missed messages count as not seen. Returns whether there were any.
     pub(crate) fn leave_front(&mut self) -> bool {
