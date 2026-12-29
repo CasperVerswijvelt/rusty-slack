@@ -225,6 +225,7 @@ const SCENES: &[(&str, Scene)] = &[
     ("mark-all-confirm", mark_all_confirm),
     ("quit-unsaved", quit_unsaved),
     ("prefs-sidebar", prefs_sidebar),
+    ("rail-icons", rail_icons),
     ("shortcuts", shortcut_list),
     ("settings-12h-full", twelve_hour_full_names),
     ("settings-folded", pictures_folded),
@@ -468,6 +469,7 @@ const HELD: &[&str] = &["jump-channel", "jump-thread", "jump-mention"];
 /// Scenes with a layer above the pane (menu, modal) or a change outside it (the sidebar) are shot
 /// as the whole window.
 const WHOLE_WINDOW: &[&str] = &[
+    "rail-icons",
     "list-over",
     "list-over-row-menu",
     "list-over-add-channels",
@@ -614,6 +616,7 @@ const WHOLE_WINDOW: &[&str] = &[
     "prefs-emoji",
     "prefs-emoji-small",
     "prefs-sidebar",
+    "rail-icons",
     "shortcuts",
     "settings-12h-full",
     "settings-folded",
