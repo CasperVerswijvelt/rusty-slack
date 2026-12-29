@@ -163,21 +163,18 @@ impl<S> Landing<S> {
 /// Returns true when the fetch worked but the last full sync did not: the caller should sync
 /// again.
 pub(crate) async fn fetch_history<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: String) -> bool {
-    fetch_history_run(ctx, id, false).await.unwrap_or(false)
+    let r = fetch_history_in_pass(ctx, id, false, &mut false).await;
+    r.unwrap_or(false)
 }
 
-/// [`fetch_history`] for catch-up: a rate limit is not reported but returns its `Retry-After`.
-pub(crate) async fn fetch_history_or_limit<S: SlackSource + 'static>(
-    ctx: &Arc<Ctx<S>>,
-    id: String,
-) -> Result<bool, Duration> {
-    fetch_history_run(ctx, id, true).await
-}
-
-async fn fetch_history_run<S: SlackSource + 'static>(
+/// [`fetch_history`] as one of a pass over the open conversations. `unreached`: whether one of
+/// them could not reach Slack; a later page then does not say that all is well. With
+/// `quiet_limit` a rate limit is not reported but returns its `Retry-After`.
+pub(crate) async fn fetch_history_in_pass<S: SlackSource + 'static>(
     ctx: &Arc<Ctx<S>>,
     id: String,
     quiet_limit: bool,
+    unreached: &mut bool,
 ) -> Result<bool, Duration> {
     let windows = ctx.showing(&id).into_iter();
     let mut windows: Vec<_> = windows.map(|w| Landing::begin(w, &id)).collect();
@@ -213,7 +210,7 @@ async fn fetch_history_run<S: SlackSource + 'static>(
         let page_from = recs.first().map(|m| m.ts.clone());
         let mut m = ctx.model.lock().unwrap();
         let resync = !ctx.sync_ok.load(Ordering::SeqCst);
-        if !resync && matches!(m.status, Status::Offline | Status::Error(_)) {
+        if !resync && !*unreached && matches!(m.status, Status::Offline | Status::Error(_)) {
             m.status = Status::Ready;
         }
         drop(m);
@@ -246,6 +243,7 @@ async fn fetch_history_run<S: SlackSource + 'static>(
         Err(e) => match e.retry_after().filter(|_| quiet_limit) {
             Some(wait) => Err(wait),
             None => {
+                *unreached |= e.unreached();
                 windows.iter().for_each(|w| w.failed(&id));
                 load_failed(ctx, &id, None);
                 ctx.fail(e);
@@ -378,8 +376,15 @@ pub(crate) async fn open_thread<S: SlackSource + 'static>(
         super::details::on_open(&ctx, &channel);
     }
     let fetched = fetch_thread(&ctx, &channel, &ts).await;
-    // The reply of a jump that the thread lacks, or a thread that went away, flashes nothing.
-    window::settle_thread(&mut ctx.model.lock().unwrap(), &channel, &ts, seq);
+    {
+        let mut m = ctx.model.lock().unwrap();
+        // Another window asked later: its answer may still bring the reply of a jump.
+        let waits = fetched.is_ok() && m.open.thread.as_ref().is_some_and(|t| !t.complete);
+        // The reply of a jump that the thread lacks, or a thread that went away, flashes nothing.
+        if !waits {
+            window::settle_thread(&mut m, &channel, &ts, seq);
+        }
+    }
     match fetched {
         Ok(()) => {
             ctx.publish();
@@ -411,13 +416,22 @@ pub(crate) fn thread_fetch_failed<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, e
 }
 
 /// Fetches all of thread `ts` (D31) for every window that shows it, and stores it (D30).
-/// Replies that arrive meanwhile stay.
+/// Replies that arrive meanwhile stay. A newer request of the thread, from any of them, drops
+/// the answer.
 pub(crate) async fn fetch_thread<S: SlackSource + 'static>(
     ctx: &Ctx<S>,
     channel: &str,
     ts: &str,
 ) -> Result<(), SyncError> {
-    let fetch = ctx.model.lock().unwrap().begin_fetch(channel, Some(ts));
+    let fetch = {
+        let mut m = ctx.model.lock().unwrap();
+        let fetch = m.begin_fetch(channel, Some(ts));
+        let windows = m.conversations_mut();
+        for c in windows.filter(|c| c.shows_thread(channel, ts)) {
+            c.thread_req = fetch;
+        }
+        fetch
+    };
     let r = fetch_thread_inner(ctx, channel, ts, fetch).await;
     ctx.model.lock().unwrap().end_fetch(fetch);
     r
@@ -463,6 +477,11 @@ async fn fetch_thread_inner<S: SlackSource + 'static>(
     });
     let arrived = {
         let m = ctx.model.lock().unwrap();
+        let shown = m.conversations().filter(|c| c.shows_thread(channel, ts));
+        let mut asked = shown.map(|c| c.thread_req).peekable();
+        if asked.peek().is_some() && !asked.any(|req| req == fetch) {
+            return Ok(());
+        }
         m.cached_all(m.arrivals(fetch, &recs))
     };
     let all: Vec<_> = recs.iter().chain(&arrived).cloned().collect();
@@ -475,7 +494,8 @@ async fn fetch_thread_inner<S: SlackSource + 'static>(
     ctx.know_users(authors(&recs)).await?;
     let mut m = ctx.model.lock().unwrap();
     let arrived = m.arrivals(fetch, &recs);
-    let threads = m.conversations_mut().filter_map(|c| c.thread.as_mut());
+    let windows = m.conversations_mut().filter(|c| c.thread_req == fetch);
+    let threads = windows.filter_map(|c| c.thread.as_mut());
     let threads: Vec<_> = threads.filter(|t| t.is(channel, ts)).collect();
     let answers = std::iter::repeat_n((recs, arrived), threads.len());
     for (t, (recs, arrived)) in threads.into_iter().zip(answers) {

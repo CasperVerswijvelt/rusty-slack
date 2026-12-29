@@ -60,6 +60,9 @@ pub(crate) struct OpenConv {
     pub jump_seq: u64,
     /// The last thread open: a fetch that ends after a newer one leaves the highlight alone.
     pub thread_seq: u64,
+    /// The newest fetch of the open thread, from any window that shows it: an answer to an
+    /// earlier one is dropped.
+    pub thread_req: u64,
     /// The newest history request by conversation, set on open, refresh and jump: an answer to
     /// an earlier one is dropped (#5).
     pub history_gen: HashMap<String, u64>,
@@ -76,6 +79,10 @@ impl OpenConv {
 
     pub fn shows(&self, channel: &str) -> bool {
         self.selected.as_deref() == Some(channel)
+    }
+
+    pub fn shows_thread(&self, channel: &str, root: &str) -> bool {
+        self.thread.as_ref().is_some_and(|t| t.is(channel, root))
     }
 
     /// Messages older than its rows exist.

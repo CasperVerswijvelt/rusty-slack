@@ -7,7 +7,7 @@ use crate::realtime_messages::{on_changed, on_message};
 use crate::source::SlackSource;
 use crate::sync::{
     Ctx, List, Status, SyncError, closed_elsewhere, conv_record, counts_arrived, dialogs,
-    fetch_history_or_limit, fetch_thread, opened_elsewhere, refresh_activity_badge, spelled,
+    fetch_history_in_pass, fetch_thread, opened_elsewhere, refresh_activity_badge, spelled,
     sync_fresh, sync_fresh_or_limit, sync_or_limit, thread_fetch_failed, toggle,
 };
 use crate::{presence, typing};
@@ -211,9 +211,9 @@ fn went_offline<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
 /// one gives up quietly (D6). It also runs again when it could not reach Slack: a network that
 /// just came back may still fail a call.
 async fn catch_up<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, link: u64, full: bool) {
-    let limited = catch_up_once(&ctx, full).await;
+    let again = catch_up_once(&ctx, full).await;
     let offline = ctx.model.lock().unwrap().status == Status::Offline;
-    let Some(wait) = limited.or(offline.then_some(UNREACHED)) else {
+    let Some(wait) = again.or(offline.then_some(UNREACHED)) else {
         return;
     };
     tokio::time::sleep(wait).await;
@@ -223,8 +223,8 @@ async fn catch_up<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, link: u64, full: b
     catch_up_once(&ctx, full).await;
 }
 
-/// One catch-up pass. A rate limit ends it unreported and returns its `Retry-After`; other
-/// errors are reported as anywhere else.
+/// One catch-up pass; returns the wait before another, if it needs one. A rate limit ends it
+/// unreported and returns its `Retry-After`; other errors are reported as anywhere else.
 async fn catch_up_once<S: SlackSource + 'static>(
     ctx: &Arc<Ctx<S>>,
     full: bool,
@@ -265,8 +265,9 @@ async fn catch_up_once<S: SlackSource + 'static>(
     {
         return Some(wait);
     }
+    let mut unreached = false;
     for id in open {
-        match fetch_history_or_limit(ctx, id).await {
+        match fetch_history_in_pass(ctx, id, true, &mut unreached).await {
             Ok(true) => {
                 if let Some(wait) = sync_or_limit(ctx.clone()).await {
                     return Some(wait);
@@ -281,11 +282,14 @@ async fn catch_up_once<S: SlackSource + 'static>(
             Ok(()) => ctx.publish(),
             Err(e) => match e.retry_after() {
                 Some(wait) => return Some(wait),
-                None => thread_fetch_failed(ctx, e),
+                None => {
+                    unreached |= e.unreached();
+                    thread_fetch_failed(ctx, e)
+                }
             },
         }
     }
-    None
+    unreached.then_some(UNREACHED)
 }
 
 /// A rate limit's `Retry-After`; any other error is reported.

@@ -47,6 +47,15 @@ impl SyncError {
             _ => None,
         }
     }
+
+    /// Slack was not reached, or a rate limit outlasted the retry.
+    pub(crate) fn unreached(&self) -> bool {
+        use slack_api::Error::{Http, Proxy, RateLimited};
+        matches!(
+            self,
+            SyncError::Api(Http(_) | Proxy(_) | RateLimited { .. })
+        )
+    }
 }
 
 /// The status line text for an error: plain words, no URL or raw error.
@@ -439,11 +448,7 @@ impl<S> Ctx<S> {
         let mut m = self.model.lock().unwrap();
         m.status = match e {
             SyncError::Api(slack_api::Error::InvalidAuth) => Status::SignedOut { by_user: false },
-            SyncError::Api(
-                slack_api::Error::Http(_)
-                | slack_api::Error::Proxy(_)
-                | slack_api::Error::RateLimited { .. },
-            ) if !m.convs.is_empty() => Status::Offline,
+            e if e.unreached() && !m.convs.is_empty() => Status::Offline,
             e => Status::Error(user_message(&e)),
         };
         if matches!(m.status, Status::SignedOut { .. }) {

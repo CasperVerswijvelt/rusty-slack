@@ -91,7 +91,7 @@ pub(super) fn on_message<S: SlackSource + 'static>(
         let mut to_store = vec![rec.clone()];
         if in_channel && !own {
             m.each_conversation(|m| {
-                if !m.open.messages.iter().any(|r| r.ts == rec.ts) {
+                if m.shows_latest(channel) && !m.open.messages.iter().any(|r| r.ts == rec.ts) {
                     m.restart_unread(channel, &rec.ts, at_latest);
                 }
             });

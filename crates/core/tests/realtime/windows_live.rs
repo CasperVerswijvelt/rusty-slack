@@ -182,6 +182,110 @@ async fn a_reconnect_fills_the_rows_and_threads_of_every_window() {
     r.until(|v| v.extra["C2"].messages.len() == 4).await;
 }
 
+/// The page of a later window does not hide that an earlier one's never came.
+#[tokio::test(start_paused = true)]
+async fn a_failed_page_is_asked_for_again_though_another_came() {
+    let (f, gw) = three();
+    let (history, unreached) = (f.history.clone(), f.history_unreached.clone());
+    let r = start_with(f, gw, &["C2"]).await;
+    let missed = page(&[(B, "U2", "two"), (D, "U1", "missed")], true);
+    history.lock().unwrap().insert("C1".into(), missed);
+    unreached.lock().unwrap().insert("C1".into());
+    reconnect(&r).await;
+    let v = r.until(|v| v.messages.len() == 3).await;
+    assert_eq!(texts(&v.messages), ["one", "two", "missed"]);
+    assert_eq!(v.status, Status::Ready);
+
+    // A refresh does not ask again: it says so.
+    unreached.lock().unwrap().insert("C1".into());
+    r.send(Command::Refresh);
+    r.until(|v| v.status == Status::Offline).await;
+    r.settle().await;
+    assert_eq!(r.core.view().status, Status::Offline);
+}
+
+/// Both windows ask, and the older answer comes last.
+#[tokio::test(start_paused = true)]
+async fn the_newer_request_of_either_window_wins() {
+    let (f, gw) = three();
+    let (history, threads) = (f.history.clone(), f.threads.clone());
+    let (pages, replies) = (f.history_gate.clone(), f.replies_gate.clone());
+    let gone = thread_page((A, "one"), &[(B, "kept"), (C, "deleted")]);
+    let kept = thread_page((A, "one"), &[(B, "kept")]);
+    let r = start(f, gw).await;
+    r.open("C1", 2).await;
+    let older = hold_next(&pages);
+    r.send(Command::OpenChannel("C1".into()));
+    r.settle().await;
+    let newer = hold_next(&pages);
+    r.send(open("C1"));
+    r.settle().await;
+    let answer = |text| {
+        let page = page(&[(A, "U1", "one"), (B, "U2", text)], true);
+        history.lock().unwrap().insert("C1".into(), page);
+    };
+    answer("new");
+    newer.add_permits(1);
+    let new = |v: &ViewState| both(v).iter().all(|c| texts(&c.messages) == ["one", "new"]);
+    r.until(new).await;
+    answer("old");
+    older.add_permits(1);
+    r.settle().await;
+    assert!(new(&r.core.view()));
+
+    let older = hold_next(&replies);
+    r.send(thread("C1", A));
+    r.settle().await;
+    let newer = hold_next(&replies);
+    send_in(&r, "C1", thread("C1", A));
+    r.settle().await;
+    threads.lock().unwrap().insert(A.into(), kept);
+    newer.add_permits(1);
+    let new = |v: &ViewState| both(v).iter().all(|c| said(c) == ["one", "kept"]);
+    r.until(new).await;
+    threads.lock().unwrap().insert(A.into(), gone);
+    older.add_permits(1);
+    r.settle().await;
+    assert!(new(&r.core.view()));
+    // Nor in the cache.
+    send_in(&r, "C1", Command::CloseThread);
+    hold(&replies);
+    send_in(&r, "C1", thread("C1", A));
+    let v = r.until(|v| v.extra["C1"].thread.is_some()).await;
+    assert_eq!(said(&v.extra["C1"]), ["one", "kept"]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_window_not_at_the_latest_takes_nothing_new() {
+    let (mut f, gw) = three();
+    let (old, next) = ("1700000050.000100", "1700000060.000100");
+    let around = [
+        (old, page(&[(old, "U1", "old")], false)),
+        ("", page(&[(next, "U1", "next")], true)),
+    ];
+    for (latest, page) in around {
+        f.older.insert(("C1".into(), latest.into()), page);
+    }
+    let history = f.history.clone();
+    let r = start_with(f, gw, &["C1"]).await;
+    let jump = Command::JumpToMessage {
+        channel: "C1".into(),
+        ts: old.into(),
+        thread_ts: None,
+    };
+    send_in(&r, "C1", jump);
+    let jumped = ["old", "next"];
+    r.until(|v| extra(v, "C1").unwrap() == jumped).await;
+    r.event(new_message("C1", msg(C, "U1", "live")));
+    let v = r.until(|v| v.messages.len() == 3).await;
+    assert_eq!(extra(&v, "C1").unwrap(), jumped);
+    let latest = page(&[(C, "U1", "live"), (D, "U1", "fetched")], true);
+    history.lock().unwrap().insert("C1".into(), latest);
+    r.send(Command::Refresh);
+    let v = r.until(|v| v.messages.len() == 4).await;
+    assert_eq!(extra(&v, "C1").unwrap(), jumped);
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_dm_in_a_window_follows_its_person() {
     let (f, gw) = three();

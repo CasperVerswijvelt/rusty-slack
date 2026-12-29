@@ -33,7 +33,8 @@ First version: header, messages, composer, thread in place. Search, Preferences 
 - `windows::acts_in` lists the commands that act in the window they are sent to. All others go to the main window.
 - `Model::conversations`, `conversations_mut`, `visited` and `box_shown` look over all windows, from any window's lock. `each_conversation` and `each_extra` put each conversation in `model.open` in turn: only from the main window's lock, and the others cannot be seen meanwhile. Publishing builds from the unswapped state.
 - `find`, `copies`, `update`, `redraw`, `add_new`, `remove` and `restore` cover every window, `find` with its own window first. `Removed` remembers which windows had the message.
-- One history request serves every window that shows the channel (`Ctx::showing`, `Landing` in `sync/history.rs`): one cache write, then a merge per window. It drops the older request of each of them, so a stale page never lands after a newer one. A thread's answer lands in each window that shows the thread.
+- One history request serves every window that shows the channel (`Ctx::showing`, `Landing` in `sync/history.rs`): one cache write, then a merge per window. It drops the older request of each of them, so a stale page never lands after a newer one. A thread's answer lands in each window that shows the thread, under the same rule (`OpenConv.thread_req`).
+- A pass over the open conversations (catch-up, `Refresh`) remembers that one of them could not reach Slack: a later page does not end `Offline`, and the catch-up runs again.
 - An extra one goes when you close or leave the channel, on `Left`, archive, delete, or a sync that lost its channel. A DM closed on another device stays, as in the main window.
 
 ## How reading works (4c)
@@ -79,5 +80,6 @@ What the app must send, to the core of the workspace the window belongs to:
 - A command to a closed window still runs, so a message is not lost, and changes nothing shown.
 - App controls, slash commands, recordings and files with a message run for the main window until step 6 needs them · cost: answers such as an ephemeral show there.
 - A notification stays away when the window in front shows the conversation, also scrolled up, as the main window did before · alt: only at its latest rows.
+- The person of a DM the sidebar lacks is in `presence_sub` while any window shows it, the main one too, also with no other window open. Before, their dot there was never updated · alt: extra windows only.
 - Coming back to a window does not end a mark unread, only opening the channel again does, in any window · alt: focus ends it.
 - A jump from a window's "Files and links" tab to another conversation shows in the main window · alt: nothing.
