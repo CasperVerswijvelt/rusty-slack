@@ -298,6 +298,89 @@ async fn an_unsent_message_counts_when_its_draft_is_gone_or_in_doubt() {
     assert_eq!(count(&ctx), 1, "damaged");
 }
 
+/// A core whose cache file has the draft `text` of C1 from an earlier run, and takes no write.
+async fn restored_then_full(
+    text: &str,
+) -> (
+    tempfile::TempDir,
+    std::path::PathBuf,
+    Core,
+    Arc<Ctx<DemoSource>>,
+) {
+    let (tmp, path, core, ctx) = started_in_file().await;
+    {
+        let store = ctx.store.lock().unwrap();
+        store.save_draft("C1", text, 1).unwrap();
+        store.read_only(true);
+    }
+    (tmp, path, core, ctx)
+}
+
+/// A Send from C1 through the queue to the core, which no post follows.
+fn send_queued(ctx: &Ctx<DemoSource>, text: &str) {
+    ctx.unsaved().sending("C1", text.into());
+    ctx.unsaved().taken("C1", text);
+    send_unposted(ctx, text);
+}
+
+/// The draft of an earlier run, sent as it was and refused: the next start has it.
+#[tokio::test(start_paused = true)]
+async fn a_restored_draft_sent_unedited_does_not_count() {
+    let (_tmp, path, _core, ctx) = restored_then_full("hello").await;
+    send_queued(&ctx, "hello");
+    assert!(crate::outbox::unkept(&ctx));
+    assert_eq!(at_quit(&ctx), 0);
+    let (store, _) = Store::open_repaired(&path).unwrap();
+    assert_eq!(draft(&store, "C1").as_deref(), Some("hello"));
+
+    // A core that takes nothing: the quit writes by itself.
+    let (_tmp, store, unsaved) = queued();
+    store.save_draft("C1", "hello", 1).unwrap();
+    store.read_only(true);
+    unsaved.sending("C1", "hello".into());
+    unsaved.write_into(&store).expect("nothing to write");
+    assert_eq!(unsaved.texts(), 0);
+}
+
+/// The draft of an earlier run does not hold the refused message, or may not.
+#[tokio::test(start_paused = true)]
+async fn a_restored_draft_edited_gone_or_in_doubt_counts() {
+    let (_tmp, _path, core, ctx) = restored_then_full("hello").await;
+    core.send(Command::SaveDraft {
+        key: "C1".into(),
+        text: "hello you".into(),
+    });
+    until("refused", || crate::drafts::failed(&ctx)).await;
+    send_queued(&ctx, "hello you");
+    assert_eq!(at_quit(&ctx), 1, "edited");
+
+    // Another message of that text was posted, which deleted the draft: before the first
+    // count, and after it.
+    for counted in [false, true] {
+        let (_tmp, _path, _core, ctx) = restored_then_full("hello").await;
+        send_queued(&ctx, "hello");
+        if counted {
+            assert_eq!(at_quit(&ctx), 0);
+        }
+        ctx.store.lock().unwrap().read_only(false);
+        crate::drafts::sent(&ctx, "C1", 0).unwrap();
+        ctx.store.lock().unwrap().read_only(true);
+        assert_eq!(at_quit(&ctx), 1, "deleted, counted: {counted}");
+    }
+
+    // Damage no repair has ended.
+    let (_tmp, _path, _core, ctx) = restored_then_full("hello").await;
+    send_queued(&ctx, "hello");
+    ctx.disk.met(slack_store::Trouble::Damaged);
+    assert_eq!(count(&ctx), 1, "damaged");
+
+    // A text given back that the disk refused.
+    let (_tmp, _path, _core, ctx) = restored_then_full("hello").await;
+    send_queued(&ctx, "hello");
+    crate::drafts::take_over(&ctx, "C1", "back", false).unwrap_err();
+    assert_eq!(at_quit(&ctx), 1, "taken over");
+}
+
 /// A cache file and the texts sent to a core that takes nothing off its queue.
 fn queued() -> (tempfile::TempDir, Store, Unsaved) {
     let tmp = tempfile::tempdir().unwrap();

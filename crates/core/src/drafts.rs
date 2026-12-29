@@ -44,6 +44,17 @@ pub(crate) fn joined(held: &str, text: &str) -> String {
     merge_restore_doc(&Doc::from_draft(held), &Doc::from_draft(text)).to_draft()
 }
 
+/// The draft of a key in the cache file, as far as this run knows.
+#[derive(Default, PartialEq)]
+enum Stored {
+    /// This run neither wrote nor read it: the row says it ([`Unsaved::read_stored`]).
+    #[default]
+    Unread,
+    Is(String),
+    /// A write failed, or the file is damaged or was rebuilt. Only a write ends it.
+    InDoubt,
+}
+
 /// A composer's newest text sent to the core this run.
 #[derive(Default)]
 struct Edit {
@@ -56,14 +67,13 @@ struct Edit {
     /// The messages sent from it that the core has not taken off its queue, oldest first, each
     /// with `sent` as it went. No outbox has them yet.
     messages: Vec<(String, u64)>,
-    /// The draft in the cache file, when this run wrote it last. `None`: not known.
-    stored: Option<String>,
+    stored: Stored,
 }
 
 impl Edit {
     /// The edit is not on disk, or a message is not taken; not when the file has just that text.
     fn waits(&self) -> bool {
-        (!self.on_disk || !self.messages.is_empty()) && self.stored.as_ref() != Some(&self.left())
+        (!self.on_disk || !self.messages.is_empty()) && self.stored != Stored::Is(self.left())
     }
 
     /// The draft that loses nothing: the messages, then the text typed after them.
@@ -186,14 +196,34 @@ impl Unsaved {
         if kept_edits::message_of(key).is_none()
             && let Some(e) = self.edits.lock().unwrap().get_mut(key)
         {
-            e.stored = text.map(str::to_string);
+            e.stored = text.map_or(Stored::InDoubt, |t| Stored::Is(t.to_string()));
+        }
+    }
+
+    /// Reads the drafts an earlier run left for the keys of this one; the caller holds
+    /// [`Unsaved::lock_disk`]. One with no row, or that cannot be read, stays unread.
+    fn read_stored(&self, store: &Store) {
+        let mut edits = self.edits.lock().unwrap();
+        let unread = |(key, e): &(&String, &mut Edit)| {
+            e.stored == Stored::Unread && kept_edits::message_of(key).is_none()
+        };
+        let mut unread: Vec<_> = edits.iter_mut().filter(unread).collect();
+        // A cache in memory is not on disk.
+        if unread.is_empty() || store.path().is_none() {
+            return;
+        }
+        let rows = store.drafts_timed().unwrap_or_default();
+        for (key, e) in &mut unread {
+            if let Some((_, text, _)) = rows.iter().find(|row| row.0 == **key) {
+                e.stored = Stored::Is(text.clone());
+            }
         }
     }
 
     /// No draft is known to be on disk: the cache file is damaged or was rebuilt.
     pub fn doubt_stored(&self) {
         for e in self.edits.lock().unwrap().values_mut() {
-            e.stored = None;
+            e.stored = Stored::InDoubt;
         }
     }
 
@@ -304,6 +334,7 @@ impl Unsaved {
     /// Writes every edit not on disk into `store`; the caller holds [`Unsaved::lock_disk`].
     /// Each is tried; a failed one stays. The last error is returned.
     pub fn write_into(&self, store: &Store) -> slack_store::Result<()> {
+        self.read_stored(store);
         let mut done = self.write_new_message(store);
         let damage = |e: &slack_store::Error| e.trouble() == Some(Trouble::Damaged);
         let mut damaged = done.as_ref().is_err_and(damage);
@@ -380,9 +411,10 @@ impl Unsaved {
     pub fn holds(&self, key: &str, text: &str) -> bool {
         let edits = self.edits.lock().unwrap();
         let taken = |e: &&Edit| e.handled == e.sent && e.messages.is_empty();
-        let draft = edits.get(key).filter(taken).and_then(|e| match e.waits() {
-            true => Some(&e.text),
-            false => e.stored.as_ref(),
+        let draft = (edits.get(key).filter(taken)).and_then(|e| match &e.stored {
+            _ if e.waits() => Some(&e.text),
+            Stored::Is(text) => Some(text),
+            _ => None,
         });
         // A Send turns the emoticons of the box into emoji.
         let as_sent = |d: &String| emoticons::sent(&Doc::from_draft(d)).to_draft();
