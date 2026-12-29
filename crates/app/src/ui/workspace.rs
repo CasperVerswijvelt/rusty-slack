@@ -28,7 +28,8 @@ impl DerefMut for Workspace {
 /// code about "the open conversation" reads `self.view`, `self.open`, `self.composers` and so on.
 pub struct WsUi {
     /// The window in turn: the main one, or the extra whose turn it is (`windows.rs`).
-    pub(super) win: WinUi,
+    /// Boxed: inline it was two thirds of a [`State`], which is moved by value.
+    pub(super) win: Box<WinUi>,
     /// The workspace's other windows. While one has its turn, the main one stands in its place.
     pub(super) others: Vec<WinUi>,
     /// A test changed `view`: `settle` leaves it until the next refresh.
@@ -110,7 +111,7 @@ impl WsUi {
 
     pub(super) fn new(cache: media::SharedCache) -> WsUi {
         WsUi {
-            win: WinUi::new(WinId::MAIN, None),
+            win: Box::new(WinUi::new(WinId::MAIN, None)),
             others: Vec::new(),
             #[cfg(feature = "test-support")]
             faked: false,
