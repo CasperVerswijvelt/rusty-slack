@@ -20,7 +20,9 @@ use super::motion::Motion;
 use super::{Pane, State, WinId};
 use rune::{Player, Tx, WakeKey, Waker};
 use slack_core::clip::ClipInfo;
-use slack_core::clip::{ClipSpeed, SEEK_STEP, clip_info, clip_of, clip_still_shown, next_speed};
+use slack_core::clip::{
+    ClipSpeed, SEEK_STEP, card_clip_shown, clip_info, clip_of, clip_still_shown, next_speed,
+};
 use slack_core::{ClipKey, ClipKind, Command, FILES_FOLD_ID, Status, ViewState};
 use std::collections::HashMap;
 use std::path::Path;
@@ -108,6 +110,13 @@ impl Clips {
 /// Whether the clip `key` of `pane` is no longer there to play or show.
 pub(super) fn gone(view: &ViewState, pane: Pane, thread: Option<&str>, key: &ClipKey) -> bool {
     let signed_out = matches!(view.status, Status::SignedOut { .. } | Status::NoSession);
+    if pane.is_card() {
+        let items = view.view.as_ref().and_then(|d| d.threads());
+        let drawn = items
+            .zip(thread)
+            .is_some_and(|(l, root)| card_clip_shown(&l.items, root, key));
+        return signed_out || view.search.is_some() || !drawn;
+    }
     let covered = !pane.is_thread() && (view.view.is_some() || view.search.is_some());
     signed_out || covered || !clip_still_shown(view, thread, key)
 }

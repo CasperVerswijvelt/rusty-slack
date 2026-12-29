@@ -5,8 +5,8 @@
 
 use super::thread_cards::{card_key, item_key};
 use super::{State, conversation_name, error_line, footer_line, message_line, not_ready};
-use crate::ui::{clickable::clickable, compact_row, icons, messages, theme::*};
-use rune::{El, GrowthSpec, Spring, TextStyle, col, el, icon, row, spacer, text};
+use crate::ui::{Slot, clickable::clickable, compact_row, icons, messages, theme::*};
+use rune::{El, GrowthSpec, Spring, TextStyle, Tx, col, el, icon, row, spacer, text};
 use slack_core::{
     Command, MessageLayout, ThreadItem, ViewData, ViewKind, ViewStatus, composer_key,
 };
@@ -66,7 +66,18 @@ pub(super) fn body(s: &State, data: &ViewData, t: &Theme) -> (&'static str, El) 
                     None => footer_line("thread-more-line".into(), "Loading more…", &t),
                 }
             },
-        );
+        )
+        .on_unmount({
+            let (team, pane) = (s.view_state().team_id.clone(), s.pane(Slot::Card(0)));
+            move |s: &mut State, tx: &mut Tx| {
+                s.list_unmounted(&team, pane);
+                tx.live_only();
+            }
+        })
+        .on_visible_rows({
+            let pane = s.pane(Slot::Card(0));
+            move |s: &mut State, range| s.cards_shown(pane, range)
+        });
     ("list", super::list_scroll().child(rows))
 }
 

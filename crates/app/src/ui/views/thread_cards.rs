@@ -3,8 +3,11 @@
 
 use crate::ui::{Pane, PaneInfo, Slot, State};
 use rune::{Key, Tx};
+use slack_core::clip::card_clip_shown;
 use slack_core::shortcuts::MessageAction;
-use slack_core::{Command, SendState, ThreadItem, ThreadList, ViewData, ViewState, composer_key};
+use slack_core::{
+    ClipKey, Command, SendState, ThreadItem, ThreadList, ViewData, ViewState, composer_key,
+};
 
 /// The scope that holds the list's scroll viewport.
 const SCOPE: &str = "view-threads";
@@ -77,6 +80,37 @@ impl State {
     ) -> (String, String) {
         let row = format!("{}/card-{ts}", item_key(channel, root));
         (SCOPE.to_string(), row)
+    }
+
+    /// Whether the card of thread `root` with the clip `key` is off the list. `None` while the
+    /// list has not said which cards show.
+    pub(in crate::ui) fn card_clip_away(
+        &self,
+        pane: Pane,
+        root: &str,
+        key: &ClipKey,
+    ) -> Option<bool> {
+        let view = &self.win_ui(pane.win).view;
+        let list = view.view.as_ref().and_then(|d| d.threads());
+        let held = list.is_some_and(|l| card_clip_shown(&l.items, root, key));
+        if !held || view.search.is_some() || self.new_msg.is_some() || self.pane_full() {
+            return Some(true);
+        }
+        let shown = &self.conv_ui(pane).shown_cards;
+        (!shown.is_empty()).then(|| !shown.contains(&item_key(&key.channel, root)))
+    }
+
+    /// The list of the Threads view shows the cards `range`. True when the clip bar flips.
+    pub(super) fn cards_shown(&mut self, pane: Pane, range: std::ops::Range<usize>) -> bool {
+        let view = &self.win_ui(pane.win).view;
+        let Some(list) = view.view.as_ref().and_then(|d| d.threads()) else {
+            return false;
+        };
+        let keys = list.items.iter().enumerate();
+        let keys = keys.filter(|(i, _)| range.contains(i));
+        let keys = keys.map(|(_, i)| item_key(&i.channel, &i.thread_ts));
+        self.conv_ui_mut(pane).shown_cards = keys.collect();
+        self.check_clip_away()
     }
 
     /// Gives row `ts` of card `pane` the focus where it is, with no scroll.

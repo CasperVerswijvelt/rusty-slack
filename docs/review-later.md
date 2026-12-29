@@ -100,7 +100,8 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - A whole Threads card opens the thread; an Unreads message click jumps to it · alt: a Reply button per card.
 - Threads lists unread first then newest, root and 2 latest replies; opening marks it read · alt: reply inside the view.
 - Rows of a Threads card have the message actions (daily-gaps E2). The empty part of a card still opens the thread, and so does "Reply in thread" until E3.
-- A clip on a card is a plain file card and a picture opens alone, with no gallery · alt: a player and a gallery per card.
+- A picture on a Threads card opens alone, with no gallery · alt: a gallery per card.
+- A clip on a Threads card goes to the bar when its whole card is out of sight, not the clip alone; "Go to message" opens the thread pane, where the clip goes on · alt: scroll the view back to the card.
 - A card's toolbar does not move for the top edge of the list or a stuck chip, as the channel's does · alt: report the cards' rows and place it the same way.
 - The menu key and Shift+F10 open the focused message's menu, in every pane; closing it does not give the row the focus back, as with Remind.
 - A live `thread_marked` behind the newest reply counts at least 1 unread · alt: reload the view.

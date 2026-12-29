@@ -77,6 +77,8 @@ pub(super) struct ConvUi {
     /// last reported them.
     pub(super) shown_rows: Vec<String>,
     pub(super) shown_replies: Vec<String>,
+    /// The item keys of the cards in sight in the Threads view, as its list last reported them.
+    pub(super) shown_cards: Vec<String>,
     /// The last `ConvView::rows_asked` taken.
     pub(super) rows_asked: Option<u64>,
     /// A pane opened over the covering thread and its close is on the way: the thread no longer
@@ -164,6 +166,7 @@ impl ConvUi {
             saved_glide: HashSet::new(),
             shown_rows: Vec::new(),
             shown_replies: Vec::new(),
+            shown_cards: Vec::new(),
             rows_asked: None,
             thread_dismissed: false,
             thread_input_focus: false,
