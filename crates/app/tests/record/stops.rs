@@ -598,8 +598,11 @@ fn every_layer_over_the_window_is_judged() {
     ];
     const STOPS: &[&str] = &["viewer::view", "emoji_picker::popover"];
     let source = include_str!("../../src/ui/window.rs");
-    let layers = source.split("\n    root(\n").nth(1).expect("the root");
-    let layers = layers.split("\n}\n").next().unwrap();
+    let layers = source
+        .split("\n    let mut over = ")
+        .nth(1)
+        .expect("the layers");
+    let layers = layers.split("\n    root(window, over)\n").next().unwrap();
     let mut drawn: Vec<&str> = (layers.rsplit("(s, t").skip(1))
         .map(|before| {
             let name = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == ':';
