@@ -107,12 +107,9 @@ fn pill(s: &State, m: &MessageRow, rr: &ReactionRow, t: &Theme, pane: Pane, at: 
     };
     let mut body = pill_base(t)
         .role("button")
-        .label(format!(
-            "{} {}, {}",
-            rr.emoji.name,
-            rr.count,
-            if rr.mine { "you reacted" } else { "react" }
-        ))
+        .label(rr.a11y_label())
+        .append_control_description(rr.who_said())
+        .checked(rr.mine)
         .gap(REACTION_GAP)
         .shrink()
         .min_w(0.0)
@@ -142,8 +139,13 @@ fn pill(s: &State, m: &MessageRow, rr: &ReactionRow, t: &Theme, pane: Pane, at: 
         ts: m.ts.clone(),
         name: rr.emoji.name.clone(),
     };
+    let focused = hovered.clone();
     body = body
         .key(hovered.key())
+        // By the keys, as the pointer resting on it; a press must not bring it back.
+        .on_focus_change(move |s: &mut State, on: bool, tx: &mut Tx| {
+            s.hover_reaction(&focused, on && tx.focus_visible())
+        })
         .hover_delays(Motion::TOOLTIP_DELAY, Duration::ZERO)
         .on_hover_change(move |s: &mut State, inside: bool, _: &mut Tx| {
             s.hover_reaction(&hovered, inside)

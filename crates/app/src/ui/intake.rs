@@ -220,13 +220,22 @@ impl State {
         }
         self.drop_stale_absent(next);
         // The focused message was deleted: the focus goes back to its composer.
-        if let Some(pane) = self
+        if let Some((pane, ts)) = self
             .open
             .msg_focus
             .as_ref()
             .filter(|f| gone(f.0, &f.2))
-            .map(|f| f.0)
+            .map(|f| (f.0, f.2.clone()))
         {
+            let removed = match (self.pane_info(pane), pane_info_in(next, pane.slot)) {
+                (Some(old), Some(new)) if old.id == new.id => slack_core::message_removed(
+                    old.rows.iter().map(|m| &**m),
+                    new.rows.iter().map(|m| &**m),
+                    &ts,
+                ),
+                _ => false,
+            };
+            self.open.deleted_unsaid |= removed;
             self.focus_composer(pane);
         }
         // Whether the control keyed `key` of message `ts` is still as `stamp` says. It left

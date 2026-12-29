@@ -650,10 +650,7 @@ impl State {
         // Its controls give way to Download and Open.
         if let Some(f) = self.clips.focused.as_ref().filter(|f| f.at == at && !away) {
             let key = match &at.source {
-                ClipSource::Message(key) => {
-                    let channel = self.pane_channel(at.pane).unwrap_or_default();
-                    fallback_key(self, channel, &key.ts, &key.file_id)
-                }
+                ClipSource::Message(key) => fallback_key(&key.file_id),
                 // Its card, not its bin.
                 ClipSource::Recording(_) => format!("{}record-card", at.pane.prefix()),
             };

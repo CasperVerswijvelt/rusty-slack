@@ -55,7 +55,16 @@ const FIELD_CLEARS: Known = &[
     ("files-find-clear", "files-no-match"),
 ];
 
-pub(super) const KNOWN: &[Known] = &[CATCHERS, SECOND_WAYS, SHORTCUTS, FIELD_CLEARS];
+/// A file or link list is one Tab stop: only the focused row's actions are reached, by Tab.
+const ROW_ACTIONS: Known = &[
+    ("file-row-*-download", "view-files"),
+    ("file-row-*-share", "view-files"),
+    ("file-row-*-more", "view-files"),
+    ("link-row-*-share", "tab-files-hover"),
+    ("link-row-*-more", "tab-files-hover"),
+];
+
+pub(super) const KNOWN: &[Known] = &[CATCHERS, SECOND_WAYS, SHORTCUTS, FIELD_CLEARS, ROW_ACTIONS];
 
 /// Every theme's ring colours. That they show at 3:1 is pinned by the contrast table.
 fn ring_colours() -> Vec<Color> {

@@ -39,6 +39,8 @@ pub(super) struct ConvUi {
     /// The message with keyboard focus: `(pane, composer id of the pane's conversation, ts)`.
     /// See [`State::focused_message`].
     pub(super) msg_focus: Option<(Pane, String, String)>,
+    /// The focused message was deleted, and that is still to be said.
+    pub(super) deleted_unsaid: bool,
     /// The conversation and ts of the channel message focused last: where F6 goes back to.
     pub(super) last_message: Option<(String, String)>,
     /// The pane and channel of a join or unarchive that took the focus from its button.
@@ -135,6 +137,7 @@ impl ConvUi {
             edit_reveal: None,
             edit_glide: None,
             msg_focus: None,
+            deleted_unsaid: false,
             last_message: None,
             bar_wait: None,
             bar_ask: None,

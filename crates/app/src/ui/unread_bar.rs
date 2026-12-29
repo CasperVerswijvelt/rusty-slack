@@ -109,7 +109,13 @@ pub(super) fn bar(s: &State, pane: Pane, t: &Theme) -> Option<El> {
                         .truncate(),
                 ),
             t.hover_on_accent,
-            Some(move |s: &mut State| s.command(cmd.clone())),
+            Some(move |s: &mut State| {
+                // "Mark as read" takes the bar, and itself, away.
+                if matches!(cmd, Command::MarkRead { .. }) {
+                    s.focus_composer(pane);
+                }
+                s.command(cmd.clone())
+            }),
         )
     };
     let jump = Command::JumpToUnread {

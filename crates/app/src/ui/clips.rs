@@ -303,9 +303,8 @@ impl Clip<'_> {
         let button = overlay_download(
             self.s,
             format!("{key}-{}", self.f.id),
-            &self.key.channel,
-            &self.m.ts,
-            &self.f.id,
+            (&self.key.channel, &self.m.ts, &self.f.id),
+            &self.f.name,
             self.t,
         );
         let button = if on_pane {

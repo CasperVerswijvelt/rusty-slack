@@ -531,3 +531,72 @@ fn right_to_left_text_keeps_its_order_and_is_cut_between_letters() {
     assert!(hebrew.starts_with(head));
     assert!(!hebrew[head.len()..].starts_with('\u{5c1}'));
 }
+
+#[test]
+fn every_kind_of_row_is_read_with_more_than_its_author_and_time() {
+    let section = json!({"type": "section", "text": {"type": "mrkdwn", "text": "Build passed"}});
+    let table = json!({"type": "table", "rows": [
+        [{"type": "raw_text", "text": "name"}], [{"type": "raw_text", "text": "ada"}],
+    ]});
+    let cases = [
+        (json!({"blocks": [section]}), "Build passed"),
+        (
+            json!({"blocks": [table]}),
+            "Table, 1 row, 1 column. name: ada",
+        ),
+        (
+            json!({"attachments": [{"title": "Report", "text": "All green."}]}),
+            "Report. All green",
+        ),
+        (
+            json!({"attachments": [{"image_url": "https://example.com/a.png",
+                "image_width": 10, "image_height": 10}]}),
+            "Image",
+        ),
+        (
+            json!({"attachments": [{"fallback": "A summary"}]}),
+            "A summary",
+        ),
+        (
+            json!({"files": [{"id": "F1", "name": "plan.pdf"}]}),
+            "plan.pdf",
+        ),
+        (
+            json!({"subtype": "me_message", "text": "waves"}),
+            "ana waves",
+        ),
+        (
+            json!({"subtype": "channel_join", "text": "<@U1> has joined"}),
+            "joined",
+        ),
+    ];
+    for (m, said) in cases {
+        let r = row(m.clone());
+        let label = r.a11y_label(Default::default());
+        assert!(label.contains(said), "{m}: {label}");
+    }
+    let long = "word ".repeat(200);
+    let cut = row(json!({"attachments": [{"text": long}]})).a11y_label(Default::default());
+    assert!(cut.ends_with("message continues"), "{cut}");
+}
+
+#[test]
+fn a_message_is_only_called_removed_while_the_list_around_it_stays() {
+    let at = |ts: &str| {
+        let mut m = row(json!({"text": "x"}));
+        m.ts = ts.into();
+        m
+    };
+    let old = [at("1"), at("2"), at("3")];
+    let gone = |new: &[MessageRow]| crate::message_removed(&old, new, "2");
+    assert!(gone(&[at("1"), at("3")]));
+    assert!(gone(&[at("3")]));
+    assert!(!gone(&old));
+    // Another part of the conversation, or a list still loading.
+    assert!(!gone(&[at("8"), at("9")]));
+    assert!(!gone(&[]));
+    // A send that failed or waits takes another ts once it is sent.
+    let mut waiting = old.clone();
+    waiting[1].send_state = crate::view::SendState::Pending;
+    assert!(!crate::message_removed(&waiting, &[at("1")], "2"));
+}

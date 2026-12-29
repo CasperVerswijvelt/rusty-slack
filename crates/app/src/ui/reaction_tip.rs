@@ -1,4 +1,4 @@
-//! Who reacted, over the reaction pill the pointer rests on (slack-ui.md "Reaction tooltip"): the
+//! Who reacted, over the reaction pill the pointer rests on or the keys are on (slack-ui.md "Reaction tooltip"): the
 //! emoji large, the names, and "reacted with :tada:". Rune's own tooltips (`tooltip.rs`) hold
 //! text only.
 
@@ -15,7 +15,7 @@ use slack_core::{Command, ReactionRow};
 
 const KEY: &str = "reaction-tip";
 
-/// The pill under the pointer.
+/// The pill under the pointer or with the keys.
 #[derive(Clone, PartialEq)]
 pub(super) struct Hovered {
     pub pane: Pane,

@@ -1,5 +1,6 @@
 //! What a screen reader says for a row: the sentence is built here, the app only passes it on.
 
+pub(crate) mod message;
 pub(crate) mod rows;
 
 use crate::GifStatus;
@@ -251,6 +252,11 @@ impl MessageRow {
         let (text, cut) = read_text(&self.spans);
         // A `/me` message is one sentence, "10:42, Ana waves".
         let me = self.me && !text.is_empty();
+        // Blocks, a table or attachments stand where no text does.
+        let (text, cut) = match text.is_empty() {
+            true => message::read_body(self),
+            false => (text, cut),
+        };
         let mut s = match me {
             true => self.time_label.clone(),
             false => format!("{}, {}", self.author, self.time_label),
@@ -319,31 +325,7 @@ pub fn spans_text(spans: &[Span]) -> String {
 /// [`spans_text`] without its "…", and whether there was more.
 fn read_text<'a>(spans: impl IntoIterator<Item = &'a Span>) -> (String, bool) {
     let mut read = Reading::default();
-    for span in spans {
-        let (mark, text) = match span {
-            Span::QuoteStart => (" quote: ", ""),
-            Span::QuoteEnd => (" ", ""),
-            Span::Text { text, .. } | Span::CodeBlock(text) | Span::Link { text, .. } => {
-                ("", text.as_str())
-            }
-            Span::UserMention { name, .. }
-            | Span::Broadcast { name, .. }
-            | Span::GroupMention { name, .. } => ("@", name.as_str()),
-            Span::ChannelMention { name, .. } => ("#", name.as_str()),
-            Span::Emoji(e) => match &e.unicode {
-                Some(u) => ("", u.as_str()),
-                None => {
-                    if !(read.push(":") && read.push(&e.name) && read.push(":")) {
-                        break;
-                    }
-                    continue;
-                }
-            },
-        };
-        if !(read.push(mark) && read.push(text)) {
-            break;
-        }
-    }
+    read.spans(spans);
     (read.text, read.cut)
 }
 
@@ -358,6 +340,36 @@ struct Reading {
 }
 
 impl Reading {
+    /// Adds what `spans` say; false once the limit is reached.
+    fn spans<'a>(&mut self, spans: impl IntoIterator<Item = &'a Span>) -> bool {
+        for span in spans {
+            let (mark, text) = match span {
+                Span::QuoteStart => (" quote: ", ""),
+                Span::QuoteEnd => (" ", ""),
+                Span::Text { text, .. } | Span::CodeBlock(text) | Span::Link { text, .. } => {
+                    ("", text.as_str())
+                }
+                Span::UserMention { name, .. }
+                | Span::Broadcast { name, .. }
+                | Span::GroupMention { name, .. } => ("@", name.as_str()),
+                Span::ChannelMention { name, .. } => ("#", name.as_str()),
+                Span::Emoji(e) => match &e.unicode {
+                    Some(u) => ("", u.as_str()),
+                    None => {
+                        if !(self.push(":") && self.push(&e.name) && self.push(":")) {
+                            return false;
+                        }
+                        continue;
+                    }
+                },
+            };
+            if !(self.push(mark) && self.push(text)) {
+                return false;
+            }
+        }
+        true
+    }
+
     /// Adds `piece`; false once the limit is reached.
     fn push(&mut self, piece: &str) -> bool {
         for c in piece.chars() {

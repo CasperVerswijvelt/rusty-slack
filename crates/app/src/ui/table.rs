@@ -155,7 +155,17 @@ pub(super) fn table(s: &State, table: &TableView, key: String, owner: Owner, t: 
                     .font(TextStyle::new(SECONDARY_FONT, 600.0))
                     .color(t.link),
             );
-        let press = move |s: &mut State, tx: &mut Tx| s.turn_table(&key, &ts, pane, more, tx);
+        let n = table.data_rows();
+        let press = move |s: &mut State, tx: &mut Tx| {
+            // A button that goes with its press hands the focus to the other one.
+            let presses = s.table_presses.get(&key).copied().unwrap_or_default();
+            let goes = !more || table_fold(n, presses + 1).more.is_none();
+            if goes && tx.focus_visible() {
+                let other = if more { "fewer" } else { "more" };
+                tx.focus_when_shown(format!("{key}-{other}"), true);
+            }
+            s.turn_table(&key, &ts, pane, more, tx);
+        };
         clickable(target, t.hover_pane, Some(press))
     };
     let more = fold.more.clone().map(|label| button("more", label, true));

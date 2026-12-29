@@ -308,15 +308,21 @@ pub(in crate::ui) fn row_with_actions(
         press.map(|run| move |s: &mut State, tx: &mut Tx| run(s, tx)),
     )
     .w_full();
+    // The list is one Tab stop: Tab goes on from the focused row into its own actions.
+    let here = s.row_actions_at.as_deref() == Some(row_key);
+    let stop = move |b: El| {
+        let b = b.focus_group_item(false);
+        if here { b } else { b.tab_index(-1) }
+    };
     let button = |slug: &str, label: &'static str, glyph, run: &Option<Run>| {
-        hover_action(
+        stop(hover_action(
             format!("{row_key}-{slug}"),
             label,
             glyph,
             t,
             run.clone()
                 .map(|run| move |s: &mut State, tx: &mut Tx| run(s, tx)),
-        )
+        ))
     };
     let actions_key = format!("{row_key}-actions");
     let more = {
@@ -349,7 +355,7 @@ pub(in crate::ui) fn row_with_actions(
         .group_motion(Motion::fade(Motion::INSTANT, Duration::ZERO), fade)
         .children(download)
         .child(button("share", "Share", &icons::FORWARD, &a.share))
-        .child(
+        .child(stop(
             hover_action(
                 format!("{row_key}-more"),
                 "More actions",
@@ -358,17 +364,25 @@ pub(in crate::ui) fn row_with_actions(
                 Some(more),
             )
             .has_popup(rune::HasPopup::Menu),
-        );
+        ));
     // Kept while its menu is open.
     if s.menu_target() == Some(row_key) {
         bar = bar.group_opacity(1.0, 1.0);
     }
     let key = row_key.to_string();
+    let within_key = key.clone();
     col()
         .key(item_key(row_key))
         .w_full()
         .h(height)
         .hover_group()
+        .on_focus_within_change(move |s: &mut State, within, _: &mut Tx| {
+            if within {
+                s.row_actions_at = Some(within_key.clone());
+            } else if s.row_actions_at.as_ref() == Some(&within_key) {
+                s.row_actions_at = None;
+            }
+        })
         .on_secondary_press(move |s: &mut State, p: PointerPress, _: &mut Tx| {
             let menu = menu(&build(s), Anchor::Point(p.x, p.y), &key);
             s.open_menu(menu);

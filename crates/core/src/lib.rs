@@ -151,6 +151,7 @@ mod window_memory;
 mod words;
 mod workspaces;
 
+pub use a11y::message::{FileButton, file_button_label, message_removed};
 pub use a11y::rows::{failed_action_label, has_links};
 pub use a11y::{
     ListCount, ListNoun, OPENS_CONVERSATION, SEND_FAILED, TAB_IS_TEXT, bell_label, bell_name,

@@ -91,6 +91,8 @@ mod snap;
 mod snippet_dialog;
 #[path = "scenes/snippets.rs"]
 mod snippets;
+#[path = "scenes/states.rs"]
+mod states;
 mod support;
 #[path = "scenes/tables.rs"]
 mod tables;
@@ -130,6 +132,11 @@ const SCENES: &[(&str, Scene)] = &[
     ("composer-empty", |_| {}),
     ("tables", tables::top),
     ("tables-long", tables::long),
+    ("tables-fewer", tables::fewer),
+    ("attachment-opened", states::attachment_opened),
+    ("unread-bar", states::unread_bar),
+    ("file-downloading", states::downloading),
+    ("file-download-failed", states::download_failed),
     ("list-over", list_over::list),
     ("list-over-row-menu", list_over::row_menu),
     ("list-over-add-channels", list_over::add_channels),

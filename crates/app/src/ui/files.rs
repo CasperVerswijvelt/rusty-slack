@@ -2,12 +2,18 @@
 //! ("Attachment / image", "File card"): design units, which `z` scales (288 is 360 px at 100%).
 
 use super::{
-    Pane, State, clickable::clickable, icons, motion::Motion, theme::*, viewer::dark_ring,
+    Pane, State,
+    clickable::{DISABLED, clickable, waiting},
+    icons,
+    motion::Motion,
+    theme::*,
+    viewer::dark_ring,
 };
 use rune::{Color, El, SurfaceFit, TextStyle, Tx, col, el, icon, row, row_reverse, text};
 use slack_core::{
-    Command, DownloadState, FILES_FOLD_ID, FileLook, FileRow, FilesCommand, ImagePreview,
-    ImageViewer, MessageRow, SendState, card_open_label, image_fold, picture_name,
+    Command, DownloadState, FILES_FOLD_ID, FileButton, FileLook, FileRow, FilesCommand,
+    ImagePreview, ImageViewer, MessageRow, SendState, card_open_label, file_button_label,
+    image_fold, picture_name,
 };
 use std::time::Duration;
 
@@ -175,9 +181,8 @@ fn preview(
                 .child(overlay_download(
                     s,
                     format!("preview-download-{}", f.id),
-                    channel.unwrap_or_default(),
-                    &m.ts,
-                    &f.id,
+                    (channel.unwrap_or_default(), &m.ts, &f.id),
+                    &f.name,
                     t,
                 )),
         )
@@ -234,12 +239,32 @@ impl Plan {
         }
     }
 
-    /// The press action, `None` (disabled) while it runs or with no downloads folder.
+    /// The press action, `None` while it runs or with no downloads folder.
     fn action(&self) -> Option<impl Fn(&mut State) + 'static + use<>> {
         let command = self.command.clone();
         (self.can && self.phase != Phase::Running)
             .then_some(move |s: &mut State| s.command(command.clone()))
     }
+
+    /// Its button waits for the download: it keeps its place and the focus.
+    fn waits(&self) -> bool {
+        self.can && self.phase == Phase::Running
+    }
+
+    /// The name of its button on the file called `name`.
+    fn label(&self, name: &str) -> String {
+        let button = match self.phase {
+            Phase::Done => FileButton::Open,
+            Phase::Running => FileButton::Downloading,
+            Phase::Failed => FileButton::Retry,
+            Phase::Idle => FileButton::Download,
+        };
+        file_button_label(button, name)
+    }
+}
+
+fn dimmed(button: El) -> El {
+    waiting(button).opacity(DISABLED_OPACITY)
 }
 
 /// The dark square download button over an image and in the viewer's bar. Once downloaded it
@@ -247,13 +272,27 @@ impl Plan {
 pub(super) fn overlay_download(
     s: &State,
     key: String,
-    channel: &str,
-    ts: &str,
-    file_id: &str,
+    (channel, ts, file_id): (&str, &str, &str),
+    name: &str,
     t: &Theme,
 ) -> El {
-    let (label, glyph, action) = download_parts(s, channel, ts, file_id);
-    overlay_button(key, label, glyph, action, t)
+    let (help, glyph, action) = download_parts(s, channel, ts, file_id);
+    let plan = Plan::new(s, channel, ts, file_id);
+    let button = row()
+        .key(key)
+        .role("button")
+        .label(plan.label(name))
+        .help(help)
+        .size(z(32.0), z(32.0))
+        .radius(z(6.0))
+        .fill(overlay_button_fill())
+        .center()
+        .child(icon(glyph, z(18.0)).color(rune::Color::WHITE));
+    let button = match plan.waits() {
+        true => dimmed(button),
+        false => clickable(button, overlay_dark(), action),
+    };
+    dark_ring(button, z(6.0), t)
 }
 
 /// A download button's label, glyph and press action (`None` is disabled).
@@ -286,9 +325,11 @@ pub(super) fn viewer_download(s: &State, key: String, v: &ImageViewer, t: &Theme
         Phase::Running => "Downloading",
         Phase::Idle | Phase::Failed => "Download",
     };
-    let action = plan.action();
     let can = v.downloadable && s.can_still_download(v);
-    card_button(key, label, t, action.filter(|_| can))
+    if can && plan.waits() {
+        return dimmed(card_look(key, label, t));
+    }
+    card_button(key, label, t, plan.action().filter(|_| can))
 }
 
 /// The command that opens a file already downloaded; `None` before that, or with no downloads
@@ -296,32 +337,6 @@ pub(super) fn viewer_download(s: &State, key: String, v: &ImageViewer, t: &Theme
 pub(super) fn open_command(s: &State, channel: &str, ts: &str, file_id: &str) -> Option<Command> {
     let plan = Plan::new(s, channel, ts, file_id);
     (plan.phase == Phase::Done && plan.can).then_some(plan.command)
-}
-
-/// A dark rounded square button with a white glyph (`overlay_button_fill`, `overlay_dark` on hover);
-/// no action renders it disabled.
-pub(super) fn overlay_button<M>(
-    key: String,
-    label: &'static str,
-    glyph: &'static rune::Icon,
-    action: Option<impl rune::IntoPressHandler<M>>,
-    t: &Theme,
-) -> El {
-    let button = clickable(
-        row()
-            .key(key)
-            .role("button")
-            .label(label)
-            .help(label)
-            .size(z(32.0), z(32.0))
-            .radius(z(6.0))
-            .fill(overlay_button_fill())
-            .center()
-            .child(icon(glyph, z(18.0)).color(rune::Color::WHITE)),
-        overlay_dark(),
-        action,
-    );
-    dark_ring(button, z(6.0), t)
 }
 
 fn card(s: &State, m: &MessageRow, f: &FileRow, t: &Theme, pane: Pane) -> El {
@@ -455,7 +470,7 @@ impl State {
     }
 }
 
-/// Download and Open side by side, under a clip that cannot play: the card's buttons, with Open
+/// Download and Open side by side, under a clip that cannot play: the card's button, with Open
 /// disabled until there is a file to open, and Show in the file manager once there is.
 pub(super) fn fallback_buttons(
     s: &State,
@@ -466,58 +481,58 @@ pub(super) fn fallback_buttons(
 ) -> El {
     let channel = s.pane_channel(pane).unwrap_or_default();
     let plan = Plan::new(s, channel, &m.ts, &f.id);
-    let done = plan.phase == Phase::Done;
-    let open = plan.action().filter(|_| done);
-    let first = if done {
-        reveal_button(&f.id, t, plan.can)
+    let second = if plan.phase == Phase::Done {
+        reveal_button(f, t, plan.can)
     } else {
-        download_button(s, m, f, t, pane)
+        card_button(format!("open-{}", f.id), "Open", t, DISABLED)
+            .label(file_button_label(FileButton::Open, &f.name))
     };
     row()
         .gap(z(6.0))
-        .child(first)
-        .child(card_button(format!("open-{}", f.id), "Open", t, open))
+        .child(file_button(&plan, f, t))
+        .child(second)
 }
 
-fn reveal_button(file_id: &str, t: &Theme, can: bool) -> El {
-    let id = file_id.to_string();
+fn reveal_button(f: &FileRow, t: &Theme, can: bool) -> El {
+    let id = f.id.clone();
     let reveal = can.then_some(move |s: &mut State| {
         s.command(Command::Files(FilesCommand::OpenDownload {
             file_id: id.clone(),
             reveal: true,
         }))
     });
-    card_button(format!("reveal-{file_id}"), REVEAL_LABEL, t, reveal)
+    card_button(format!("reveal-{}", f.id), REVEAL_LABEL, t, reveal)
+        .label(file_button_label(FileButton::Reveal(REVEAL_LABEL), &f.name))
 }
 
-/// The key of the first of [`fallback_buttons`].
-pub(super) fn fallback_key(s: &State, channel: &str, ts: &str, file_id: &str) -> String {
-    let done = Plan::new(s, channel, ts, file_id).phase == Phase::Done;
-    let what = if done { "reveal" } else { "download" };
-    format!("{what}-{file_id}")
+/// The key of the first of [`fallback_buttons`] and of the card's button.
+pub(super) fn fallback_key(file_id: &str) -> String {
+    format!("download-{file_id}")
+}
+
+/// Download, Retry or Open: one button under one key, so the focus stays on it.
+fn file_button(plan: &Plan, f: &FileRow, t: &Theme) -> El {
+    let words = match plan.phase {
+        Phase::Done => "Open",
+        Phase::Failed => "Retry",
+        Phase::Idle | Phase::Running => "Download",
+    };
+    let button = card_look(fallback_key(&f.id), words, t).label(plan.label(&f.name));
+    match plan.waits() {
+        true => dimmed(button),
+        false => clickable(button, t.hover_pane, plan.action()),
+    }
 }
 
 /// The card's buttons: Download, or once downloaded Open and Show in the file manager.
 fn download_button(s: &State, m: &MessageRow, f: &FileRow, t: &Theme, pane: Pane) -> El {
     let channel = s.pane_channel(pane).unwrap_or_default();
     let plan = Plan::new(s, channel, &m.ts, &f.id);
-    if plan.phase == Phase::Done {
-        return col()
-            .gap(z(4.0))
-            .child(card_button(
-                format!("open-{}", f.id),
-                "Open",
-                t,
-                plan.action(),
-            ))
-            .child(reveal_button(&f.id, t, plan.can));
-    }
-    let label = if plan.phase == Phase::Failed {
-        "Retry"
-    } else {
-        "Download"
-    };
-    card_button(format!("download-{}", f.id), label, t, plan.action())
+    let reveal = (plan.phase == Phase::Done).then(|| reveal_button(f, t, plan.can));
+    col()
+        .gap(z(4.0))
+        .child(file_button(&plan, f, t))
+        .children(reveal)
 }
 
 #[cfg(target_os = "macos")]
@@ -533,21 +548,21 @@ pub(crate) fn card_button<M>(
     t: &Theme,
     action: Option<impl rune::IntoPressHandler<M>>,
 ) -> El {
-    clickable(
-        row()
-            .key(key)
-            .role("button")
-            .h(z(28.0))
-            .px(z(10.0))
-            .center_y()
-            .radius(z(4.0))
-            .border(1.0, t.border_strong)
-            .child(
-                text(label)
-                    .font(TextStyle::new(SECONDARY_FONT, 600.0))
-                    .color(t.text_strong),
-            ),
-        t.hover_pane,
-        action,
-    )
+    clickable(card_look(key, label, t), t.hover_pane, action)
+}
+
+fn card_look(key: String, label: &str, t: &Theme) -> El {
+    row()
+        .key(key)
+        .role("button")
+        .h(z(28.0))
+        .px(z(10.0))
+        .center_y()
+        .radius(z(4.0))
+        .border(1.0, t.border_strong)
+        .child(
+            text(label)
+                .font(TextStyle::new(SECONDARY_FONT, 600.0))
+                .color(t.text_strong),
+        )
 }

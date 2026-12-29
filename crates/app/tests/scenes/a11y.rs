@@ -7,7 +7,7 @@ use known::KNOWN;
 use rune::a11y::{Action, Node, NodeId, Role};
 use rune::{A11yAuditRule, ElementInfo, Pick, Runtime};
 use rusty_slack::ui::State;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 #[path = "a11y_dialogs.rs"]
 mod dialogs;
@@ -226,6 +226,30 @@ fn unnamed(rt: &Runtime<State>) -> Vec<String> {
     found
 }
 
+/// Two buttons of one message share no name: a list of buttons would not tell them apart.
+fn shared_names(rt: &Runtime<State>) -> Vec<String> {
+    let nodes: HashMap<NodeId, Node> = rt.accessibility_tree().nodes.into_iter().collect();
+    let mut found = Vec::new();
+    let messages = (nodes.values()).filter(|n| n.role() == Role::Article && !n.is_hidden());
+    for message in messages {
+        let mut open = message.children().to_vec();
+        let mut names = HashSet::new();
+        while let Some(n) = open.pop().and_then(|id| nodes.get(&id)) {
+            if n.is_hidden() {
+                continue;
+            }
+            open.extend_from_slice(n.children());
+            if n.role() == Role::Button && !n.is_disabled() && !names.insert(spoken(&nodes, n)) {
+                found.push(format!(
+                    "two buttons of one message named {:?}",
+                    spoken(&nodes, n)
+                ));
+            }
+        }
+    }
+    found
+}
+
 /// The buttons of dialog title lines (`modal::glyph_button`).
 const TITLE_BUTTONS: &[&str] = &[
     "add-people-close",
@@ -272,7 +296,10 @@ fn audit(wanted: impl Fn(usize, &str) -> bool) {
         let mut rt = scene_with(name, *setup, false, true, |rt| moving = dialogs::moving(rt));
         let hidden = unseen_when_focused(name, *setup, &rt);
         let found = covered(&rt).into_iter().chain(unnamed(&rt)).chain(moving);
-        let found = found.chain(hidden).chain(loose_radios(&rt));
+        let found = found
+            .chain(hidden)
+            .chain(loose_radios(&rt))
+            .chain(shared_names(&rt));
         failures.extend(found.map(|c| format!("{name}: {c}")));
         failures.extend(reach::check(name, &rt));
         if let Some(key) = opened_on_title_button(&rt) {

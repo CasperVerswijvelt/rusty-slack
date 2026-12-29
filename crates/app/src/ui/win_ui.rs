@@ -109,6 +109,8 @@ pub struct WinUi {
     pub(super) files_ui: views::FilesUi,
     /// Attachments whose long text is expanded: `(message ts, attachment id)`.
     pub(super) shown_more: HashSet<(String, i64)>,
+    /// The file or link row that holds the focus: only its actions are Tab stops.
+    pub(super) row_actions_at: Option<String>,
     /// Presses of "Show N more rows" per table block, by the block's key.
     pub(super) table_presses: HashMap<String, usize>,
     /// The blocks whose table is wider than its box, which the keyboard can scroll.
@@ -229,6 +231,7 @@ impl WinUi {
             side_ui: views::ViewUi::default(),
             files_ui: Default::default(),
             shown_more: HashSet::new(),
+            row_actions_at: None,
             table_presses: HashMap::new(),
             wide_tables: HashSet::new(),
             hovered_picture: None,

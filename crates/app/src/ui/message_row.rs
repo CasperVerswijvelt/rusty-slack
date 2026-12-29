@@ -165,13 +165,13 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
     if m.reply_count > 0 && list.is_some_and(|p| !p.is_thread()) {
         text_col = text_col.child(reply_bar::bar(s, m, pane, t));
     }
-    if let (SendState::Failed, Some(id), Some(_)) = (m.send_state, m.local_id, list) {
+    if let (SendState::Failed, Some(id), Some(pane)) = (m.send_state, m.local_id, list) {
         let place = match (pane.slot, s.thread_shown(pane)) {
             (Slot::Thread, Some(th)) => format!("Thread in {}", th.title),
             _ => s.conv(pane).channel_title.clone(),
         };
         let why = s.view_state().send_errors.get(&id).map(String::as_str);
-        text_col = text_col.child(failed_line(id, why, &place, t));
+        text_col = text_col.child(failed_line(id, why, &place, (pane, &m.ts), t));
     }
     let (top, bottom) = if editing.is_some() {
         (EDIT_BAND_PAD, EDIT_BAND_PAD)
