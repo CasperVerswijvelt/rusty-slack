@@ -6,8 +6,8 @@ use serde_json::Value;
 use crate::decode::{Read, at, lost};
 use crate::types::{
     Conversation, DndInfo, EmojiValue, Message, SectionKind, User, ViewOpened, ViewUpdated,
-    conversation_from_event, flag_at, int_at, need_obj, need_str, need_ts, needed, num_at,
-    raw_str_at, str_at, strs_at, ts_at,
+    conversation_from_event, conversation_name, flag_at, int_at, need_obj, need_str, need_ts,
+    needed, num_at, raw_str_at, str_at, strs_at, ts_at,
 };
 
 /// A realtime event the client acts on.
@@ -191,7 +191,7 @@ pub enum Event {
         user: String,
         info: DndInfo,
     },
-    /// `channel_rename` or `group_rename`.
+    /// `channel_rename`, `group_rename` or `mpim_rename`.
     ChannelRenamed {
         channel: String,
         name: String,
@@ -521,11 +521,19 @@ fn event(kind: &str, v: &Value) -> Option<Event> {
             user: need_str(v, "user")?,
             info: DndInfo::from_status(need_obj(v, "dnd_status")?),
         },
-        "channel_rename" | "group_rename" => {
+        // `mpim_rename` was never recorded: docs/live-testing.md, "Named group DMs".
+        "channel_rename" | "group_rename" | "mpim_rename" => {
             let channel = need_obj(v, "channel")?;
+            // Read as a group DM's: a channel's `name` comes first either way.
+            let name = conversation_name(channel, true);
             Event::ChannelRenamed {
                 channel: need_str(channel, "id")?,
-                name: need_str(channel, "name")?,
+                name: needed(
+                    channel,
+                    "name",
+                    "a name",
+                    Some(name).filter(|n| !n.is_empty()),
+                )?,
             }
         }
         "channel_archive" | "group_archive" | "channel_unarchive" | "group_unarchive" => {

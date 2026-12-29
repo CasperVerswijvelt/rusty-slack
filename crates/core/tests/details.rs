@@ -772,3 +772,26 @@ async fn add_people_search_drops_picked() {
     let v = r.until(|v| !v.add_people.is_empty()).await;
     assert!(v.add_people.len() <= ADD_PEOPLE_LIMIT);
 }
+
+#[tokio::test(start_paused = true)]
+async fn an_info_read_begun_before_a_rename_does_not_undo_it() {
+    let s = Shared::plain();
+    // Only a group DM takes its name from the info.
+    s.info_mut("C2", |i| {
+        i.is_mpim = true;
+        i.name = "old name".into();
+    });
+    s.hold_info.store(true, Ordering::SeqCst);
+    let r = start(s).await;
+    r.send(Command::OpenChannel("C2".into()));
+    r.until(|v| v.selected.as_deref() == Some("C2") && r.core.pending_loads() > 0)
+        .await;
+    r.event(Event::ChannelRenamed {
+        channel: "C2".into(),
+        name: "launch".into(),
+    });
+    r.until(|v| v.channel_title == "#launch").await;
+    r.s.release_info.notify_one();
+    r.idle().await;
+    assert_eq!(r.core.view().channel_title, "#launch");
+}

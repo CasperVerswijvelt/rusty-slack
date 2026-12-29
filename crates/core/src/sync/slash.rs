@@ -312,6 +312,9 @@ fn execute<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, at: Place, action: Slash
         SlashAction::Me(text) => {
             tokio::spawn(async move {
                 let r = c.source.me_message(&at.conversation, &text).await;
+                if r.is_ok() {
+                    super::used::sent(&c, &text);
+                }
                 done(&c, &at, r.map(drop));
             });
         }

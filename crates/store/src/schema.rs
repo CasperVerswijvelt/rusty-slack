@@ -5,10 +5,10 @@
 //! A new table is listed in `KEPT` or in `DISPOSABLE`: what Slack can give back may drop, what
 //! only this computer knows may not. A test fails for a table in neither.
 
-pub const VERSION: i32 = 24;
+pub const VERSION: i32 = 25;
 
 /// The tables a version change keeps, each created on every open.
-pub const KEPT: [(&str, &str); 13] = [
+pub const KEPT: [(&str, &str); 14] = [
     (DRAFTS_TABLE, DRAFTS_SQL),
     (EDITS_TABLE, EDITS_SQL),
     (OUTBOX_TABLE, OUTBOX_SQL),
@@ -22,6 +22,7 @@ pub const KEPT: [(&str, &str); 13] = [
     (COLLAPSED_TABLE, COLLAPSED_SQL),
     (RECENTS_TABLE, RECENTS_SQL),
     (SEARCHES_TABLE, SEARCHES_SQL),
+    (EMOJI_USE_TABLE, EMOJI_USE_SQL),
 ];
 
 /// What a composer holds that no draft does: user-authored like drafts, and kept the same way.
@@ -157,6 +158,16 @@ const SEARCHES_SQL: &str = "
 CREATE TABLE IF NOT EXISTS searches (
     text TEXT PRIMARY KEY,
     searched_at INTEGER NOT NULL
+);
+";
+
+/// The emoji you used, counted here for "Frequently used": Slack does not take our counts.
+const EMOJI_USE_TABLE: &str = "emoji_use";
+const EMOJI_USE_SQL: &str = "
+CREATE TABLE IF NOT EXISTS emoji_use (
+    name TEXT PRIMARY KEY,
+    count INTEGER NOT NULL,
+    used_at INTEGER NOT NULL
 );
 ";
 

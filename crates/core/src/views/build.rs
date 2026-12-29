@@ -11,6 +11,7 @@ use crate::mrkdwn::NameLookup;
 use crate::nav::{NavTarget, Place};
 use crate::notify::{plain, truncate};
 use crate::rows::RowKey;
+use crate::said::{attributed, is_me, sender};
 use crate::stand_in::{StandIn, stand_in};
 use crate::view::{ChannelKind, RowContext, title, ts_num};
 use crate::view_sidebar::channel_row;
@@ -490,6 +491,11 @@ impl Model {
                         let yours = me.is_some() && m.user.as_deref() == me;
                         let text = plain(&m.text, &names);
                         if !text.is_empty() {
+                            // A `/me` names its sender, you too.
+                            let subtype = m.subtype.as_deref();
+                            if is_me(subtype) {
+                                return truncate(&attributed(&sender(m, &names), &text, subtype));
+                            }
                             let text = truncate(&text);
                             return match yours {
                                 true => format!("You: {text}"),

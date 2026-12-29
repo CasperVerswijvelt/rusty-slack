@@ -83,6 +83,8 @@ pub struct SearchRow {
     pub stamp_label: String,
     /// [`full_stamp`], the tooltip of `stamp_label`.
     pub full_time: String,
+    /// A `/me` message, as on [`crate::MessageRow::me`].
+    pub me: bool,
     pub spans: Vec<SearchSpan>,
 }
 
@@ -259,6 +261,12 @@ pub(crate) fn row(
     let author = (m.user.as_deref().and_then(|id| names.user(id)))
         .or_else(|| m.username.clone())
         .unwrap_or_else(|| UNKNOWN_USER.into());
+    let mut spans = spans(&m.text, names);
+    if m.me {
+        for s in &mut spans {
+            crate::said::slant(std::slice::from_mut(&mut s.span));
+        }
+    }
     SearchRow {
         channel_id: m.channel_id.clone(),
         channel_label: channel_label(m, names, convs),
@@ -273,7 +281,8 @@ pub(crate) fn row(
         thread_ts: m.thread_ts.clone().filter(|t| *t != m.ts),
         stamp_label: stamp(&local, names.clock()),
         full_time: full_stamp(&local, names.clock()),
-        spans: spans(&m.text, names),
+        me: m.me,
+        spans,
     }
 }
 
@@ -304,7 +313,9 @@ fn channel_label(m: &SearchMatch, names: &impl NameLookup, convs: &[Conversation
 
 /// `mpdm-ann--bob--cy-1` to "ann, bob, cy".
 pub(crate) fn mpdm_handles(name: &str) -> String {
-    let inner = name.strip_prefix("mpdm-").unwrap_or(name);
+    let Some(inner) = name.strip_prefix("mpdm-") else {
+        return name.to_string();
+    };
     let inner = match inner.rsplit_once('-') {
         Some((head, n)) if !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()) => head,
         _ => inner,

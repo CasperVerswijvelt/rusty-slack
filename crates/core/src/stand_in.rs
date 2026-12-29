@@ -4,6 +4,7 @@ use crate::clip::ClipKind;
 use crate::mrkdwn::NameLookup;
 use crate::notify::plain;
 use crate::said::{NOTHING, blocks_text};
+use crate::said::{attributed, is_me, sender};
 use slack_store::{AttachmentRecord, BlockRecord, FileRecord, MessageRecord};
 use std::collections::HashSet;
 
@@ -136,6 +137,20 @@ pub(crate) fn line(
     let text = plain(&msg.text, names);
     match text.is_empty() {
         true => stand_in(msg, names, deleted).map_or_else(|| NOTHING.into(), StandIn::line),
+        false => text,
+    }
+}
+
+/// [`line`] as a preview that names nobody shows it: a `/me` message with its sender.
+pub(crate) fn named_line(
+    msg: &MessageRecord,
+    names: &impl NameLookup,
+    deleted: &HashSet<String>,
+) -> String {
+    let text = line(msg, names, deleted);
+    let subtype = msg.subtype.as_deref();
+    match is_me(subtype) {
+        true => attributed(&sender(msg, names), &text, subtype),
         false => text,
     }
 }

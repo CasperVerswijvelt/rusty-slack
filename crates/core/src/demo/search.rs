@@ -259,6 +259,7 @@ fn matching(index: &Index, marks: &Marks, api_query: &str, tz: Tz) -> Vec<Search
             }
             found.push(SearchMatch {
                 files: Vec::new(),
+                me: crate::said::is_me(m.subtype.as_deref()),
                 ts: m.ts.clone(),
                 channel_id: c.id.clone(),
                 // Slack names a DM by its person's id.

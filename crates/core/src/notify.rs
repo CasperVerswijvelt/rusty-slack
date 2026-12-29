@@ -4,6 +4,7 @@ use crate::model::{Names, mentions, mentions_user};
 use crate::mrkdwn::{EmojiRef, NameLookup, Span, parse_mrkdwn};
 use crate::notify_prefs::{Level, NotifyPrefs, keyword_ranges};
 use crate::notify_sound::{NotifyChoices, Sound};
+use crate::said::attributed;
 use crate::stand_in::line;
 use crate::view::conversation_name;
 use slack_store::{ConversationKind, ConversationRecord, MessageRecord};
@@ -291,7 +292,7 @@ pub(crate) fn should_notify(msg: &MessageRecord, ctx: &NotifyCtx) -> Option<Noti
     let author = author(msg, ctx.names);
     let body = if ctx.local.show_text {
         let shown = line(msg, ctx.names, &HashSet::new());
-        truncate(&format!("{author}: {shown}"))
+        truncate(&attributed(&author, &shown, msg.subtype.as_deref()))
     } else {
         let new = if root.is_some() {
             "New reply"

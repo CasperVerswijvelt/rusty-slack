@@ -19,6 +19,7 @@ fn found(channel: &str, at: i64, text: &str) -> SearchMatch {
         username: None,
         text: text.into(),
         thread_ts: None,
+        me: false,
     }
 }
 

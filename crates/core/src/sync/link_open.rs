@@ -4,7 +4,6 @@ use super::Command;
 use super::serve::{Ctx, SyncError, open_recorded};
 use super::views::jump_to;
 use crate::model::{Linking, Model};
-use crate::search_state::mpdm_handles;
 use crate::source::SlackSource;
 use slack_api::ConversationInfo;
 use slack_store::{ConversationKind, ConversationRecord};
@@ -152,10 +151,7 @@ pub(super) fn record(channel: &str, info: ConversationInfo) -> ConversationRecor
     };
     ConversationRecord {
         id: channel.into(),
-        name: match kind {
-            ConversationKind::Mpim => mpdm_handles(&info.name),
-            _ => info.name,
-        },
+        name: info.name,
         kind,
         is_private: info.is_private,
         unread: false,

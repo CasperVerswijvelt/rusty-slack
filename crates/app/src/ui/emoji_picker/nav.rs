@@ -9,8 +9,8 @@ use crate::ui::{
 };
 use rune::{Key, KeyEvent, Mods, Tx};
 use slack_core::{
-    EmojiGroup, EmojiRef, GridAt, GridKey, ListNoun, ViewState, emoji_groups, grid_first,
-    grid_step, search_emoji,
+    EmojiGroup, EmojiRef, FREQUENT, GridAt, GridKey, ListNoun, ViewState, grid_first, grid_step,
+    picker_groups, search_emoji,
 };
 use std::{rc::Rc, sync::Arc};
 
@@ -35,20 +35,27 @@ impl Active {
     }
 }
 
-/// `old` where its emoji is now among `rows`; `None` once it is gone.
-fn moved(old: &Active, groups: &[EmojiGroup], rows: &[GridRow]) -> Option<Active> {
-    rows.iter().enumerate().find_map(|(row, r)| {
-        let GridRow::Cells(g, at) = *r else {
-            return None;
-        };
-        let cells = groups[g].emoji[at..].iter().take(PICKER_COLUMNS);
-        let (col, e) = cells.enumerate().find(|(_, e)| e.name == old.emoji.name)?;
-        Some(Active {
-            at: GridAt { row, col },
-            col,
-            emoji: e.clone(),
+/// `old`, which was in section `was`, where its emoji is now among `rows`; `None` once it is
+/// gone. Its own section first.
+fn moved(old: &Active, was: &str, groups: &[EmojiGroup], rows: &[GridRow]) -> Option<Active> {
+    let find = |only: Option<&str>| {
+        rows.iter().enumerate().find_map(|(row, r)| {
+            let GridRow::Cells(g, at) = *r else {
+                return None;
+            };
+            if only.is_some_and(|name| groups[g].name != name) {
+                return None;
+            }
+            let cells = groups[g].emoji[at..].iter().take(PICKER_COLUMNS);
+            let (col, e) = cells.enumerate().find(|(_, e)| e.name == old.emoji.name)?;
+            Some(Active {
+                at: GridAt { row, col },
+                col,
+                emoji: e.clone(),
+            })
         })
-    })
+    };
+    find(Some(was)).or_else(|| find(None))
 }
 
 impl State {
@@ -62,7 +69,11 @@ impl State {
         if Arc::ptr_eq(&before.custom_emoji, &custom) {
             return;
         }
-        let groups = emoji_groups(&custom);
+        let frequent = (p.groups.first())
+            .filter(|g| g.name == FREQUENT)
+            .map(|g| g.emoji.clone())
+            .unwrap_or_default();
+        let groups = picker_groups(&custom, &frequent, PICKER_COLUMNS);
         let rows = grid_rows(&groups);
         let there = |e: &EmojiRef| {
             let mut all = groups.iter().flat_map(|g| g.emoji.iter());
@@ -71,7 +82,13 @@ impl State {
         p.hovered = p.hovered.take().filter(there);
         // A search follows its active emoji by name already.
         if query(&p.search.text).is_empty() {
-            p.active = p.active.as_ref().and_then(|a| moved(a, &groups, &rows));
+            p.active = p.active.as_ref().and_then(|a| {
+                let was = match p.rows.get(a.at.row) {
+                    Some(GridRow::Cells(g, _)) => p.groups[*g].name,
+                    _ => "",
+                };
+                moved(a, was, &groups, &rows)
+            });
         }
         p.top = section_at(&rows, p.scroll_y);
         p.rows = Rc::new(rows);
