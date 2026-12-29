@@ -9,6 +9,7 @@ use crate::mrkdwn::Span;
 use crate::notify::{plain, plain_lines, truncate};
 use crate::record::recorded_at;
 use crate::richtext::{Doc, DocBlock, Inline};
+use crate::saved_drafts::SavedDraftCommand;
 use crate::search_state::full_stamp;
 use crate::search_state::rows::{SearchRow, SearchSpan, row as search_row};
 use crate::view::{ChannelKind, title, ts_num};
@@ -32,6 +33,15 @@ pub enum DraftsCommand {
     LoadMoreSent,
     /// Asks again for the page of the Sent tab that failed.
     RetrySent,
+    Saved(SavedDraftCommand),
+}
+
+/// The saved draft of a [`DraftRow`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SavedRef {
+    pub id: i64,
+    /// Its box holds nothing that would be sent along.
+    pub can_send: bool,
 }
 
 /// A recording made and not sent.
@@ -64,6 +74,9 @@ pub struct DraftRow {
     /// The local id of a message that was not sent. It goes with
     /// [`crate::Command::DiscardFailed`]; the draft commands are not for it.
     pub failed: Option<u64>,
+    /// Set for a saved draft, which has a key of its own. Without a box to send from,
+    /// `channel` is `None`: there is none to open it in.
+    pub saved: Option<SavedRef>,
     /// `None` for a draft nothing opens or sends: its conversation is not known, or it is a
     /// thread of a channel you are not in.
     pub channel: Option<String>,
@@ -236,6 +249,12 @@ impl Model {
         true
     }
 
+    /// The saved drafts, as [`slack_store::Store::saved_drafts`] reads them.
+    pub(crate) fn set_saved_drafts(&mut self, list: Vec<slack_store::SavedDraftRecord>) {
+        self.saved.list = list;
+        self.draft_meta.generation += 1;
+    }
+
     fn recording_of(&self, key: &str) -> Option<&UnsentRecording> {
         self.draft_meta.recordings.iter().find(|r| r.key == key)
     }
@@ -277,7 +296,7 @@ impl Model {
 
     /// How many rows the Drafts tab has.
     pub(crate) fn draft_count(&self) -> usize {
-        self.draft_keys().len() + self.failed_messages().count()
+        self.draft_keys().len() + self.saved.list.len() + self.failed_messages().count()
     }
 
     /// What draft `key` can do, as its conversation is known.
@@ -309,6 +328,11 @@ impl Model {
         waiting.map_or((0, 0), |c| (c.files.len() as u32, c.gifs.len() as u32))
     }
 
+    /// Whether files, GIFs or a recording wait in composer `key`: a Send takes them along.
+    fn holds_more(&self, key: &str) -> bool {
+        self.waiting_files(key) != (0, 0) || self.recording_of(key).is_some()
+    }
+
     /// What the Drafts tab depends on that no other part of its build key covers.
     pub(crate) fn drafts_key(&self) -> DraftsKey {
         let mut keys: Vec<&str> = self.draft_keys().into_iter().collect();
@@ -318,8 +342,18 @@ impl Model {
             .map(|k| (self.destination(k), self.waiting_files(k)))
             .collect();
         let failed = self.failed_messages();
-        let failed = failed.map(|(l, k)| (l.id, self.destination(&k))).collect();
-        (self.draft_meta.generation, states, failed)
+        let failed = failed.map(|(l, k)| (l.id, self.destination(&k)));
+        // The saved drafts go by their ids, which failed messages share: told apart by sign.
+        let saved = self.saved.list.iter();
+        let saved = saved.map(|d| {
+            let held = u64::from(self.holds_more(&d.key));
+            (held << 63 | d.id as u64, self.destination(&d.key))
+        });
+        (
+            self.draft_meta.generation,
+            states,
+            failed.chain(saved).collect(),
+        )
     }
 
     pub(crate) fn draft_rows(&self, now: i64, tz: chrono_tz::Tz) -> Vec<DraftRow> {
@@ -374,6 +408,7 @@ impl Model {
             DraftRow {
                 key: key.into(),
                 failed: None,
+                saved: None,
                 channel: dest.open.then(|| channel.into()),
                 thread_ts: root.map(Into::into),
                 title,
@@ -415,7 +450,24 @@ impl Model {
             };
             (at, row)
         });
-        let mut rows: Vec<(i64, DraftRow)> = drafts.chain(failed).collect();
+        let saved = self.saved.list.iter().map(|d| {
+            let row = row(d.updated_at, &d.key, Some(&d.text));
+            let saved = SavedRef {
+                id: d.id,
+                can_send: row.can_send && !self.holds_more(&d.key),
+            };
+            let row = DraftRow {
+                key: format!("saved-{}", d.id),
+                saved: Some(saved),
+                channel: row.channel.filter(|_| row.can_send),
+                recording: None,
+                files: 0,
+                gifs: 0,
+                ..row
+            };
+            (d.updated_at, row)
+        });
+        let mut rows: Vec<(i64, DraftRow)> = drafts.chain(failed).chain(saved).collect();
         rows.sort_unstable_by(|(a, x), (b, y)| (b, &x.key).cmp(&(a, &y.key)));
         rows.into_iter().map(|(_, row)| row).collect()
     }

@@ -161,6 +161,7 @@ pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: DraftsCom
                 ctx.publish();
             }
         }
+        DraftsCommand::Saved(cmd) => crate::saved_drafts::handle(ctx, cmd),
         DraftsCommand::LoadMoreSent => {
             if ctx.model.lock().unwrap().views.sent.more_error.is_none() {
                 load_more(ctx);

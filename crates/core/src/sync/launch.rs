@@ -461,6 +461,10 @@ impl Core {
         for (key, text, at) in demo::drafts(&data) {
             store.save_draft(&key, text, at).expect("demo cache");
         }
+        for (key, text, at) in demo::saved_drafts(&data) {
+            let saved = store.swap_draft(&key, text, None, false, at);
+            saved.expect("demo cache");
+        }
         if workspace == DemoWorkspace::Main {
             store
                 .replace_status_recents(&demo::recent_statuses())
@@ -607,6 +611,7 @@ fn load_cache(store: &Store) -> Model {
     m.users.set_cached(&known);
     m.cached_names = Arc::new(cached_names(&known));
     m.load_drafts(store.loaded(store.drafts_timed()));
+    m.set_saved_drafts(store.loaded(store.saved_drafts()));
     crate::outbox::load(store, &mut m);
     crate::unsent::load(store, &mut m);
     m.kept_edits = crate::kept_edits::load(store);

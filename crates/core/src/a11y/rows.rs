@@ -199,6 +199,7 @@ impl DraftRow {
         sentence([
             self.title.as_str(),
             flag(self.failed.is_some(), "not sent"),
+            flag(self.saved.is_some(), "saved draft"),
             &self.time,
             full.as_deref().unwrap_or(&self.text),
             self.recording.as_ref().map_or("", |r| r.label.as_str()),
@@ -211,6 +212,9 @@ impl DraftRow {
     pub fn action_label(&self, verb: &str) -> String {
         match self.failed {
             Some(_) => failed_action_label(verb, &self.title),
+            None if self.saved.is_some() => {
+                format!("{verb} saved draft to {}", draft_place(&self.title))
+            }
             None => format!("{verb} draft to {}", draft_place(&self.title)),
         }
     }

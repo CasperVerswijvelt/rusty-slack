@@ -193,6 +193,7 @@ fn draft(title: &str) -> DraftRow {
         avatar: None,
         recording: None,
         failed: None,
+        saved: None,
         files: 1,
         gifs: 0,
         note: None,
