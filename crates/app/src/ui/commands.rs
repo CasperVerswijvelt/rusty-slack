@@ -9,19 +9,23 @@ use slack_core::{Sending, ThemeChoice, VipCommand};
 const MODAL_KINDS: usize = 34;
 
 impl State {
-    /// Sends `cmd` to `Core`.
+    /// Sends `cmd` to `Core`, from the window in turn.
     pub(super) fn command(&mut self, cmd: Command) {
-        // Something else is about to fill the message area: the New message pane makes way.
-        if new_message::replaces_pane(&cmd) {
-            if !self.stays_in_list(&cmd) {
-                self.leave_list();
-            }
-            self.close_new_message();
+        let win = self.core_win();
+        // Something else is about to fill the main window's message area: the New message pane
+        // makes way.
+        if new_message::replaces_pane(&cmd) && (self.in_main() || !win.takes(&cmd)) {
+            self.at(self.active, |s| {
+                if !s.stays_in_list(&cmd) {
+                    s.leave_list();
+                }
+                s.close_new_message();
+            });
         }
         self.arrange.sent(&cmd);
         self.drafts.sent_command(&cmd);
         if let Some(w) = self.ws() {
-            w.core.send(cmd.clone());
+            w.core.send_in(&win, cmd.clone());
         }
         let reads = matches!(
             cmd,
@@ -55,7 +59,7 @@ impl State {
             } else if let Command::Vip(VipCommand::SetSidebarHeld(held)) = cmd {
                 self.sent_held.push(held);
             } else {
-                sent.push(cmd);
+                sent.push(win.address(cmd));
             }
         }
     }
@@ -118,9 +122,9 @@ impl State {
         if self.composers.get(id).is_none_or(|e| e.text.is_empty()) {
             return;
         }
-        let (channel, thread_ts) = match pane {
-            Pane::Channel => (self.conv(pane).selected.clone(), None),
-            Pane::Thread => match self.thread_shown(pane) {
+        let (channel, thread_ts) = match pane.slot {
+            Slot::Channel => (self.conv(pane).selected.clone(), None),
+            Slot::Thread => match self.thread_shown(pane) {
                 Some(t) => (Some(t.channel.clone()), Some(t.root_ts.clone())),
                 None => return,
             },
@@ -233,7 +237,7 @@ impl State {
         let slash = slack_core::runs_beside_files(&doc)
             || !has_files && recording.is_none() && slack_core::is_slash_command(&doc);
         let how = Sending {
-            thread: pane == Pane::Thread,
+            thread: pane.is_thread(),
             also_to_channel: self.conv_ui(pane).thread_broadcast,
             command: slash,
         };
@@ -267,7 +271,7 @@ impl State {
         }
         // A reply with files may go to the channel too: core shares them (#54).
         let broadcast =
-            pane == Pane::Thread && std::mem::take(&mut self.conv_ui_mut(pane).thread_broadcast);
+            pane.is_thread() && std::mem::take(&mut self.conv_ui_mut(pane).thread_broadcast);
         if let Some(recording) = recording {
             self.send_recording((pane, id.to_string(), recording), doc, broadcast, tx);
         } else {
@@ -298,25 +302,25 @@ impl State {
     /// width: it takes the whole message area (the sidebar stays) until it closes. Same sums as
     /// the split's own, so the split never hides a pane this does not show.
     pub(super) fn pane_full(&self) -> bool {
-        let sidebar = if self.sidebar.is_open() {
-            self.sidebar.width()
+        let sidebar = if self.frame.sidebar.is_open() {
+            self.frame.sidebar.width()
         } else {
             0.0
         };
         right_pane_open(&self.view)
             && !self.open.thread_dismissed
-            && self.card_w > 0.0
+            && self.frame.card_w > 0.0
             // Dragged past what fits, it stays beside until the release: its grip would go with
             // it, and the drag would never end.
             && !self.open.thread_pane.is_resizing()
-            && self.card_w - sidebar - self.open.thread_pane.width() < theme::CHANNEL_MIN_W
+            && self.frame.card_w - sidebar - self.open.thread_pane.width() < theme::CHANNEL_MIN_W
     }
 
     /// The open conversation's pane is on screen: no pane view (Unreads, Threads) and no covering
     /// thread or "Files and links" tab hides it. What is not seen is not read, and the keys of the conversation (Esc,
     /// Cmd+J) leave it alone.
     pub(super) fn conversation_visible(&self) -> bool {
-        !self.view_shown() && !self.pane_full() && !self.files_tab(Pane::Channel)
+        !self.view_shown() && !self.pane_full() && !self.files_tab(self.pane(Slot::Channel))
     }
 
     /// The open conversation is drawn: no search results or New message in its place either.
@@ -354,7 +358,7 @@ impl State {
                 || self.open.thread_blurred.is_some_and(|b| frame - b <= 1));
         self.open.thread_input_focus = swap;
         // The field's own memory of the focus brings it back on the next mount: only a swap keeps it.
-        if !swap && let Some(p) = self.pane_info(Pane::Thread) {
+        if !swap && let Some(p) = self.pane_info(self.pane(Slot::Thread)) {
             let id = p.id;
             self.composer_mut(&id).focused = false;
         }
@@ -372,7 +376,7 @@ impl State {
         }
         self.open.layout_full = full;
         self.open.layout_swap = true;
-        self.report_read(Pane::Channel);
+        self.report_read(self.pane(Slot::Channel));
         true
     }
 
@@ -380,7 +384,7 @@ impl State {
     /// never takes the focus from anything else, as the memory is only of the reply composer.
     pub(super) fn thread_mounted(&mut self, tx: &mut Tx) {
         if self.open.thread_input_focus {
-            tx.focus(format!("{}composer-input", Pane::Thread.prefix()), true);
+            tx.focus(format!("{}composer-input", Slot::Thread.prefix()), true);
         } else {
             // Spares the second view build Rune makes for a mount that changed something.
             tx.live_only();
@@ -404,7 +408,7 @@ impl State {
     /// The text in the open thread's reply composer.
     #[cfg(feature = "test-support")]
     pub fn thread_composer_text(&self) -> &str {
-        self.composer_text_of(Pane::Thread)
+        self.composer_text_of(self.pane(Slot::Thread))
     }
 
     /// Takes `view` as `Core`'s next publish, as `refresh` would. For tests.
@@ -423,18 +427,22 @@ impl State {
             || self.picker.is_some()
             || self.search.controls.is_open()
             || self.files_picker_open()
-            || self.list_over.is_some()
+            || (self.in_main() && self.list_over.is_some())
             || self.modal_open()
     }
 
     /// A dialog with a scrim is open: a modal that is not one of the small popovers.
     pub(super) fn dialog_open(&self) -> bool {
         self.modal_open()
-            && !(self.rail_menu.is_some()
-                || self.recent_open
+            && !(self.title_menu_open()
                 || self.day_calendar_open()
                 || self.search.controls.is_open()
                 || self.files_picker_open())
+    }
+
+    /// The rail's menu or the title bar's Recent list is open, over the main window.
+    pub(super) fn title_menu_open(&self) -> bool {
+        self.in_main() && (self.rail_menu.is_some() || self.recent_open)
     }
 
     /// A modal is open: the rail keys must not switch workspace under it, and no other starts.
@@ -445,9 +453,11 @@ impl State {
     /// Which modals are open, one bit each (the details included): a change means a modal
     /// appeared or went, even while another stays open.
     pub(super) fn modal_kinds(&self) -> u64 {
+        // The app's own ones are over the main window only.
+        let main = self.in_main();
         let kinds: [bool; MODAL_KINDS] = [
             self.view.details.is_some(),
-            self.prefs.is_some(),
+            main && self.prefs.is_some(),
             self.confirm_delete.is_some(),
             self.confirm_file.is_some(),
             self.confirm_section.is_some(),
@@ -456,7 +466,7 @@ impl State {
             self.confirm_broadcast.is_some(),
             self.confirm_absent.is_some(),
             self.confirm_mark_all.is_some(),
-            self.confirm_sign_out.is_some(),
+            main && self.confirm_sign_out.is_some(),
             self.open.bookmark_bar.confirm.is_some(),
             self.form.is_some(),
             self.link_dialog.is_some(),
@@ -466,19 +476,19 @@ impl State {
             self.forward.is_some(),
             self.add_people.is_some(),
             self.browser.is_some(),
-            self.rail_menu.is_some(),
-            self.recent_open,
+            main && self.rail_menu.is_some(),
+            main && self.recent_open,
             self.day_calendar_open(),
             self.view.dialog.is_some(),
             self.search.controls.is_open() || self.files_picker_open(),
-            self.shortcut_list.is_some(),
+            main && self.shortcut_list.is_some(),
             self.snippet.is_open(),
             self.view.group.is_some(),
             self.profile_edit_shown().is_some(),
             self.bulk.is_some(),
             self.emoji_add.is_some(),
             self.drafts.confirm.is_some(),
-            self.quit_ask.is_some(),
+            main && self.quit_ask.is_some(),
             self.details_confirm.is_some(),
         ];
         kinds
@@ -521,7 +531,7 @@ impl State {
     /// Fills the open conversation's composer with `doc` and focuses it, as typing it would.
     #[cfg(feature = "test-support")]
     pub fn set_composer_doc(&mut self, doc: &Doc) {
-        if let Some(id) = self.pane_info(Pane::Channel).map(|p| p.id) {
+        if let Some(id) = self.pane_info(self.pane(Slot::Channel)).map(|p| p.id) {
             let mut edit = edit_from_doc(doc, &self.view.pill_names);
             edit.focused = true;
             self.composers.insert(id, edit);
@@ -561,7 +571,7 @@ impl State {
         let p = self.pane_info(*pane)?;
         let list_shown = self.view.search.is_none() && !self.search.field.focused;
         let typing = self.composers.values().any(|c| c.focused);
-        let tabbed = *pane == Pane::Channel && self.files_tab(*pane);
+        let tabbed = !pane.is_thread() && self.files_tab(*pane);
         let free = !self.edit_focused() && !typing && !tabbed && !self.overlay_open();
         (p.id == *id && list_shown && free).then_some(())?;
         self.message_in(*pane, ts).map(|m| (*pane, m.ts.as_str()))
@@ -575,7 +585,7 @@ impl State {
     /// The message with keyboard focus, in either pane.
     #[cfg(feature = "test-support")]
     pub fn focused_message(&self) -> Option<&str> {
-        self.focused(Pane::Channel).map(|(_, ts)| ts)
+        self.focused(self.pane(Slot::Channel)).map(|(_, ts)| ts)
     }
 
     /// The message the open emoji picker is for.
@@ -593,10 +603,10 @@ impl State {
         let id = p.id.clone();
         self.composer_mut(&id).focused = false;
         tx.blur();
-        (self.real_focus, self.focus_in_row) = (false, false);
+        (self.frame.real_focus, self.frame.focus_in_row) = (false, false);
         self.conv_ui_mut(pane).bar_ask = None;
         tx.scroll_center_unless_visible_in_instant(scope, key);
-        if pane == Pane::Channel {
+        if !pane.is_thread() {
             self.conv_ui_mut(pane).last_message = Some((id.clone(), ts.to_string()));
         }
         self.conv_ui_mut(pane).msg_focus = Some((pane, id, ts.to_string()));
@@ -616,25 +626,26 @@ impl State {
     /// Whether the open conversation's composer holds the focus.
     #[cfg(feature = "test-support")]
     pub fn composer_focused(&self) -> bool {
-        self.composer_of(Pane::Channel).is_some_and(|e| e.focused)
+        self.composer_of(self.pane(Slot::Channel))
+            .is_some_and(|e| e.focused)
     }
 
     /// The text in the open conversation's composer.
     pub fn composer_text(&self) -> &str {
-        self.composer_text_of(Pane::Channel)
+        self.composer_text_of(self.pane(Slot::Channel))
     }
 
     /// The document in the open conversation's composer.
     #[cfg(feature = "test-support")]
     pub fn composer_doc(&self) -> Doc {
-        self.composer_of(Pane::Channel)
+        self.composer_of(self.pane(Slot::Channel))
             .map_or_else(Doc::default, doc_from_edit)
     }
 
     /// The document in the open thread's reply composer.
     #[cfg(feature = "test-support")]
     pub fn thread_composer_doc(&self) -> Doc {
-        self.composer_of(Pane::Thread)
+        self.composer_of(self.pane(Slot::Thread))
             .map_or_else(Doc::default, doc_from_edit)
     }
 

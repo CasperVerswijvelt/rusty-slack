@@ -22,6 +22,26 @@ pub enum Win {
     Conv(String),
 }
 
+impl Win {
+    /// Whether `cmd`, sent from this window, acts in it. Any other acts in the main one.
+    pub fn takes(&self, cmd: &Command) -> bool {
+        match self {
+            Win::Main => true,
+            Win::Conv(channel) => acts_in(cmd, channel),
+        }
+    }
+
+    /// `cmd`, sent from this window, as the core gets it.
+    pub fn address(&self, cmd: Command) -> Command {
+        match self {
+            Win::Conv(channel) if acts_in(&cmd, channel) => {
+                Command::Window(WindowCommand::In(channel.clone(), Box::new(cmd)))
+            }
+            _ => cmd,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum WindowCommand {
     /// Opens a channel beside the main window's conversation, into
@@ -29,7 +49,7 @@ pub enum WindowCommand {
     /// itself when you leave the channel or it is archived, deleted or closed.
     Open(String),
     Close(String),
-    /// A command for the window of a channel: made by [`super::Core::send_in`].
+    /// A command for the window of a channel: made by [`Win::address`].
     #[doc(hidden)]
     In(String, Box<Command>),
 }

@@ -65,9 +65,10 @@ impl State {
             return;
         }
         self.gif_seq = open.seq;
-        let pane = [Pane::Channel, Pane::Thread]
+        let pane = self
+            .panes()
             .into_iter()
-            .find(|p| pane_info_in(view, *p).is_some_and(|i| i.id == open.key));
+            .find(|p| pane_info_in(view, p.slot).is_some_and(|i| i.id == open.key));
         if let Some(pane) = pane.filter(|_| !self.taking_hidden) {
             let anchor = format!("{}composer-emoji", pane.prefix());
             self.open_gif_picker(pane, anchor, open.query.clone());
@@ -120,7 +121,7 @@ impl State {
         let key = self
             .picker
             .as_ref()
-            .and_then(|p| self.pane_info(p.pane()))
+            .and_then(|p| self.pane_info(p.pane()?))
             .map(|i| i.id);
         self.close_picker();
         if let Some(key) = key {

@@ -12,7 +12,7 @@ use posters::Posters;
 
 use super::files::fallback_key;
 use super::motion::Motion;
-use super::{Pane, State};
+use super::{Pane, Slot, State, WinId};
 use rune::{Player, Tx, WakeKey, Waker};
 use slack_core::clip::{ClipSpeed, SEEK_STEP, clip_of, clip_still_shown, next_speed};
 use slack_core::{ClipKey, ClipKind, ClipLoadState, Command, FILES_FOLD_ID, Status, ViewState};
@@ -91,7 +91,7 @@ impl Clips {
 /// Whether the clip `key` of `pane` is no longer there to play or show.
 pub(super) fn gone(view: &ViewState, pane: Pane, thread: Option<&str>, key: &ClipKey) -> bool {
     let signed_out = matches!(view.status, Status::SignedOut { .. } | Status::NoSession);
-    let covered = pane == Pane::Channel && (view.view.is_some() || view.search.is_some());
+    let covered = !pane.is_thread() && (view.view.is_some() || view.search.is_some());
     signed_out || covered || !clip_still_shown(view, thread, key)
 }
 
@@ -510,6 +510,15 @@ impl State {
         self.free_clip();
     }
 
+    /// The window in turn shows something else: its clip stops, one in another window goes on.
+    pub(super) fn stop_own_clip(&mut self) {
+        self.close_clip_viewer();
+        let playing = self.clips.playing.as_ref();
+        if playing.is_some_and(|p| p.at.pane.win == self.win.id) {
+            self.free_clip();
+        }
+    }
+
     /// Stops the clip that plays or loads: pauses it, frees its player, then gives the file
     /// back to core. Its position and speed stay, and so does a large view of it.
     pub(super) fn free_clip(&mut self) {
@@ -534,7 +543,7 @@ impl State {
     /// Stops a clip of the channel's list: something else takes the list's place.
     pub(super) fn stop_channel_clip(&mut self) {
         let playing = self.clips.playing.as_ref();
-        if playing.is_some_and(|p| p.at.pane == Pane::Channel) {
+        if playing.is_some_and(|p| p.at.pane == self.pane(Slot::Channel)) {
             self.stop_clip();
         }
     }
@@ -544,17 +553,18 @@ impl State {
         self.clips.speeds.forget(team);
     }
 
-    /// `team`'s channel changed, or the workspace goes: its clip stops and none is remembered.
-    pub(super) fn forget_clips(&mut self, team: &str) {
+    /// Window `win` of `team` changed its channel or goes, or (`None`) the whole workspace goes:
+    /// its clip stops and none is remembered.
+    pub(super) fn forget_clips(&mut self, team: &str, win: Option<WinId>) {
+        let of = |at: &At| at.team == team && win.is_none_or(|w| at.pane.win == w);
         // The large view may show a clip that ended.
-        if self.view.team_id == team {
+        if self.view.team_id == team && win.is_none_or(|w| self.win.id == w) {
             self.close_clip_viewer();
         }
-        let playing = self.clips.playing.as_ref();
-        if playing.is_some_and(|p| p.at.team == team) {
-            self.stop_clip();
+        if self.clips.playing.as_ref().is_some_and(|p| of(&p.at)) {
+            self.free_clip();
         }
-        self.clips.kept.retain(|at, _| at.team != team);
+        self.clips.kept.retain(|at, _| !of(at));
     }
 
     /// Called after a workspace's view was taken, with that workspace the active one: stops a
@@ -566,7 +576,7 @@ impl State {
             .clips
             .playing
             .as_ref()
-            .filter(|p| p.at.team == view.team_id)
+            .filter(|p| p.at.team == view.team_id && p.at.pane.win == self.win.id)
         else {
             return;
         };

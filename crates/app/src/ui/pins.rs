@@ -171,7 +171,7 @@ pub(super) fn popover(s: &State, t: &Theme, pane: Pane) -> Option<El> {
         .role("dialog")
         .label("Pinned")
         .w(s.within_pane(WIDTH))
-        .h((TITLE_H + hairline_h(s.px_scale.get()[1]) + units as f32 * ROW_H).min(MAX_H))
+        .h((TITLE_H + hairline_h(s.frame.px_scale.get()[1]) + units as f32 * ROW_H).min(MAX_H))
         .radius(RADIUS)
         .fill(t.popup_bg)
         .border(TOOLBAR_RING, t.popup_ring)

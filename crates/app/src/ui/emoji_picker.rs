@@ -10,7 +10,7 @@ mod nav;
 use super::edit_flow::Return;
 use super::richtext_edit::{emoji_pill, styled_replace_with_pill};
 use super::{
-    Pane, State, bounds,
+    Pane, Slot, State, bounds,
     clickable::clickable,
     format_strip::Field,
     gif_picker, icons, modal,
@@ -173,13 +173,13 @@ impl Picker {
         }
     }
 
-    /// The list the picker belongs to.
-    pub fn pane(&self) -> Pane {
+    /// The list the picker belongs to, if it was opened from one.
+    pub fn pane(&self) -> Option<Pane> {
         match self.target {
-            Target::Message { pane, .. } | Target::Composer(pane) | Target::Field(_, pane) => pane,
-            Target::Status | Target::Form | Target::QuickSlot(_) | Target::EmojiAlias => {
-                Pane::Channel
+            Target::Message { pane, .. } | Target::Composer(pane) | Target::Field(_, pane) => {
+                Some(pane)
             }
+            Target::Status | Target::Form | Target::QuickSlot(_) | Target::EmojiAlias => None,
         }
     }
 
@@ -194,7 +194,7 @@ impl State {
     pub(super) fn open_picker(&mut self, target: Target, anchor: String, tx: &mut Tx) {
         self.menu = None;
         let picker = Picker::new(target, anchor, &self.view);
-        self.conv_ui_mut(picker.pane()).msg_focus = None;
+        self.open.msg_focus = None;
         self.picker = Some(picker);
         tx.focus(SEARCH_KEY, true);
     }
@@ -231,7 +231,7 @@ impl State {
             (Target::QuickSlot(_), _) => {}
             (_, Some(Return::Composer(pane))) => self.focus_composer(pane),
             (_, Some(back)) => self.restore_focus(back),
-            (_, None) => self.focus_composer(p.pane()),
+            (_, None) => self.focus_composer(p.pane().unwrap_or(self.pane(Slot::Channel))),
         }
     }
 

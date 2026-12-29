@@ -1,7 +1,7 @@
 //! Folding pictures and previews away: the caret, `/collapse` and `/expand`, and the setting.
 //! Core decides what is folded ([`slack_core::Folds`]); this eases the rows and stops clips.
 
-use super::{Pane, State};
+use super::{Pane, Slot, State};
 use rune::Tx;
 use slack_core::ViewState;
 use std::collections::HashSet;
@@ -15,9 +15,9 @@ impl State {
 
     /// The conversation `pane` shows; a thread pane that is closing still shows its own.
     fn fold_channel(&self, pane: Pane) -> &str {
-        match pane {
-            Pane::Channel => self.pane_channel(pane),
-            Pane::Thread => self.thread_shown(pane).map(|t| t.channel.as_str()),
+        match pane.slot {
+            Slot::Channel => self.pane_channel(pane),
+            Slot::Thread => self.thread_shown(pane).map(|t| t.channel.as_str()),
         }
         .unwrap_or_default()
     }
@@ -63,13 +63,13 @@ impl State {
         let mut glide = HashSet::new();
         for (pane, pinned, rows) in [
             (
-                Pane::Channel,
+                self.pane(Slot::Channel),
                 self.open.at_bottom != Some(false),
                 &self.open.shown_rows,
             ),
             (
-                Pane::Thread,
-                self.thread_at_bottom(Pane::Thread) != Some(false),
+                self.pane(Slot::Thread),
+                self.thread_at_bottom(self.pane(Slot::Thread)) != Some(false),
                 &self.open.shown_replies,
             ),
         ] {

@@ -4,7 +4,7 @@
 //! local midnight so the chips' words follow the date.
 
 use super::{
-    Pane, State, bounds, day_chip,
+    Pane, Slot, State, bounds, day_chip,
     menu::{Anchor, Item, Menu},
     messages::LIST_KEY,
     switcher::appear_now,
@@ -77,7 +77,7 @@ impl State {
                 if row {
                     tx.scroll_key_to(ts, day_chip::CLEAR_OF_CHIP + cover);
                 } else {
-                    tx.scroll_key_to(day_chip::key(Pane::Channel, &ts), cover);
+                    tx.scroll_key_to(day_chip::key(self.pane(Slot::Channel), &ts), cover);
                 }
             }
             Some((None, _)) => tx.scroll_to_bottom_instant(LIST_KEY),

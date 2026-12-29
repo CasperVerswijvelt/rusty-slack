@@ -6,7 +6,7 @@
 
 use super::richtext_edit::{doc_from_edit, edit_from_doc, empty_edit};
 use super::{
-    Pane, State,
+    Pane, Slot, State,
     clickable::{Grow, roomy_inner},
     composer_room, icons,
     menu::{Anchor, Item, Menu},
@@ -60,27 +60,29 @@ impl State {
         if let Some((pane, ..)) = &self.open.msg_focus {
             return *pane;
         }
-        let thread = self.composer_of(Pane::Thread).is_some_and(|c| c.focused);
+        let thread = self
+            .composer_of(self.pane(Slot::Thread))
+            .is_some_and(|c| c.focused);
         // A thread over the channel is the only composer in sight.
         if thread || self.thread_full() {
-            Pane::Thread
+            self.pane(Slot::Thread)
         } else {
-            Pane::Channel
+            self.pane(Slot::Channel)
         }
     }
 
     /// The composer key `pane` attaches to, `None` when it has no composer to take files (no
     /// conversation, or a thread covers it). The New message pane covers the channel's.
     pub(super) fn upload_key(&self, pane: Pane) -> Option<String> {
-        if pane == Pane::Channel && self.pane_full() {
+        if !pane.is_thread() && self.pane_full() {
             return None;
         }
-        if pane == Pane::Channel && self.new_msg.is_some() {
+        if !pane.is_thread() && self.new_msg.is_some() {
             return Some(NEW_MESSAGE_KEY.into());
         }
         // The join bar stands where the box would be, and the "Files and links" tab hides
         // both: nothing goes into it.
-        if self.composer_bar(pane).is_some() || (pane == Pane::Channel && self.files_tab(pane)) {
+        if self.composer_bar(pane).is_some() || (!pane.is_thread() && self.files_tab(pane)) {
             return None;
         }
         self.pane_info(pane).map(|p| p.id)
@@ -151,7 +153,7 @@ impl State {
                 .upload_key(pane)
                 .and_then(|key| self.view.pending_files.get(&key))
                 .is_some_and(|p| !p.files.is_empty());
-            if (self.new_msg.is_none() || pane == Pane::Thread) && !files {
+            if (self.new_msg.is_none() || pane.is_thread()) && !files {
                 gif = gif.on(move |s: &mut State, _: &mut Tx| {
                     let anchor = format!("{}composer-plus", pane.prefix());
                     s.open_gif_picker(pane, anchor, String::new());
@@ -633,10 +635,10 @@ pub(super) fn drop_target(s: &State, t: &Theme, pane: Pane, e: El) -> El {
 }
 
 fn overlay(s: &State, t: &Theme, pane: Pane) -> El {
-    let label = match pane {
-        Pane::Channel if s.new_msg.is_some() => "Upload to new message".to_string(),
-        Pane::Channel => format!("Upload to {}", s.conv(pane).channel_title),
-        Pane::Thread => "Upload to thread".to_string(),
+    let label = match pane.slot {
+        Slot::Channel if s.new_msg.is_some() => "Upload to new message".to_string(),
+        Slot::Channel => format!("Upload to {}", s.conv(pane).channel_title),
+        Slot::Thread => "Upload to thread".to_string(),
     };
     let on = s.conv_ui(pane).drop_hover == Some(pane);
     el().key(format!("{}drop-overlay", pane.prefix()))

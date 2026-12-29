@@ -1,7 +1,7 @@
 //! What the compact layout adds to a message row: the time column, the placeholders, the height
 //! estimate and the switch between layouts. The row itself is `message_row`'s.
 
-use super::{Pane, State, messages, motion::Motion, theme::*, tooltip, views};
+use super::{Pane, Slot, State, messages, motion::Motion, theme::*, tooltip, views};
 use rune::{El, ElementInfo, TextStyle, Tx, col, el, row, spacer, text};
 use slack_core::{MessageLayout, MessageRow, Settings};
 use std::time::Duration;
@@ -161,16 +161,16 @@ impl State {
             let keyed = |key: String| move |e: &ElementInfo| e.key.as_deref() == Some(&key);
             if s.open.at_bottom == Some(false) {
                 let list = keyed(messages::LIST_KEY.into());
-                held.extend(top_row(elements, list, Pane::Channel));
+                held.extend(top_row(elements, list, s.pane(Slot::Channel)));
             }
-            if let Some(th) = s.thread_shown(Pane::Thread)
-                && s.thread_at_bottom(Pane::Thread) == Some(false)
+            if let Some(th) = s.thread_shown(s.pane(Slot::Thread))
+                && s.thread_at_bottom(s.pane(Slot::Thread)) == Some(false)
             {
                 let list = keyed(super::thread::list_key(&th.root_ts));
-                held.extend(top_row(elements, list, Pane::Thread));
+                held.extend(top_row(elements, list, s.pane(Slot::Thread)));
             }
             // A view's rows are keyed as the channel's, which it covers.
-            held.extend(top_row(elements, views::is_list, Pane::Channel));
+            held.extend(top_row(elements, views::is_list, s.pane(Slot::Channel)));
             s.change_settings(change);
             s.pause_undrawn_clip();
             for path in held {

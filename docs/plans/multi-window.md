@@ -4,9 +4,9 @@ Goal: a conversation can be opened in its own window. Work continues over severa
 
 ## Facts (checked on 88567ce6)
 
-- Rune: `Tx::open_shared_window(SharedWindowSpec::new(key, title, size, view))` opens a second native window on the same app state. `view` is a plain `fn(&S, &mut Cx<S>) -> El` and cannot capture: it finds its conversation by `cx.window_key()`, handlers by `tx.window_key()`. The spec has `on_close_request`, `on_close` and `on_focus`, none of which is given the key; whether `tx.window_key()` is set in them is not checked yet. `--snap --window KEY` draws it headless.
+- Rune: `Tx::open_shared_window(SharedWindowSpec::new(key, title, size, view))` opens a second native window on the same app state. `view` is a plain `fn(&S, &mut Cx<S>) -> El` and cannot capture: it finds its conversation by `cx.window_key()`, handlers by `tx.window_key()`. The spec has `on_close_request`, `on_close` and `on_focus`, none of which is given the key; `tx.window_key()` is set in them. `--snap --window KEY` draws it headless.
 - Core: `Model::view` (`model/view.rs`) is the only builder of `ViewState`. The commands without a channel that act on the open conversation: `LoadOlder`, `SetChannelTab`, `LoadMoreChannelFiles`, `RetryChannelFiles`, `CloseThread`, `HighlightSeen`, `RowsShown`. The others carry one, but core applies many only when it is the selected one (`sync/history.rs`, `sync/serve.rs`, `views/build.rs`).
-- App: `Pane` (`Channel`, `Thread`) is a slot, not a conversation. Since step 3 `ui/conv_ui.rs` turns it into its conversation, and `State::pane_info` into the channel, composer key and rows.
+- App: `Pane` is a window and a slot (channel or thread), not a conversation. `ui/conv_ui.rs` turns it into its conversation, and `State::pane_info` into the channel, composer key and rows.
 
 ## Steps
 
@@ -20,8 +20,9 @@ Each lands on main by itself, green, with main releasable. 1 to 3 change no beha
 - [x] 4a. Core opens, loads, drives, closes and publishes conversations beside the main one: `WindowCommand`, `Core::send_in(&Win, Command)`, `ViewState.extra`. `Model: opus`
 - [x] 4b. Message rows and reloads over all open conversations: live events, own posts, catch-up, `Refresh`, DM pause, files by id. `Model: opus`
 - [x] 4c. Read state, notifications and sounds over all open conversations: only the window in front reads. `Model: opus`
-- [ ] 5. App: each window tells core which one is in front and what it shows (list under "For step 5").
-- [ ] 6. The window: "Open in new window" in the menus as in Slack, the modifier click if Slack has it, close, title, keyboard, screen reader. README, decisions, this file deleted.
+- [x] 6a. App: every piece of a conversation works for a conversation in a window of its own, with state per window. No window opens yet. `Model: opus`
+- [ ] 6b. The window: "Open in new window" in the menus, Cmd or Ctrl click on a conversation name, both as in Slack. Close, title, keys, focus, and what it tells core (list under "What the app must send").
+- [ ] 6c. Dialogs, the quit question, signing out, small widths, README, decisions, measurements, this file deleted.
 
 First version: header, messages, composer, thread in place. Search, Preferences and dialogs stay in the main window. Windows are not restored after a restart. Closing the main window leaves the others open; signing out closes them.
 
@@ -48,37 +49,49 @@ First version: header, messages, composer, thread in place. Search, Preferences 
 - `None` seen ends only the take backs whose message box no other window shows.
 - The Dock count comes from the sidebar's rows, so it needs nothing.
 
-## For step 5
+## How the app keeps windows apart (6a)
 
-What the app must send, to the core of the workspace the window belongs to:
+- `State` derefs to `WsUi` (a workspace), `WsUi` to `WinUi` (the window in turn). Everything one window has open, folded, hovered or typed in is in `WinUi`. The other windows wait in `WsUi.others`. What stays in `WsUi` is shared: composers, folds, media, status and "taken back" bookkeeping.
+- Rune calls `enter_window` and `leave_window` (`turn_scope_with_key`, set in `main.rs`) around every turn of a window. They swap its `WinUi`, its view and its native measures (`Frame`: size, focus, scale) into place. So a view fn, a handler or a poll reads `self.view`, `self.menu` or `self.editing` and gets its own window's. At rest the main one is in place.
+- An extra window's `WinUi` starts when its conversation appears in `view.extra` and goes with it (`windows_taken`). Its open edit is parked, and is back when the message shows again.
+- `s.pane(slot)` is the pane of the window in turn. `Pane::CHANNEL` and `Pane::THREAD` are the main window's. A pane says its window only for what outlives a turn: the clip that plays, a recording, a saved edit.
+- The main window's intake (`refresh`) hands each extra window its view. The window takes it at its next poll (`poll_window`), with its own holds, folds and scroll keeping.
+- Popups of the app itself (Preferences, switcher, sign in) are on `State` and belong to the main window.
+
+## What the app must send
+
+To the core of the workspace the window belongs to:
 
 - `WindowFocus(Some(Win::Conv(channel)))` when such a window comes to the front, `Some(Win::Main)` to the active workspace for the main one, `None` to every other core, and to all when the app loses the focus. Always before the reports below: core ignores `ViewedLatest` and `ThreadSeen` from a window that is not in front.
-- With `send_in`, per window, on a change: `ConversationSeen` (`None` when covered or not in front), `ViewedLatest` or `ScrolledAway`, `UnreadSeen`, `Notices(ThreadSeen)`, and `RowsShown` for its `rows_asked`. Back in front it must report `ViewedLatest` again, as the main window does.
-- `read_report.rs` still reads `window_focused`, `view_shown`, `conversation_visible` and `Pane::Thread` of the main window. `reported`, `seen_sent` and `thread_seen_sent` are in `ConvUi` already.
-- `State::window_focused` also drives `flash` and what else asks whether the app is in front: with an extra window in front it must not count as away.
-- Taking a view holds the list for a saved line, a "Pinned" line and the bookmarks bar (`intake.rs`, `saved_toggle.rs`) from `view` and `open`, the main window's only. An extra window needs its own.
+- Per window, on a change: `ConversationSeen` (`None` when covered or not in front), `ViewedLatest` or `ScrolledAway`, `UnreadSeen`, `Notices(ThreadSeen)`, and `RowsShown` for its `rows_asked`. A command sent in a window's turn goes to that window. Back in front it must report `ViewedLatest` again, as the main window does.
+
+## Traps for 6b
+
+- The window's Rune key is `WinId::key()`, its poll starts with `poll_window`. `extra_view` and `extra_poll` in `test_hooks.rs` are stand-ins for tests: the real ones replace them.
+- `frame.focused` of an extra window is false until something sets it (`on_focus`). `flash`, and what else asks whether the app is in front, must ask for any window. `sync_focus` sends only the main one.
+- `clip_poll`, `record_poll`, `recorder_shown`, `sync_posters`, `sync_pdf` and `focus_next` run in the main window's poll. For a clip or a recording in another window they must run in its turn. Each window has its own clock.
+- Opening a channel, a view or a workspace from an extra window acts on the main window: do it in the main window's turn (`turn_to(WinId::MAIN)`), or it writes to the extra one's `WinUi`. `ui::on_key` works in an extra window, its app shortcuts (Cmd+number, search, switcher) do not know that yet. The same for targets of `slash_open`, the profile, details and the app's dialogs.
+- `change_row_heights` and `set_show_media` ease only the window in turn: the list of another may move when scrolled up.
+- `/gif` with one conversation in two windows opens the picker in both. A toast is drawn wherever the view draws it.
+- `pane_widths.rs` saves the thread's width from any window.
+- Core keeps one large text, one PDF and one invite answer per workspace. Opened in a second window, the first one's text or page goes back to loading, and its "Inviting" question stays until cancelled.
+- `put_core` for a workspace that is replaced drops its extra windows: they then show the empty state and must close.
 - A message for a conversation the sidebar lacks joins no rows, in the main window too: a DM closed elsewhere that stays open shows it after the next load.
 
-## For steps 5 and 6
+## For 6c
 
-- What still reads `view.selected` or `open` directly means the main window: new views landing, the channel's file list, the thread pane's layout and width, sidebar, search, navigation, views, workspaces and dialogs.
-- Some reads of the list and composer still follow the main window: `ease_folds`, `ease_texts`, `restore_focus` (it sets `edit_reveal`), `file_delete.rs`, `change_row_heights`, `upload_pane`, the keys in `keys.rs` that start with no pane (react, leave the thread), restored failed edits, the day jump's scroll and calendar state.
-- Two panes in one window are assumed by: `Pane::Channel` literals and matches, the pane-indexed arrays (`jump.rs` `slot`, `message_actions.rs` room), element and list keys, `fit` keys (`composer_room.rs`), and the `WsUi` fields both windows would share: `viewer_pane`, `viewer_thread`, `profile_closing`, `folding`, `hovered_picture`, `reaction_tip`, `editing`, `picker`, `menu`, `list_count`.
-- `pane_widths.rs` saves only the main thread pane's width.
-- View switches must keep meaning the main window: `views/` clears `open.msg_focus` and `open.reported`, search and `workspaces.rs` clear `open.msg_focus`.
-- The bookmark bar's drag knows only the main window (`ListDrag` takes plain `fn`s).
-- The bookmark removal dialog keeps its state in the main `open`. `plus_target` (core) still reads the main conversation.
-- `WsUi.table_presses` and `wide_tables` are per conversation: move them with it. Two windows of different widths must not share `wide_tables`.
+- The state of a dialog (snippet, long paste, drafts) goes with its window. Decide whether closing asks first.
+- "Add emoji" in the picker of an extra window opens a dialog the main window draws.
 - The quit question (`quit_confirm.rs`) is drawn and opened in the main window. It must work when only an extra window is open, and closing the main window then must not quit past it.
-- The clip player (branch `clip-player`) is one per app, not one per window.
 
 ## Defaults taken
 
+- The window in turn is swapped into place, as `Model::enter` does in core · alt: look a window up by its pane at each read · cost: a rename of every read, and a wrong one reads the main window silently.
 - `ViewState` derefs to `ConvView`, `Model` does not · alt: write `.open.` at every read · cost: a rename of about 2,000 test lines. In `Model` the plain field is needed anyway, to borrow it beside the rest.
 - The conversation argument is the `Pane`, not a reference to the conversation · alt: pass `&ConvView` and `&ConvUi` · why: rows and handlers have the pane already, and a handler cannot hold a reference.
 - Opening an unknown channel shows the toast a bad link shows and opens nothing. A cache that cannot be read closes the window again · alt: an error in the window.
 - A command to a closed window still runs, so a message is not lost, and changes nothing shown.
-- App controls, slash commands, recordings and files with a message run for the main window until step 6 needs them · cost: answers such as an ephemeral show there.
+- App controls, slash commands, recordings and files with a message run for the main window until 6b needs them · cost: answers such as an ephemeral show there.
 - A notification stays away when the window in front shows the conversation, also scrolled up, as the main window did before · alt: only at its latest rows.
 - The person of a DM the sidebar lacks is in `presence_sub` while any window shows it, the main one too, also with no other window open. Before, their dot there was never updated · alt: extra windows only.
 - Coming back to a window does not end a mark unread, only opening the channel again does, in any window · alt: focus ends it.

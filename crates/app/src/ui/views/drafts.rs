@@ -180,7 +180,7 @@ fn item(s: &State, r: &DraftRow, rule: bool, focused: bool, t: &Theme) -> El {
             s.open_draft_menu(&r, Some((p.x, p.y)));
         }
     });
-    let line = if focused && !s.real_focus {
+    let line = if focused && !s.frame.real_focus {
         line.a11y_focused()
     } else {
         line

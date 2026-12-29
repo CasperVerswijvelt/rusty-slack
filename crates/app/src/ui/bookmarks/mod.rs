@@ -12,7 +12,7 @@ mod menus;
 pub(super) use menus::confirm;
 
 use super::{
-    Pane, State,
+    Pane, Slot, State,
     arrange_drag::{Axis, ListDrag},
     attachments,
     clickable::clickable,
@@ -135,13 +135,13 @@ fn drag_list(team: &str, channel: &str) -> ListDrag {
         axis: Axis::Horizontal,
         name: format!("bookmarks-{team}-{channel}"),
         order: |s| {
-            let rows = s.conv(Pane::Channel).bookmarks.iter();
+            let rows = s.conv(s.pane(Slot::Channel)).bookmarks.iter();
             rows.map(|b| b.id.clone()).collect()
         },
         gap: CHIP_GAP,
         color: |t| t.accent_blue,
         drop: |s, id, anchor, side| {
-            if let Some(channel) = s.conv(Pane::Channel).selected.clone() {
+            if let Some(channel) = s.conv(s.pane(Slot::Channel)).selected.clone() {
                 s.command(Command::Bookmark(BookmarkCommand::Move {
                     channel,
                     id,

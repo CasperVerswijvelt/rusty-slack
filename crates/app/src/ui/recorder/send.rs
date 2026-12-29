@@ -2,7 +2,6 @@
 //! on an `Ok`.
 
 use super::super::{Pane, State};
-use super::pane_of;
 use rune::Tx;
 use slack_core::record::{RecordEvent, ScreenFlags};
 use slack_core::{Command, Doc, RecordingOutcome};
@@ -44,7 +43,7 @@ impl State {
 
     /// Retry: Send again, to the channel too if the failed send was.
     pub(in crate::ui) fn resend_recording(&mut self, pane: Pane, id: &str, tx: &mut Tx) {
-        if pane == Pane::Thread && self.recordings.broadcast.contains(id) {
+        if pane.is_thread() && self.recordings.broadcast.contains(id) {
             self.conv_ui_mut(pane).thread_broadcast = true;
         }
         self.submit(pane, tx);
@@ -112,7 +111,7 @@ impl State {
         let target = self.record_target(&key);
         let in_front = shown
             && self
-                .pane_info(pane_of(&target))
+                .pane_info(self.pane_of(&target))
                 .is_some_and(|p| p.id == key.as_str());
         let held = in_front && self.card_focused(&target, tx);
         let before = self.phase_of(&target);

@@ -18,19 +18,19 @@ fn nothing_loads_before_play() {
     assert_eq!(loads(&rt), 0);
     assert!(players.borrow().is_empty());
     assert!(rt.state.view_state().clip_load.is_none());
-    let key = key(&rt, Pane::Channel, VIDEO);
-    let idle = view(&rt, Pane::Channel, &key);
+    let key = key(&rt, Pane::CHANNEL, VIDEO);
+    let idle = view(&rt, Pane::CHANNEL, &key);
     assert_eq!((idle.phase, idle.position), (ClipPhase::Idle, 0.0));
 }
 
 #[test]
 fn play_unmutes_and_a_video_and_a_sound_get_their_kind() {
     let (mut rt, players) = rig();
-    let video = key(&rt, Pane::Channel, VIDEO);
-    rt.state.toggle_clip(Pane::Channel, &video);
-    assert_eq!(view(&rt, Pane::Channel, &video).phase, ClipPhase::Loading);
+    let video = key(&rt, Pane::CHANNEL, VIDEO);
+    rt.state.toggle_clip(Pane::CHANNEL, &video);
+    assert_eq!(view(&rt, Pane::CHANNEL, &video).phase, ClipPhase::Loading);
     wait(&mut rt, "the clip", |s| {
-        s.clip_view(Pane::Channel, &video).phase == ClipPhase::Playing
+        s.clip_view(Pane::CHANNEL, &video).phase == ClipPhase::Playing
     });
     let made = player(&players, 0);
     assert_eq!(made.borrow().kind, ClipKind::Video);
@@ -45,11 +45,11 @@ fn starting_another_clip_pauses_the_first() {
     let (mut rt, players) = rig();
     let video = play(&mut rt, VIDEO);
     run(&mut rt, 2.0);
-    let at = view(&rt, Pane::Channel, &video).position;
+    let at = view(&rt, Pane::CHANNEL, &video).position;
     assert!(at > 2.0, "{at}");
     play(&mut rt, VOICE);
     assert_stopped(&rt, &players, &video);
-    let first = view(&rt, Pane::Channel, &video);
+    let first = view(&rt, Pane::CHANNEL, &video);
     assert_eq!(first.phase, ClipPhase::Idle);
     assert!((first.position - at).abs() < 0.2, "{}", first.position);
     // It resumes there.
@@ -63,7 +63,7 @@ fn pause_seek_step_speed_and_sound() {
     let (mut rt, players) = rig();
     let video = play(&mut rt, VIDEO);
     let made = player(&players, 0);
-    let pane = Pane::Channel;
+    let pane = Pane::CHANNEL;
     rt.state.toggle_clip(pane, &video);
     assert_eq!(view(&rt, pane, &video).phase, ClipPhase::Paused);
     rt.state.toggle_clip(pane, &video);
@@ -96,10 +96,10 @@ fn pause_seek_step_speed_and_sound() {
 #[test]
 fn pausing_while_loading_gives_up() {
     let (mut rt, players) = rig();
-    let video = key(&rt, Pane::Channel, VIDEO);
-    rt.state.toggle_clip(Pane::Channel, &video);
+    let video = key(&rt, Pane::CHANNEL, VIDEO);
+    rt.state.toggle_clip(Pane::CHANNEL, &video);
     rt.state.pause_clip();
-    assert_eq!(view(&rt, Pane::Channel, &video).phase, ClipPhase::Idle);
+    assert_eq!(view(&rt, Pane::CHANNEL, &video).phase, ClipPhase::Idle);
     assert_eq!(cancels(&rt, &video), 1);
     assert!(players.borrow().is_empty());
 }
@@ -113,7 +113,7 @@ fn channel_switch_stops_and_frees() {
     open(&mut rt, &other);
     assert_stopped(&rt, &players, &video);
     open(&mut rt, HELP_DESK);
-    assert_eq!(view(&rt, Pane::Channel, &video).position, 0.0, "forgotten");
+    assert_eq!(view(&rt, Pane::CHANNEL, &video).position, 0.0, "forgotten");
 }
 
 #[test]
@@ -146,7 +146,7 @@ fn workspace_switch_stops() {
     assert_stopped(&rt, &players, &video);
     rt.click(&format!("workspace-tile-{}", teams[active]));
     settle(&mut rt);
-    let back = view(&rt, Pane::Channel, &video);
+    let back = view(&rt, Pane::CHANNEL, &video);
     assert!(
         back.position > 1.0,
         "the same channel: the position is kept"
@@ -157,7 +157,7 @@ fn workspace_switch_stops() {
 fn closing_the_thread_stops_its_clip() {
     let (mut rt, players) = rig();
     open_thread(&mut rt);
-    let reply = play_in(&mut rt, Pane::Thread, REPLY);
+    let reply = play_in(&mut rt, Pane::THREAD, REPLY);
     publish(&mut rt, |v| v.thread = None);
     assert_stopped(&rt, &players, &reply);
 }
@@ -168,10 +168,10 @@ fn a_channel_clip_outlives_the_thread() {
     open_thread(&mut rt);
     let video = play(&mut rt, VIDEO);
     // The root shows in the thread too: only the pane pressed plays.
-    assert_eq!(view(&rt, Pane::Thread, &video).phase, ClipPhase::Idle);
+    assert_eq!(view(&rt, Pane::THREAD, &video).phase, ClipPhase::Idle);
     publish(&mut rt, |v| v.thread = None);
     assert!(!player(&players, 0).borrow().dropped);
-    assert_eq!(view(&rt, Pane::Channel, &video).phase, ClipPhase::Playing);
+    assert_eq!(view(&rt, Pane::CHANNEL, &video).phase, ClipPhase::Playing);
 }
 
 #[test]
@@ -249,8 +249,8 @@ fn quitting_stops() {
 #[test]
 fn a_load_that_ends_after_a_switch_stays_silent() {
     let (mut rt, players) = rig();
-    let video = key(&rt, Pane::Channel, VIDEO);
-    rt.state.toggle_clip(Pane::Channel, &video);
+    let video = key(&rt, Pane::CHANNEL, VIDEO);
+    rt.state.toggle_clip(Pane::CHANNEL, &video);
     let other = other_channel(&rt);
     open(&mut rt, &other);
     assert_eq!(cancels(&rt, &video), 1);
@@ -262,7 +262,7 @@ fn a_load_that_ends_after_a_switch_stays_silent() {
 #[test]
 fn play_at_the_end_starts_over() {
     let (mut rt, players) = rig();
-    let pane = Pane::Channel;
+    let pane = Pane::CHANNEL;
     let video = play(&mut rt, VIDEO);
     rt.state.toggle_clip(pane, &video);
     rt.state.seek_clip(pane, &video, 10.0);
@@ -282,7 +282,7 @@ fn play_at_the_end_starts_over() {
 #[test]
 fn a_drag_to_the_end_does_not_end_the_clip_until_let_go() {
     let (mut rt, players) = tall();
-    let pane = Pane::Channel;
+    let pane = Pane::CHANNEL;
     let video = play(&mut rt, VIDEO);
     let r = rect(&rt, &format!("clip-seek-{VIDEO}"));
     let y = r[1] + r[3] / 2.0;
@@ -321,7 +321,7 @@ fn a_drag_to_the_end_does_not_end_the_clip_until_let_go() {
 #[test]
 fn pressing_the_ring_stops_the_load() {
     let (mut rt, players) = tall();
-    let pane = Pane::Channel;
+    let pane = Pane::CHANNEL;
     let video = key(&rt, pane, VIDEO);
     for (file, ring) in [(VIDEO, "clip-big"), (VOICE, "clip-play")] {
         let key = key(&rt, pane, file);
@@ -357,10 +357,10 @@ fn focus_goes_to_download_when_a_clip_cannot_play() {
         assert_eq!(focused_key(&rt), Some(format!("download-{file}")));
     }
     // Over the cap: the ring had it.
-    let mp3 = key(&rt, Pane::Channel, MP3);
+    let mp3 = key(&rt, Pane::CHANNEL, MP3);
     rt.update(|_, tx| tx.focus(format!("clip-play-{MP3}"), true));
     settle(&mut rt);
-    rt.state.toggle_clip(Pane::Channel, &mp3);
+    rt.state.toggle_clip(Pane::CHANNEL, &mp3);
     answer(&mut rt, &mp3, ClipLoadState::TooLarge);
     settle(&mut rt);
     assert_eq!(focused_key(&rt), Some(format!("download-{MP3}")));
@@ -371,7 +371,7 @@ fn focus_goes_to_download_when_a_clip_cannot_play() {
     let made = players.borrow().last().unwrap().clone();
     made.borrow_mut().state = PlayerState::Failed(String::new());
     settle(&mut rt);
-    assert_eq!(view(&rt, Pane::Channel, &camera).phase, ClipPhase::CantPlay);
+    assert_eq!(view(&rt, Pane::CHANNEL, &camera).phase, ClipPhase::CantPlay);
     assert_eq!(focused_key(&rt), None);
 }
 
@@ -382,10 +382,10 @@ fn an_ended_sound_goes_back_to_its_start() {
     let made = player(&players, 0);
     made.borrow_mut().time = 4.0;
     run(&mut rt, 0.2);
-    assert_eq!(view(&rt, Pane::Channel, &voice).position, 4.0);
+    assert_eq!(view(&rt, Pane::CHANNEL, &voice).position, 4.0);
     made.borrow_mut().state = PlayerState::Ended;
     run(&mut rt, 0.1);
-    let ended = view(&rt, Pane::Channel, &voice);
+    let ended = view(&rt, Pane::CHANNEL, &voice);
     assert_eq!((ended.phase, ended.position), (ClipPhase::Idle, 0.0));
     assert_stopped(&rt, &players, &voice);
 }
@@ -396,45 +396,45 @@ fn a_failed_player_shows_cant_play() {
     let video = play(&mut rt, VIDEO);
     player(&players, 0).borrow_mut().state = PlayerState::Failed(String::new());
     run(&mut rt, 0.1);
-    assert_eq!(view(&rt, Pane::Channel, &video).phase, ClipPhase::CantPlay);
+    assert_eq!(view(&rt, Pane::CHANNEL, &video).phase, ClipPhase::CantPlay);
     assert_stopped(&rt, &players, &video);
-    rt.state.toggle_clip(Pane::Channel, &video);
+    rt.state.toggle_clip(Pane::CHANNEL, &video);
     assert_eq!(loads(&rt), 1, "not tried again");
     let other = other_channel(&rt);
     open(&mut rt, &other);
     open(&mut rt, HELP_DESK);
-    assert_eq!(view(&rt, Pane::Channel, &video).phase, ClipPhase::Idle);
+    assert_eq!(view(&rt, Pane::CHANNEL, &video).phase, ClipPhase::Idle);
 }
 
 #[test]
 fn a_clip_over_the_cap_shows_cant_play() {
     let (mut rt, players) = rig();
-    let video = key(&rt, Pane::Channel, VIDEO);
-    rt.state.toggle_clip(Pane::Channel, &video);
+    let video = key(&rt, Pane::CHANNEL, VIDEO);
+    rt.state.toggle_clip(Pane::CHANNEL, &video);
     answer(&mut rt, &video, ClipLoadState::TooLarge);
-    assert_eq!(view(&rt, Pane::Channel, &video).phase, ClipPhase::CantPlay);
+    assert_eq!(view(&rt, Pane::CHANNEL, &video).phase, ClipPhase::CantPlay);
     assert!(players.borrow().is_empty());
 }
 
 #[test]
 fn play_after_a_failed_load_retries() {
     let (mut rt, players) = rig();
-    let video = key(&rt, Pane::Channel, VIDEO);
-    rt.state.toggle_clip(Pane::Channel, &video);
+    let video = key(&rt, Pane::CHANNEL, VIDEO);
+    rt.state.toggle_clip(Pane::CHANNEL, &video);
     answer(&mut rt, &video, ClipLoadState::Failed);
-    assert_eq!(view(&rt, Pane::Channel, &video).phase, ClipPhase::Idle);
+    assert_eq!(view(&rt, Pane::CHANNEL, &video).phase, ClipPhase::Idle);
     let text = "Couldn't load the clip".to_string();
     assert_eq!(
         count(&rt, |c| *c == Command::ShowToast { text: text.clone() }),
         1
     );
     // The failure still shows in the view: it is the last load's, not this one's.
-    rt.state.toggle_clip(Pane::Channel, &video);
+    rt.state.toggle_clip(Pane::CHANNEL, &video);
     let stale = rt.state.view_state().clone();
     rt.state.publish_view(Arc::new(stale));
-    assert_eq!(view(&rt, Pane::Channel, &video).phase, ClipPhase::Loading);
+    assert_eq!(view(&rt, Pane::CHANNEL, &video).phase, ClipPhase::Loading);
     wait(&mut rt, "the clip", |s| {
-        s.clip_view(Pane::Channel, &video).phase == ClipPhase::Playing
+        s.clip_view(Pane::CHANNEL, &video).phase == ClipPhase::Playing
     });
     assert_eq!(loads(&rt), 2);
     assert_eq!(players.borrow().len(), 1);
@@ -460,7 +460,7 @@ fn near(a: f64, b: f64) {
 #[test]
 fn seek_by_key_and_click() {
     let (mut rt, players) = tall();
-    let pane = Pane::Channel;
+    let pane = Pane::CHANNEL;
     // A voice clip's waveform, 9 s: nothing needs to play.
     let voice = key(&rt, pane, VOICE);
     let bar = format!("clip-seek-{VOICE}");
@@ -499,7 +499,7 @@ fn seek_by_key_and_click() {
 #[test]
 fn every_control_has_a_name() {
     let (mut rt, players) = tall();
-    let pane = Pane::Channel;
+    let pane = Pane::CHANNEL;
     let video_box = format!("preview-{VIDEO}");
     assert_eq!(
         controls(&rt, &video_box),
@@ -584,14 +584,14 @@ fn folding_a_playing_video_pauses_it() {
     let caret = format!("fold-file-{}-files-{VIDEO}", video.ts);
     rt.click(&caret);
     settle(&mut rt);
-    assert_eq!(view(&rt, Pane::Channel, &video).phase, ClipPhase::Paused);
+    assert_eq!(view(&rt, Pane::CHANNEL, &video).phase, ClipPhase::Paused);
     assert!(!has_key(&rt, &format!("preview-{VIDEO}")), "folded");
     let made = player(&players, 0);
     assert_eq!(made.borrow().calls, ["play", "pause"]);
     rt.click(&caret);
     settle(&mut rt);
     assert!(has_key(&rt, &format!("preview-{VIDEO}")));
-    assert_eq!(view(&rt, Pane::Channel, &video).phase, ClipPhase::Paused);
+    assert_eq!(view(&rt, Pane::CHANNEL, &video).phase, ClipPhase::Paused);
 }
 
 #[test]
@@ -604,7 +604,7 @@ fn collapse_pauses_a_playing_video() {
     wait(&mut rt, "the fold", |s| s.view_state().fold_all.is_some());
     settle(&mut rt);
     assert!(!has_key(&rt, &format!("preview-{VIDEO}")), "folded");
-    assert_eq!(view(&rt, Pane::Channel, &video).phase, ClipPhase::Paused);
+    assert_eq!(view(&rt, Pane::CHANNEL, &video).phase, ClipPhase::Paused);
     assert_eq!(player(&players, 0).borrow().calls, ["play", "pause"]);
 }
 
@@ -621,13 +621,13 @@ fn turning_pictures_off_in_preferences_pauses_a_playing_video() {
     rt.click("prefs-show-media");
     settle(&mut rt);
     assert!(!has_key(&rt, &format!("preview-{VIDEO}")), "folded");
-    assert_eq!(view(&rt, Pane::Channel, &video).phase, ClipPhase::Paused);
+    assert_eq!(view(&rt, Pane::CHANNEL, &video).phase, ClipPhase::Paused);
     assert_eq!(player(&players, 0).borrow().calls, ["play", "pause"]);
 }
 
 /// The height of the message row of clip `key`, in the phase it is in now.
 fn height(rt: &mut Runtime<State>, key: &ClipKey, phase: ClipPhase) -> f32 {
-    assert_eq!(view(rt, Pane::Channel, key).phase, phase);
+    assert_eq!(view(rt, Pane::CHANNEL, key).phase, phase);
     rect(rt, &key.ts)[3]
 }
 
@@ -635,7 +635,7 @@ fn height(rt: &mut Runtime<State>, key: &ClipKey, phase: ClipPhase) -> f32 {
 #[test]
 fn the_row_keeps_its_height_in_every_phase() {
     let (mut rt, players) = tall();
-    let pane = Pane::Channel;
+    let pane = Pane::CHANNEL;
     for file in [VIDEO, CAMERA, VOICE, MP3] {
         let key = key(&rt, pane, file);
         let idle = height(&mut rt, &key, ClipPhase::Idle);
@@ -670,7 +670,7 @@ fn the_row_keeps_its_height_in_every_phase() {
 #[test]
 fn an_audio_clip_follows_the_default_speed_until_its_own_is_set() {
     let (mut rt, players) = rig();
-    let pane = Pane::Channel;
+    let pane = Pane::CHANNEL;
     let voice = key(&rt, pane, VOICE);
     rt.state.next_clip_speed(pane, &voice);
     let mp3 = play(&mut rt, MP3);

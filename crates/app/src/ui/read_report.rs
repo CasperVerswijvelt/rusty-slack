@@ -11,22 +11,22 @@ impl State {
     }
 
     pub(super) fn window_focus(&mut self, focused: bool) {
-        self.window_focused = focused;
+        self.frame.focused = focused;
         if focused {
             self.window_reopened();
             self.prefs_focused();
         }
         self.sync_focus();
-        self.report_read(Pane::Channel);
+        self.report_read(self.pane(Slot::Channel));
         // What came while away may be on screen already: no new rows report it.
-        self.see_unread(Pane::Channel);
+        self.see_unread(self.pane(Slot::Channel));
     }
 
     /// Tells every core whether the window shows it: only the active workspace's core counts as
     /// focused, so a hidden workspace's open conversation still notifies.
     pub(super) fn sync_focus(&self) {
         for (i, w) in self.workspaces.iter().enumerate() {
-            let shown = self.window_focused && i == self.active;
+            let shown = self.frame.focused && i == self.active;
             if let Some(sent) = self.focus_sent.borrow_mut().as_mut() {
                 sent.push((w.view.team_id.clone(), shown));
             }
@@ -39,7 +39,7 @@ impl State {
     /// changes, and never "viewing" while the window is not focused (D9).
     pub(super) fn report_read(&mut self, pane: Pane) {
         self.report_seen(pane);
-        self.report_thread_seen(Pane::Thread);
+        self.report_thread_seen(self.pane(Slot::Thread));
         // A view covers the conversation: it is not seen.
         if self.taking_hidden || self.view_shown() {
             return;
@@ -56,7 +56,7 @@ impl State {
             .find(|m| m.send_state == SendState::Sent)
             .map(|m| m.ts.clone());
         // Under a covering thread the channel is not seen: it reads as scrolled away.
-        let viewing = at && self.window_focused && self.conversation_visible();
+        let viewing = at && self.frame.focused && self.conversation_visible();
         if viewing && latest.is_none() {
             return;
         }
@@ -80,7 +80,7 @@ impl State {
         }
         let at_bottom = self.thread_at_bottom(pane);
         let v = self.conv(pane);
-        let seen = (v.thread.as_ref().filter(|_| self.window_focused)).and_then(|th| {
+        let seen = (v.thread.as_ref().filter(|_| self.frame.focused)).and_then(|th| {
             let ts = match at_bottom {
                 Some(true) => th.latest_ts.as_ref(),
                 Some(false) => v.thread_highlight.as_ref(),
@@ -105,7 +105,7 @@ impl State {
         if self.taking_hidden {
             return;
         }
-        let in_sight = self.conversation_drawn() && self.window_focused;
+        let in_sight = self.conversation_drawn() && self.frame.focused;
         let seen = self.conv(pane).selected.clone().filter(|_| in_sight);
         self.tell_seen(pane, seen);
     }

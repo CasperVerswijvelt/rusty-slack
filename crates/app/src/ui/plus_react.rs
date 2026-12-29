@@ -15,7 +15,7 @@ impl State {
         let Some(name) = plus_reaction(doc, &self.view.custom_emoji) else {
             return false;
         };
-        let thread = matches!(pane, Pane::Thread);
+        let thread = pane.is_thread();
         let (channel, ts, already) = match plus_target(&self.view, thread, &name) {
             PlusTarget::Nothing => {
                 self.toast_on_screen(PLUS_NONE.into());
