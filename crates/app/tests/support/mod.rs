@@ -11,6 +11,15 @@ use slack_core::{Command, DemoWorkspace, Doc, DocBlock, Inline, MessageRow, Sour
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+/// Call before `set_var`: under `cargo test` the variable would reach every other test of the
+/// program, which then fail for no reason they show.
+pub fn own_process() {
+    assert!(
+        std::env::var_os("NEXTEST").is_some(),
+        "this test sets a variable for its whole process: run it with `cargo nextest run`"
+    );
+}
+
 /// A temp folder of this test's own, removed when the guard drops: keep it bound.
 pub fn scratch() -> (tempfile::TempDir, std::path::PathBuf) {
     let tmp = tempfile::tempdir().unwrap();

@@ -16,7 +16,8 @@ const ROW_H: f32 = 28.125;
 const OVER_LIST: (f32, f32) = (150.0, 400.0);
 
 fn large() {
-    // SAFETY: nextest runs each test in its own process, and this is before any thread starts.
+    support::own_process();
+    // SAFETY: the process is this test's own, and this is before any thread starts.
     unsafe {
         std::env::set_var(
             "RUSTY_SLACK_DEMO_SIZE",
