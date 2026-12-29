@@ -1,10 +1,12 @@
 //! The one clip that plays: its player, what it keeps of clips it played, and what stops it.
 //! Nothing here draws.
 
+mod away;
 mod backend;
 mod playing;
 mod posters;
 
+pub use away::ClipBar;
 use backend::platform_player;
 pub use backend::{ClipPlayer, ClipPlayers};
 use playing::{Kept, Playing, Read};
@@ -14,8 +16,9 @@ use super::files::fallback_key;
 use super::motion::Motion;
 use super::{Pane, State};
 use rune::{Player, Tx, WakeKey, Waker};
-use slack_core::clip::{SEEK_STEP, clip_of, clip_still_shown, next_speed};
-use slack_core::{ClipKey, ClipKind, ClipLoadState, Command, FILES_FOLD_ID, Status, ViewState};
+use slack_core::clip::ClipInfo;
+use slack_core::clip::{SEEK_STEP, clip_info, clip_of, clip_still_shown, next_speed};
+use slack_core::{ClipKey, ClipKind, Command, FILES_FOLD_ID, Status, ViewState};
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
@@ -69,6 +72,18 @@ impl ClipSource {
     }
 }
 
+/// Where a clip's controls are: each place keys its own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Place {
+    /// In the message, or the composer, of the pane.
+    Inline,
+    /// The large view.
+    Viewer,
+    /// The bar of a clip whose message is away.
+    #[allow(dead_code)] // The bar is not drawn yet.
+    Bar,
+}
+
 /// A source in one pane of one workspace.
 #[derive(Clone, PartialEq, Eq, Hash)]
 struct At {
@@ -81,7 +96,7 @@ impl Clips {
     /// The focus on the video's inline button `from` of `at` goes to `to`, which takes its
     /// place.
     fn move_focus(&mut self, at: &At, from: &str, to: &str) {
-        let id = |part| control_key(false, at.pane, &at.source, part);
+        let id = |part| control_key(Place::Inline, at.pane, &at.source, part);
         if let Some(f) = self.focused.as_ref().filter(|f| f.key == id(from)) {
             self.focus_next = Some((id(to), f.ring));
         }
@@ -96,15 +111,19 @@ pub(super) fn gone(view: &ViewState, pane: Pane, thread: Option<&str>, key: &Cli
 }
 
 /// The key of control `part` of the video `file_id`, in the large view or inline in `pane`.
-pub(super) fn video_key(large: bool, pane: Pane, part: &str, file_id: &str) -> String {
-    let place = if large { "viewer-" } else { pane.prefix() };
+pub(super) fn video_key(place: Place, pane: Pane, part: &str, file_id: &str) -> String {
+    let place = match place {
+        Place::Inline => pane.prefix(),
+        Place::Viewer => "viewer-",
+        Place::Bar => "bar-",
+    };
     format!("{place}clip-{part}-{file_id}")
 }
 
 /// The key of control `part` of `source`: a recording's is in its composer only.
-pub(super) fn control_key(large: bool, pane: Pane, source: &ClipSource, part: &str) -> String {
+pub(super) fn control_key(place: Place, pane: Pane, source: &ClipSource, part: &str) -> String {
     match source {
-        ClipSource::Message(key) => video_key(large, pane, part, &key.file_id),
+        ClipSource::Message(key) => video_key(place, pane, part, &key.file_id),
         ClipSource::Recording(_) => format!("{}record-{part}", pane.prefix()),
     }
 }
@@ -169,33 +188,22 @@ impl State {
 
     pub(super) fn source_view(&self, pane: Pane, source: &ClipSource) -> ClipView {
         let at = self.clip_at(pane, source);
-        let playing = self.clips.playing.as_ref().filter(|p| p.at == at);
-        let (phase, kept, position) = match playing {
-            Some(p) => {
-                let phase = match (&p.player, p.paused) {
-                    (None, _) => ClipPhase::Loading,
-                    (Some(_), true) => ClipPhase::Paused,
-                    (Some(_), false) => ClipPhase::Playing,
-                };
-                (phase, p.kept, p.position())
-            }
-            None => {
-                let kept = self.clips.kept.get(&at).copied().unwrap_or_default();
-                let phase = if kept.cant_play {
-                    ClipPhase::CantPlay
-                } else {
-                    ClipPhase::Idle
-                };
-                (phase, kept, kept.position)
-            }
+        if let Some(p) = self.clips.playing.as_ref().filter(|p| p.at == at) {
+            return p.view();
+        }
+        let kept = self.clips.kept.get(&at).copied().unwrap_or_default();
+        let phase = if kept.cant_play {
+            ClipPhase::CantPlay
+        } else {
+            ClipPhase::Idle
         };
         ClipView {
             phase,
-            position,
+            position: kept.position,
             duration: kept.duration,
             speed: kept.speed,
             muted: kept.muted,
-            player: playing.and_then(|p| p.player.as_ref()?.handle()),
+            player: None,
         }
     }
 
@@ -215,7 +223,8 @@ impl State {
         };
         let (kind, duration) = (clip.kind, clip.duration);
         let thread = info.thread_ts.map(str::to_string);
-        if self.start_clip(at, thread, kind, duration) {
+        let about = clip_info(info.rows, &key.ts, &key.file_id);
+        if self.start_clip(at, thread, about, kind, duration) {
             self.command(Command::LoadClip(key.clone()));
         }
     }
@@ -230,7 +239,7 @@ impl State {
             return;
         };
         let duration = self.recording_length(id);
-        if self.start_clip(at, None, self.recording_clip_kind(id), duration) {
+        if self.start_clip(at, None, None, self.recording_clip_kind(id), duration) {
             self.start_player(&path);
         }
     }
@@ -264,6 +273,7 @@ impl State {
         &mut self,
         at: At,
         thread: Option<String>,
+        info: Option<ClipInfo>,
         kind: ClipKind,
         duration: Option<f64>,
     ) -> bool {
@@ -279,6 +289,8 @@ impl State {
         self.clips.playing = Some(Playing {
             at,
             thread,
+            info,
+            bar: false,
             kind,
             player: None,
             paused: false,
@@ -297,14 +309,21 @@ impl State {
             ClipSource::Recording(id) => self.toggle_recording(pane, id),
             ClipSource::Message(key) => {
                 let at = self.clip_at(pane, source);
-                let playing = self.clips.playing.as_ref();
-                if playing.is_some_and(|p| p.at == at && p.player.is_none()) {
-                    self.free_clip();
-                } else {
+                if !self.stop_load(&at) {
                     self.toggle_clip(pane, key);
                 }
             }
         }
+    }
+
+    /// Gives up the load of `at`, when it is the one that loads.
+    fn stop_load(&mut self, at: &At) -> bool {
+        let playing = self.clips.playing.as_ref();
+        let loading = playing.is_some_and(|p| p.at == *at && p.player.is_none());
+        if loading {
+            self.free_clip();
+        }
+        loading
     }
 
     /// Recording `id` is about to go, or the workspace of `team`: its player is freed first.
@@ -345,12 +364,16 @@ impl State {
         }
     }
 
-    /// Pauses the clip that plays when it is that of file `file_id`.
-    pub(super) fn pause_clip_of(&mut self, file_id: &str) {
+    /// Stops the clip under way when it is that of file `file_id` in `pane`.
+    pub(super) fn free_clip_of(&mut self, pane: Pane, file_id: &str) {
         let playing = self.clips.playing.as_ref();
-        let key = playing.and_then(|p| p.at.source.message());
-        if key.is_some_and(|k| k.file_id == file_id) {
-            self.pause_clip();
+        if playing.is_some_and(|p| {
+            let key = p.at.source.message();
+            p.at.team == self.view.team_id
+                && p.at.pane == pane
+                && key.is_some_and(|k| k.file_id == file_id)
+        }) {
+            self.free_clip();
         }
     }
 
@@ -381,7 +404,11 @@ impl State {
             return;
         };
         let fold = fold_key(&key.ts, &key.file_id);
-        if p.kind == ClipKind::Video && self.is_folded(&fold, p.at.pane) {
+        // By its own conversation: another one may be the one shown.
+        let folded = self
+            .folds
+            .is_folded(&key.channel, &fold, self.settings.show_media);
+        if p.kind == ClipKind::Video && folded {
             self.pause_folded_clip(&fold);
         }
     }
@@ -398,7 +425,12 @@ impl State {
                 .and_then(|i| clip_of(i.rows, &key.ts, &key.file_id)?.duration),
             ClipSource::Recording(id) => self.recording_length(id),
         };
-        self.with_clip(pane, source, |kept, playing| {
+        let at = self.clip_at(pane, source);
+        self.seek_at_place(at, length, seconds);
+    }
+
+    fn seek_at_place(&mut self, at: At, length: Option<f64>, seconds: f64) {
+        self.with_clip(at, |kept, playing| {
             kept.duration = kept.duration.or(length);
             kept.seek(seconds);
             if let Some((player, read)) = playing {
@@ -412,7 +444,12 @@ impl State {
     /// player is held, so the clip does not end, and its bar go, under the pointer.
     pub(super) fn drag_clip(&mut self, pane: Pane, source: &ClipSource, seconds: f64) {
         let at = self.clip_at(pane, source);
-        if let Some(p) = self.clips.playing.as_mut().filter(|p| p.at == at)
+        self.hold_for_drag(&at, seconds);
+        self.seek_source(pane, source, seconds);
+    }
+
+    fn hold_for_drag(&mut self, at: &At, seconds: f64) {
+        if let Some(p) = self.clips.playing.as_mut().filter(|p| p.at == *at)
             && let Some(player) = &p.player
             && !p.paused
         {
@@ -425,7 +462,6 @@ impl State {
             }
             p.held = hold;
         }
-        self.seek_source(pane, source, seconds);
     }
 
     /// The drag is let go: a held player plays on, to its end.
@@ -452,7 +488,12 @@ impl State {
 
     /// 1, 1.5, 2, then 1 again.
     pub fn next_clip_speed(&mut self, pane: Pane, key: &ClipKey) {
-        self.with_clip(pane, &ClipSource::Message(key.clone()), |kept, playing| {
+        let at = self.clip_at(pane, &ClipSource::Message(key.clone()));
+        self.next_speed_at(at);
+    }
+
+    fn next_speed_at(&mut self, at: At) {
+        self.with_clip(at, |kept, playing| {
             kept.speed = next_speed(kept.speed);
             if let Some((player, _)) = playing {
                 player.set_rate(kept.speed as f32);
@@ -465,7 +506,12 @@ impl State {
     }
 
     pub(super) fn toggle_source_sound(&mut self, pane: Pane, source: &ClipSource) {
-        self.with_clip(pane, source, |kept, playing| {
+        let at = self.clip_at(pane, source);
+        self.toggle_sound_at(at);
+    }
+
+    fn toggle_sound_at(&mut self, at: At) {
+        self.with_clip(at, |kept, playing| {
             kept.muted = !kept.muted;
             if let Some((player, _)) = playing {
                 player.set_muted(kept.muted);
@@ -500,65 +546,6 @@ impl State {
         self.clips.kept.insert(p.at, p.kept);
     }
 
-    /// Stops a clip of the channel's list: something else takes the list's place.
-    pub(super) fn stop_channel_clip(&mut self) {
-        let playing = self.clips.playing.as_ref();
-        if playing.is_some_and(|p| p.at.pane == Pane::Channel) {
-            self.stop_clip();
-        }
-    }
-
-    /// `team`'s channel changed, or the workspace goes: its clip stops and none is remembered.
-    pub(super) fn forget_clips(&mut self, team: &str) {
-        // The large view may show a clip that ended.
-        if self.view.team_id == team {
-            self.close_clip_viewer();
-        }
-        let playing = self.clips.playing.as_ref();
-        if playing.is_some_and(|p| p.at.team == team) {
-            self.stop_clip();
-        }
-        self.clips.kept.retain(|at, _| at.team != team);
-    }
-
-    /// Called after a workspace's view was taken, with that workspace the active one: stops a
-    /// clip that is no longer shown, and follows core's load of it.
-    pub(super) fn clip_view_taken(&mut self) {
-        let view = self.view.clone();
-        self.clip_viewer_view_taken(&view);
-        let Some(p) = self
-            .clips
-            .playing
-            .as_ref()
-            .filter(|p| p.at.team == view.team_id)
-        else {
-            return;
-        };
-        // A recording is not in the view: `State::check_playback` stops it.
-        let Some(key) = p.at.source.message() else {
-            return;
-        };
-        if gone(&view, p.at.pane, p.thread.as_deref(), key) {
-            self.stop_clip();
-            return;
-        }
-        let answer = view
-            .clip_load
-            .as_ref()
-            .filter(|l| l.key == *key && Some(l.seq) != p.seen && p.player.is_none());
-        match answer.map(|l| &l.state) {
-            Some(ClipLoadState::Ready(path)) => self.start_player(path),
-            Some(ClipLoadState::Failed) => {
-                self.free_clip();
-                let text = "Couldn't load the clip".to_string();
-                self.command(Command::ShowToast { text });
-            }
-            Some(ClipLoadState::TooLarge) => self.cant_play(),
-            Some(ClipLoadState::Gone) => self.stop_clip(),
-            Some(ClipLoadState::Loading) | None => {}
-        }
-    }
-
     fn start_player(&mut self, path: &Path) {
         let waker: Waker = Arc::new(self.wake());
         let Some(p) = self.clips.playing.as_mut() else {
@@ -583,15 +570,19 @@ impl State {
     }
 
     fn cant_play(&mut self) {
-        let Some(at) = self.clips.playing.as_ref().map(|p| p.at.clone()) else {
+        let Some((at, away)) = self.clips.playing.as_ref().map(|p| (p.at.clone(), p.bar)) else {
             return;
         };
+        // No card is in sight to say it.
+        if away {
+            self.toast_on_screen("Can't play this clip here".to_string());
+        }
         // A video's poster goes too, and no other is made.
         if let ClipSource::Recording(id) = &at.source {
             self.clips.posters.cant_play(id);
         }
         // Its controls give way to Download and Open.
-        if let Some(f) = self.clips.focused.as_ref().filter(|f| f.at == at) {
+        if let Some(f) = self.clips.focused.as_ref().filter(|f| f.at == at && !away) {
             let key = match &at.source {
                 ClipSource::Message(key) => {
                     let channel = self.pane_channel(at.pane).unwrap_or_default();
@@ -602,7 +593,7 @@ impl State {
             };
             self.clips.focus_next = Some((key, f.ring));
         }
-        self.stop_clip();
+        self.end_clip();
         self.clips.kept.entry(at).or_default().cant_play = true;
     }
 
@@ -629,6 +620,7 @@ impl State {
                 None => {}
             }
         }
+        let flipped = self.check_clip_away();
         if let Some((key, ring)) = self.clips.focus_next.take() {
             tx.focus(key, ring);
         }
@@ -666,7 +658,7 @@ impl State {
         } else if self.clips.tick.take().is_some() {
             tx.cancel_wake(TICK);
         }
-        changed
+        changed || flipped
     }
 
     /// The control keyed `control` of clip `key` got or lost the keyboard focus.
@@ -708,15 +700,13 @@ impl State {
         }
     }
 
-    /// Runs `f` on what clip `key` keeps, with its player and what was read of it while it
+    /// Runs `f` on what the clip `at` keeps, with its player and what was read of it while it
     /// has one.
     fn with_clip(
         &mut self,
-        pane: Pane,
-        source: &ClipSource,
+        at: At,
         f: impl FnOnce(&mut Kept, Option<(&dyn ClipPlayer, &mut Read)>),
     ) {
-        let at = self.clip_at(pane, source);
         match self.clips.playing.as_mut().filter(|p| p.at == at) {
             Some(p) => {
                 p.kept.position = p.position();

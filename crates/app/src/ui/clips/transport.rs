@@ -4,7 +4,7 @@
 use super::super::{
     ClipPhase, ClipSource, ClipView, Pane, State,
     clickable::clickable,
-    clip_player::control_key,
+    clip_player::{Place, control_key},
     files::overlay_button_fill,
     icons,
     motion::Motion,
@@ -53,8 +53,7 @@ pub(in crate::ui) struct Transport<'a> {
     pub(in crate::ui) view: ClipView,
     /// The player's once it told, else the one known before.
     pub(in crate::ui) duration: Option<f64>,
-    /// In the large view.
-    pub(in crate::ui) large: bool,
+    pub(in crate::ui) place: Place,
     /// Play and seek answer.
     enabled: bool,
 }
@@ -79,7 +78,7 @@ impl<'a> Transport<'a> {
             name,
             view,
             duration,
-            large: false,
+            place: Place::Inline,
             enabled: true,
         }
     }
@@ -90,9 +89,9 @@ impl<'a> Transport<'a> {
         self
     }
 
-    /// The key of control `part`, its own in each pane and in the large view.
+    /// The key of control `part`, its own in each pane and place.
     pub(in crate::ui) fn id(&self, part: &str) -> String {
-        control_key(self.large, self.pane, &self.source, part)
+        control_key(self.place, self.pane, &self.source, part)
     }
 
     /// The press of the play button, `None` while nothing may play.
@@ -197,7 +196,7 @@ impl<'a> Transport<'a> {
             return e.disabled(true);
         };
         // A slider takes Space for itself: in the large view it plays or pauses.
-        let e = if self.large {
+        let e = if self.place == Place::Viewer {
             e.on_key(|s: &mut State, ev: &KeyEvent, _: &mut Tx| {
                 let space = is_space(ev);
                 if space {
@@ -312,7 +311,7 @@ impl<'a> Transport<'a> {
         if matches!(self.source, ClipSource::Recording(_)) {
             play = play.press_on_return();
         }
-        let time = if self.large {
+        let time = if self.place == Place::Viewer {
             time_of(self.view.position, self.duration)
         } else {
             time_label(self.view.position)

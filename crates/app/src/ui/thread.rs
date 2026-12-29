@@ -198,12 +198,19 @@ fn list(s: &State, pane: Pane, root: &str, count: usize, t: &Theme) -> El {
                         }
                     },
                 )
+                .on_unmount({
+                    let team = s.view_state().team_id.clone();
+                    move |s: &mut State, tx: &mut Tx| {
+                        s.list_unmounted(&team, pane);
+                        tx.live_only();
+                    }
+                })
                 .virtual_sticky_headers(headers)
                 .on_visible_rows(move |s: &mut State, range| {
                     let rows = s.thread_shown(pane).map(|th| th.rows.as_slice());
                     let shown = messages::shown_rows(&items, rows.unwrap_or(&[]), range);
                     s.conv_ui_mut(pane).shown_replies = shown;
-                    false
+                    s.check_clip_away()
                 }),
         )
         .children(clearance)

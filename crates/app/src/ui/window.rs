@@ -195,12 +195,13 @@ pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     }
     s.refocus_profile_edit(tx);
     s.channel_tab_poll(tx);
-    let clip_moved = s.clip_poll(clock, tx);
     // A pane edge let go of: its width is saved, and the other pane fits beside it.
     let refit = s.save_widths(false) && s.layout_swapped();
     if refit {
         tx.instant();
     }
+    // After the layouts are fitted: a covering thread hides the list and its clip.
+    let clip_moved = s.clip_poll(clock, tx);
     let record_moved = s.record_poll(clock, tx);
     let invited = s.absent_poll(tx);
     let drafted = s.drafts_poll(tx);
@@ -333,6 +334,9 @@ fn main_window(
             if s.layout_swapped() {
                 tx.instant();
             }
+            if s.check_clip_away() {
+                tx.instant();
+            }
             // A thread that covered the list may have stopped: no view says so.
             s.recheck_top(Pane::Channel, tx);
         })
@@ -401,6 +405,7 @@ fn main_window(
         .on_layout_tx(|s: &mut State, r: [f32; 4], tx: &mut Tx| {
             s.card_w = r[2];
             s.layout_swapped();
+            s.check_clip_away();
             tx.instant();
         })
         .grow(1.0)

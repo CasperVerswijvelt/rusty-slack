@@ -6,6 +6,7 @@ mod channel_files;
 #[path = "../clip_rig/mod.rs"]
 mod clip_rig;
 mod clips;
+mod clips_away;
 mod clips_large;
 mod clips_position;
 mod content;

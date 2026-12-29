@@ -158,6 +158,13 @@ fn body_content(s: &State, pane: Pane, t: &Theme) -> (&'static str, El) {
             s.flash_list_mounted(pane, tx);
             s.arm_midnight(tx);
         })
+        .on_unmount({
+            let team = s.view_state().team_id.clone();
+            move |s: &mut State, tx: &mut Tx| {
+                s.list_unmounted(&team, pane);
+                tx.live_only();
+            }
+        })
         // Reports on a change only, and never rebuilds the view.
         .on_at_bottom_if(move |s: &mut State, at| {
             s.list_at_bottom(pane, at);

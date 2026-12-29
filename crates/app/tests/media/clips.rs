@@ -104,64 +104,6 @@ fn pausing_while_loading_gives_up() {
 }
 
 #[test]
-fn channel_switch_stops_and_frees() {
-    let (mut rt, players) = rig();
-    let video = play(&mut rt, VIDEO);
-    run(&mut rt, 2.0);
-    let other = other_channel(&rt);
-    open(&mut rt, &other);
-    assert_stopped(&rt, &players, &video);
-    open(&mut rt, HELP_DESK);
-    assert_eq!(view(&rt, Pane::Channel, &video).position, 0.0, "forgotten");
-}
-
-#[test]
-fn opening_a_view_stops() {
-    let (mut rt, players) = rig();
-    let video = play(&mut rt, VIDEO);
-    rt.click("rail-tile-Files");
-    wait(&mut rt, "files", |s| s.view_state().view.is_some());
-    assert_stopped(&rt, &players, &video);
-}
-
-#[test]
-fn new_message_stops_the_channels_clip() {
-    let (mut rt, players) = rig();
-    let video = play(&mut rt, VIDEO);
-    press(&mut rt, Key::Command('n'), Mods::CMD);
-    assert!(has_key(&rt, "new-message-header"));
-    assert_stopped(&rt, &players, &video);
-}
-
-#[test]
-fn workspace_switch_stops() {
-    let (mut rt, players) = rig();
-    let video = play(&mut rt, VIDEO);
-    run(&mut rt, 2.0);
-    let (teams, active) = rt.state.workspace_teams();
-    rt.click(&format!("workspace-tile-{}", teams[1 - active]));
-    settle(&mut rt);
-    assert_eq!(rt.state.workspace_teams().1, 1 - active);
-    assert_stopped(&rt, &players, &video);
-    rt.click(&format!("workspace-tile-{}", teams[active]));
-    settle(&mut rt);
-    let back = view(&rt, Pane::Channel, &video);
-    assert!(
-        back.position > 1.0,
-        "the same channel: the position is kept"
-    );
-}
-
-#[test]
-fn closing_the_thread_stops_its_clip() {
-    let (mut rt, players) = rig();
-    open_thread(&mut rt);
-    let reply = play_in(&mut rt, Pane::Thread, REPLY);
-    publish(&mut rt, |v| v.thread = None);
-    assert_stopped(&rt, &players, &reply);
-}
-
-#[test]
 fn a_channel_clip_outlives_the_thread() {
     let (mut rt, players) = rig();
     open_thread(&mut rt);
@@ -243,19 +185,6 @@ fn quitting_stops() {
     let video = play(&mut rt, VIDEO);
     rt.update(ui::on_quit);
     assert_stopped(&rt, &players, &video);
-}
-
-#[test]
-fn a_load_that_ends_after_a_switch_stays_silent() {
-    let (mut rt, players) = rig();
-    let video = key(&rt, Pane::Channel, VIDEO);
-    rt.state.toggle_clip(Pane::Channel, &video);
-    let other = other_channel(&rt);
-    open(&mut rt, &other);
-    assert_eq!(cancels(&rt, &video), 1);
-    answer(&mut rt, &video, ClipLoadState::Ready("late.mp4".into()));
-    run(&mut rt, 0.5);
-    assert!(players.borrow().is_empty());
 }
 
 #[test]

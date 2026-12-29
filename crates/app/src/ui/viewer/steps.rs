@@ -124,9 +124,10 @@ impl State {
 
     /// Puts `v` in the view in place of what it shows. It comes fitted and unturned.
     pub(in crate::ui) fn show_step(&mut self, v: ImageViewer) {
-        // A video stops; `stop_clip` would close the view with it.
-        if self.viewer.as_ref().is_some_and(|v| v.is_video()) {
-            self.free_clip();
+        // The video shown stops; `stop_clip` would close the view with it.
+        if let Some(shown) = self.viewer.as_ref().filter(|v| v.is_video()) {
+            let file = shown.file_id.clone();
+            self.free_clip_of(self.viewer_pane, &file);
         }
         self.close_menu_keyed(MENU_KEY);
         self.viewer = Some(v);
@@ -209,7 +210,6 @@ impl State {
             return;
         };
         self.close_menu_keyed(MENU_KEY);
-        self.pause_unseen_clip(&v, tx);
         if let Some(back) = self.viewer_return.clone() {
             let row = file_row_key(&v.file_id);
             tx.read_elements(move |s: &mut State, elements, tx| {
@@ -257,23 +257,6 @@ impl State {
                 tx.focus_in(list, key, keyed && ring);
             } else {
                 s.focus_composer(pane);
-            }
-        });
-    }
-
-    /// A video that would play on with its message out of sight has no control to stop it:
-    /// called as the view closes, it pauses then.
-    pub(super) fn pause_unseen_clip(&self, v: &ImageViewer, tx: &mut Tx) {
-        if !v.is_video() {
-            return;
-        }
-        let list = self
-            .pane_info(self.viewer_pane)
-            .map_or_else(String::new, |p| p.list_key);
-        let (file, preview) = (v.file_id.clone(), format!("preview-{}", v.file_id));
-        tx.read_elements(move |s: &mut State, elements, _| {
-            if !on_screen(elements, &preview, Some(&list)) {
-                s.pause_clip_of(&file);
             }
         });
     }

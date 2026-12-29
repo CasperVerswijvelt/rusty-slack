@@ -8,7 +8,7 @@ use super::{
     ClipPhase, ClipSource, Pane, State,
     attachments::IMAGE_RADIUS,
     clickable::clickable,
-    clip_player::fold_key,
+    clip_player::{Place, fold_key},
     files::{card_button, fallback_buttons, overlay_button_fill, overlay_dark, overlay_download},
     icons,
     motion::Motion,
@@ -73,7 +73,7 @@ pub(super) fn clip(
     t: &Theme,
     pane: Pane,
 ) -> Vec<El> {
-    let clip = new_clip(s, m, f, c, t, pane, false);
+    let clip = new_clip(s, m, f, c, t, pane, Place::Inline);
     match c.layout() {
         ClipLayout::Video => clip.video(c),
         layout => vec![clip.audio(&layout)],
@@ -89,7 +89,7 @@ pub(super) fn large_bar(
     t: &Theme,
     pane: Pane,
 ) -> El {
-    let clip = new_clip(s, m, f, c, t, pane, true);
+    let clip = new_clip(s, m, f, c, t, pane, Place::Viewer);
     clip.hiding(col().key(clip.id("controls")))
         .h_full()
         .px(2.0)
@@ -106,7 +106,7 @@ fn new_clip<'a>(
     c: &ClipRow,
     t: &'a Theme,
     pane: Pane,
-    large: bool,
+    place: Place,
 ) -> Clip<'a> {
     // A thread whose rows are still loading has no channel of its own: the open one is it.
     let channel = s.pane_channel(pane).or(s.conv(pane).selected.as_deref());
@@ -118,7 +118,7 @@ fn new_clip<'a>(
     let source = ClipSource::Message(key.clone());
     let name = f.name.clone();
     let mut transport = Transport::new(s, t, pane, source, name, c.duration);
-    transport.large = large;
+    transport.place = place;
     Clip {
         transport,
         m,
@@ -286,7 +286,7 @@ impl Clip<'_> {
     fn video_bar(&self) -> El {
         let (pane, key) = (self.pane, self.key.clone());
         // The large view is what it opens.
-        let open = (!self.large).then(|| {
+        let open = (self.place != Place::Viewer).then(|| {
             self.glyph_control(
                 "large",
                 "Open large",

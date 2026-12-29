@@ -1,8 +1,9 @@
 //! The clip under way: what was last read of its player and what it keeps once that is gone.
 
-use super::{At, ClipPlayer, STARTED};
+use super::{At, ClipPhase, ClipPlayer, ClipView, STARTED};
 use rune::PlayerState;
 use slack_core::ClipKind;
+use slack_core::clip::ClipInfo;
 
 /// What a clip keeps without a player, until its channel changes.
 #[derive(Clone, Copy)]
@@ -38,6 +39,10 @@ pub(super) struct Playing {
     pub(super) at: At,
     /// The thread's root, for a clip in the thread pane.
     pub(super) thread: Option<String>,
+    /// What the bar says of the clip's message.
+    pub(super) info: Option<ClipInfo>,
+    /// The bar is to be open: the message is away (`away.rs`).
+    pub(super) bar: bool,
     pub(super) kind: ClipKind,
     /// `None` while core loads the file.
     pub(super) player: Option<Box<dyn ClipPlayer>>,
@@ -70,6 +75,28 @@ impl Read {
 }
 
 impl Playing {
+    /// What its controls show.
+    pub(super) fn view(&self) -> ClipView {
+        let phase = match (&self.player, self.paused) {
+            (None, _) => ClipPhase::Loading,
+            (Some(_), true) => ClipPhase::Paused,
+            (Some(_), false) => ClipPhase::Playing,
+        };
+        ClipView {
+            phase,
+            position: self.position(),
+            duration: self.kept.duration,
+            speed: self.kept.speed,
+            muted: self.kept.muted,
+            player: self.player.as_ref().and_then(|p| p.handle()),
+        }
+    }
+
+    /// Whether leaving the message keeps it: a message's clip that plays, loads or has the bar.
+    pub(super) fn stays(&self) -> bool {
+        self.at.source.message().is_some() && (self.bar || !self.paused)
+    }
+
     /// The player's own position once it moved, else the one kept by the clock.
     pub(super) fn position(&self) -> f64 {
         let moved = self.player.as_ref().map(|p| p.time());
