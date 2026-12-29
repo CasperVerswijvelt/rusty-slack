@@ -106,7 +106,7 @@ fn bar(s: &State, t: &Theme, strip: Strip<'_>, window_w: f32) -> El {
         .shrink()
         .min_w(TRACK_MIN_W)
         .center_y()
-        .child(transport.track(t.divider, t.accent_blue));
+        .child(transport.track(t.track_rest, t.track_played));
     // As inline: speed for a voice clip or audio file, sound for a video.
     let option = match kind {
         ClipKind::Video => {

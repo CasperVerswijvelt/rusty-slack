@@ -6,7 +6,7 @@ use super::{Confirm, INSET, TEXT_FONT, TEXT_LINE};
 use crate::ui::{
     State,
     clickable::clickable,
-    empty, icons,
+    empty, icons, list_counts,
     menu::{Anchor, Item, Menu},
     motion::Motion,
     switcher::fade_through_slot,
@@ -38,6 +38,19 @@ impl State {
         self.command(Command::SetMemberQuery { query });
     }
 
+    /// The members found, while the find field has the keys.
+    pub(in crate::ui) fn members_listed(&self) -> Option<(usize, bool)> {
+        let d = self.view.details.as_ref()?;
+        if d.tab != DetailsTab::Members || !self.member_search.focused {
+            return None;
+        }
+        let pending = d.member_query != self.member_search.text;
+        match &d.members {
+            Loadable::Ready(rows) => Some((rows.len(), pending)),
+            _ => None,
+        }
+    }
+
     /// The search field empties with the modal (core starts each open with no query).
     pub(super) fn reset_member_search(&mut self) {
         if !self.member_search.text.is_empty() {
@@ -65,7 +78,6 @@ fn search(s: &State, names_ready: bool, t: &Theme) -> El {
         .no_focus_ring()
         .label("Find people or agents")
         .on_edit_opt(edit_access_opt(|s: &mut State| Some(&mut s.member_search)))
-        .on_input_change(|s: &mut State, _: &mut Tx| s.member_query_changed())
         .on_key_preview(|s: &mut State, ev: &KeyEvent, _: &mut Tx| {
             if ev.key == Key::Escape && ev.mods == Mods::NONE {
                 s.close_details();
@@ -73,6 +85,7 @@ fn search(s: &State, names_ready: bool, t: &Theme) -> El {
             }
             false
         });
+    let field = list_counts::counted(field, |s, _| s.member_query_changed());
     let find = row()
         .w(0.0)
         .grow(1.0)

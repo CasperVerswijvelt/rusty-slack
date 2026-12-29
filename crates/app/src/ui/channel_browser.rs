@@ -533,8 +533,8 @@ pub(super) fn channel_info(r: &BrowserRow, t: &Theme) -> El {
                     .key(format!("browse-joined-{}", r.id))
                     .gap(z(3.0))
                     .center_y()
-                    .child(icon(&icons::CHECK, 11.0).color(t.primary_bg))
-                    .child(text("Joined").font(meta_font).color(t.primary_bg)),
+                    .child(icon(&icons::CHECK, 11.0).color(t.success_text))
+                    .child(text("Joined").font(meta_font).color(t.success_text)),
             )
             .children(
                 (!meta.is_empty()).then(|| text("\u{b7}").font(meta_font).color(t.text_secondary)),
@@ -631,18 +631,30 @@ fn channel_row(i: usize, r: &BrowserRow, (selected, field_focused): (bool, bool)
             .label(r.action_label("Join")),
         )
     };
-    // One highlighted row, by keyboard or pointer: only it shows its button. The others keep
-    // the slot (the text wraps the same on every row) and fade it in when they get the row.
+    // One highlighted row, by keyboard or pointer: only it shows its button. Tab onto a row or
+    // its button takes the highlight along, so Enter never presses what is not seen. The others
+    // keep the slot (the text wraps the same on every row) and fade it in when they get the row.
     let button = button.map(|b| {
         row()
             .opacity(if selected { 1.0 } else { 0.0 })
             .opacity_motion(Motion::fade(Motion::SHORT, Duration::ZERO))
-            .child(b)
+            .child(
+                b.on_focus_change(move |s: &mut State, on: bool, _: &mut Tx| {
+                    if on {
+                        s.browser_hover(i);
+                    }
+                }),
+            )
     });
     let mut line = row()
         .key(format!("browse-{}", r.id))
         .role("button")
         .label(r.a11y_label())
+        .on_focus_change(move |s: &mut State, on: bool, _: &mut Tx| {
+            if on {
+                s.browser_hover(i);
+            }
+        })
         .w_full()
         .h(ROW_H)
         .px(ROW_INSET)

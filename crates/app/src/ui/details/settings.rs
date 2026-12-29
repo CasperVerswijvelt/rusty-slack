@@ -97,6 +97,8 @@ fn notifications(d: &DetailsView, t: &Theme) -> El {
             .collect(),
         t,
     )
+    .role("radiogroup")
+    .label("Notifications")
 }
 
 /// A radio row: a ring with a dot when checked, and the label.

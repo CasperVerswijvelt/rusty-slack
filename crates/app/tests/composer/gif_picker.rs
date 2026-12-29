@@ -53,12 +53,19 @@ fn a_gif_is_searched_picked_and_sent() {
     type_text(&mut rt, "nothing like it");
     results(&mut rt, "nothing like it");
     assert!(has_text(&rt, "No GIFs to show"));
+    // The wake the app gets for an answer; `results` took it without one.
+    rt.update(|s, tx| s.wake_refresh(tx, false));
+    assert_eq!(rt.state.list_said(), Some("No GIFs to show"));
     rt.click("gif-note-button");
     results(&mut rt, "");
     type_text(&mut rt, "clap");
     results(&mut rt, "clap");
 
-    rt.click("gif-tile-1");
+    // Down takes the first GIF, Right the next one, the focus staying in the field.
+    press(&mut rt, Key::Down, Mods::NONE);
+    press(&mut rt, Key::Right, Mods::NONE);
+    assert_eq!(focused_key(&rt).as_deref(), Some("gif-search"));
+    press(&mut rt, Key::Enter, Mods::NONE);
     wait(&mut rt, "the GIF in the strip", |s| pending(s) == 1);
     settle(&mut rt);
     assert!(!has_key(&rt, "emoji-picker"));

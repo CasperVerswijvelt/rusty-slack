@@ -184,7 +184,7 @@ pub(super) fn view(s: &State, t: &Theme, window_w: f32) -> Option<El> {
         .pin(Some(RAIL_W), Some(TITLE_BAR_H), None, Some(s.bar_room()))
         .w(w)
         .fill(t.sidebar_bg)
-        .border(CHROME_BORDER, t.divider)
+        .border(CHROME_BORDER, t.border_strong)
         .shadow(8.0, 24.0, t.modal_shadow)
         .child(sidebar::view(s, t))
         // A virtual row out of sight mounts, and takes the focus, once scrolled to.

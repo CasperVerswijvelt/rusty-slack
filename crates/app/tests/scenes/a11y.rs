@@ -135,6 +135,59 @@ fn covered(rt: &Runtime<State>) -> Vec<String> {
     found
 }
 
+/// The focusable nodes that are not drawn even with the keyboard on them.
+fn unseen_when_focused(name: &str, setup: super::Scene, rt: &Runtime<State>) -> Vec<String> {
+    let core = rt.core();
+    let stops: Vec<&str> = (core.tab_order().into_iter())
+        .filter_map(|i| core.tree.nodes[i].key.as_deref())
+        .collect();
+    let hidden: Vec<String> = (rt.elements().into_iter())
+        .filter(|e| e.focusable && !e.exiting && e.opacity <= 0.0)
+        .filter_map(|e| e.key)
+        .filter(|k| stops.contains(&k.as_str()))
+        .collect();
+    if hidden.is_empty() {
+        return Vec::new();
+    }
+    // Its own run: the focus moves.
+    let mut rt = scene(name, setup, false);
+    let mut found = Vec::new();
+    for key in hidden {
+        let target = key.clone();
+        rt.update(move |_, tx| tx.focus(target, true));
+        for _ in 0..10 {
+            crate::support::step(&mut rt, 0.05);
+        }
+        let now = rt.elements();
+        let e = now.iter().find(|e| e.focused && !e.exiting);
+        if e.is_some_and(|e| e.key.as_ref() == Some(&key) && e.opacity <= 0.0) {
+            found.push(format!("focused and not drawn: {key}"));
+        }
+    }
+    found
+}
+
+/// A radio belongs to the group of its setting, which names it.
+fn loose_radios(rt: &Runtime<State>) -> Vec<String> {
+    let nodes = &rt.core().tree.nodes;
+    let grouped = |mut i: usize| {
+        while let Some(up) = nodes[i].parent() {
+            if nodes[up].role() == "radiogroup" {
+                return true;
+            }
+            i = up;
+        }
+        false
+    };
+    (0..nodes.len())
+        .filter(|&i| nodes[i].role() == "radio" && !grouped(i))
+        .map(|i| {
+            let key = nodes[i].key.as_deref().unwrap_or("no key");
+            format!("a radio outside a radiogroup: {key}")
+        })
+        .collect()
+}
+
 /// What a reader says of a node: its label or value, else what its children say.
 fn spoken(nodes: &HashMap<NodeId, Node>, n: &Node) -> String {
     if let Some(label) = n.label().or(n.value()) {
@@ -217,7 +270,9 @@ fn audit(wanted: impl Fn(usize, &str) -> bool) {
         eprintln!("scene {name}");
         let mut moving = Vec::new();
         let mut rt = scene_with(name, *setup, false, true, |rt| moving = dialogs::moving(rt));
+        let hidden = unseen_when_focused(name, *setup, &rt);
         let found = covered(&rt).into_iter().chain(unnamed(&rt)).chain(moving);
+        let found = found.chain(hidden).chain(loose_radios(&rt));
         failures.extend(found.map(|c| format!("{name}: {c}")));
         failures.extend(reach::check(name, &rt));
         if let Some(key) = opened_on_title_button(&rt) {
