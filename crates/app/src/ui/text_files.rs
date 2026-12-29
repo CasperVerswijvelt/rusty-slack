@@ -3,7 +3,7 @@
 //! ([`TextPreview`]); this draws them and eases the row when its height changes.
 
 use super::{
-    Pane, Slot, State,
+    Pane, State,
     attachments::CARD_MAX_W,
     clickable::{clickable, grown, roomy, waiting},
     files::{CARD_GAP, CARD_RADIUS, head, text_viewer},
@@ -239,10 +239,7 @@ impl State {
             _ => None,
         };
         let mut glide = std::collections::HashSet::new();
-        for (pane, changed) in [
-            (self.pane(Slot::Channel), channel),
-            (self.pane(Slot::Thread), replies),
-        ] {
+        for (pane, changed) in self.panes().into_iter().zip([channel, replies]) {
             let Some((ts, shrank)) = changed else {
                 continue;
             };

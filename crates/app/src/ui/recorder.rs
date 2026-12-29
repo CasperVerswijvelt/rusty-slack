@@ -267,16 +267,13 @@ impl State {
     /// when one came or went.
     fn sync_posters(&mut self, known: ScreenFlags) -> bool {
         use RecordPhase as P;
-        let shown = [self.pane(Slot::Channel), self.pane(Slot::Thread)]
-            .into_iter()
-            .filter_map(|pane| {
-                let composer = self.pane_info(pane)?.id;
-                let view = self.recording_view(&composer)?;
-                let ready = matches!(view.phase, P::Preview | P::Sending | P::Failed(_));
-                let video = view.kind == RecordKind::Video && ready;
-                (video && self.recorder_shown(&self.record_target(&composer), known))
-                    .then_some(view.id)
-            });
+        let shown = self.panes().into_iter().filter_map(|pane| {
+            let composer = self.pane_info(pane)?.id;
+            let view = self.recording_view(&composer)?;
+            let ready = matches!(view.phase, P::Preview | P::Sending | P::Failed(_));
+            let video = view.kind == RecordKind::Video && ready;
+            (video && self.recorder_shown(&self.record_target(&composer), known)).then_some(view.id)
+        });
         let shown: Vec<String> = shown.collect();
         self.show_posters(&shown)
     }

@@ -3,7 +3,7 @@
 use crate::support;
 use rune::{App, AppSpec, Env, Key, Mods, Runtime, SharedWindowSpec};
 use rusty_slack::ui::{self, State};
-use slack_core::{Command, WindowCommand};
+use slack_core::{Command, InviteState, TextLoad, WindowCommand};
 use support::{
     click, demo_state, has_key, hover, press, settle, settle_frames, type_text, wait, wait_synced,
 };
@@ -13,6 +13,11 @@ const OTHER: &str = "CDEMORND";
 
 /// The app with both windows, and the key of the second.
 fn two_windows() -> (Runtime<State>, String) {
+    beside(OTHER)
+}
+
+/// The same with conversation `id` in the second.
+fn beside(id: &'static str) -> (Runtime<State>, String) {
     let app = App::new(AppSpec {
         poll: Some(ui::poll),
         on_key: Some(ui::on_key),
@@ -22,9 +27,9 @@ fn two_windows() -> (Runtime<State>, String) {
     let mut rt = app.headless_runtime((1200.0, 800.0), Env::new(true, 1.0));
     wait_synced(&mut rt);
     rt.state
-        .send(Command::Window(WindowCommand::Open(OTHER.into())));
+        .send(Command::Window(WindowCommand::Open(id.into())));
     wait(&mut rt, "the conversation beside it", |s| {
-        let extra = s.view_state().extra.get(OTHER);
+        let extra = s.view_state().extra.get(id);
         extra.is_some_and(|c| !c.messages.is_empty())
     });
     let key = rt.state.extra_windows().remove(0);
@@ -185,4 +190,69 @@ fn a_window_keeps_its_conversation_and_hands_back_its_edit() {
         rt.state.edit_field_text(),
         Some("sent beside, edited twice")
     );
+}
+
+#[test]
+fn a_text_file_opens_large_in_its_window() {
+    // The demo's log, in the DM with Grace.
+    let (mut rt, key) = beside("DDEMO2");
+    in_window(&mut rt, &key, |w| click(w, "file-open-FDEMOTEXT2"));
+    wait(&mut rt, "the text", |s| {
+        let text = s.view_state().text_view.as_ref();
+        text.is_some_and(|t| matches!(t.load, TextLoad::Ready(_)))
+    });
+    in_window(&mut rt, &key, |w| {
+        settle_frames(w);
+        assert!(has_key(w, "text-row-0"));
+    });
+}
+
+/// Mentions Barbara, who is in no channel, in the window `f` runs in, and presses "Invite and
+/// send" in the question.
+fn invite(rt: &mut Runtime<State>, id: &str, in_it: impl Fn(&mut Runtime<State>, Step)) {
+    in_it(rt, |w| {
+        click(w, "composer-input");
+        type_text(w, " @barbara");
+        press(w, Key::Enter, Mods::NONE);
+        type_text(w, "look");
+        let doc = read(w, State::composer_doc);
+        assert!(!slack_core::mentioned_people(&doc).is_empty());
+    });
+    wait(rt, &format!("the member list of {id}"), |s| {
+        let audience = s.view_state().audiences.get(id);
+        audience.is_some_and(|a| a.roster.is_some())
+    });
+    in_it(rt, |w| {
+        settle_frames(w);
+        press(w, Key::Enter, Mods::NONE);
+        settle_frames(w);
+        click(w, "absent-invite");
+    });
+}
+
+type Step = fn(&mut Runtime<State>);
+
+#[test]
+fn an_invite_waits_for_its_own_answer_in_each_window() {
+    let (mut rt, key) = two_windows();
+    const MAIN: &str = "CDEMODSN";
+    rt.state.send(Command::OpenChannel(MAIN.into()));
+    wait(&mut rt, "the main window's channel", |s| {
+        let v = s.view_state();
+        v.selected.as_deref() == Some(MAIN) && !v.messages.is_empty()
+    });
+    settle(&mut rt);
+    invite(&mut rt, MAIN, |rt, f| f(rt));
+    wait(&mut rt, "the first invite", |s| {
+        s.view_state().absent_invite.state == InviteState::Done
+    });
+    invite(&mut rt, OTHER, |rt, f| in_window(rt, &key, f));
+    let asked: Vec<u64> = (rt.state.sent_commands().iter())
+        .filter_map(|c| match c {
+            Command::InviteAbsent { request, .. } => Some(*request),
+            _ => None,
+        })
+        .collect();
+    // With the number of the first, its answer would send the second message at once.
+    assert_eq!(asked, [1, 2]);
 }

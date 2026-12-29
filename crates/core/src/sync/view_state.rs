@@ -312,7 +312,7 @@ impl RailBadge {
 
 impl ViewState {
     /// This view for a window that shows only `open`: what the main window shows in place of its
-    /// conversation or over it is left out.
+    /// conversation or over it is left out. A large view reads its file's text or page by id.
     pub fn for_window(&self, open: ConvView) -> ViewState {
         ViewState {
             open,
@@ -322,8 +322,6 @@ impl ViewState {
             side: None,
             browser: None,
             create_channel: None,
-            text_view: None,
-            pdf_view: None,
             profile: None,
             full_profile: None,
             group: None,

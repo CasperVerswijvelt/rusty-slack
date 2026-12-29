@@ -312,8 +312,9 @@ impl State {
                 Return::Composer(self.pane(Slot::Channel))
             })
         } else {
-            [self.pane(Slot::Thread), self.pane(Slot::Channel)]
+            self.panes()
                 .into_iter()
+                .rev()
                 .find(|p| focused(*p))
                 .map(Return::Composer)
         }

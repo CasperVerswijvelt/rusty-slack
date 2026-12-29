@@ -283,7 +283,7 @@ impl State {
 
     /// A composer the bar stands in for has no focus: nothing typed or pressed reaches it.
     pub(super) fn unfocus_barred(&mut self) {
-        for pane in [self.pane(Slot::Channel), self.pane(Slot::Thread)] {
+        for pane in self.panes() {
             if self.composer_bar(pane).is_none() {
                 continue;
             }
@@ -319,8 +319,10 @@ impl State {
         };
         let mut held = tx.focused().map(str::to_string);
         let started = |p: Pane| !bar_busy(pane_bar(before, p)) && bar_busy(self.composer_bar(p));
-        let waits = [self.pane(Slot::Thread), self.pane(Slot::Channel)]
+        let waits = self
+            .panes()
             .into_iter()
+            .rev()
             .find(|p| started(*p) && held.as_deref() == Some(button_key(*p).as_str()));
         if let Some(pane) = waits {
             self.open.bar_wait = self
@@ -341,8 +343,10 @@ impl State {
                 }
             }
         }
-        let to = [self.pane(Slot::Thread), self.pane(Slot::Channel)]
+        let to = self
+            .panes()
             .into_iter()
+            .rev()
             .filter(|p| went(*p))
             .find(|p| match &held {
                 // Without "Unarchive", "Close channel" has the focus when someone else unarchives.
@@ -356,15 +360,13 @@ impl State {
         let replaced = |(a, b): (Option<&str>, Option<&str>)| {
             a == Some("archived-bar") && b == Some("join-bar")
         };
-        let to_join = [self.pane(Slot::Thread), self.pane(Slot::Channel)]
-            .into_iter()
-            .find(|p| {
-                let here = match p.slot {
-                    Slot::Channel => same_channel && replaced(channel),
-                    Slot::Thread => same_thread && replaced(thread),
-                };
-                here && held.as_deref() == Some(close_key(*p).as_str())
-            });
+        let to_join = self.panes().into_iter().rev().find(|p| {
+            let here = match p.slot {
+                Slot::Channel => same_channel && replaced(channel),
+                Slot::Thread => same_thread && replaced(thread),
+            };
+            here && held.as_deref() == Some(close_key(*p).as_str())
+        });
         if let Some(button) = to_join.and_then(|p| self.working_button(p)) {
             tx.focus_when_shown(button, tx.focus_visible());
         }

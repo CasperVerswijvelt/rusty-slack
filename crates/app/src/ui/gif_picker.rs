@@ -3,7 +3,7 @@
 //! waits in the composer's strip. The popover around it is `emoji_picker`'s.
 
 use super::{
-    Pane, Slot, State, bounds,
+    Pane, State, bounds,
     clickable::clickable,
     emoji_picker::{Picker, Tab, Target, search_box},
     empty,
@@ -65,7 +65,8 @@ impl State {
             return;
         }
         self.gif_seq = open.seq;
-        let pane = [self.pane(Slot::Channel), self.pane(Slot::Thread)]
+        let pane = self
+            .panes()
             .into_iter()
             .find(|p| pane_info_in(view, p.slot).is_some_and(|i| i.id == open.key));
         if let Some(pane) = pane.filter(|_| !self.taking_hidden) {

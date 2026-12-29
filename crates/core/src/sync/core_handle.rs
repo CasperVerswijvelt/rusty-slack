@@ -1,6 +1,6 @@
 //! [`Core`], the handle the app holds, and what it shares with the sync thread.
 
-use super::windows::{Win, WindowCommand};
+use super::windows::Win;
 use super::{Command, FLUSH_WAIT, FlushTicket, ViewState, recording, sidebar_filter};
 use crate::drafts::{Unsaved, composer_key};
 use crate::drafts_view::DraftsCommand;
@@ -365,14 +365,8 @@ impl Core {
         }
         #[cfg(feature = "test-support")]
         self.shared.sent.fetch_add(1, Ordering::SeqCst);
-        let cmd = match win {
-            Win::Conv(id) if win.takes(&cmd) => {
-                Command::Window(WindowCommand::In(id.clone(), Box::new(cmd)))
-            }
-            _ => cmd,
-        };
         // Fails only once the sync thread is gone: only a recording still wants an answer.
-        if let Err(unsent) = self.tx.send(cmd) {
+        if let Err(unsent) = self.tx.send(win.address(cmd)) {
             recording::refuse_signed_out(&self.shared, unsent.0);
         }
     }

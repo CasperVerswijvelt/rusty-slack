@@ -65,6 +65,9 @@ pub struct WsUi {
     pub(super) reverted: u64,
     /// The saved drafts picked and still listed: `(composer key, id)`.
     pub(super) opening: Vec<(String, i64)>,
+    /// The number of the last invite a window asked for: core keeps one answer for them all
+    /// (`ViewState::absent_invite`).
+    pub(super) absent_requests: u64,
     /// The last `ViewState::open_status_seq` seen: a new value opens the status modal once.
     pub(super) status_seq: u64,
     /// The last `ViewState::slash_open` seen: a new one opens its target once.
@@ -126,6 +129,7 @@ impl WsUi {
             restored: 0,
             reverted: 0,
             opening: Vec::new(),
+            absent_requests: 0,
             status_seq: 0,
             slash_seq: 0,
             cleared: None,

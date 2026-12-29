@@ -131,10 +131,11 @@ impl State {
             return was;
         }
         if let Some((_, active)) = self.turn.take() {
-            if let Some(ws) = self.workspaces.get_mut(self.active) {
-                let main = ws.ui.others.iter().position(|w| w.id == WinId::MAIN);
-                std::mem::swap(&mut self.frame, &mut ws.ui.win.frame);
-                ws.ui.swap_window(main.expect("the main window waits"));
+            let ws = self.workspaces.get_mut(self.active);
+            let ui = ws.map_or(&mut self.idle, |w| &mut w.ui);
+            std::mem::swap(&mut self.frame, &mut ui.win.frame);
+            if let Some(main) = ui.others.iter().position(|w| w.id == WinId::MAIN) {
+                ui.swap_window(main);
             }
             self.active = active;
         }
@@ -145,11 +146,16 @@ impl State {
                 Some((ws, i))
             });
             self.active = at.map_or(usize::MAX, |(ws, _)| ws);
-            if let Some((ws, i)) = at {
-                let ui = &mut self.workspaces[ws].ui;
-                ui.swap_window(i);
-                std::mem::swap(&mut self.frame, &mut ui.win.frame);
-            }
+            let ui = match at {
+                Some((ws, i)) => {
+                    let ui = &mut self.workspaces[ws].ui;
+                    ui.swap_window(i);
+                    ui
+                }
+                // Its size and focus are not the main window's.
+                None => &mut self.idle,
+            };
+            std::mem::swap(&mut self.frame, &mut ui.win.frame);
         }
         was
     }
@@ -210,7 +216,9 @@ impl State {
         let Some(ws) = self.workspaces.get_mut(self.active) else {
             return;
         };
+        let mut held = Vec::new();
         for mut w in ws.ui.others.extract_if(.., |w| gone.contains(&w.id)) {
+            held.extend(w.frame.toast_hold.release());
             // Its open edit is kept, as when a conversation is left.
             if let Some((key, e)) = w.take_edit(true) {
                 ws.ui.parked_edits.insert(key, e);
@@ -236,6 +244,9 @@ impl State {
         for w in &mut ws.ui.others {
             w.next = Some(view.clone());
         }
+        for seq in held {
+            self.command(Command::ToastOver { seq, over: false });
+        }
     }
 
     /// The extra window in turn takes the last view its workspace published, if it has not. Its
@@ -253,5 +264,21 @@ impl State {
         self.wake_taking(tx, false, |s| s.take_view(view));
         self.prefs = prefs;
         true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_window_that_is_gone_leaves_the_main_ones_measures_alone() {
+        let mut s = State::new(None, None, chrono_tz::Tz::UTC);
+        s.frame.window_h = 800.0;
+        enter_window(&mut s, Some(&WinId(9).key()));
+        s.frame.window_h = 300.0;
+        s.window_focus(false);
+        leave_window(&mut s, None);
+        assert_eq!((s.frame.window_h, s.frame.focused), (800.0, true));
     }
 }

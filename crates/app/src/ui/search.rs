@@ -71,14 +71,15 @@ pub(super) fn single_line() -> TextEdit {
 }
 
 impl SearchUi {
-    pub(super) fn new() -> SearchUi {
+    /// For the window whose channel pane is `pane`.
+    pub(super) fn new(pane: Pane) -> SearchUi {
         static NEXT: AtomicU64 = AtomicU64::new(0);
         SearchUi {
             field: single_line(),
             open: MenuOpen::Click,
             menus: Default::default(),
             sel: None,
-            from: Return::Composer(Pane::CHANNEL),
+            from: Return::Composer(pane),
             live: false,
             resting: false,
             prefilled: false,
@@ -312,8 +313,7 @@ impl State {
         let scheduled = new_msg.is_none()
             && self.view.search.is_none()
             && (self.view.view.as_ref()).is_some_and(|d| d.kind == ViewKind::Scheduled);
-        composer(self.pane(Slot::Channel))
-            || composer(self.pane(Slot::Thread))
+        self.panes().into_iter().any(composer)
             || (self.editing.as_ref()).is_some_and(|e| e.edit.focused && drawn(e.pane))
             || main && new_msg.is_some_and(|n| n.focused())
             || main && scheduled && self.scheduled_edit.as_ref().is_some_and(|e| e.edit.focused)

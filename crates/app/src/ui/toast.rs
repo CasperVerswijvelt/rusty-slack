@@ -56,7 +56,7 @@ impl Hold {
     }
 
     /// Lets go: the seq of the toast that was held, if one was.
-    fn release(&mut self) -> Option<u64> {
+    pub(super) fn release(&mut self) -> Option<u64> {
         let held = std::mem::take(self);
         (held.hover || held.focus).then_some(held.seq)
     }

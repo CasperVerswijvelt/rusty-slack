@@ -152,7 +152,9 @@ pub fn extra_view(s: &State, cx: &mut Cx<State>) -> El {
         )
         .children((s.view.thread.is_some()).then(|| side_pane::view(s, &t).w(400.0)));
     let popups = (emoji_picker::popover(s, &t, false).into_iter())
+        .chain(viewer::view(s, &t, cx.window_size()))
         .chain(modal::delete_confirm(s, &t))
+        .chain(absent_confirm::view(s, &t))
         .chain(menu::view(s, &t));
     root(panes, popups)
 }

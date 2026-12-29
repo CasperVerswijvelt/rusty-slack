@@ -74,6 +74,7 @@ To the core of the workspace the window belongs to:
 - `change_row_heights` and `set_show_media` ease only the window in turn: the list of another may move when scrolled up.
 - `/gif` with one conversation in two windows opens the picker in both. A toast is drawn wherever the view draws it.
 - `pane_widths.rs` saves the thread's width from any window.
+- Core keeps one large text, one PDF and one invite answer per workspace. Opened in a second window, the first one's text or page goes back to loading, and its "Inviting" question stays until cancelled.
 - `put_core` for a workspace that is replaced drops its extra windows: they then show the empty state and must close.
 - A message for a conversation the sidebar lacks joins no rows, in the main window too: a DM closed elsewhere that stays open shows it after the next load.
 

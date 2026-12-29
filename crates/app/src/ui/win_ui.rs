@@ -74,8 +74,6 @@ pub struct WinUi {
     pub(super) confirm_use: Option<super::controls::PendingUse>,
     pub(super) confirm_broadcast: Option<super::broadcast_confirm::PendingSend>,
     pub(super) confirm_absent: Option<super::absent_confirm::PendingAbsent>,
-    /// The number of the last invite it asked for.
-    pub(super) absent_requests: u64,
     /// What a confirm is sending right now, and the questions answered for it.
     pub(super) answered: Option<super::absent_confirm::Answered>,
     /// The mark all read confirm is open: what gets the focus back.
@@ -172,6 +170,10 @@ pub struct WinUi {
 
 impl WinUi {
     pub(super) fn new(id: WinId, channel: Option<String>) -> WinUi {
+        let pane = Pane {
+            win: id,
+            slot: Slot::Channel,
+        };
         WinUi {
             id,
             channel,
@@ -193,10 +195,7 @@ impl WinUi {
             snippet: Default::default(),
             long_paste: Default::default(),
             viewer: None,
-            viewer_pane: Pane {
-                win: id,
-                slot: Slot::Channel,
-            },
+            viewer_pane: pane,
             viewer_return: None,
             steps: None,
             pdf_page: Default::default(),
@@ -212,7 +211,6 @@ impl WinUi {
             confirm_use: None,
             confirm_broadcast: None,
             confirm_absent: None,
-            absent_requests: 0,
             answered: None,
             confirm_mark_all: None,
             app_picker: Default::default(),
@@ -226,7 +224,7 @@ impl WinUi {
             profile_closing: None,
             new_msg: None,
             new_msg_stash: None,
-            search: search::SearchUi::new(),
+            search: search::SearchUi::new(pane),
             view_ui: views::ViewUi::default(),
             side_ui: views::ViewUi::default(),
             files_ui: Default::default(),
@@ -246,10 +244,7 @@ impl WinUi {
             details_confirm: None,
             details_confirm_for: None,
             details_confirm_alone: None,
-            details_back: Return::Composer(Pane {
-                win: id,
-                slot: Slot::Channel,
-            }),
+            details_back: Return::Composer(pane),
             profile_edit: None,
             profile_edit_refocus: false,
             details_closing: false,
@@ -267,5 +262,10 @@ impl WinUi {
     /// The pane `slot` of this window.
     pub(super) fn pane(&self, slot: Slot) -> Pane {
         Pane { win: self.id, slot }
+    }
+
+    /// Both panes of this window: the channel's, then the thread's.
+    pub(super) fn panes(&self) -> [Pane; 2] {
+        [Slot::Channel, Slot::Thread].map(|slot| self.pane(slot))
     }
 }

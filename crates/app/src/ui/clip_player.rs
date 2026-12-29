@@ -510,6 +510,15 @@ impl State {
         self.free_clip();
     }
 
+    /// The window in turn shows something else: its clip stops, one in another window goes on.
+    pub(super) fn stop_own_clip(&mut self) {
+        self.close_clip_viewer();
+        let playing = self.clips.playing.as_ref();
+        if playing.is_some_and(|p| p.at.pane.win == self.win.id) {
+            self.free_clip();
+        }
+    }
+
     /// Stops the clip that plays or loads: pauses it, frees its player, then gives the file
     /// back to core. Its position and speed stay, and so does a large view of it.
     pub(super) fn free_clip(&mut self) {
