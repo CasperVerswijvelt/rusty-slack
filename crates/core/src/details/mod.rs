@@ -379,12 +379,8 @@ fn date_label(secs: i64, tz: chrono_tz::Tz) -> Option<String> {
 impl Model {
     /// The conversation's record: the sidebar's, else the one visited without it.
     pub(crate) fn details_conv(&self, id: &str) -> Option<&ConversationRecord> {
-        self.convs.iter().find(|c| c.id == id).or(self
-            .open
-            .window
-            .visiting
-            .as_ref()
-            .filter(|v| v.id == id))
+        let listed = self.convs.iter().find(|c| c.id == id);
+        listed.or_else(|| self.visited(id))
     }
 
     /// The open conversation's topic for the header; empty until known.

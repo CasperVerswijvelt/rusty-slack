@@ -362,7 +362,7 @@ pub(crate) struct ChannelFiles {
     pub links: Source<Link>,
     /// Links cannot be asked for here.
     pub no_links: bool,
-    /// Numbers the lists: an answer for older ones is dropped.
+    /// Which lists these are ([`crate::model::Seqs`]): an answer for older ones is dropped.
     pub seq: u64,
     /// Counts the loads that ended.
     pub answered: u64,
@@ -398,8 +398,8 @@ impl Default for ChannelFiles {
 }
 
 impl ChannelFiles {
-    /// Empties the lists, for `channel`, and shows the messages.
-    pub fn reset(&mut self, channel: String, no_links: bool) {
+    /// Empties the lists, for `channel`, and shows the messages. `seq` numbers the new ones.
+    pub fn reset(&mut self, channel: String, no_links: bool, seq: u64) {
         *self = ChannelFiles {
             channel,
             no_links,
@@ -408,7 +408,7 @@ impl ChannelFiles {
             } else {
                 Source::new()
             },
-            seq: self.seq + 1,
+            seq,
             generation: self.generation + 1,
             ..Self::default()
         };

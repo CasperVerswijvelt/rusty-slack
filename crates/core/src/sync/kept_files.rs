@@ -218,11 +218,7 @@ impl Model {
             return self.uploads.pane_shown;
         }
         let (channel, root) = split_composer_key(key);
-        let shown = match root {
-            Some(ts) => self.open.thread.as_ref().is_some_and(|t| t.is(channel, ts)),
-            None => self.shown_conversation() == Some(channel),
-        };
-        shown && self.takes_sends(channel)
+        self.box_shown(channel, root) && self.takes_sends(channel)
     }
 }
 

@@ -2,7 +2,7 @@
 //! notifications, or has a status that ends. Reading the pause is `sync/dm_notice.rs`.
 
 use crate::display::HourClock;
-use crate::model::{Model, Names};
+use crate::model::{Model, Names, Seqs};
 use crate::mrkdwn::{EmojiRef, NameLookup};
 use crate::notify_prefs::{pause_end, snooze_of};
 use crate::status::{chip_label, emoji_of, until_of};
@@ -52,10 +52,8 @@ pub(crate) struct DmPause {
     /// (conversation, person); `None` while no such DM is open.
     open: Option<(String, String)>,
     info: Option<DndInfo>,
-    /// Counts reads, events and departures: an answer asked for before the last is dropped.
+    /// The last read, event or departure: an answer asked for before it is dropped.
     generation: u64,
-    /// The gateway has connected before.
-    linked: bool,
     /// The last read failed.
     failed: bool,
 }
@@ -69,35 +67,35 @@ pub(crate) struct Ask {
 
 impl DmPause {
     /// `open` is on screen now. What to read, unless it was already.
-    fn opened(&mut self, open: Option<(String, String)>) -> Option<Ask> {
+    fn opened(&mut self, open: Option<(String, String)>, seqs: &mut Seqs) -> Option<Ask> {
         if self.open == open {
             return None;
         }
-        self.left();
+        self.left(seqs);
         self.open = open;
-        self.ask()
+        self.ask(seqs)
     }
 
     /// The DM on screen closed.
-    pub fn left(&mut self) {
+    pub fn left(&mut self, seqs: &mut Seqs) {
         self.open = None;
         self.info = None;
-        self.generation += 1;
+        self.generation = seqs.next();
     }
 
-    /// The gateway connected. What to read: a change was missed while it was down, so nothing
-    /// the first time, unless the read failed.
-    pub fn connected(&mut self) -> Option<Ask> {
-        if std::mem::replace(&mut self.linked, true) || self.failed {
-            self.ask()
+    /// The gateway connected, `again` or for the first time. What to read: a change was missed
+    /// while it was down, so nothing the first time, unless the read failed.
+    pub fn connected(&mut self, again: bool, seqs: &mut Seqs) -> Option<Ask> {
+        if again || self.failed {
+            self.ask(seqs)
         } else {
             None
         }
     }
 
-    fn ask(&mut self) -> Option<Ask> {
+    fn ask(&mut self, seqs: &mut Seqs) -> Option<Ask> {
         let user = self.open.as_ref()?.1.clone();
-        self.generation += 1;
+        self.generation = seqs.next();
         self.failed = false;
         let generation = self.generation;
         Some(Ask { user, generation })
@@ -113,11 +111,11 @@ impl DmPause {
     }
 
     /// `dnd_updated_user`: newer than any read on its way. Whether anything changed.
-    pub fn heard(&mut self, user: &str, info: DndInfo) -> bool {
+    pub fn heard(&mut self, user: &str, info: DndInfo, seqs: &mut Seqs) -> bool {
         if self.open.as_ref().is_none_or(|o| o.1 != user) {
             return false;
         }
-        self.generation += 1;
+        self.generation = seqs.next();
         self.set(Some(info))
     }
 
@@ -156,7 +154,7 @@ impl Model {
     /// The conversation on screen changed, or is the one it was. The pause to read, if any.
     pub(crate) fn follow_dm(&mut self) -> Option<Ask> {
         let open = self.notice_dm().map(|(c, u)| (c.into(), u.into()));
-        self.open.dm_pause.opened(open)
+        self.open.dm_pause.opened(open, &mut self.seqs)
     }
 
     /// The conversation on screen and the other person, when it is a DM with one person (not

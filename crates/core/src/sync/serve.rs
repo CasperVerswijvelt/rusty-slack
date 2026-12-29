@@ -14,7 +14,7 @@ use super::{
     kept_files, later, link_open, notify, options, outgoing, pdf, people, pins, profile,
     profile_full, read_marks, recording, reminders, scheduled, section_layout, section_writes,
     sections, sent, share, side_choices, sidebar_filter, slash, snippet, status, take_back,
-    text_files, unfurl, views, vip,
+    text_files, unfurl, views, vip, windows,
 };
 use crate::compose::Outgoing;
 use crate::demo;
@@ -69,7 +69,8 @@ pub(super) async fn serve<S: SlackSource + 'static>(
         if let Some(on) = ctx.shared.refuse.lock().unwrap().take() {
             ctx.store.lock().unwrap().read_only(on);
         }
-        if link_open::navigates(&cmd) {
+        let (ctx, cmd) = windows::target(&ctx, cmd);
+        if link_open::navigates(&cmd) && !ctx.is_window() {
             let mut m = ctx.model.lock().unwrap();
             m.nav_seq += 1;
             // A dropped Back or Forward leaves history on what shows. A further step goes on.
@@ -137,6 +138,7 @@ pub(super) async fn serve<S: SlackSource + 'static>(
                 groups::handle(&ctx, cmd)
             }
             Command::SetPeopleQuery { .. } | Command::SetPeopleTab(_) => people::handle(&ctx, cmd),
+            Command::Window(cmd) => windows::handle(&ctx, cmd),
             Command::Bookmark(cmd) => bookmarks::handle(&ctx, cmd),
             Command::ChannelAdmin(cmd) => channel_admin::handle(&ctx, cmd),
             Command::OpenDetails { .. }
@@ -508,8 +510,8 @@ pub(super) fn open_thread_pane<S: SlackSource + 'static>(
         if !m.open.thread.as_ref().is_some_and(|t| t.is(&channel, &ts)) {
             m.open.window.thread_highlight = None;
         }
-        m.thread_seq += 1;
-        m.thread_seq
+        m.open.thread_seq = m.seqs.next();
+        m.open.thread_seq
     };
     tokio::spawn(open_thread(ctx.clone(), channel, ts, seq));
 }

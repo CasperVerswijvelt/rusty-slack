@@ -2,6 +2,7 @@
 //! calls Slack in its turn ([`section_queue`](super::section_queue)); a failed call puts back
 //! what it changed, unless something newer changed it since, and toasts.
 
+use super::model_handle::ModelGuard;
 use super::section_list::{
     CHANNELS, CUSTOM, PENDING, STARS, builtin, custom, home, insert_section, listing, place,
     put_back, remove_section, restore, settle_pending, shown_in, take_section,
@@ -16,8 +17,8 @@ use crate::view::title;
 use crate::view_sidebar::channel_row;
 use slack_store::SectionRecord;
 use std::collections::HashSet;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, MutexGuard};
 
 static NEXT_PENDING: AtomicU64 = AtomicU64::new(1);
 
@@ -156,7 +157,7 @@ fn place_all(m: &mut Model, channels: &[String], to: &To) -> Vec<Moved> {
 /// [`Command::MoveToSection`] and [`Command::MoveHome`]: shown at once, sent in its turn.
 fn move_with<S: SlackSource + 'static>(
     ctx: &Arc<Ctx<S>>,
-    mut m: MutexGuard<Model>,
+    mut m: ModelGuard,
     channels: &[String],
     to: &To,
     verb: &'static str,
