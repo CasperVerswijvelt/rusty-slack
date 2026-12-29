@@ -399,7 +399,7 @@ fn main_window(
         .grip_tab_stop(true)
         // Rune's side panes are `region` landmarks of their own (and own the grip). Naming them
         // makes them the F6 stops for the sidebar and the thread.
-        .region_labels("Channels and direct messages", side_label)
+        .region_labels(list_over::panel_name(s.side_kind()), side_label)
         .main_min_width(s.split_main_min())
         .pane_motion(motion::Motion::pane())
         .reduced_motion(motion::Motion::reduced())

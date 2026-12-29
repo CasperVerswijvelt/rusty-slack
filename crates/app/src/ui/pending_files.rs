@@ -118,7 +118,7 @@ impl State {
     /// The "+" button's menu: GIFs when the workspace has them on, upload, and the two clips a
     /// narrow composer has no buttons for. GIF is disabled in the New message pane, which has no
     /// conversation to hold one yet, and next to files.
-    pub(super) fn open_upload_menu(&mut self, pane: Pane) {
+    pub(super) fn open_upload_menu(&mut self, pane: Pane, by_key: bool) {
         let anchor = Anchor::Element {
             key: format!("{}composer-plus", pane.prefix()),
             placement: Placement::TopStart,
@@ -163,7 +163,8 @@ impl State {
         }
         let key = self.upload_key(pane);
         items.extend(self.save_draft_items(pane, key));
-        self.open_menu(Menu::new("upload-menu", anchor, items));
+        let menu = Menu::new("upload-menu", anchor, items);
+        self.open_menu(if by_key { menu.keyed() } else { menu });
     }
 
     fn attach_paths(&mut self, key: String, paths: Vec<PathBuf>) {
@@ -624,7 +625,7 @@ fn retry(t: &Theme, pre: &str, id: &str, f: &PendingFileRow, ring: impl FnOnce(E
         ring(button),
         (0.0, RETRY_GROW),
         RETRY_RADIUS,
-        t.hover_accent,
+        t.hover_on_accent,
         Some(move |s: &mut State| {
             s.command(Command::RetryPending {
                 key: key.clone(),

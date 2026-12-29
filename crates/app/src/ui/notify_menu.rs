@@ -71,13 +71,16 @@ pub(super) fn bell_items(channel: &str, bell: &ChannelBell) -> (Vec<Item>, Vec<I
 
 impl State {
     /// Opens the bell menu of the open conversation under the header's bell.
-    pub(super) fn open_header_bell(&mut self, pane: Pane) {
+    pub(super) fn open_header_bell(&mut self, pane: Pane, by_key: bool) {
         let v = self.conv(pane);
         let (Some(channel), Some(bell)) = (v.selected.clone(), v.bell.clone()) else {
             return;
         };
         let anchor = self.bell_anchor(pane);
         self.open_bell_menu(channel, bell, anchor, Placement::BottomEnd);
+        if by_key {
+            self.menu = self.menu.take().map(Menu::keyed);
+        }
     }
 
     /// Opens the bell menu of `channel` under the element keyed `anchor`.

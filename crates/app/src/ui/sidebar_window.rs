@@ -231,6 +231,18 @@ impl State {
         }
     }
 
+    /// A menu closed. Unless the focus came back to the keyed row, or a dialog will give it
+    /// back, the row is keyed no longer.
+    pub(super) fn sidebar_menu_closed(&mut self, tx: &Tx) {
+        let keyed = self.sidebar_window.keyed.as_deref();
+        if self.menu.is_none()
+            && !self.modal_open()
+            && keyed.is_some_and(|k| tx.focused() != Some(k))
+        {
+            self.sidebar_window.keyed = None;
+        }
+    }
+
     /// The keyed row left the list (left, closed): the next one still drawn takes the focus,
     /// else the one before, else the message box. `held` is the hold before this view.
     fn hand_focus_on(&mut self, before: &ViewState, held: &HashMap<String, String>, tx: &mut Tx) {

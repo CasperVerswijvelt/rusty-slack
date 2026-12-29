@@ -215,7 +215,7 @@ fn underline(key: &str, on: bool, t: &Theme) -> El {
 
 /// The "+" tab: its menu holds what can be added here, a bookmark or a folder.
 fn add_tab(s: &State, pane: Pane, t: &Theme) -> El {
-    clickable(
+    let add = clickable(
         row()
             .key(TAB_ADD_KEY)
             .role("button")
@@ -227,8 +227,10 @@ fn add_tab(s: &State, pane: Pane, t: &Theme) -> El {
             .center()
             .child(icon(&icons::PLUS_14, PLUS_GLYPH).color(t.text_secondary)),
         t.hover_pane,
-        (s.bookmarks_change(pane)).then_some(move |s: &mut State| s.open_tab_add_menu(pane)),
-    )
+        (s.bookmarks_change(pane))
+            .then_some(move |s: &mut State, tx: &mut Tx| s.open_tab_add_menu(pane, tx.by_keys())),
+    );
+    add.press_on_return()
 }
 
 /// What can be added to the bookmarks bar; disabled unless `live`.
@@ -244,15 +246,14 @@ pub(super) fn add_bookmark_items(pane: Pane, live: bool) -> [Item; 2] {
 }
 
 impl State {
-    fn open_tab_add_menu(&mut self, pane: Pane) {
-        self.open_menu(Menu::new(
-            "header-tab-add-menu",
-            Anchor::Element {
-                key: TAB_ADD_KEY.into(),
-                placement: Placement::BottomStart,
-                gap: MENU_GAP,
-            },
-            add_bookmark_items(pane, self.bookmarks_change(pane)).into(),
-        ));
+    fn open_tab_add_menu(&mut self, pane: Pane, by_key: bool) {
+        let anchor = Anchor::Element {
+            key: TAB_ADD_KEY.into(),
+            placement: Placement::BottomStart,
+            gap: MENU_GAP,
+        };
+        let items = add_bookmark_items(pane, self.bookmarks_change(pane)).into();
+        let menu = Menu::new("header-tab-add-menu", anchor, items);
+        self.open_menu(if by_key { menu.keyed() } else { menu });
     }
 }

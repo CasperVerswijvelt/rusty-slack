@@ -15,8 +15,8 @@ use std::mem::{Discriminant, discriminant};
 pub(super) const BUTTON_KEY: &str = "list-show";
 const PANEL_KEY: &str = "list-over";
 
-/// The overlay's name: what it holds.
-fn panel_name(side: Option<ViewKind>) -> &'static str {
+/// The name of the side column's list, docked or over the messages: what it holds.
+pub(super) fn panel_name(side: Option<ViewKind>) -> &'static str {
     match side {
         Some(ViewKind::Dms) => "Direct messages",
         Some(ViewKind::Activity(_)) => "Activity",

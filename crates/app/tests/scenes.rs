@@ -478,8 +478,6 @@ const NARROW: &[&str] = &[
 /// Scenes shot a moment after their setup, before the tint of a jump has faded.
 const HELD: &[&str] = &["jump-channel", "jump-thread", "jump-mention"];
 
-/// Scenes with a layer above the pane (menu, modal) or a change outside it (the sidebar) are shot
-/// as the whole window.
 /// `view`, one arrow down: the keyed row is marked.
 fn keyed(rt: &mut Runtime<State>, view: fn(&mut Runtime<State>)) {
     view(rt);
@@ -489,6 +487,8 @@ fn keyed(rt: &mut Runtime<State>, view: fn(&mut Runtime<State>)) {
     assert!(support::has_key(rt, "focus-bar"), "no keyed row");
 }
 
+/// Scenes with a layer above the pane (menu, modal) or a change outside it (the sidebar) are shot
+/// as the whole window.
 const WHOLE_WINDOW: &[&str] = &[
     "clip-player-voice",
     "clip-player-video",

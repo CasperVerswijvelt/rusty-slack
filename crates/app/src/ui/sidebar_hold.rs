@@ -1,7 +1,7 @@
 //! The sidebar's hold (D7): a row that goes out of sight through its own state (read, muted, no
-//! longer the open one) stays drawn while the pointer is over the sidebar (its header too) or a
-//! menu opened from it is open, and folds away once neither is so. Changing a section's filter or collapse,
-//! or hide muted, applies at once. A row whose conversation leaves the list (closed, left) stays
+//! longer the open one) stays drawn while the pointer is over the sidebar (its header too), a
+//! menu opened from it is open or the row has the keyboard focus, and folds away once none is so.
+//! Changing a section's filter or collapse, or hide muted, applies at once. A row whose conversation leaves the list (closed, left) stays
 //! until it has folded away, and so does a built-in section that left with it.
 
 use super::{

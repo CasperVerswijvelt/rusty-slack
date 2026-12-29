@@ -478,7 +478,7 @@ fn insert_button(
 /// The "+" button: the one tile with a fill (slack-ui.md "Thread reply composer", bottom row).
 fn plus_button(pane: Pane, content: El, t: &Theme) -> El {
     let pre = pane.prefix();
-    clickable(
+    let plus = clickable(
         row()
             .key(format!("{pre}composer-plus"))
             .role("button")
@@ -491,8 +491,9 @@ fn plus_button(pane: Pane, content: El, t: &Theme) -> El {
             .center()
             .child(content),
         t.hover_pane,
-        Some(move |s: &mut State| s.open_upload_menu(pane)),
-    )
+        Some(move |s: &mut State, tx: &mut Tx| s.open_upload_menu(pane, tx.by_keys())),
+    );
+    plus.press_on_return()
 }
 
 /// The emoji button: opens the picker, which inserts `:name:` at the caret.

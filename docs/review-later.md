@@ -702,7 +702,7 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 
 ## A low window's rail
 
-- Workspace tiles shrink to the first one and the add tile, then the last tabs fold under More, Home never · alt: keep Home, DMs and Activity and scroll the tiles away · cost: none.
+- Workspace tiles shrink to the first one and the add tile, in a low window to the first alone, then the last tabs fold under More, Home never · alt: keep Home, DMs and Activity and scroll the tiles away · cost: none.
 - At 200% on a 13 inch screen only Home and More stay. With no room for both the rail scrolls as before · alt: smaller items at high zoom · cost: a second rail size.
 
 ## Wording

@@ -4,9 +4,9 @@
 use crate::support;
 use rune::{Key, Mods, Runtime};
 use rusty_slack::ui::State;
-use slack_core::Show;
+use slack_core::{Command, Show};
 use support::folds::answered;
-use support::{demo_runtime_keys, focused_key, press, settle, wait_synced};
+use support::{demo_runtime_keys, focused_key, has_key, press, settle, wait_synced};
 
 const ENG: &str = "CDEMOENG";
 const DM: &str = "DDEMO2";
@@ -70,4 +70,33 @@ fn a_rows_menu_does_not_drop_the_focus() {
     });
     settle(&mut rt);
     assert_eq!(focused_key(&rt), Some(next));
+}
+
+/// The menu is left for another conversation and the message box: its row is held no longer.
+#[test]
+fn a_menu_left_for_the_message_box_lets_its_row_go() {
+    let mut rt = demo_runtime_keys();
+    wait_synced(&mut rt);
+    // Somewhere for Cmd+[ to go back from.
+    for id in ["CDEMOGEN", DM] {
+        rt.click(id);
+        answered(&mut rt, id, move |s| {
+            s.view_state().selected.as_deref() == Some(id)
+        });
+        settle(&mut rt);
+    }
+    filter(&mut rt, "manage-filter-unreads", Show::Unreads);
+    pick(&mut rt, ENG, &[]);
+    press(&mut rt, Key::Command('['), Mods::CMD);
+    settle(&mut rt);
+    assert!(!has_key(&rt, "row-menu"), "the menu closed");
+    rt.state.send(Command::MarkRead {
+        channel: ENG.into(),
+    });
+    answered(&mut rt, "read", |s| {
+        let mut rows = s.view_state().sections.iter().flat_map(|x| &x.rows);
+        rows.any(|r| r.id == ENG && r.out_of_sight)
+    });
+    settle(&mut rt);
+    assert!(!has_key(&rt, ENG), "the row is gone");
 }

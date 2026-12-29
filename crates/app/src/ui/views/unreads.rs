@@ -432,7 +432,7 @@ impl State {
                 self.focus_group(groups, to);
                 let id = &groups[to].channel;
                 tx.scroll_into_view(format!("unread-header-{id}"));
-                tx.focus(head_key(id), true);
+                tx.focus_when_shown(head_key(id), true);
             }
             None => self.keep_unreads_focus(tx),
         }
