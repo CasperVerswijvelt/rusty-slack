@@ -184,7 +184,10 @@ async fn a_me_message_is_told_and_listed_as_a_sentence() {
     pass(610).await;
     assert_eq!(r.told()[0].body, "In #general: u1 waves");
     let v = r.later(1).await;
-    assert_eq!(later(&v).unwrap()[0].preview, "u1 waves");
+    let item = &later(&v).unwrap()[0];
+    assert_eq!(item.preview, "u1 waves");
+    // The line names them, so no name stands above it.
+    assert_eq!(item.author(), "");
 }
 
 /// Slack's own direct message about the same reminder.

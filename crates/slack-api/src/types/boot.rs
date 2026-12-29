@@ -112,7 +112,7 @@ pub enum ConversationKind {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Conversation {
     pub id: String,
-    /// Channel name. Empty for DMs; group DMs carry Slack's `mpdm-...` name.
+    /// Channel name. Empty for DMs. A group DM's given name, else Slack's `mpdm-...` handle.
     pub name: String,
     pub kind: ConversationKind,
     pub is_private: bool,
@@ -191,11 +191,15 @@ pub(crate) fn conversation_from_event(v: &Value) -> Option<Conversation> {
     }
 }
 
+/// Whether a group DM's `name` was given to it: not blank and not Slack's `mpdm-` handle.
+pub fn is_custom_group_name(name: &str) -> bool {
+    !name.trim().is_empty() && !name.starts_with("mpdm-")
+}
+
 /// A conversation's `name`. A group DM's custom name comes first, from whichever field has
 /// one; without it `name` is Slack's `mpdm-` handle. No custom name field was ever recorded, so
 /// all three are read.
 pub(crate) fn conversation_name(v: &Value, is_mpim: bool) -> String {
-    let custom = |name: &String| !name.trim().is_empty() && !name.starts_with("mpdm-");
     let given = || {
         [
             str_at(v, "name"),
@@ -204,7 +208,7 @@ pub(crate) fn conversation_name(v: &Value, is_mpim: bool) -> String {
         ]
         .into_iter()
         .flatten()
-        .find(custom)
+        .find(|name| is_custom_group_name(name))
     };
     is_mpim
         .then(given)

@@ -1,5 +1,6 @@
 //! [`Core`], the handle the app holds, and what it shares with the sync thread.
 
+use super::windows::{Win, WindowCommand, acts_in};
 use super::{Command, FLUSH_WAIT, FlushTicket, ViewState, recording, sidebar_filter};
 use crate::drafts::{Unsaved, composer_key};
 use crate::drafts_view::DraftsCommand;
@@ -305,6 +306,12 @@ impl Core {
     }
 
     pub fn send(&self, cmd: Command) {
+        self.send_in(&Win::Main, cmd);
+    }
+
+    /// Sends `cmd` for the conversation `win` shows. One that goes to another conversation, or
+    /// is not about one, is the main window's all the same.
+    pub fn send_in(&self, win: &Win, cmd: Command) {
         let cmd = match &cmd {
             Command::KeepEdit {
                 channel,
@@ -358,6 +365,12 @@ impl Core {
         }
         #[cfg(feature = "test-support")]
         self.shared.sent.fetch_add(1, Ordering::SeqCst);
+        let cmd = match win {
+            Win::Conv(id) if acts_in(&cmd, id) => {
+                Command::Window(WindowCommand::In(id.clone(), Box::new(cmd)))
+            }
+            _ => cmd,
+        };
         // Fails only once the sync thread is gone: only a recording still wants an answer.
         if let Err(unsent) = self.tx.send(cmd) {
             recording::refuse_signed_out(&self.shared, unsent.0);

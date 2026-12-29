@@ -7,7 +7,7 @@ use super::channels::{add_channel, persist, put_conv};
 use super::details::{apply_info, on_open};
 use super::full::sync_fresh;
 use super::serve::{Ctx, open_recorded};
-use super::views;
+use super::{views, windows};
 use crate::channel_admin::Posting;
 use crate::details::{PERMISSIONS, Slack};
 use crate::model::Model;
@@ -68,6 +68,7 @@ pub(super) fn archive<S: SlackSource + 'static>(
 
 /// `channel` is archived now, by us or by someone else.
 fn archived<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: &str) {
+    let ctx = &ctx.main();
     let open = {
         let mut m = ctx.model.lock().unwrap();
         m.archived(channel);
@@ -385,6 +386,9 @@ async fn send_posting<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, channel: Strin
 }
 
 fn close<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: &str) {
+    if ctx.is_window() {
+        return windows::close(ctx, channel);
+    }
     let back = {
         let mut m = ctx.model.lock().unwrap();
         if m.open.selected.as_deref() != Some(channel) {

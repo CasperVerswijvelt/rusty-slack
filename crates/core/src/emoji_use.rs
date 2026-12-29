@@ -58,6 +58,60 @@ pub(crate) fn counted_name(name: &str, custom: &CustomEmoji) -> String {
     send_name(base(name), custom)
 }
 
+/// The ranking, kept so a publish does not sort again ([`crate::model::Model::rank_emoji`]).
+pub(crate) struct Ranking {
+    /// Follows every counted use: the picker and the autocomplete.
+    pub names: Arc<Vec<String>>,
+    pub refs: Arc<[EmojiRef]>,
+    /// The order the one-click buttons keep until the next load or sync, so that a button does
+    /// not move under the pointer.
+    held: Vec<String>,
+    /// `held` without the names that are no emoji (any more).
+    pub buttons: Vec<String>,
+}
+
+impl Default for Ranking {
+    fn default() -> Ranking {
+        let mut ranking = Ranking {
+            names: Arc::default(),
+            refs: Vec::new().into(),
+            held: Vec::new(),
+            buttons: Vec::new(),
+        };
+        ranking.rank(&[], &[], &CustomEmoji::default());
+        ranking
+    }
+}
+
+impl Ranking {
+    /// After the counts, Slack's list or the custom emoji changed.
+    pub fn rank(&mut self, used: &[EmojiUseRecord], slack: &[String], custom: &CustomEmoji) {
+        let names = ranked(used, slack, custom);
+        self.refs = refs(&names, custom);
+        self.names = Arc::new(names);
+        self.buttons = self.held.clone();
+        self.buttons.retain(|n| exists(n, custom));
+    }
+
+    /// [`Ranking::rank`], and the buttons take the order as it is now. Whether theirs changed.
+    pub fn hold(
+        &mut self,
+        used: &[EmojiUseRecord],
+        slack: &[String],
+        custom: &CustomEmoji,
+    ) -> bool {
+        let was = std::mem::take(&mut self.buttons);
+        // Unfiltered: the custom emoji may load after this.
+        self.held = order(used, slack, custom);
+        self.rank(used, slack, custom);
+        was != self.buttons
+    }
+}
+
+fn exists(name: &str, custom: &CustomEmoji) -> bool {
+    custom.contains(name) || standard(name).is_some()
+}
+
 /// The names, most used first: uses here plus the weight of the place in `slack`'s list, ties
 /// by the latest use here, then Slack's order. Then the starting set. Names that are no emoji
 /// (any more) are left out.
@@ -66,6 +120,13 @@ pub(crate) fn ranked(
     slack: &[String],
     custom: &CustomEmoji,
 ) -> Vec<String> {
+    let mut out = order(used, slack, custom);
+    out.retain(|n| exists(n, custom));
+    out
+}
+
+/// [`ranked`], with the names that are no emoji.
+fn order(used: &[EmojiUseRecord], slack: &[String], custom: &CustomEmoji) -> Vec<String> {
     // Name, score, last use here, place in Slack's list.
     let mut all: Vec<(String, u64, i64, usize)> = Vec::new();
     for (at, name) in slack.iter().enumerate() {
@@ -98,7 +159,6 @@ pub(crate) fn ranked(
             out.push(name);
         }
     }
-    out.retain(|n| custom.contains(n) || standard(n).is_some());
     out
 }
 

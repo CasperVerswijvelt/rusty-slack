@@ -16,13 +16,22 @@ pub(crate) fn on_open<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
 
 /// The gateway connected: a change may have been missed.
 pub(crate) fn on_connect<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
-    let ask = ctx.model.lock().unwrap().open.dm_pause.connected();
+    let ask = {
+        let mut m = ctx.model.lock().unwrap();
+        let m = &mut *m;
+        let again = std::mem::replace(&mut m.linked, true);
+        m.open.dm_pause.connected(again, &mut m.seqs)
+    };
     read(ctx, ask);
 }
 
 /// `dnd_updated_user`. Whether the view changed.
 pub(crate) fn on_event<S>(ctx: &Ctx<S>, user: &str, info: DndInfo) -> bool {
-    let changed = ctx.model.lock().unwrap().open.dm_pause.heard(user, info);
+    let changed = {
+        let mut m = ctx.model.lock().unwrap();
+        let m = &mut *m;
+        m.open.dm_pause.heard(user, info, &mut m.seqs)
+    };
     if changed {
         ctx.status_wake.notify_one();
     }

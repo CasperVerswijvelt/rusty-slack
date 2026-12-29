@@ -138,8 +138,7 @@ impl SavedItem {
             self.title.as_str(),
             self.due_label.as_deref().unwrap_or_default(),
             flag(self.completed, "completed"),
-            // The preview of a `/me` message starts with its sender.
-            (self.message.as_ref()).map_or("", |m| if m.me { "" } else { m.author.as_str() }),
+            self.author(),
             &self.preview,
         ])
     }

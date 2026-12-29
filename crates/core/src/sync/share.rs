@@ -193,6 +193,7 @@ pub(super) async fn refresh_quick_reactions<S: SlackSource + 'static>(ctx: Arc<C
         let mut m = ctx.model.lock().unwrap();
         let mut changed = m.quick_reactions != names;
         m.quick_reactions = names;
+        changed |= m.rank_buttons();
         if let Some(tone) = tone {
             changed |= m.skin_tone != tone;
             m.skin_tone = tone;

@@ -173,3 +173,11 @@ async fn a_reply_sent_to_the_channel_by_an_edit_joins_it_once() {
     let v = r.until(|v| line(v) == Some("ready?")).await;
     assert_eq!(v.messages.len(), 2, "{:?}", texts(&v.messages));
 }
+
+#[tokio::test(start_paused = true)]
+async fn the_sender_of_a_me_parent_is_looked_up() {
+    let mut reply = broadcast(Some("waves"));
+    reply.root.as_mut().unwrap().me_by = Some("U9".into());
+    let r = open(vec![reply]).await;
+    until_line(&r, Some("Peer U9 waves")).await;
+}

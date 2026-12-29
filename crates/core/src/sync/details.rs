@@ -182,7 +182,7 @@ pub(super) async fn fetch_info<S: SlackSource + 'static>(
     }
     // A group DM's name may have been given or taken away since the boot.
     if info.is_mpim && !info.name.is_empty() {
-        apply_rename(ctx, channel, &info.name)?;
+        apply_rename(ctx, channel, &info.name, Some(since))?;
     }
     ctx.publish();
     let named: BTreeSet<String> = info.creator.into_iter().chain(info.user).collect();
@@ -218,15 +218,9 @@ pub(super) fn apply_info(m: &mut Model, channel: &str, info: &ConversationInfo, 
         None => f.count = info.num_members.unwrap_or(f.count),
     }
     super::notes::heard(m, channel, info, since);
-    if m.open
-        .window
-        .visiting
-        .as_ref()
-        .is_some_and(|v| v.id == channel)
-    {
-        let mut record = super::link_open::record(channel, info.clone());
-        record.is_private = private;
-        m.open.window.visiting = Some(record);
+    for v in m.visited_mut(channel) {
+        *v = super::link_open::record(channel, info.clone());
+        v.is_private = private;
     }
 }
 
@@ -454,10 +448,25 @@ fn show_error<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, conversation: &str, t
 }
 
 /// Puts `name` on the sidebar row of `conversation` and in the loaded channel list; whether
-/// either changed.
-fn apply_rename<S>(ctx: &Ctx<S>, conversation: &str, name: &str) -> Result<bool, SyncError> {
+/// either changed. `read` is when the read that says so was begun; `None` for a rename just made
+/// or heard, which an older read does not undo.
+fn apply_rename<S>(
+    ctx: &Ctx<S>,
+    conversation: &str,
+    name: &str,
+    read: Option<u64>,
+) -> Result<bool, SyncError> {
     let convs = {
         let mut m = ctx.model.lock().unwrap();
+        match read {
+            Some(since) if m.renamed_since(conversation, since) => return Ok(false),
+            Some(_) => {}
+            None => {
+                let at = Some(m.changes.now());
+                let settled = m.details.settled.entry(conversation.into());
+                settled.or_default().renamed = at;
+            }
+        }
         let listed = m.channels.rename(conversation, name);
         let Some(c) = m.convs.iter_mut().find(|c| c.id == conversation) else {
             return Ok(listed);
@@ -501,7 +510,7 @@ pub(super) fn rename<S: SlackSource + 'static>(
                 if let Some(o) = ctx.model.lock().unwrap().details.open_on(&conversation) {
                     o.error = None;
                 }
-                match apply_rename(&ctx, &conversation, &stored) {
+                match apply_rename(&ctx, &conversation, &stored, None) {
                     Ok(_) => ctx.publish(),
                     Err(e) => ctx.fail(e),
                 }
@@ -634,7 +643,7 @@ pub(super) fn remove<S: SlackSource + 'static>(
 
 /// A live `channel_rename`: the row and the open details take the name.
 pub(crate) fn on_renamed<S>(ctx: &Ctx<S>, channel: &str, name: &str) -> Result<bool, SyncError> {
-    apply_rename(ctx, channel, name)
+    apply_rename(ctx, channel, name, None)
 }
 
 /// A live `member_joined_channel` or `member_left_channel`.

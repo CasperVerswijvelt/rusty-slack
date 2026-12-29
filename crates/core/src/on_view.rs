@@ -156,7 +156,7 @@ impl Model {
 
     /// Ends the running timer; a new one when the open mark's rows are in sight.
     fn time_open_mark(&mut self) -> Option<u64> {
-        self.open.open_timer += 1;
+        self.open.open_timer = self.seqs.next();
         let mark = self.open.open_mark.as_ref().filter(|o| o.shown)?;
         (self.open.seen.as_ref() == Some(&mark.channel)).then_some(self.open.open_timer)
     }

@@ -1,7 +1,7 @@
 //! `Model` methods: view.
 
+use super::conv_view::{RowParts, Shared};
 use super::*;
-use crate::ConvView;
 use crate::views::LaterTab;
 
 impl Model {
@@ -11,6 +11,7 @@ impl Model {
         self.track_channel_names();
         self.settle_uses();
         self.show_wishes();
+        self.each_extra(Self::show_wishes);
         let gen_now = (
             self.users.generation,
             self.channel_names.1,
@@ -34,7 +35,8 @@ impl Model {
         let dialog = self.dialog_view(tz);
         let view = self.view_data(tz);
         let side = self.side_data(tz);
-        let channel_files = self.channel_files_view(tz);
+        let first = self.conv_first(tz);
+        let extra_first = self.each_extra(|m| m.conv_first(tz));
         let (now, self_tz) = (crate::saved::now_secs(), self.self_tz(tz));
         let dnd_badge = self.dnd.active(now, self_tz);
         self.dnd_badge_shown = dnd_badge;
@@ -49,7 +51,7 @@ impl Model {
         )
         .with_pins(&self.pins);
         let status = self.status_key(tz);
-        let key = || RowKey {
+        let key = RowKey {
             names: (self.users.generation, self.channel_names.1),
             emoji: self.emoji_gen,
             groups: self.groups_gen,
@@ -115,122 +117,44 @@ impl Model {
             }
         }
         self.vip.lift(&mut sections, &self.convs, selected);
-        // The open conversation when the sidebar lacks it.
-        let visiting = self
-            .open
-            .window
-            .visiting
-            .as_ref()
-            .map(|v| channel_row(v, &names))
-            .map(|mut r| {
-                self.mark_general(&mut r);
-                r
-            });
-        let row = |id: &str| -> Option<&ChannelRow> {
-            sections
-                .iter()
-                .flat_map(|s| &s.rows)
-                .chain(&visiting)
-                .find(|r| r.id == id)
+        let shared = Shared {
+            names: &names,
+            sections: &sections,
+            peers: &peers,
+            now,
+            tz,
+            self_tz,
         };
-        let channel_title = self
-            .open
-            .selected
-            .as_deref()
-            .and_then(row)
-            .map(title)
-            .unwrap_or_default();
-        let ctx = RowContext {
-            self_id: self.self_id.as_deref(),
-            read_cursor: self.open.divider_cursor.as_deref(),
-            saved: Some(self.views.saved.open()),
-            uses: Some(&self.uses),
-            texts: Some(&self.texts),
-            hidden_files: Some(&self.hidden_files),
+        let parts = RowParts {
+            names: &names,
+            local: &self.local,
+            pins: &self.pins,
+            key,
+            ctx: RowContext {
+                self_id: self.self_id.as_deref(),
+                read_cursor: None,
+                saved: Some(self.views.saved.open()),
+                uses: Some(&self.uses),
+                texts: Some(&self.texts),
+                hidden_files: Some(&self.hidden_files),
+            },
+            tz,
         };
-        // A window that misses the latest messages has no newest message of yours to edit.
-        let last_own_ts = (!self.open.window.newer)
-            .then(|| last_own(&self.open.messages, ctx.self_id))
-            .flatten();
-        let channel_local = self
-            .open
-            .selected
-            .as_deref()
-            .map(|id| local_rows(&self.local, id, None))
-            .unwrap_or_default();
-        let messages =
-            self.open
-                .messages
-                .channel_rows(&channel_local, &names, key(), ctx, &channel_title);
-        let thread_key = key();
-        let thread_bar = self
-            .open
-            .thread
-            .as_ref()
-            .and_then(|t| self.composer_bar(&t.channel));
-        let thread = self.open.thread.as_mut().map(|t| {
-            let conv = row(&t.channel);
-            let local = local_rows(&self.local, &t.channel, Some(&t.root_ts));
-            let label = conv.map(broadcast_label).unwrap_or_default();
-            ThreadView {
-                composer_bar: thread_bar,
-                channel: t.channel.clone(),
-                root_ts: t.root_ts.clone(),
-                title: conv.map(title).unwrap_or_default(),
-                // No "New" divider in a thread.
-                rows: t.messages.rows(
-                    &local,
-                    &names,
-                    thread_key,
-                    RowContext {
-                        read_cursor: None,
-                        ..ctx
-                    },
-                ),
-                broadcast_label: label.0,
-                broadcast_target: label.1,
-                last_own_ts: last_own(&t.messages, ctx.self_id),
-                latest_ts: t.complete.then(|| newest_said(&t.messages)).flatten(),
-            }
-        });
-        let pins = self
-            .open
-            .selected
-            .as_deref()
-            .filter(|c| self.pins.shown(c))
-            .map(|c| {
-                let ctx = RowContext {
-                    read_cursor: None,
-                    uses: None,
-                    texts: None,
-                    ..ctx
-                };
-                self.pin_rows.start(&key(), &names);
-                let rows = self
-                    .pins
-                    .items(c)
-                    .iter()
-                    .filter_map(|item| {
-                        // The loaded copy is the newest.
-                        let loaded = self.open.messages.iter().find(|m| m.ts == item.ts);
-                        let rec = loaded.or(item.rec.as_ref())?;
-                        let id = (c.to_string(), item.ts.clone());
-                        Some(self.pin_rows.row(id, rec, &names, tz, ctx))
-                    })
-                    .collect();
-                self.pin_rows.finish();
-                PinsView {
-                    channel: c.to_string(),
-                    rows,
-                    status: self.pins.status(c),
-                }
-            });
-        let bookmarks = match self.open.selected.as_deref() {
-            Some(c) => self
-                .bookmarks
-                .rows(c, self.emoji_gen, |n| self.emoji.resolve(n)),
-            None => Arc::default(),
-        };
+        let head = self.conv_head(&shared);
+        let rows = head.rows(&mut self.open, &parts);
+        let open = self.conv_view(&shared, head, rows, first);
+        // As `each_extra`, which the borrows of `shared` and `parts` rule out here.
+        let mut convs = std::mem::take(&mut self.extra);
+        let mut extra = BTreeMap::new();
+        for ((channel, conv), first) in convs.iter_mut().zip(extra_first) {
+            std::mem::swap(&mut self.open, conv);
+            let head = self.conv_head(&shared);
+            let rows = head.rows(&mut self.open, &parts);
+            let view = self.conv_view(&shared, head, rows, first);
+            std::mem::swap(&mut self.open, conv);
+            extra.insert(channel.clone(), Arc::new(view));
+        }
+        self.extra = convs;
         let typing = self
             .typing
             .iter()
@@ -278,50 +202,43 @@ impl Model {
                 already_member: *already_member,
             })
             .collect();
-        let (composer_placeholder, pane_label) = if channel_title.is_empty() {
-            (String::new(), "Messages".to_string())
-        } else {
-            (format!("Message {channel_title}"), channel_title.clone())
-        };
         let forward_targets = self.forward_query.as_deref().map_or_else(Vec::new, |q| {
             crate::sync::forward_targets(q, &sections, &self.recents)
         });
         let tone = self.tone();
-        let frequent = self.frequent_emoji();
-        let quick_reactions =
-            crate::quick_reactions::shown(&self.choices.one_click, &frequent, &self.emoji, tone);
-        let ephemerals = self
-            .slash
-            .rows
-            .iter()
-            .filter(|r| self.open.selected.as_ref() == Some(&r.rec.channel))
-            .map(|r| r.row(&self.slash.bots, &names, tz))
+        let quick_reactions = crate::quick_reactions::shown(
+            &self.choices.one_click,
+            &self.ranking.buttons,
+            &self.emoji,
+            tone,
+        );
+        // Only the boxes on screen send: the open channels' and the open threads'.
+        let audiences = std::iter::once(&open)
+            .chain(extra.values().map(|c| &**c))
+            .flat_map(|c| {
+                [
+                    c.selected.as_deref(),
+                    c.thread.as_ref().map(|t| t.channel.as_str()),
+                ]
+            })
+            .flatten()
+            .filter_map(|id| self.convs.iter().find(|c| c.id == id))
+            .filter(|c| c.kind == ConversationKind::Channel)
+            .map(|c| {
+                let audience = crate::send_check::Audience {
+                    name: c.name.clone(),
+                    members: self.details.facts.get(&c.id).map_or(0, |f| f.count),
+                    roster: self.roster(&c.id),
+                    check_pending: self.check_pending(&c.id),
+                };
+                (c.id.clone(), audience)
+            })
             .collect();
-        // Only the boxes on screen send: the open channel's and the open thread's.
-        let audiences = [
-            self.open.selected.as_deref(),
-            thread.as_ref().map(|t| t.channel.as_str()),
-        ]
-        .into_iter()
-        .flatten()
-        .filter_map(|id| self.convs.iter().find(|c| c.id == id))
-        .filter(|c| c.kind == ConversationKind::Channel)
-        .map(|c| {
-            let audience = crate::send_check::Audience {
-                name: c.name.clone(),
-                members: self.details.facts.get(&c.id).map_or(0, |f| f.count),
-                roster: self.roster(&c.id),
-                check_pending: self.check_pending(&c.id),
-            };
-            (c.id.clone(), audience)
-        })
-        .collect();
         let any_unread = self.to_mark_all().next().is_some();
         let self_name = me
             .and_then(|me| self.users.get(me))
             .map_or("", |u| self.display.names.of(u))
             .to_string();
-        let dm_notice = self.dm_notice(&names, now, self_tz);
         ViewState {
             audiences,
             files_bar: self.files_bar(),
@@ -420,85 +337,10 @@ impl Model {
             switches: self.switches,
             forward_targets,
             quick_reactions,
-            frequent_emoji: crate::emoji_use::refs(&frequent, &self.emoji),
+            frequent_emoji: self.ranking.refs.clone(),
             skin_tone: tone,
-            open: ConvView {
-                channel_tab: self.open.channel_files.tab,
-                channel_files,
-                selected: self.open.selected.clone(),
-                channel_title,
-                messages,
-                has_older: self.has_older(),
-                older: crate::PageState {
-                    loading: self.open.older.loading,
-                    failed: self.open.older.failed,
-                    answered: self.open.older.answered,
-                },
-                last_own_ts,
-                latest_known: self.open.window.latest_known,
-                latest_ts: self
-                    .open
-                    .window
-                    .latest_known
-                    .then(|| newest_said(&self.open.messages))
-                    .flatten(),
-                composer_placeholder,
-                pane_label,
-                thread,
-                selected_peer: self
-                    .open
-                    .selected
-                    .as_deref()
-                    .and_then(|id| peers.get(id))
-                    .map(|p| p.to_string()),
-                selected_presence: self
-                    .open
-                    .selected
-                    .as_deref()
-                    .and_then(|id| self.presence.get(*peers.get(id)?))
-                    .copied(),
-                has_newer: self.open.window.newer,
-                newer: crate::PageState {
-                    loading: self.open.window.newer && self.open.window.loading,
-                    failed: self.open.window.newer_failed,
-                    answered: self.open.window.newer_answered,
-                },
-                highlight: self.open.window.highlight.clone(),
-                thread_highlight: self.open.window.thread_highlight.clone(),
-                highlight_seq: self.jump_seq,
-                day_scroll: self.open.window.scroll.clone(),
-                unread_bar: self.unread_bar(),
-                rows_asked: self.open.missed.as_ref().map(|m| m.ask),
-                channel_created: self
-                    .open
-                    .selected
-                    .as_deref()
-                    .and_then(|c| self.details.facts.get(c))
-                    .and_then(|f| f.created),
-                composer_bar: self
-                    .open
-                    .selected
-                    .as_deref()
-                    .and_then(|c| self.composer_bar(c)),
-                pins,
-                bookmarks,
-                autocomplete: self.ac_data(),
-                scheduled_in_channel: self
-                    .open
-                    .selected
-                    .as_deref()
-                    .map_or(0, |c| self.scheduled_in(c)),
-                ephemerals,
-                channel_topic: self.channel_topic(),
-                selected_kind: self.selected_kind(),
-                header_people: self.header_people(),
-                bell: self
-                    .open
-                    .selected
-                    .as_deref()
-                    .map(|c| self.bell(c, crate::saved::now_secs(), tz)),
-                dm_notice,
-            },
+            open,
+            extra,
             autocomplete_search: self.ac_search.clone(),
             fold_all: self.slash.fold_all.clone(),
             gifs: self.gifs.clone(),
@@ -519,7 +361,7 @@ impl Model {
     }
 
     /// Slack's `is_general` flag, once a userBoot carried it, decides #general over the name.
-    fn mark_general(&self, r: &mut ChannelRow) {
+    pub(super) fn mark_general(&self, r: &mut ChannelRow) {
         if self.general.is_some() {
             r.general = crate::view::is_general(self.general.as_deref(), &r.id, &r.name);
         }

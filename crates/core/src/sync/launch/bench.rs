@@ -305,7 +305,7 @@ fn parts(w: &World) {
         drop(t.run(|| m.known_conversations().into_ids()));
     });
     bench(n, "part: ac_data, rebuilt", |_, t| {
-        m.ac_cache = Default::default();
+        m.open.ac_cache = Default::default();
         drop(t.run(|| m.ac_data()));
     });
     bench(n, "part: ac_data, cached", |_, t| {

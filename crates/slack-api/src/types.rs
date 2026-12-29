@@ -43,6 +43,7 @@ pub use apps::{
 };
 pub use attachments::{Attachment, AttachmentField};
 pub use blocks::{Block, BlockImage, BlockText, ContextElement};
+pub use boot::is_custom_group_name;
 pub use boot::{AuthTest, Conversation, ConversationKind, Team, UserBoot};
 pub(crate) use boot::{conversation_from_event, conversation_name};
 pub use bots::{Bot, MessageIcons};

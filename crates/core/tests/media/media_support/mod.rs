@@ -17,6 +17,7 @@ pub use tokio::sync::{Notify, Semaphore};
 
 pub const ME: &str = "U0";
 pub const TS: &str = "1700000100.000100";
+pub const OLD: &str = "1600000100.000100";
 
 #[derive(Default)]
 pub struct Fake {
@@ -31,6 +32,8 @@ pub struct Fake {
     /// URLs whose first fetch fails.
     pub fail_once: Mutex<Vec<String>>,
     pub files: Vec<File>,
+    /// On the message `OLD`, which only `history_range` gives; without any there is none.
+    pub old_files: Vec<File>,
     /// When set, `download_media` writes some bytes into `dest` and then never finishes.
     pub stall_download: bool,
     /// As `stall_download` for these URLs only.
@@ -139,8 +142,18 @@ impl SlackSource for Fake {
         _: bool,
         _: u32,
     ) -> slack_api::Result<HistoryPage> {
+        let old = Message {
+            ts: OLD.into(),
+            user: Some(ME.into()),
+            text: "old".into(),
+            files: Some(self.old_files.clone()),
+            ..Default::default()
+        };
         Ok(HistoryPage {
-            messages: vec![],
+            messages: match self.old_files.is_empty() {
+                true => vec![],
+                false => vec![old],
+            },
             has_more: false,
             next_cursor: None,
         })
