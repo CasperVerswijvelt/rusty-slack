@@ -161,6 +161,8 @@ pub struct Settings {
     pub reduce_motion: bool,
     /// A message arriving on screen is said to a screen reader.
     pub announce_messages: bool,
+    /// A sound when a message you wrote here goes out.
+    pub send_sound: bool,
     pub layout: MessageLayout,
     /// Where a viewed conversation starts, and what viewing it marks read.
     pub on_view: OnView,
@@ -222,6 +224,7 @@ impl Default for Settings {
             underline_links: false,
             reduce_motion: false,
             announce_messages: true,
+            send_sound: false,
             layout: MessageLayout::default(),
             on_view: OnView::default(),
             confirm_mark_all: false,
@@ -323,6 +326,9 @@ impl Settings {
             announce_messages: field("announce_messages")
                 .and_then(|v| v.as_bool())
                 .unwrap_or(d.announce_messages),
+            send_sound: field("send_sound")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(d.send_sound),
             layout: field("layout")
                 .and_then(|v| serde_json::from_value(v).ok())
                 .unwrap_or(d.layout),

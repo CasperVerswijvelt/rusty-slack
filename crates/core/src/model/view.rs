@@ -208,7 +208,7 @@ impl Model {
         let tone = self.tone();
         let quick_reactions = crate::quick_reactions::shown(
             &self.choices.one_click,
-            &self.quick_reactions,
+            &self.ranking.buttons,
             &self.emoji,
             tone,
         );
@@ -335,6 +335,7 @@ impl Model {
             switches: self.switches,
             forward_targets,
             quick_reactions,
+            frequent_emoji: self.ranking.refs.clone(),
             skin_tone: tone,
             open,
             extra,

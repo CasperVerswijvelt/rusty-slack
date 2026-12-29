@@ -118,37 +118,39 @@ async fn a_refused_thread_mark_offers_no_retry() {
     }
 }
 
+/// Your newest message of `D2`, as the cache has it.
+fn cached(text: &str, subtype: Option<&str>) -> MessageRecord {
+    MessageRecord {
+        root: None,
+        channel: "D2".into(),
+        ts: T3.into(),
+        user: Some(ME.into()),
+        text: text.into(),
+        edited: false,
+        reply_count: 0,
+        subtype: subtype.map(Into::into),
+        author_name: None,
+        bot_id: None,
+        app_id: None,
+        bot: None,
+        thread_ts: None,
+        latest_reply: None,
+        reply_users: Vec::new(),
+        reactions: vec![],
+        files: vec![],
+        files_deleted: false,
+        attachments: Vec::new(),
+        blocks: Vec::new(),
+        pinned_to: Vec::new(),
+        rich_text: Vec::new(),
+    }
+}
+
 #[tokio::test(start_paused = true)]
 async fn dms_view_newest_first_with_preview() {
     let store = store_at(None);
     store
-        .put_messages(
-            "D2",
-            &[MessageRecord {
-                root: None,
-                channel: "D2".into(),
-                ts: T3.into(),
-                user: Some(ME.into()),
-                text: "cached _hello_".into(),
-                edited: false,
-                reply_count: 0,
-                subtype: None,
-                author_name: None,
-                bot_id: None,
-                app_id: None,
-                bot: None,
-                thread_ts: None,
-                latest_reply: None,
-                reply_users: Vec::new(),
-                reactions: vec![],
-                files: vec![],
-                files_deleted: false,
-                attachments: Vec::new(),
-                blocks: Vec::new(),
-                pinned_to: Vec::new(),
-                rich_text: Vec::new(),
-            }],
-        )
+        .put_messages("D2", &[cached("cached _hello_", None)])
         .unwrap();
     let r = start_with(Shared::default(), store).await;
     r.show_side(ViewKind::Dms).await;
@@ -184,6 +186,19 @@ async fn dms_view_newest_first_with_preview() {
     r.show_side(ViewKind::Dms).await;
     r.settle().await;
     assert_eq!(r.s.histories.lock().unwrap().len(), 2);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_me_message_in_the_dms_list_names_its_sender() {
+    let store = store_at(None);
+    store
+        .put_messages("D2", &[cached("waves", Some("me_message"))])
+        .unwrap();
+    let r = start_with(Shared::default(), store).await;
+    r.show_side(ViewKind::Dms).await;
+    let preview = format!("{} waves", ME.to_lowercase());
+    r.until(|v| (v.side.as_ref()).is_some_and(|d| d.dms().iter().any(|d| d.preview == preview)))
+        .await;
 }
 
 #[tokio::test(start_paused = true)]

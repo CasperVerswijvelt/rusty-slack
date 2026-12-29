@@ -178,6 +178,18 @@ async fn hidden_text_stays_hidden() {
     assert_eq!(told[1].body, "Your message in #general");
 }
 
+#[tokio::test(start_paused = true)]
+async fn a_me_message_is_told_and_listed_as_a_sentence() {
+    let r = start(vec![due(M1, 600)]).await;
+    pass(610).await;
+    assert_eq!(r.told()[0].body, "In #general: u1 waves");
+    let v = r.later(1).await;
+    let item = &later(&v).unwrap()[0];
+    assert_eq!(item.preview, "u1 waves");
+    // The line names them, so no name stands above it.
+    assert_eq!(item.author(), "");
+}
+
 /// Slack's own direct message about the same reminder.
 fn slackbot(ts: &str, about: &str) -> Event {
     let link = about.replace('.', "");

@@ -23,9 +23,11 @@ impl AppSource for DemoSource {
         true
     }
     async fn me_message(&self, channel: &str, text: &str) -> slack_api::Result<String> {
-        Ok(self
+        let ts = self
             .post(channel, text, None, false, Vec::new(), Vec::new())?
-            .ts)
+            .ts;
+        self.change(channel, &ts, |m| m.subtype = Some("me_message".into()))?;
+        Ok(ts)
     }
     async fn app_commands(&self) -> slack_api::Result<Vec<slack_api::SlashCommand>> {
         Ok(super::slash::commands())

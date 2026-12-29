@@ -2,7 +2,7 @@
 //! loses none.
 
 use super::*;
-use crate::{OutboxRecord, StatusRecentRecord};
+use crate::{EmojiUseRecord, OutboxRecord, StatusRecentRecord};
 use std::io::{Seek, SeekFrom, Write as _};
 use std::path::PathBuf;
 
@@ -263,6 +263,12 @@ fn choices_a_full_disk_refused_are_written_when_there_is_room() {
         clear: "never".into(),
     };
     s.replace_status_recents(&[recent]).unwrap_err();
+    let used = EmojiUseRecord {
+        name: big("tada"),
+        count: 1,
+        used_at: 1,
+    };
+    s.replace_emoji_use(&[used]).unwrap_err();
     s.set_unsent_rows(&[("files:C1".into(), Some(big("f")))], &[])
         .unwrap_err();
     assert_eq!(s.waiting(), Some(Trouble::Full));
@@ -275,6 +281,7 @@ fn choices_a_full_disk_refused_are_written_when_there_is_room() {
     assert_eq!(s.pref("sort").unwrap(), Some(big("new")));
     assert_eq!(s.sidebar_local("order").unwrap(), Some(big("order")));
     assert_eq!(s.status_recents().unwrap().len(), 1);
+    assert_eq!(s.emoji_use().unwrap().len(), 1);
     assert_eq!(s.unsent().unwrap().len(), 1);
 }
 

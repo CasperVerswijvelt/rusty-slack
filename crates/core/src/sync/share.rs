@@ -77,8 +77,12 @@ pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: ShareComm
                 let Some(link) = encode_outgoing(&url) else {
                     return;
                 };
-                match post_link(&ctx, &to, &wire_note(&ctx, &note), &link).await {
-                    Ok(()) => ctx.toast_action("Shared", "View", Some(Command::OpenChannel(to))),
+                let wire = wire_note(&ctx, &note);
+                match post_link(&ctx, &to, &wire, &link).await {
+                    Ok(()) => {
+                        super::used::sent(&ctx, &wire);
+                        ctx.toast_action("Shared", "View", Some(Command::OpenChannel(to)))
+                    }
                     Err(e) => {
                         let why = crate::refusal::failed(&e, "Couldn't share it. Try again.");
                         let words = keep_note(&ctx, &to, note, &why);
@@ -158,7 +162,10 @@ async fn forward<S: SlackSource + 'static>(
         r = post_link(&ctx, &to, &note, &link).await;
     }
     match r {
-        Ok(()) => ctx.toast_action("Message forwarded", "View", Some(Command::OpenChannel(to))),
+        Ok(()) => {
+            super::used::sent(&ctx, &note);
+            ctx.toast_action("Message forwarded", "View", Some(Command::OpenChannel(to)))
+        }
         Err(e) => {
             let why = crate::refusal::failed(&e, "Couldn't forward the message. Try again.");
             let words = keep_note(&ctx, &to, typed, &why);
@@ -186,6 +193,7 @@ pub(super) async fn refresh_quick_reactions<S: SlackSource + 'static>(ctx: Arc<C
         let mut m = ctx.model.lock().unwrap();
         let mut changed = m.quick_reactions != names;
         m.quick_reactions = names;
+        changed |= m.rank_buttons();
         if let Some(tone) = tone {
             changed |= m.skin_tone != tone;
             m.skin_tone = tone;

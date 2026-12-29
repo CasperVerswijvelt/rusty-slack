@@ -39,6 +39,9 @@ impl<S: SlackSource + 'static> Change<S> for ReactionOf {
             true => ctx.source.add_reaction(channel, ts, name).await,
             false => ctx.source.remove_reaction(channel, ts, name).await,
         };
+        if *to && r.is_ok() {
+            super::used::reaction(ctx, name);
+        }
         or_already(
             r,
             &[if *to {

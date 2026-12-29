@@ -724,6 +724,8 @@ fn publish_custom(rt: &mut Runtime<State>, names: &[&str]) {
         .iter()
         .map(|n| (n.to_string(), format!("demo:emoji-{n}")));
     view.custom_emoji = Arc::new(CustomEmoji::from_pairs(pairs));
+    // No "Frequently used", so "Custom" is the first section.
+    view.frequent_emoji = Default::default();
     rt.state.publish_view(Arc::new(view));
     rt.invalidate();
     support::settle(rt);

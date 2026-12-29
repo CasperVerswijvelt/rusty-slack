@@ -9,7 +9,6 @@ use crate::drafts;
 use crate::left_off::LeftOff;
 use crate::model::{Model, Older, insert_sorted};
 use crate::search_state;
-use crate::search_state::mpdm_handles;
 use crate::source::SlackSource;
 use crate::sync::{Ctx, SyncError, authors, open_thread, records};
 use crate::view::ts_num;
@@ -105,7 +104,8 @@ impl Model {
 }
 
 /// A conversation the sidebar lacks, named from the open search when it has a match there:
-/// a channel by its name, a DM by its person, a group DM by its handles. Else a channel named
+/// a channel by its name, a DM by its person, a group DM by its name or
+/// handles. Else a channel named
 /// by its id.
 fn visiting_record(m: &Model, channel: &str) -> ConversationRecord {
     let found = m.search.as_ref().and_then(|s| s.match_in(channel));
@@ -114,7 +114,7 @@ fn visiting_record(m: &Model, channel: &str) -> ConversationRecord {
         Some(f) if f.is_im => (ConversationKind::Im, String::new(), name),
         Some(f) if f.is_mpim => (
             ConversationKind::Mpim,
-            mpdm_handles(name.as_deref().unwrap_or(channel)),
+            name.unwrap_or_else(|| channel.to_string()),
             None,
         ),
         _ => (

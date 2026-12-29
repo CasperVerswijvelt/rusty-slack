@@ -86,6 +86,7 @@ mod text_files;
 mod toast;
 mod unfurl;
 mod uploads;
+mod used;
 mod user_store;
 mod users;
 mod view_state;

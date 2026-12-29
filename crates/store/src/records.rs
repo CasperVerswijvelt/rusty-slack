@@ -130,6 +130,9 @@ pub struct RootRecord {
     pub text: String,
     /// File names; empty for a file without one.
     pub files: Vec<String>,
+    /// The sender of a parent that is a `/me` message: its line names them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub me_by: Option<String>,
 }
 
 impl RootRecord {
@@ -144,6 +147,9 @@ impl RootRecord {
             files: (parent.files.iter())
                 .map(|f| name(f).unwrap_or_default())
                 .collect(),
+            me_by: (parent.subtype.as_deref() == Some("me_message"))
+                .then(|| parent.user.clone())
+                .flatten(),
         }
     }
 }
@@ -272,6 +278,16 @@ pub struct SectionRecord {
     pub next_id: Option<String>,
     /// The section's conversations, in the order Slack listed them.
     pub channel_ids: Vec<String>,
+}
+
+/// An emoji you used.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EmojiUseRecord {
+    /// Without colons or skin tone.
+    pub name: String,
+    pub count: u32,
+    /// Unix milliseconds of the last use.
+    pub used_at: i64,
 }
 
 /// A status you set before.

@@ -51,6 +51,8 @@ struct Shared {
     extra: Mutex<Vec<ApiItem>>,
     fail_feed: AtomicBool,
     fail_list: AtomicBool,
+    /// Every listed message is a `/me` one.
+    me: AtomicBool,
     /// While set, a feed call takes its page, says so on `feed_entered`, then waits here.
     feed_gate: Mutex<Option<Arc<Semaphore>>>,
     /// Pages in place of the usual ones, with cursors `p1`, `p2` and on.
@@ -380,9 +382,15 @@ impl SlackSource for Fake {
                 code: "internal_error".into(),
             });
         }
+        let me = self.s.me.load(Ordering::SeqCst);
+        let body = |t: &String| {
+            let mut m = body(t)?;
+            m.subtype = me.then(|| "me_message".into()).or(m.subtype);
+            Some(m)
+        };
         Ok(ids
             .iter()
-            .map(|(c, ts)| (c.clone(), ts.iter().filter_map(|t| body(t)).collect()))
+            .map(|(c, ts)| (c.clone(), ts.iter().filter_map(body).collect()))
             .collect())
     }
     fn realtime(&self, _: &str) -> Option<Realtime> {

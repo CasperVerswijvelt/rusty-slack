@@ -24,6 +24,8 @@ const T2: &str = "1700000200.000000";
 const T3: &str = "1700000300.000000";
 /// Saved, but not in the loaded history: its body comes from `messages.list`.
 const R1: &str = "1700000010.000000";
+/// Not in the history either: a `/me` message.
+const M1: &str = "1700000020.000000";
 const URL: &str = "https://files.slack.com/files-pri/T1-F1/download/report.pdf";
 
 /// A write the fake was sent.
@@ -160,6 +162,10 @@ fn body(ts: &str) -> Option<Message> {
         T2 => msg(T2, ME, "second"),
         T3 => msg(T3, "U1", "third"),
         R1 => msg(R1, "U2", "older one"),
+        M1 => Message {
+            subtype: Some("me_message".into()),
+            ..msg(M1, "U1", "waves")
+        },
         _ => return None,
     })
 }
