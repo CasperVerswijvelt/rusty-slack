@@ -35,6 +35,7 @@ Fifth beta of 0.2.0, with voice messages, a much larger Preferences, custom them
 - The emoji picker starts with the emoji you use most.
 - `/me` messages read in italics.
 - A group DM with its own name shows that name.
+- A voice or video clip keeps playing in a bar under the window when you move to another conversation.
 - Tables from apps show as real tables, with more rows on request.
 - Editing a message or a draft keeps the dates in it.
 
