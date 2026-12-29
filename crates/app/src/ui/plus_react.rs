@@ -1,11 +1,11 @@
 //! `+:emoji:` sent alone reacts to the latest message of the conversation or thread. What it
 //! is and which message is latest is `slack-core`'s.
 
-use super::{Pane, State, richtext_edit::empty_edit};
+use super::{Pane, Slot, State, richtext_edit::empty_edit};
 use rune::{LiveRegion, Tx};
 use slack_core::{
-    Command, Doc, PLUS_NONE, PLUS_UNKNOWN, PlusTarget, plus_reaction, plus_reaction_said,
-    plus_target,
+    Command, Doc, PLUS_NONE, PLUS_UNKNOWN, PlusTarget, plus_card_target, plus_reaction,
+    plus_reaction_said, plus_target,
 };
 
 impl State {
@@ -15,8 +15,14 @@ impl State {
         let Some(name) = plus_reaction(doc, &self.view.custom_emoji) else {
             return false;
         };
-        let thread = pane.is_thread();
-        let (channel, ts, already) = match plus_target(&self.view, thread, &name) {
+        let target = match pane.slot {
+            Slot::Card(id) => match self.card_item(&self.view, id) {
+                Some(item) => plus_card_target(&self.view, item, &name),
+                None => PlusTarget::Nothing,
+            },
+            Slot::Channel | Slot::Thread => plus_target(&self.view, pane.is_thread(), &name),
+        };
+        let (channel, ts, already) = match target {
             PlusTarget::Nothing => {
                 self.toast_on_screen(PLUS_NONE.into());
                 return true;

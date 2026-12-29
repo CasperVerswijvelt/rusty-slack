@@ -57,6 +57,9 @@ impl State {
     /// The pane a file command applies to: the one whose message or composer has the focus, the
     /// channel's otherwise.
     fn upload_pane(&self) -> Pane {
+        if let Some(card) = self.in_card_box() {
+            return card;
+        }
         if let Some((pane, ..)) = &self.open.msg_focus {
             return *pane;
         }
@@ -74,15 +77,19 @@ impl State {
     /// The composer key `pane` attaches to, `None` when it has no composer to take files (no
     /// conversation, or a thread covers it). The New message pane covers the channel's.
     pub(super) fn upload_key(&self, pane: Pane) -> Option<String> {
-        if !pane.is_thread() && self.pane_full() {
+        if pane.is_channel() && self.pane_full() {
             return None;
         }
-        if !pane.is_thread() && self.new_msg.is_some() {
+        if pane.is_channel() && self.new_msg.is_some() {
             return Some(NEW_MESSAGE_KEY.into());
         }
         // The join bar stands where the box would be, and the "Files and links" tab hides
         // both: nothing goes into it.
-        if self.composer_bar(pane).is_some() || (!pane.is_thread() && self.files_tab(pane)) {
+        if self.composer_bar(pane).is_some() || (pane.is_channel() && self.files_tab(pane)) {
+            return None;
+        }
+        // A card with no box has nowhere to show them.
+        if pane.is_card() && !self.has_box(pane) {
             return None;
         }
         self.pane_info(pane).map(|p| p.id)
@@ -153,7 +160,7 @@ impl State {
                 .upload_key(pane)
                 .and_then(|key| self.view.pending_files.get(&key))
                 .is_some_and(|p| !p.files.is_empty());
-            if (self.new_msg.is_none() || pane.is_thread()) && !files {
+            if (self.new_msg.is_none() || pane.is_reply()) && !files {
                 gif = gif.on(move |s: &mut State, _: &mut Tx| {
                     let anchor = format!("{}composer-plus", pane.prefix());
                     s.open_gif_picker(pane, anchor, String::new());

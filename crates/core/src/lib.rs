@@ -151,6 +151,7 @@ mod window_memory;
 mod words;
 mod workspaces;
 
+pub use a11y::reply_line::ReplyLine;
 pub use a11y::rows::{failed_action_label, has_links};
 pub use a11y::{
     ListCount, ListNoun, OPENS_CONVERSATION, SEND_FAILED, TAB_IS_TEXT, bell_label, card_open_label,
@@ -188,7 +189,8 @@ pub use composer_bar::{ArchivedBar, ComposerBar};
 mod composer_assist;
 pub use composer_assist::{
     LONG_PASTE_OFFER, PLUS_NEW_MESSAGE, PLUS_NONE, PLUS_UNKNOWN, PlusTarget, find_part,
-    inserted_range, is_long_paste, plus_reaction, plus_reaction_said, plus_target,
+    inserted_range, is_long_paste, plus_card_target, plus_reaction, plus_reaction_said,
+    plus_target,
 };
 pub use composer_fit::{COMPOSER_MAX_LINES, ComposerFit, composer_fit};
 pub use copy_image::{CopyImage, IMAGE_COPIED, IMAGE_COPY_FAILED, IMAGE_TOO_BIG, copy_image_items};

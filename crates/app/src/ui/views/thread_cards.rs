@@ -24,6 +24,38 @@ pub(super) fn card_key(channel: &str, root: &str) -> String {
     format!("thread-card-{channel}-{root}")
 }
 
+fn item_in<'a>(cards: &[(String, String)], v: &'a ViewState, id: u32) -> Option<&'a ThreadItem> {
+    let (channel, root) = cards.get(id as usize)?;
+    let items = &v.view.as_ref()?.threads()?.items;
+    items
+        .iter()
+        .find(|i| i.channel == *channel && i.thread_ts == *root)
+}
+
+fn info_of(item: &ThreadItem) -> PaneInfo<'_> {
+    PaneInfo {
+        channel: &item.channel,
+        id: composer_key(&item.channel, Some(&item.thread_ts)),
+        thread_ts: Some(&item.thread_ts),
+        rows: &item.rows,
+        last_own_ts: item.last_own_ts.as_deref(),
+        list_key: SCOPE.to_string(),
+    }
+}
+
+/// [`State::slot_info`] for a caller that holds other parts of the state: `cards` is a copy of
+/// the list the card slots are numbers into.
+pub(in crate::ui) fn info_in<'a>(
+    cards: &[(String, String)],
+    v: &'a ViewState,
+    slot: Slot,
+) -> Option<PaneInfo<'a>> {
+    match slot {
+        Slot::Card(id) => item_in(cards, v, id).map(info_of),
+        Slot::Channel | Slot::Thread => crate::ui::pane_info_in(&v.open, slot),
+    }
+}
+
 /// The rows the arrows go through, top to bottom: (item, ts).
 fn rows(list: &ThreadList) -> Vec<(&ThreadItem, &str)> {
     let of = |i| {
@@ -51,24 +83,11 @@ impl State {
 
     /// The listed thread of card `id` in the view `v`.
     pub(in crate::ui) fn card_item<'a>(&self, v: &'a ViewState, id: u32) -> Option<&'a ThreadItem> {
-        let cards = self.cards.borrow();
-        let (channel, root) = cards.get(id as usize)?;
-        let items = &v.view.as_ref()?.threads()?.items;
-        items
-            .iter()
-            .find(|i| i.channel == *channel && i.thread_ts == *root)
+        item_in(&self.cards.borrow(), v, id)
     }
 
     pub(in crate::ui) fn card_info<'a>(&self, v: &'a ViewState, id: u32) -> Option<PaneInfo<'a>> {
-        let item = self.card_item(v, id)?;
-        Some(PaneInfo {
-            channel: &item.channel,
-            id: composer_key(&item.channel, Some(&item.thread_ts)),
-            thread_ts: Some(&item.thread_ts),
-            rows: &item.rows,
-            last_own_ts: item.last_own_ts.as_deref(),
-            list_key: SCOPE.to_string(),
-        })
+        Some(info_of(self.card_item(v, id)?))
     }
 
     /// Where to scroll for row `ts` of a card, also while its card is not drawn.
@@ -189,6 +208,14 @@ impl State {
             .map(|(pane, _)| pane)
             .filter(|p| p.is_card());
         let on_control = tx.focus_visible() && tx.focused().is_some();
+        if let Some(pane) = self.in_card_box() {
+            // Esc from a control of the box; the other keys are the box's.
+            if *key == Key::Escape {
+                self.leave_card_box(pane, tx);
+                return true;
+            }
+            return false;
+        }
         match key {
             // A row's Esc leaves it.
             Key::Escape => row.is_none(),

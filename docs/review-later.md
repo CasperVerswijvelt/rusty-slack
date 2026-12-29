@@ -97,13 +97,16 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - Thread pane width 400, 320 to 720 (derived) · alt: measure Slack.
 - Opening another conversation closes the thread or profile pane · alt: keep it open.
 - A group DM thread's checkbox reads "Also send to the group" · alt: Slack's wording.
-- A whole Threads card opens the thread; an Unreads message click jumps to it · alt: a Reply button per card.
-- Threads lists unread first then newest, root and 2 latest replies; opening marks it read · alt: reply inside the view.
-- Rows of a Threads card have the message actions (daily-gaps E2). The empty part of a card still opens the thread, and so does "Reply in thread" until E3.
+- A whole Threads card opens the thread; an Unreads message click jumps to it · alt: the card does nothing.
+- Threads lists unread first then newest, root and 2 latest replies; opening marks it read · alt: more replies per card.
+- A Threads card has one reply box at a time; leaving the view closes it, the draft stays · alt: keep it open across views.
+- A thread the thread pane shows has no box on its card: its line goes to the pane's box · alt: close the pane.
+- A card you cannot reply to shows the whole Join or Archived bar · alt: one short line.
+- Mention suggestions in a card's box are ranked as for the open conversation · alt: as for the card's channel · cost: core data per card.
 - A picture on a Threads card opens alone, with no gallery · alt: a gallery per card.
 - A clip on a Threads card goes to the bar when its whole card is out of sight, not the clip alone; "Go to message" opens the thread pane, where the clip goes on · alt: scroll the view back to the card.
 - A card's toolbar does not move for the top edge of the list or a stuck chip, as the channel's does · alt: report the cards' rows and place it the same way.
-- The menu key and Shift+F10 open the focused message's menu, in every pane; closing it does not give the row the focus back, as with Remind.
+- The menu key and Shift+F10 open the focused message's menu, in every pane; closing it by a key, a pick or a click outside gives the row the focus back. Remind's second menu does not.
 - A live `thread_marked` behind the newest reply counts at least 1 unread · alt: reload the view.
 
 ## Composer

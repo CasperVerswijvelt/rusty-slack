@@ -269,3 +269,12 @@ impl WinUi {
         [Slot::Channel, Slot::Thread].map(|slot| self.pane(slot))
     }
 }
+
+impl State {
+    /// [`State::panes`], and the card with the reply box.
+    pub(super) fn box_panes(&self) -> Vec<Pane> {
+        let mut panes = self.panes().to_vec();
+        panes.extend(self.boxed_card(panes[0]));
+        panes
+    }
+}

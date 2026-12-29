@@ -255,7 +255,11 @@ impl State {
                     let root = self
                         .message_in(pane, &ts)
                         .map_or(ts, |m| m.thread_root().to_string());
-                    self.open_thread(pane, &root);
+                    if pane.is_card() {
+                        self.open_card_box(pane, tx);
+                    } else {
+                        self.open_thread(pane, &root);
+                    }
                 }
             }
         }
@@ -273,7 +277,9 @@ impl State {
             placement: Placement::BottomStart,
             gap: MENU_GAP,
         };
+        let back = self.conv_ui(pane).msg_focus.clone();
         self.open_message_menu(pane, ts, anchor, None);
+        self.open.menu_return = back;
     }
 
     /// Home, End and the page and day keys: the focus goes further than a neighbour.
@@ -337,7 +343,7 @@ impl State {
                 Return::Composer(self.pane(Slot::Channel))
             })
         } else {
-            self.panes()
+            self.box_panes()
                 .into_iter()
                 .rev()
                 .find(|p| focused(*p))

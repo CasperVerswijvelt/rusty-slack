@@ -422,7 +422,10 @@ pub(super) fn toolbar(s: &State, m: &MessageRow, t: &Theme, pane: Pane) -> Optio
             Some({
                 // A broadcast reply opens its parent's thread.
                 let root = m.thread_root().to_string();
-                move |s: &mut State| s.open_thread(pane, &root)
+                move |s: &mut State, tx: &mut Tx| match pane.is_card() {
+                    true => s.open_card_box(pane, tx),
+                    false => s.open_thread(pane, &root),
+                }
             }),
         ));
     }

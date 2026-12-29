@@ -102,7 +102,8 @@ pub(super) fn also_send_row(
         // The focus goes back to the reply field, so Enter still sends. Files go along (#54).
         Some(move |s: &mut State| {
             let ui = s.conv_ui_mut(pane);
-            ui.thread_broadcast = !ui.thread_broadcast;
+            let sends = ui.broadcast(pane.slot);
+            *sends = !*sends;
             s.focus_composer(pane);
         }),
     );

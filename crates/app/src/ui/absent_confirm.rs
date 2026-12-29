@@ -8,6 +8,7 @@ use super::{
     pane_info_in,
     richtext_edit::doc_from_edit,
     theme::*,
+    views::info_in,
 };
 use rune::{El, Tx, col};
 use slack_core::{Absent, Command, Doc, InviteState, ViewState};
@@ -59,7 +60,7 @@ impl State {
 
     /// Composer `id` holds a mention of a person: core reads the member list if it should.
     pub(super) fn check_members(&mut self, id: &str) {
-        let channel = self.panes().into_iter().find_map(|pane| {
+        let channel = self.box_panes().into_iter().find_map(|pane| {
             let p = self.pane_info(pane)?;
             (p.id == id).then(|| p.channel.to_string())
         });
@@ -94,8 +95,9 @@ impl State {
 
     /// The box that waits is gone: the question goes with it.
     pub(super) fn drop_stale_absent(&mut self, next: &ViewState) {
+        let cards = self.cards.borrow().clone();
         let gone = |p: &mut PendingAbsent| {
-            pane_info_in(next, p.pane.slot).is_none_or(|i| i.id != p.composer)
+            info_in(&cards, next, p.pane.slot).is_none_or(|i| i.id != p.composer)
         };
         self.confirm_absent.take_if(gone);
     }

@@ -305,8 +305,7 @@ impl State {
         let drawn = |pane: Pane| match pane.slot {
             Slot::Channel => channel,
             Slot::Thread => self.view.thread.is_some(),
-            // A card has no field yet.
-            Slot::Card(_) => false,
+            Slot::Card(_) => self.has_box(pane),
         };
         let composer = |pane| drawn(pane) && self.composer_of(pane).is_some_and(|c| c.focused);
         // A covering thread hides whatever the main pane holds.
@@ -315,7 +314,7 @@ impl State {
         let scheduled = new_msg.is_none()
             && self.view.search.is_none()
             && (self.view.view.as_ref()).is_some_and(|d| d.kind == ViewKind::Scheduled);
-        self.panes().into_iter().any(composer)
+        self.box_panes().into_iter().any(composer)
             || (self.editing.as_ref()).is_some_and(|e| e.edit.focused && drawn(e.pane))
             || main && new_msg.is_some_and(|n| n.focused())
             || main && scheduled && self.scheduled_edit.as_ref().is_some_and(|e| e.edit.focused)

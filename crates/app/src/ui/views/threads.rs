@@ -4,6 +4,7 @@
 //! The list is virtual and asks for the next page when its end shows (once per page).
 
 use super::thread_cards::{card_key, item_key};
+use super::thread_reply;
 use super::{State, conversation_name, error_line, footer_line, message_line, not_ready};
 use crate::ui::{Slot, clickable::clickable, compact_row, icons, messages, theme::*};
 use rune::{El, GrowthSpec, Spring, TextStyle, Tx, col, el, icon, row, spacer, text};
@@ -156,4 +157,6 @@ fn card(s: &State, item: &ThreadItem, index: usize, t: &Theme) -> El {
             )
             .w_full(),
         )
+        // Outside the card: a press here opens no thread.
+        .children(thread_reply::area(s, item, pane, t))
 }

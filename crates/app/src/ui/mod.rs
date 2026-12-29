@@ -278,6 +278,11 @@ impl Pane {
         self.slot == Slot::Channel
     }
 
+    /// A thread's reply box: the thread pane's or a card's.
+    pub(crate) fn is_reply(self) -> bool {
+        !self.is_channel()
+    }
+
     pub(crate) fn is_card(self) -> bool {
         matches!(self.slot, Slot::Card(_))
     }

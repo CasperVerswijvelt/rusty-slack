@@ -92,6 +92,11 @@ pub(super) fn card_key(id: &str) -> String {
 impl State {
     /// The pane of the window in turn that has the message box of `target`.
     fn pane_of(&self, target: &RecordTarget) -> Pane {
+        let card = self.boxed_card(self.pane(Slot::Channel));
+        let holds = |p: &Pane| self.pane_info(*p).is_some_and(|i| i.id == target.composer);
+        if let Some(card) = card.filter(holds) {
+            return card;
+        }
         self.pane(match target.composer.contains(':') {
             true => Slot::Thread,
             false => Slot::Channel,
@@ -509,6 +514,7 @@ impl State {
     pub(super) fn recorder_shown(&self, target: &RecordTarget, known: ScreenFlags) -> bool {
         let pane = self.pane_of(target);
         let flags = ScreenFlags {
+            card_box: pane.is_card(),
             new_message: self.new_msg.is_some(),
             thread_full: self.pane_full(),
             thread_closing: self.conv_ui(pane).thread_dismissed,

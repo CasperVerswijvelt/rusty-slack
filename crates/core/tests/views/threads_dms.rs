@@ -19,6 +19,21 @@ async fn threads_unread_first_then_newest() {
     assert!(list.has_more);
 }
 
+#[tokio::test(start_paused = true)]
+async fn a_cards_reply_line_names_its_thread_and_shows_the_draft() {
+    let r = start().await;
+    r.show(ViewKind::Threads).await;
+    let v = r.until(|v| threads(v).len() == 3).await;
+    let item = &v.view.as_ref().unwrap().threads().unwrap().items[0];
+    let named = format!("Reply to {}'s thread in #general", item.root().author);
+    let line = item.reply_line("");
+    assert_eq!((line.text.as_str(), line.draft), ("Reply...", false));
+    assert_eq!(line.label, named);
+    let line = item.reply_line("\n first line \nsecond");
+    assert_eq!(line.text, "first line");
+    assert_eq!(line.label, format!("{named}, draft: first line"));
+}
+
 /// Real `getView` threads have no `unread_replies` key: the unread count is the latest replies
 /// newer than the root's `last_read`.
 #[tokio::test(start_paused = true)]

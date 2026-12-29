@@ -241,8 +241,8 @@ impl State {
         let slash = slack_core::runs_beside_files(&doc)
             || !has_files && recording.is_none() && slack_core::is_slash_command(&doc);
         let how = Sending {
-            thread: pane.is_thread(),
-            also_to_channel: self.conv_ui(pane).thread_broadcast,
+            thread: pane.is_reply(),
+            also_to_channel: self.conv_ui(pane).also_sends(pane.slot),
             command: slash,
         };
         // `+:emoji:` alone, with nothing attached, is a reaction.
@@ -270,12 +270,12 @@ impl State {
                 thread: thread_ts,
                 doc,
             });
-            tx.scroll_to_bottom_instant(&key);
+            self.after_send(pane, &key, tx);
             return;
         }
         // A reply with files may go to the channel too: core shares them (#54).
         let broadcast =
-            pane.is_thread() && std::mem::take(&mut self.conv_ui_mut(pane).thread_broadcast);
+            pane.is_reply() && std::mem::take(self.conv_ui_mut(pane).broadcast(pane.slot));
         if let Some(recording) = recording {
             self.send_recording((pane, id.to_string(), recording), doc, broadcast, tx);
         } else {
@@ -286,7 +286,16 @@ impl State {
                 broadcast,
             });
         }
-        tx.scroll_to_bottom_instant(&key);
+        self.after_send(pane, &key, tx);
+    }
+
+    /// The new message comes into sight: the end of the list, or the card's box.
+    fn after_send(&mut self, pane: Pane, list: &str, tx: &mut Tx) {
+        if pane.is_card() {
+            self.reveal_card_box(pane, tx);
+        } else {
+            tx.scroll_to_bottom_instant(list);
+        }
     }
 
     /// The open thread, or the one that is closing.

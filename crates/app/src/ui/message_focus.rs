@@ -6,6 +6,15 @@ use rune::{KeyEvent, Tx};
 use slack_core::shortcuts::{Chord, Key};
 
 impl State {
+    /// Closes the menu by a key or a pick: the row a key opened it from has the focus again.
+    pub(super) fn close_menu_to_row(&mut self) {
+        self.menu = None;
+        if let Some(back) = self.open.menu_return.take() {
+            let pane = back.0;
+            self.conv_ui_mut(pane).msg_focus = Some(back);
+        }
+    }
+
     /// The real focus entered or left the window's elements.
     pub(super) fn window_focus_within(&mut self, within: bool, tx: &mut Tx) {
         let changed = self.frame.real_focus != within;

@@ -585,8 +585,8 @@ impl State {
             n.text.focused = true;
             return;
         }
-        // A card has no box yet: its first row takes the focus.
-        if pane.is_card() {
+        // A card with no box: its first row takes the focus.
+        if pane.is_card() && !self.has_box(pane) {
             let root = self.pane_info(pane).and_then(|p| p.thread_ts);
             if let Some(root) = root.map(str::to_string) {
                 self.focus_card_row(pane, &root);
