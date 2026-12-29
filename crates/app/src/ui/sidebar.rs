@@ -199,9 +199,15 @@ fn sections(s: &State, t: &Theme) -> Vec<El> {
         .collect()
 }
 
-/// The fold of the top item of `slot`.
-fn top_fold(slot: TopSlot) -> String {
-    format!("top:{}", slot.label())
+/// The fold of the top item named `title`; a slot's own item is named by its label.
+fn top_fold(title: &str) -> String {
+    format!("top:{title}")
+}
+
+/// Where the item of `kind` stands among the slots.
+fn top_place(kind: ViewKind) -> Option<usize> {
+    let slot = TopSlot::of(kind)?;
+    TopSlot::ALL.iter().position(|s| *s == slot)
 }
 
 /// The fold of the divider under the top items.
@@ -222,7 +228,7 @@ impl State {
             if let (Some(was), Some(now)) = (drawn(before, slot), drawn(&after, slot))
                 && was != now
             {
-                self.fold_flips(&top_fold(slot), tx);
+                self.fold_flips(&top_fold(slot.label()), tx);
                 turned = true;
             }
         }
@@ -241,16 +247,18 @@ fn top_group(s: &State, t: &Theme) -> Vec<El> {
         let content = if there { content } else { content.inert() };
         super::switcher::fold(format!("fold-{id}"), there != s.fold_waits(id), content)
     };
-    let mut out: Vec<El> = (TopSlot::ALL.into_iter())
-        .filter_map(|slot| {
-            let is = |i: &&TopItem| TopSlot::of(i.kind) == Some(slot);
-            let shown = v.top_items.iter().find(is);
-            let item = shown.or_else(|| v.hidden_top_items.iter().find(is))?;
-            let id = top_fold(slot);
-            (shown.is_some() || s.fold_moving(&id)).then(|| {
-                let row = top_item(s, item, open == Some(item.kind), t);
-                fold(&id, shown.is_some(), row)
-            })
+    let mut items: Vec<(&TopItem, bool)> = v.top_items.iter().map(|i| (i, true)).collect();
+    for gone in &v.hidden_top_items {
+        if s.fold_moving(&top_fold(&gone.title)) {
+            let after = |(i, _): &(&TopItem, bool)| top_place(i.kind) > top_place(gone.kind);
+            let at = items.iter().position(after).unwrap_or(items.len());
+            items.insert(at, (gone, false));
+        }
+    }
+    let mut out: Vec<El> = (items.into_iter())
+        .map(|(item, there)| {
+            let row = top_item(s, item, open == Some(item.kind), t);
+            fold(&top_fold(&item.title), there, row)
         })
         .collect();
     let there = !v.top_items.is_empty();
