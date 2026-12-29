@@ -16,7 +16,7 @@ use super::{
     motion::Motion,
     pending_files, record,
     richtext_edit::{doc_from_edit, empty_edit},
-    snippet_modal, spelling,
+    saved_drafts, snippet_modal, spelling,
     switcher::{fade_through, fold, instant},
     theme::*,
     tooltip,
@@ -75,7 +75,7 @@ fn build(
             _ => join_bar::card(s, bar, pane, t),
         };
         // The bar is this pane's block: what ends the list and takes its room.
-        let outer = composer_room::block(around(s, t, pane, new, card), pane);
+        let outer = composer_room::block(around(s, t, pane, new, &id, card), pane);
         return framed(s, pane, new, join_bar::card_key(bar), outer);
     }
     let fallback;
@@ -249,12 +249,12 @@ fn build(
             edit.text.is_empty(),
             (pane, &key_of_strip, new),
         ));
-    let outer = composer_room::block(around(s, t, pane, new, boxed), pane);
+    let outer = composer_room::block(around(s, t, pane, new, &key_of_strip, boxed), pane);
     framed(s, pane, new, "box", outer)
 }
 
 /// `boxed` in its place: the margins, the notes above and the typing line under it.
-fn around(s: &State, t: &Theme, pane: Pane, new: bool, boxed: El) -> El {
+fn around(s: &State, t: &Theme, pane: Pane, new: bool, id: &str, boxed: El) -> El {
     let (v, c) = (s.view_state(), s.conv(pane));
     let pre = pane.prefix();
     // The typing line lives in the gap under the box: its row is always there.
@@ -274,6 +274,7 @@ fn around(s: &State, t: &Theme, pane: Pane, new: bool, boxed: El) -> El {
                 t,
             ))
             .children((!new).then(|| super::dm_notice::slot(s, pane, t)))
+            .children((!new).then(|| saved_drafts::note(s, t, pane, id)))
             .child(super::long_paste::slot(s, t, pane))
             .child(boxed)
             .child(typing_row(pre, line, TYPING_ROW_H + COMPOSER_MARGIN, t)),
@@ -281,6 +282,7 @@ fn around(s: &State, t: &Theme, pane: Pane, new: bool, boxed: El) -> El {
             .w_full()
             .px(COMPOSER_MARGIN)
             .pt(THREAD_COMPOSER_MARGIN_TOP)
+            .child(saved_drafts::note(s, t, pane, id))
             .child(super::long_paste::slot(s, t, pane))
             .child(boxed)
             .child(typing_row(pre, line, TYPING_ROW_H + COMPOSER_MARGIN, t)),

@@ -48,7 +48,7 @@ fn save_and_open_move_the_text_and_no_older_write_brings_it_back() {
     let kept = &v.saved_drafts["C1"];
     assert_eq!(
         (kept.label.as_str(), kept.a11y.as_str()),
-        ("1 draft", "1 saved draft")
+        ("1 draft", "1 draft, saved")
     );
     assert_eq!(kept.items[0].line, "*first*");
     core.flush_drafts();

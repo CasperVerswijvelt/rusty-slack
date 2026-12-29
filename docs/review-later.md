@@ -8,7 +8,7 @@ Defaults taken while you were away, for you to judge: the choice, `alt:` the alt
 - A muted conversation never notifies, DMs and mentions included; its row is dimmed, not bold, and keeps the mention badge · alt: mentions still notify.
 - Global levels are Everything, Mentions and DMs, Nothing (silences DMs too); a channel at Everything notifies thread replies only as at Mentions · alt: Slack's two levels; every reply.
 - Messages shown in Unreads, Threads, Activity and Later are never cached, so these views are empty offline · alt: cache them · cost: a schema and invalidation.
-- Drafts are stored as marked-up text, so a draft loses underline · alt: a blocks JSON column · cost: a migration of the drafts table.
+- Drafts are stored as marked-up text, so a draft, saved ones too, loses underline, also over Save as draft and Open · alt: a blocks JSON column · cost: a migration of the drafts tables.
 - Section collapse is kept on this computer only; a collapsed section still shows its unread rows and the selected row · alt: a guessed server field; hide all rows.
 - New message finds only people already known here (the To field says so) · alt: edge `users/search`, as `@` does.
 - At first start: layout Clean, a channel opens at the newest message and is marked read (in view, at the bottom, window focused, after 1 s) · alt: Compact; mark on Esc only.
@@ -188,7 +188,7 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - Dialogs default to tomorrow 9:00 (reminder: an hour ahead), show the time zone, check live; Cancel keeps the text.
 - Times are a list of quarter hours (no typing; the list opens at the chosen time, as Slack's does); dates list 14 days plus "Other date…"; rows are one label · alt: a calendar, typed times · cost: a popover or a time parser.
 - The list is soonest first with "Today at", "Tomorrow at", weekday or "Dec 24th at" (no year) · alt: newest first.
-- Scheduling clears the text only if unchanged and deletes the saved draft.
+- Scheduling clears the text only if unchanged and deletes the stored draft.
 - Send now posts directly and hands the text back on failure · alt: the normal failed row.
 - Reschedule reuses the modal; Delete asks first, Send now does not; no Edit among the old hover actions · alt: confirm Send now.
 - "N scheduled messages · See all" sits above channel composers (not threads); Scheduled is a sidebar top row with a count.
@@ -531,6 +531,15 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - A failed message whose conversation is not known at start becomes a draft of it; with a GIF it stays a failed message, so the GIF is not lost, and can only be read, copied and deleted · alt: put it back in the box, which keeps GIFs now · cost: small.
 - A send whose files were going up at quit comes back in its box, text and files, after what is there, and waits for Send · alt: send it by itself.
 - A GIF waiting in an archived channel's box is listed in Drafts as "1 GIF". GIFs chosen and files waiting in a box come back after a restart.
+
+## Saved drafts defaults
+
+- "Save as draft" is last in the box's "+" menu, and "2 drafts" shows above a channel or thread box only when it has saved drafts. The New message pane and edit boxes have neither · alt: a button in the toolbar · cost: a crowded narrow box.
+- Only the text moves; files, GIFs and recordings stay in the box · alt: saved drafts with files · cost: keeping files per saved draft.
+- Opening one, or Edit or Send from the list, first saves the box's text as a draft. Send is off while files wait in that box.
+- If the disk refuses the swap during a Send from the list, the message may still go out and the saved draft stays · alt: send only once the swap is written · cost: a round trip before every such send.
+- A saved draft gives no sidebar pencil · alt: mark the row as a draft does · cost: small.
+- Slack's desktop app was not compared for any of these.
 
 ## System settings defaults
 

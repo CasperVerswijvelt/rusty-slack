@@ -159,6 +159,8 @@ impl State {
             }
             items.insert(0, gif);
         }
+        let key = self.upload_key(pane);
+        items.extend(self.save_draft_items(pane, key));
         self.open_menu(Menu::new("upload-menu", anchor, items));
     }
 

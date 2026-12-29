@@ -21,6 +21,7 @@ mod join_bar_focus;
 mod list_focus;
 mod low_pane;
 mod pending_edit;
+mod saved_drafts;
 mod schedule;
 mod scheduled;
 mod slash;

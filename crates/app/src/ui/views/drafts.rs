@@ -103,6 +103,11 @@ pub(super) fn body(s: &State, data: &ViewData, t: &Theme) -> (&'static str, El) 
     )
 }
 
+/// Whether the row's Send does something.
+pub(in crate::ui) fn can_send(r: &DraftRow) -> bool {
+    r.saved.map_or(r.can_send, |saved| saved.can_send)
+}
+
 fn item(s: &State, r: &DraftRow, rule: bool, focused: bool, t: &Theme) -> El {
     let key = r.key.clone();
     let line_font = TextStyle::new(SECONDARY_FONT, 400.0);
@@ -135,10 +140,14 @@ fn item(s: &State, r: &DraftRow, rule: bool, focused: bool, t: &Theme) -> El {
             .color(t.text_secondary)
     }));
     lines = lines.children(
-        [r.files_label(), r.note.clone()]
-            .into_iter()
-            .flatten()
-            .map(|line| text(line).font(line_font).color(t.text_secondary)),
+        [
+            r.saved.map(|_| "Saved draft".to_string()),
+            r.files_label(),
+            r.note.clone(),
+        ]
+        .into_iter()
+        .flatten()
+        .map(|line| text(line).font(line_font).color(t.text_secondary)),
     );
     lines = lines.children(r.failed.map(|_| {
         text("Not sent")
@@ -172,7 +181,7 @@ fn item(s: &State, r: &DraftRow, rule: bool, focused: bool, t: &Theme) -> El {
     };
     let fade = Motion::fade(Motion::SHORT, Duration::ZERO);
     let busy = r.recording.as_ref().is_some_and(|x| x.busy);
-    let send = (r.can_send && !busy).then(|| {
+    let send = (can_send(r) && !busy).then(|| {
         let key = key.clone();
         move |s: &mut State, _: &mut Tx| s.open_draft(&key, true)
     });
@@ -301,7 +310,7 @@ impl State {
         let (edit, key) = act("drafts-menu-edit", "Edit", &icons::PENCIL);
         let edit = edit.on_if(known, move |s, _| s.open_draft(&key, false));
         let (send, key) = act("drafts-menu-send", "Send", &icons::SEND);
-        let send = send.on_if(r.can_send && !busy, move |s, _| s.open_draft(&key, true));
+        let send = send.on_if(can_send(r) && !busy, move |s, _| s.open_draft(&key, true));
         let (delete, key) = act("drafts-menu-delete", "Delete", &icons::TRASH);
         let delete = delete
             .danger()

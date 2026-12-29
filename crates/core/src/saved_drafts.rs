@@ -46,7 +46,7 @@ pub struct DraftRevert {
 pub struct SavedBox {
     /// "2 drafts".
     pub label: String,
-    /// "2 saved drafts", the button's name.
+    /// "2 drafts, saved", the button's name: it starts with what the button says.
     pub a11y: String,
     /// Newest first.
     pub items: Vec<SavedEntry>,
@@ -127,7 +127,7 @@ impl Model {
             let n = of.items.len();
             let s = if n == 1 { "" } else { "s" };
             of.label = format!("{n} draft{s}");
-            of.a11y = format!("{n} saved draft{s}");
+            of.a11y = format!("{n} draft{s}, saved");
         }
         Arc::new(boxes)
     }
