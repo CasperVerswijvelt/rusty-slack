@@ -13,11 +13,17 @@ impl Model {
             thread: thread.map(str::to_string),
             arrived: Vec::new(),
         });
-        self.next_fetch
+        let id = self.next_fetch;
+        if let Some(root) = thread {
+            self.listed_fetch(channel, root, id);
+        }
+        id
     }
 
-    /// A message that arrived live (an event or your own post): refetches in flight keep it.
+    /// A message that arrived live (an event or your own post): refetches in flight keep it,
+    /// and a listed thread shows it.
     pub fn arrived(&mut self, rec: &MessageRecord) {
+        self.listed_arrived(rec);
         for f in self.fetches.iter_mut().filter(|f| f.covers(rec)) {
             f.arrived.retain(|r| r.ts != rec.ts);
             f.arrived.push(rec.clone());
@@ -37,6 +43,7 @@ impl Model {
 
     pub fn end_fetch(&mut self, id: u64) {
         self.fetches.retain(|f| f.id != id);
+        self.views.threads.end(id);
     }
 
     /// The open list of `channel` left its newest message: not at the latest until the next

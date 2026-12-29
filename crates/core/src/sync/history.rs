@@ -430,6 +430,7 @@ async fn fetch_thread_inner<S: SlackSource + 'static>(
     ctx.know_users(authors(&recs)).await?;
     let mut m = ctx.model.lock().unwrap();
     let arrived = m.arrivals(fetch, &recs);
+    m.listed_fetched(channel, ts, fetch, &recs);
     if let Some(t) = m.open.thread.as_mut().filter(|t| t.is(channel, ts)) {
         t.messages.set(recs);
         for rec in arrived {

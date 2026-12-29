@@ -215,10 +215,22 @@ pub struct ThreadItem {
     /// The person's profile image, for a DM.
     pub avatar: Option<MediaKey>,
     pub root: Arc<MessageRow>,
-    /// Up to the 2 newest replies, oldest first.
+    /// The newest replies, oldest first: 2, and those that came or were sent since. Then the
+    /// replies being sent or not sent, as in the thread pane.
     pub replies: Vec<Arc<MessageRow>>,
+    /// Replies of the thread not among `replies`.
+    pub hidden: u32,
     /// Unread replies; 0 when read.
     pub unread: u32,
+    /// A reply can be written here. False with no `composer_bar` while that is not known.
+    pub can_reply: bool,
+    /// Stands in for the reply box: archived, or you are not in the channel.
+    pub composer_bar: Option<crate::ComposerBar>,
+    /// The "Also send to" checkbox, as [`crate::ThreadView::broadcast_label`].
+    pub broadcast_label: String,
+    pub broadcast_target: Option<String>,
+    /// Your newest message shown here that Up in the empty box edits.
+    pub last_own_ts: Option<String>,
 }
 
 /// One direct message or group DM of the DMs view, newest first.

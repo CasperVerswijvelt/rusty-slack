@@ -942,3 +942,15 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 ## Saved drafts and a damaged cache
 
 - A cache damaged while the core is stalled past the quit keeps only the saved drafts the rebuild can read (the damaged file stays as `.damaged`).
+
+## Threads view: live threads
+
+- An item grows with the replies that come or are sent while it is listed, up to 20. Older ones then count as hidden. The view opened again starts from the 2 newest.
+- The order stays until the view opens again or loads more: a new reply makes an item unread where it stands. A thread that is not listed does not join.
+- Nothing is asked again after a reconnect: what was missed shows when the view or the thread opens again.
+- A reply to a thread open in a thread pane does not make its item unread.
+- Sending a reply marks a listed unread thread read with the call that opening it uses. A read or unlisted thread gets no call. A refusal is quiet.
+- A deleted root takes its item away until Slack sends the tombstone.
+- An event during the first load, for a message loaded nowhere, is lost: the page is what shows.
+- Whether you may post in a restricted channel is not known, there as in the thread pane: Slack refuses the send and the row says why.
+- Buttons and menus of app messages, and "show more" of text files, do nothing in an item: the rows come without those states.

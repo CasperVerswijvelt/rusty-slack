@@ -4,6 +4,7 @@ use super::VIEWED_DELAY;
 use super::ctx::api_message;
 use super::recording::{Look, look_for, since, unclear};
 use super::serve::Ctx;
+use super::thread_cards::reply_sent;
 use super::users::records;
 use crate::compose::{Outgoing, rich_values};
 use crate::custom_emoji::CustomEmoji;
@@ -151,6 +152,7 @@ pub(super) async fn post<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, id: u64) {
     };
     let key = composer_key(&channel, thread_ts.as_deref());
     let gifs = rich.as_ref().is_some_and(|(_, gifs, _)| !gifs.is_empty());
+    let root = thread_ts.clone();
     if msg.ts.is_empty() {
         return unnamed(&ctx, id, &key, gifs, draft).await;
     }
@@ -170,6 +172,7 @@ pub(super) async fn post<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, id: u64) {
     if gifs {
         crate::unsent::keep_gifs(&ctx, &key);
     }
+    let ts = rec.ts.clone();
     let (parent, asked) = {
         let mut m = ctx.model.lock().unwrap();
         let asked = m.take_back.posted(id, &rec.ts);
@@ -188,8 +191,9 @@ pub(super) async fn post<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, id: u64) {
         Ok(()) => ctx.publish(),
         Err(e) => ctx.fail(e.into()),
     }
-    if let Some(sent) = asked {
-        super::take_back::take(&ctx, sent);
+    match asked {
+        Some(sent) => super::take_back::take(&ctx, sent),
+        None => reply_sent(&ctx, &channel, root.as_deref(), &ts),
     }
 }
 

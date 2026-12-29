@@ -10,7 +10,8 @@ use crate::record::RecordTarget;
 use crate::richtext::Doc;
 use crate::sync::{
     BookmarkCommand, ChannelAdminCommand, EmojiAddCommand, FilesCommand, PdfCommand,
-    ScheduledCommand, ShareCommand, SnippetCommand, TextFilesCommand, VipCommand, WindowCommand,
+    ScheduledCommand, ShareCommand, SnippetCommand, TextFilesCommand, ThreadsCommand, VipCommand,
+    WindowCommand,
 };
 use crate::window;
 use std::path::PathBuf;
@@ -622,8 +623,8 @@ pub enum Command {
     OpenComposer(RecordTarget),
     /// Scheduling and the Scheduled list.
     Scheduled(ScheduledCommand),
-    /// The "Drafts & sent" view.
     Drafts(DraftsCommand),
+    Threads(ThreadsCommand),
     /// Opens the DM with one user, or the group DM with 2 to 8 (D13), new ones included.
     OpenDm {
         users: Vec<String>,
@@ -695,7 +696,6 @@ pub enum Command {
     DiscardRecording {
         id: String,
     },
-    /// Creating a snippet.
     Snippet(SnippetCommand),
     EmojiAdd(EmojiAddCommand),
     TextFiles(TextFilesCommand),

@@ -8,13 +8,13 @@ use slack_api::{
 };
 use slack_core::*;
 use slack_store::{MessageRecord, Store, WorkspaceRecord};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use tokio::sync::Notify;
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
+use tokio::sync::{Notify, Semaphore};
 
 const ME: &str = "U0";
 const T1: &str = "1700000100.000000";
@@ -57,6 +57,50 @@ struct Shared {
     fail_marks: AtomicBool,
     /// `getView` threads lack the `unread_replies` key, as real ones do.
     no_unread_key: AtomicBool,
+    /// Calls that change a message, as "react C1 <ts> <name>".
+    writes: Mutex<Vec<String>>,
+    /// Those calls are refused.
+    refuse: AtomicBool,
+    /// `post_message` lands, with [`POSTED`] as its ts. Else it is refused.
+    posts_land: AtomicBool,
+    /// While set, the call waits for a permit after it read its answer.
+    post_gate: Gate,
+    threads_gate: Gate,
+    replies_gate: Gate,
+    /// What `replies` answers, by root.
+    replies: Mutex<HashMap<String, Vec<Message>>>,
+}
+
+type Gate = Mutex<Option<Arc<Semaphore>>>;
+
+/// The ts of the message `post_message` makes.
+const POSTED: &str = "1700000900.000000";
+
+async fn pass(gate: &Gate) {
+    let gate = gate.lock().unwrap().clone();
+    if let Some(gate) = gate {
+        gate.acquire().await.unwrap().forget();
+    }
+}
+
+fn hold(gate: &Gate) {
+    *gate.lock().unwrap() = Some(Arc::new(Semaphore::new(0)));
+}
+
+fn release(gate: &Gate) {
+    if let Some(gate) = gate.lock().unwrap().take() {
+        gate.add_permits(10);
+    }
+}
+
+impl Shared {
+    fn write(&self, call: String) -> slack_api::Result<()> {
+        self.writes.lock().unwrap().push(call);
+        match self.refuse.load(Ordering::SeqCst) {
+            true => Err(slack_api::Error::Slack { code: "no".into() }),
+            false => Ok(()),
+        }
+    }
 }
 
 struct Fake {
@@ -280,30 +324,41 @@ impl SlackSource for Fake {
     async fn replies(
         &self,
         _: &str,
-        _: &str,
+        root: &str,
         _: u32,
         _: Option<&str>,
     ) -> slack_api::Result<HistoryPage> {
+        let messages = self.s.replies.lock().unwrap().get(root).cloned();
+        pass(&self.s.replies_gate).await;
         Ok(HistoryPage {
-            messages: vec![],
+            messages: messages.unwrap_or_default(),
             has_more: false,
             next_cursor: None,
         })
     }
     async fn post_message(
         &self,
-        _: &str,
-        _: &str,
-        _: Option<&str>,
+        channel: &str,
+        text: &str,
+        thread_ts: Option<&str>,
         _: bool,
     ) -> slack_api::Result<Message> {
-        Err(slack_api::Error::Slack { code: "no".into() })
+        let to = thread_ts.unwrap_or_default();
+        let _ = self.s.write(format!("post {channel} {to} {text}"));
+        pass(&self.s.post_gate).await;
+        if !self.s.posts_land.load(Ordering::SeqCst) {
+            return Err(slack_api::Error::Slack { code: "no".into() });
+        }
+        Ok(Message {
+            thread_ts: thread_ts.map(Into::into),
+            ..msg(POSTED, ME, text)
+        })
     }
-    async fn update_message(&self, _: &str, _: &str, _: &str) -> slack_api::Result<()> {
-        Ok(())
+    async fn update_message(&self, c: &str, ts: &str, text: &str) -> slack_api::Result<()> {
+        self.s.write(format!("edit {c} {ts} {text}"))
     }
-    async fn delete_message(&self, _: &str, _: &str) -> slack_api::Result<()> {
-        Ok(())
+    async fn delete_message(&self, c: &str, ts: &str) -> slack_api::Result<()> {
+        self.s.write(format!("delete {c} {ts}"))
     }
     async fn mark(&self, channel: &str, ts: &str) -> slack_api::Result<()> {
         self.s
@@ -319,11 +374,11 @@ impl SlackSource for Fake {
     async fn leave(&self, _: &str) -> slack_api::Result<()> {
         Ok(())
     }
-    async fn add_reaction(&self, _: &str, _: &str, _: &str) -> slack_api::Result<()> {
-        Ok(())
+    async fn add_reaction(&self, c: &str, ts: &str, name: &str) -> slack_api::Result<()> {
+        self.s.write(format!("react {c} {ts} {name}"))
     }
-    async fn remove_reaction(&self, _: &str, _: &str, _: &str) -> slack_api::Result<()> {
-        Ok(())
+    async fn remove_reaction(&self, c: &str, ts: &str, name: &str) -> slack_api::Result<()> {
+        self.s.write(format!("unreact {c} {ts} {name}"))
     }
     async fn search(&self, _: &str, _: u32) -> slack_api::Result<slack_api::SearchPage> {
         Err(slack_api::Error::Slack {
@@ -357,6 +412,7 @@ impl SlackSource for Fake {
             ),
             Some(_) => (vec![t(R4, T3, false)], false),
         };
+        pass(&self.s.threads_gate).await;
         Ok(ThreadsView {
             threads,
             has_more,
@@ -534,6 +590,7 @@ fn group_ids(v: &ViewState) -> Vec<String> {
 }
 
 mod history;
+mod live_threads;
 mod side_list;
 mod switching;
 mod threads_dms;

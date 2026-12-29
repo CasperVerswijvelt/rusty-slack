@@ -120,12 +120,13 @@ impl Model {
             .filter(move |v| v.id == id)
     }
 
-    /// The message box of `channel`, or of its thread `root`, is on screen in some window.
+    /// The message box of `channel`, or of its thread `root`, is on screen in some window, or in an
+    /// item of the Threads view.
     pub fn box_shown(&self, channel: &str, root: Option<&str>) -> bool {
         self.conversations().any(|c| match root {
             None => self.shown_in(c) == Some(channel),
             Some(root) => c.thread.as_ref().is_some_and(|t| t.is(channel, root)),
-        })
+        }) || root.is_some_and(|root| self.views.card() == Some((channel, root)))
     }
 }
 

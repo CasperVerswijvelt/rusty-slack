@@ -42,7 +42,8 @@ impl Model {
     fn may_delete(&self, id: &str) -> bool {
         let thread = self.open.thread.iter().flat_map(|t| t.messages.iter());
         let listed = self.listed_file(id).map(|e| &e.file);
-        let messages = self.open.messages.iter().chain(thread);
+        let messages =
+            (self.open.messages.iter().chain(thread)).chain(self.views.threads.records());
         let copies = messages.flat_map(|m| &m.files).chain(listed);
         let copies: Vec<_> = copies.filter(|f| f.id == id).collect();
         let me = self.self_id.as_deref();
@@ -73,6 +74,7 @@ impl Model {
             s.file_gone(id);
         }
         self.open.channel_files.files.gone(id);
+        self.views.file_gone_listed(id);
         let thread = self.open.thread.as_mut().map(|t| &mut t.messages);
         for list in std::iter::once(&mut self.open.messages).chain(thread) {
             for ts in list.with_file(id) {

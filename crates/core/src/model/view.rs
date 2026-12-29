@@ -213,7 +213,8 @@ impl Model {
             &self.emoji,
             tone,
         );
-        // Only the boxes on screen send: the open channels' and the open threads'.
+        // Only the boxes on screen send: the open channels', the open threads' and
+        // the one of the Threads view.
         let audiences = std::iter::once(&open)
             .chain(extra.values().map(|c| &**c))
             .flat_map(|c| {
@@ -223,6 +224,7 @@ impl Model {
                 ]
             })
             .flatten()
+            .chain(self.views.card().map(|(channel, _)| channel))
             .filter_map(|id| self.convs.iter().find(|c| c.id == id))
             .filter(|c| c.kind == ConversationKind::Channel)
             .map(|c| {

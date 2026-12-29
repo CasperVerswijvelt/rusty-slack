@@ -37,6 +37,7 @@ pub(super) fn show_posted<S: SlackSource + 'static>(
         let recs: Vec<_> = [rec.clone()].into_iter().chain(parent).collect();
         ctx.store.lock().unwrap().put_messages(channel, &recs)?;
     }
+    super::thread_cards::reply_sent(ctx, channel, root.as_deref(), &rec.ts);
     if unfinished {
         tokio::spawn(settle(ctx.clone(), channel.to_string(), rec.ts, root));
     }
@@ -158,7 +159,11 @@ pub(crate) fn file_event<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, file_id: &
             let r = t.messages.iter().find(has)?;
             Some((t.channel.clone(), r.clone()))
         };
-        channel.or_else(thread)
+        let listed = || {
+            let r = m.views.threads.records().find(has)?;
+            Some((r.channel.clone(), r.clone()))
+        };
+        channel.or_else(thread).or_else(listed)
     };
     let Some((channel, rec)) = found else {
         return;

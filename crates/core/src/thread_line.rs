@@ -87,7 +87,7 @@ pub(crate) fn also_sent<S>(
     if open && m.open.messages.iter().any(|r| r.ts == new.ts) {
         return Ok(false);
     }
-    let known = match m.find(channel, &new.ts) {
+    let known = match m.open_copies(channel, &new.ts).next() {
         Some(r) => Some(r.clone()),
         None => ctx.store.lock().unwrap().message(channel, &new.ts)?,
     };

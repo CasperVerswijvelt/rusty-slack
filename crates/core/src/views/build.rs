@@ -2,8 +2,8 @@
 
 use super::state::{BuildKey, DmKey};
 use super::{
-    DmList, DmRow, DraftsTab, LaterTab, ThreadItem, ThreadList, TopItem, UnreadGroup, UnreadList,
-    ViewBody, ViewData, ViewKind, ViewStatus,
+    DmList, DmRow, DraftsTab, LaterTab, TopItem, UnreadGroup, UnreadList, ViewBody, ViewData,
+    ViewKind, ViewStatus,
 };
 use crate::display::HourClock;
 use crate::model::{Model, Names, OpenConv};
@@ -13,7 +13,7 @@ use crate::notify::{plain, truncate};
 use crate::rows::RowKey;
 use crate::said::{attributed, is_me, sender};
 use crate::stand_in::{StandIn, stand_in};
-use crate::view::{ChannelKind, RowContext, title, ts_num};
+use crate::view::{RowContext, title, ts_num};
 use crate::view_sidebar::channel_row;
 use slack_api::Presence;
 use slack_store::{ConversationKind, MessageRecord};
@@ -247,6 +247,11 @@ impl Model {
             },
             unread,
             unread_empty,
+            threads: if kind == ViewKind::Threads {
+                self.threads_key()
+            } else {
+                Default::default()
+            },
         };
         if let Some((k, data)) = &self.views.built[slot]
             && *k == key
@@ -415,56 +420,6 @@ impl Model {
                 })
             })
             .collect()
-    }
-
-    fn thread_rows(&mut self, tz: chrono_tz::Tz) -> ThreadList {
-        let key = self.row_parts(tz);
-        let names = Names::new(
-            &self.users,
-            &self.convs,
-            &self.groups,
-            &self.emoji,
-            self.self_id.as_deref(),
-            self.display,
-        );
-        let ctx = RowContext {
-            self_id: self.self_id.as_deref(),
-            read_cursor: None,
-            saved: Some(self.views.saved.open()),
-            uses: None,
-            texts: None,
-            hidden_files: Some(&self.hidden_files),
-        };
-        let convs = &self.convs;
-        let t = &mut self.views.threads;
-        let items = t
-            .items
-            .iter_mut()
-            .filter_map(|e| {
-                let mut rows = e.msgs.rows(&[], &names, key.clone(), ctx).into_iter();
-                let root = rows.next()?;
-                let row = convs
-                    .iter()
-                    .find(|c| c.id == e.channel)
-                    .map(|c| channel_row(c, &names));
-                let title = row.as_ref().map(title).unwrap_or_default();
-                Some(ThreadItem {
-                    channel: e.channel.clone(),
-                    thread_ts: e.root_ts.clone(),
-                    title,
-                    kind: row.as_ref().map_or(ChannelKind::Channel, |r| r.kind),
-                    avatar: row.and_then(|r| r.avatar),
-                    root,
-                    replies: rows.collect(),
-                    unread: e.unread,
-                })
-            })
-            .collect();
-        ThreadList {
-            items,
-            has_more: t.has_more,
-            loading_more: t.loading_more,
-        }
     }
 
     fn dm_rows(&self, now: i64, tz: chrono_tz::Tz) -> DmList {

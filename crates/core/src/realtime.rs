@@ -690,7 +690,7 @@ fn on_reaction<S: SlackSource + 'static>(
     let Some(rec) = updated else {
         return Ok(false);
     };
-    ctx.store.lock().unwrap().put_messages(channel, &[rec])?;
+    ctx.store_loaded(rec)?;
     Ok(true)
 }
 

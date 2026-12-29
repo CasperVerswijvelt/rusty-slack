@@ -161,7 +161,13 @@ fn a_thread_card_says_its_messages() {
         avatar: None,
         root: message("Ana", "Release?"),
         replies: vec![message("Bo", "Friday."), message("Cy", "Ok.")],
+        hidden: 0,
         unread: 1,
+        can_reply: true,
+        composer_bar: None,
+        broadcast_label: String::new(),
+        broadcast_target: None,
+        last_own_ts: None,
     };
     // Without the root's count only the newest replies are known: no count is said.
     assert_eq!(
