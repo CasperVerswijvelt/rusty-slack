@@ -3,7 +3,19 @@
 //! holds the lock, its conversation is swapped in there ([`crate::sync::ModelHandle`]).
 
 use super::{Model, OpenConv};
+use crate::sync::Win;
 use slack_store::ConversationRecord;
+
+/// The window the user looks at, if any: only what it shows counts as seen.
+#[derive(Debug, PartialEq)]
+pub(crate) struct Front(pub Option<Win>);
+
+/// The main one, until the app says otherwise.
+impl Default for Front {
+    fn default() -> Self {
+        Front(Some(Win::Main))
+    }
+}
 
 /// The window of an extra conversation. `opening` tells it from a later one of its channel.
 #[derive(Clone, Debug)]
@@ -48,6 +60,8 @@ impl Model {
 
     /// The extra conversation of `channel` closes. What still runs for it changes nothing shown.
     pub fn drop_extra(&mut self, channel: &str) -> bool {
+        let window = |w: &mut Win| matches!(w, Win::Conv(c) if c == channel);
+        self.front.0.take_if(window);
         if let Some(parked) = &mut self.parked
             && parked.back.take_if(|c| c == channel).is_some()
         {
@@ -99,6 +113,31 @@ impl Model {
         let mut all = vec![f(self)];
         all.extend(self.each_extra(f));
         all
+    }
+
+    /// `conv` is in the window in front.
+    pub fn in_front(&self, conv: &OpenConv) -> bool {
+        match &self.front.0 {
+            None => false,
+            Some(Win::Main) => !conv.is_extra(),
+            Some(Win::Conv(c)) => conv.is_extra() && conv.selected.as_ref() == Some(c),
+        }
+    }
+
+    /// The conversation of the window in front; `None` when there is no such window.
+    pub fn front_conv(&self) -> Option<&OpenConv> {
+        self.conversations().find(|c| self.in_front(c))
+    }
+
+    /// [`crate::Command::WindowFocus`]. `None`: it was in front already; else whether an unread
+    /// bar started in the one that no longer is.
+    pub fn set_front(&mut self, front: Option<Win>) -> Option<bool> {
+        if self.front.0 == front {
+            return None;
+        }
+        let started = self.each_conversation(|m| m.in_front(&m.open) && m.leave_front());
+        self.front.0 = front;
+        Some(started.contains(&true))
     }
 
     /// Every open conversation, the one in place first.
@@ -154,9 +193,10 @@ impl Model {
             .filter(move |v| v.id == id)
     }
 
-    /// The message box of `channel`, or of its thread `root`, is on screen in some window.
-    pub fn box_shown(&self, channel: &str, root: Option<&str>) -> bool {
-        self.conversations().any(|c| match root {
+    /// The message box of `channel`, or of its thread `root`, is on screen in some window
+    /// after the first `skip`: 1 is the one in place.
+    pub fn box_shown(&self, channel: &str, root: Option<&str>, skip: usize) -> bool {
+        self.conversations().skip(skip).any(|c| match root {
             None => self.shown_in(c) == Some(channel),
             Some(root) => c.thread.as_ref().is_some_and(|t| t.is(channel, root)),
         })

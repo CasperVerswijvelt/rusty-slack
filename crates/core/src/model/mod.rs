@@ -148,8 +148,8 @@ pub(crate) struct Model {
     pub searches: Vec<String>,
     /// See [`crate::autocomplete::AcData::cached_names`]. Read once, with the cache.
     pub cached_names: Arc<HashSet<String>>,
-    /// The window lost focus (the app says so with `Command::WindowFocus`).
-    pub unfocused: bool,
+    /// The window in front (the app says so with `Command::WindowFocus`).
+    pub front: extra::Front,
     /// Where the demo's clock stops for [`crate::Show::Active`]: its data has fixed dates.
     pub clock_end: Option<i64>,
     /// When the demo's live events last notified.

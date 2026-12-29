@@ -239,9 +239,9 @@ fn another_window_in_front_does_not_end_it() {
     let r = plain();
     r.send_posted("still here", 3);
     r.core.send(Command::ConversationSeen(Some("C1".into())));
-    r.core.send(Command::WindowFocus(false));
+    r.core.send(Command::WindowFocus(None));
     r.core.send(Command::ConversationSeen(None));
-    r.core.send(Command::WindowFocus(true));
+    r.core.send(Command::WindowFocus(Some(Win::Main)));
     r.core.send(Command::ConversationSeen(Some("C1".into())));
     r.core.send(take_back("C1"));
     r.until(|v| v.taken_back == 1);

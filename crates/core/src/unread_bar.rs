@@ -4,7 +4,7 @@
 use crate::day_chip::{day_chip_label, day_in};
 use crate::display::HourClock;
 use crate::left_off::LeftOff;
-use crate::model::Model;
+use crate::model::{Model, OpenConv};
 use crate::read_state::ts_before;
 use crate::source::SlackSource;
 use crate::sync::Ctx;
@@ -138,19 +138,52 @@ pub(crate) fn unread_bar(
     })
 }
 
-impl Model {
-    /// The bar of the open conversation; `None` once seen or marked read.
-    pub(crate) fn unread_bar(&self) -> Option<UnreadBar> {
-        if self.open.bar_done {
+impl OpenConv {
+    /// Its bar; `None` once seen or marked read.
+    fn unread_bar(&self, me: Option<&str>) -> Option<UnreadBar> {
+        if self.bar_done {
             return None;
         }
+        let cursor = self.divider_cursor.as_deref()?;
         unread_bar(
-            &self.open.messages,
-            self.open.divider_cursor.as_deref()?,
-            self.self_id.as_deref(),
+            &self.messages,
+            cursor,
+            me,
             self.has_older(),
-            self.open.window.newer,
+            self.window.newer,
         )
+    }
+
+    /// The first loaded message after `cursor` that counts as unread.
+    fn first_after<'a>(&'a self, cursor: &str, me: Option<&'a str>) -> Option<&'a str> {
+        let first = unread_of(&self.messages, cursor, me).next()?;
+        Some(&first.ts)
+    }
+
+    /// The bar and the "New" line start after `cursor`.
+    pub(crate) fn start_unread(&mut self, cursor: String) {
+        self.divider_cursor = Some(cursor);
+        self.bar_done = false;
+        self.missed = None;
+    }
+
+    /// It was read up to `ts`, not in this window: past its first unread, the bar leaves.
+    fn read_outside(&mut self, ts: &str, me: Option<&str>) {
+        let covers = |first: &str| ts_num(ts) >= ts_num(first);
+        let missed = self.missed.as_ref();
+        let missed = missed.and_then(|m| self.first_after(&m.cursor, me));
+        if missed.is_some_and(covers) {
+            self.missed = None;
+        }
+        let first = self.unread_bar(me).and_then(|b| b.first);
+        self.bar_done |= first.as_deref().is_none_or(covers);
+    }
+}
+
+impl Model {
+    /// The bar of the open conversation.
+    pub(crate) fn unread_bar(&self) -> Option<UnreadBar> {
+        self.open.unread_bar(self.self_id.as_deref())
     }
 
     /// The bar of `channel` leaves, until it is opened again or a new stretch starts
@@ -163,87 +196,79 @@ impl Model {
         true
     }
 
-    /// Slack is about to set the read cursor of `channel` to `ts`. Past ours and past the
-    /// first unread of the open conversation, it was read on another device: the bar leaves.
-    /// Call before the cursor moves, on every path that takes Slack's.
-    pub(crate) fn read_elsewhere(&mut self, channel: &str, ts: Option<&str>) {
-        // Only the open conversation has a bar: a full sync calls this for every one.
-        if self.open.selected.as_deref() != Some(channel) {
-            return;
-        }
-        let Some(ts) = ts.map(ts_num) else {
-            return;
-        };
-        let missed = self
-            .open
-            .missed
-            .as_ref()
-            .and_then(|m| self.first_after(&m.cursor));
-        let missed_read = missed.is_some_and(|f| ts >= ts_num(&f));
-        let ours = self.convs.iter().find(|c| c.id == channel);
-        let ours = ours.and_then(|c| c.last_read.as_deref());
-        if ours.is_none_or(|r| ts <= ts_num(r)) {
-            return;
-        }
-        if missed_read {
-            self.open.missed = None;
-        }
-        let first = self.unread_bar().and_then(|b| b.first);
-        if first.is_none_or(|f| ts >= ts_num(&f)) {
-            self.dismiss_bar(channel);
+    /// The user marked the conversations `of` read: no window has a bar for them.
+    pub(crate) fn end_bars(&mut self, of: impl Fn(&str) -> bool) {
+        for c in self.conversations_mut() {
+            if c.selected.as_deref().is_some_and(&of) {
+                c.bar_done = true;
+                c.missed = None;
+            }
         }
     }
 
-    /// Message `ts` of someone else reaches the open `channel` while the window is not
-    /// focused: unless an unread stretch still shows (or you marked one), the bar and the
-    /// "New" line start at it. Call before the message joins the rows.
-    pub(crate) fn restart_unread(&mut self, channel: &str, ts: &str) {
+    /// Slack is about to set the read cursor of `channel` to `ts`. Past ours and past the
+    /// first unread of a window, it was read on another device: the bar leaves there.
+    /// Call before the cursor moves, on every path that takes Slack's.
+    pub(crate) fn read_elsewhere(&mut self, channel: &str, ts: Option<&str>) {
+        // Only an open conversation has a bar: a full sync calls this for every one.
+        if !self.conversations().any(|c| c.shows(channel)) {
+            return;
+        }
+        let ours = self.convs.iter().find(|c| c.id == channel);
+        let ours = ours.and_then(|c| c.last_read.as_deref());
+        if let (Some(ts), Some(ours)) = (ts, ours)
+            && ts_num(ts) > ts_num(ours)
+        {
+            self.bars_read(channel, ts, 0);
+        }
+    }
+
+    /// `channel` was read up to `ts` outside the windows after the first `skip`: 1 is the one
+    /// in place.
+    pub(crate) fn bars_read(&mut self, channel: &str, ts: &str, skip: usize) {
+        let me = self.self_id.take();
+        for c in self.conversations_mut().skip(skip) {
+            if c.shows(channel) {
+                c.read_outside(ts, me.as_deref());
+            }
+        }
+        self.self_id = me;
+    }
+
+    /// Message `ts` of someone else reaches the open `channel`. Unless it is seen as it comes
+    /// (`seen`: in another window), or an unread stretch still shows, or you marked one, the bar
+    /// and the "New" line start at it. Call before the message joins the rows.
+    pub(crate) fn restart_unread(&mut self, channel: &str, ts: &str, seen: bool) {
         if !self.shows_latest(channel) || self.auto_read_held(channel) {
             return;
         }
-        if !self.unfocused {
+        if seen || self.in_front(&self.open) {
             // Whether older ones were missed is still open: the line waits for that.
             let lost = |g: &Gap| g.lost && g.channel == channel;
             if self.open.missed.is_some() || self.open.gap.as_ref().is_some_and(lost) {
                 self.hold_line(ts);
             }
         } else if self.unread_bar().is_none() {
-            self.start_unread(ts_before(ts));
+            self.open.start_unread(ts_before(ts));
         }
-    }
-
-    /// The bar and the "New" line start after `cursor`.
-    fn start_unread(&mut self, cursor: String) {
-        self.open.divider_cursor = Some(cursor);
-        self.open.bar_done = false;
-        self.open.missed = None;
-    }
-
-    /// The first loaded message after `cursor` that counts as unread.
-    fn first_after(&self, cursor: &str) -> Option<String> {
-        let first = unread_of(&self.open.messages, cursor, self.self_id.as_deref()).next()?;
-        Some(first.ts.clone())
     }
 
     /// Without a "New" line among the rows, messages up to `ts` get none as they join.
     fn hold_line(&mut self, ts: &str) {
-        let line = self
-            .open
-            .divider_cursor
-            .as_deref()
-            .map(|c| self.first_after(c));
-        if line == Some(None) {
+        let me = self.self_id.as_deref();
+        let line = self.open.divider_cursor.as_deref();
+        if line.is_some_and(|c| self.open.first_after(c, me).is_none()) {
             self.open.divider_cursor = Some(ts.to_string());
         }
     }
 
-    /// Missed messages still waiting count as not seen: the window lost the focus, or their
+    /// Missed messages still waiting count as not seen: another window came to the front, or their
     /// rows go. Returns whether there were any.
     pub(crate) fn start_missed(&mut self) -> bool {
         let missed = self.open.missed.take();
         let any = missed.is_some();
         if let Some(m) = missed {
-            self.start_unread(m.cursor);
+            self.open.start_unread(m.cursor);
         }
         any
     }
@@ -254,23 +279,23 @@ impl Model {
         let Some(m) = self.open.missed.take_if(|m| m.ask == ask) else {
             return false;
         };
-        let first = self.first_after(&m.cursor);
-        if first.is_some_and(|f| !shown.contains(&f)) {
-            self.start_unread(m.cursor);
+        let first = (self.open).first_after(&m.cursor, self.self_id.as_deref());
+        if first.is_some_and(|f| !shown.iter().any(|s| s == f)) {
+            self.open.start_unread(m.cursor);
         }
         true
     }
 
     /// The viewing delay is over and `channel` is about to be marked read up to `ts`: that
-    /// says nothing about messages missed before it.
+    /// says nothing about messages missed before it, in any window.
     pub(crate) fn auto_marking(&mut self, channel: &str, ts: &str) {
-        let Some(gap) = self.open.gap.as_mut().filter(|g| g.channel == channel) else {
-            return;
-        };
         let conv = self.convs.iter().find(|c| c.id == channel);
         let cursor = conv.and_then(|c| c.last_read.clone());
-        let before = gap.marked.take().map_or(cursor, |m| m.0);
-        gap.marked = Some((before, ts.to_string()));
+        let gaps = self.conversations_mut().filter_map(|c| c.gap.as_mut());
+        for gap in gaps.filter(|g| g.channel == channel) {
+            let before = gap.marked.take().map_or(cursor.clone(), |m| m.0);
+            gap.marked = Some((before, ts.to_string()));
+        }
     }
 
     /// Notes the newest row of the open conversation as the link goes down (or as it opens
@@ -293,7 +318,7 @@ impl Model {
     /// [`Model::restart_unread`] for a fetched latest `page` (oldest first), before it is
     /// merged: at the first message of others after the rows from before that is unread,
     /// unless a stretch that began among those rows still shows. A page that does not reach
-    /// them replaces the rows, and the stretch starts where they ended. In a focused window
+    /// them replaces the rows, and the stretch starts where they ended. In the window in front
     /// only what a lost link kept away counts, and the app first says which rows are on screen
     /// ([`Model::rows_shown`]).
     pub(crate) fn caught_up(&mut self, channel: &str, page: &[MessageRecord], has_more: bool) {
@@ -334,7 +359,8 @@ impl Model {
             _ => last,
         };
         let first = unread_of(page, &after, me).next().map(|m| m.ts.clone());
-        let hold = lost && !self.unfocused && !self.auto_read_held(channel) && first.is_some();
+        let front = self.in_front(&self.open);
+        let hold = lost && front && !self.auto_read_held(channel) && first.is_some();
         let newest = newest.into_iter().chain(page.last().map(|m| m.ts.clone()));
         if let Some(newest) = newest.max_by_key(|ts| ts_num(ts)).filter(|_| hold) {
             self.hold_line(&newest);
@@ -350,7 +376,7 @@ impl Model {
         let Some(first) = first else {
             return;
         };
-        if showing || !(self.unfocused || lost) || self.auto_read_held(channel) {
+        if showing || (front && !lost) || self.auto_read_held(channel) {
             return;
         }
         // The first missed message is a row now, so it can be on screen.
@@ -363,8 +389,8 @@ impl Model {
         if let Some(m) = self.open.missed.take() {
             cursor = m.cursor;
         }
-        if self.unfocused || !loaded {
-            return self.start_unread(cursor);
+        if !front || !loaded {
+            return self.open.start_unread(cursor);
         }
         self.open.missed = Some(Missed {
             cursor,

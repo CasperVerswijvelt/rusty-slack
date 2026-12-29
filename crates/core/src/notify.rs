@@ -146,11 +146,11 @@ pub(crate) struct NotifyCtx<'a> {
     pub me: &'a str,
     /// The core's team.
     pub team_id: &'a str,
-    /// The window has focus.
+    /// One of our windows is in front.
     pub focused: bool,
-    /// The open conversation.
+    /// The conversation it shows.
     pub open: Option<&'a str>,
-    /// The channel and root of the thread in the pane.
+    /// The channel and root of its thread.
     pub open_thread: Option<(&'a str, &'a str)>,
     /// This computer's own choices.
     pub local: &'a NotifyChoices,

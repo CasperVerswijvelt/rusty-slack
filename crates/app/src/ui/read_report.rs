@@ -1,7 +1,7 @@
 //! Read reporting: what `Core` is told about what the window shows.
 
 use super::*;
-use slack_core::NoticeCommand;
+use slack_core::{NoticeCommand, Win};
 
 impl State {
     /// The list reached or left its bottom.
@@ -30,7 +30,8 @@ impl State {
             if let Some(sent) = self.focus_sent.borrow_mut().as_mut() {
                 sent.push((w.view.team_id.clone(), shown));
             }
-            w.core.send(Command::WindowFocus(shown));
+            w.core
+                .send(Command::WindowFocus(shown.then_some(Win::Main)));
         }
     }
 

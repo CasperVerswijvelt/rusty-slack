@@ -170,7 +170,7 @@ async fn reconnected(newest: &[(&str, &str, &str)], has_more: bool, live: Option
     f.older.insert(("C1".into(), String::new()), after);
     let r = start(f, gw).await;
     r.open("C1", 1).await;
-    r.send(Command::WindowFocus(false));
+    r.send(Command::WindowFocus(None));
     *server.lock().unwrap() = counts(&[("C1", true, 0, E, A)]);
     history
         .lock()
@@ -327,7 +327,7 @@ async fn it_starts_again_at_the_first_message_that_arrived_while_away() {
         channel: "C1".into(),
     });
     gone(&r).await;
-    r.send(Command::WindowFocus(false));
+    r.send(Command::WindowFocus(None));
     arrives(&r, E).await;
     assert_eq!(starts(&r), at(E));
     arrives(&r, "1700000600.000100").await;
@@ -337,7 +337,7 @@ async fn it_starts_again_at_the_first_message_that_arrived_while_away() {
 #[tokio::test(start_paused = true)]
 async fn a_stretch_still_showing_keeps_its_start() {
     let r = unread(&ALL, false, false).await;
-    r.send(Command::WindowFocus(false));
+    r.send(Command::WindowFocus(None));
     arrives(&r, E).await;
     assert_eq!(starts(&r), at(B));
 }
@@ -365,7 +365,7 @@ async fn messages_caught_up_while_away_start_it_again() {
         .insert("C1".into(), page(&[(A, "U1", "one")], false));
     let r = start(f, gw).await;
     r.open("C1", 1).await;
-    r.send(Command::WindowFocus(false));
+    r.send(Command::WindowFocus(None));
     *server.lock().unwrap() = counts(&[("C1", true, 0, B, A)]);
     let caught = page(&[(A, "U1", "one"), (B, "U1", "two")], false);
     history.lock().unwrap().insert("C1".into(), caught);
@@ -578,7 +578,7 @@ async fn leaving_before_the_answer_settles_it() {
     // The window loses the focus, or a jump replaces the rows: not seen.
     let d = Dropped::new(false, and_missed(&[E])).await;
     d.land().await;
-    d.r.send(Command::WindowFocus(false));
+    d.r.send(Command::WindowFocus(None));
     d.r.settle().await;
     assert_eq!(starts(&d.r), at(E));
     let mut newest = and_missed(&[E]);

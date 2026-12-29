@@ -309,10 +309,10 @@ async fn the_section_is_no_part_of_arranging_or_filtering() {
 async fn an_open_dm_lifted_while_unfocused_stays_until_another_opens() {
     let r = ann().await;
     r.open("D1").await;
-    r.send(Command::WindowFocus(false));
+    r.send(Command::WindowFocus(None));
     r.say("D1", "U1", "hi");
     lifted(&r, &["D1"]).await;
-    r.send(Command::WindowFocus(true));
+    r.send(Command::WindowFocus(Some(Win::Main)));
     read(&r, "D1");
     read_done(&r, "D1").await;
     assert_eq!(rows(&r.core.view(), VIP), ["D1"]);

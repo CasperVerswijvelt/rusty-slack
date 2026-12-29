@@ -74,6 +74,15 @@ impl OpenConv {
         self.opening != 0
     }
 
+    pub fn shows(&self, channel: &str) -> bool {
+        self.selected.as_deref() == Some(channel)
+    }
+
+    /// Messages older than its rows exist.
+    pub fn has_older(&self) -> bool {
+        !self.messages.is_empty() && (self.older.cached || self.older.on_server)
+    }
+
     /// It shows the latest messages of `channel`, so a new one joins the rows.
     pub fn shows_latest(&self, channel: &str) -> bool {
         self.selected.as_deref() == Some(channel) && !self.window.newer

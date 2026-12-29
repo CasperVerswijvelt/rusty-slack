@@ -19,8 +19,8 @@ Each lands on main by itself, green, with main releasable. 1 to 3 change no beha
 - [x] 3b. The handlers and bookkeeping of those pieces do the same, in place of `view.selected` and `open`. What still reads those afterwards means the main window.
 - [x] 4a. Core opens, loads, drives, closes and publishes conversations beside the main one: `WindowCommand`, `Core::send_in(&Win, Command)`, `ViewState.extra`. `Model: opus`
 - [x] 4b. Message rows and reloads over all open conversations: live events, own posts, catch-up, `Refresh`, DM pause, files by id. `Model: opus`
-- [ ] 4c. Read state over all open conversations. `Model: opus`
-- [ ] 5. Focus, notifications, Dock count and sounds per window.
+- [x] 4c. Read state, notifications and sounds over all open conversations: only the window in front reads. `Model: opus`
+- [ ] 5. App: each window tells core which one is in front and what it shows (list under "For step 5").
 - [ ] 6. The window: "Open in new window" in the menus as in Slack, the modifier click if Slack has it, close, title, keyboard, screen reader. README, decisions, this file deleted.
 
 First version: header, messages, composer, thread in place. Search, Preferences and dialogs stay in the main window. Windows are not restored after a restart. Closing the main window leaves the others open; signing out closes them.
@@ -36,13 +36,27 @@ First version: header, messages, composer, thread in place. Search, Preferences 
 - One history request serves every window that shows the channel (`Ctx::showing`, `Landing` in `sync/history.rs`): one cache write, then a merge per window. It drops the older request of each of them, so a stale page never lands after a newer one. A thread's answer lands in each window that shows the thread.
 - An extra one goes when you close or leave the channel, on `Left`, archive, delete, or a sync that lost its channel. A DM closed on another device stays, as in the main window.
 
-## For step 4c
+## How reading works (4c)
 
-- Read state looks at the main window only: `at_latest`, `latest`, `notification` (what is open and seen), `marked`, `apply_counts`, `read_elsewhere`, mark unread, mark all read, `drop_mark`, and `ConversationSeen` (`take_back::before` ends every take back on `None`).
-- `restart_unread` runs for the main window only: a live message starts no unread bar or "New" line in an extra one. Its gap and catch-up do run there, as `caught_up` needs them.
-- A page that any window asks for also merges into the others on its channel, so it can start their waiting open mark (`open_mark_page`). That mark belongs to the window that was opened, and only runs while that one is seen.
+- `Model.front` is the window in front: `Command::WindowFocus(Option<Win>)`, the main one until the app says otherwise. It is cleared when that window's conversation closes.
+- `in_front(conv)`, `in_sight(channel)` (this window, in front, its messages shown) and `front_conv()` are the only questions about it. Both mark timers, `ViewedLatest`, `at_latest`, `ThreadSeen`, the announcement and the notification ask them.
+- A window that leaves the front drops its waiting marks. An open mark starts its whole second again when the window is back; the other mark waits for a new `ViewedLatest`.
+- One read position per channel. The divider, the bar and the missed messages are per window. `Model::mark` ends the bars it covers in the other windows, `read_elsewhere` in all, `MarkRead` and mark all read in all. The "New" line stays, as after a read on another device. `mark_unread` moves the line in all, and its hold is per channel.
+- A message seen in front as it comes starts no bar in a covered window on that channel. Any other starts one in every covered window.
+- A page fetched for one window can still ready the open mark of another: its second runs only in front.
+- `None` seen ends only the take backs whose message box no other window shows.
+- The Dock count comes from the sidebar's rows, so it needs nothing.
+
+## For step 5
+
+What the app must send, to the core of the workspace the window belongs to:
+
+- `WindowFocus(Some(Win::Conv(channel)))` when such a window comes to the front, `Some(Win::Main)` to the active workspace for the main one, `None` to every other core, and to all when the app loses the focus. Always before the reports below: core ignores `ViewedLatest` and `ThreadSeen` from a window that is not in front.
+- With `send_in`, per window, on a change: `ConversationSeen` (`None` when covered or not in front), `ViewedLatest` or `ScrolledAway`, `UnreadSeen`, `Notices(ThreadSeen)`, and `RowsShown` for its `rows_asked`. Back in front it must report `ViewedLatest` again, as the main window does.
+- `read_report.rs` still reads `window_focused`, `view_shown`, `conversation_visible` and `Pane::Thread` of the main window. `reported`, `seen_sent` and `thread_seen_sent` are in `ConvUi` already.
+- `State::window_focused` also drives `flash` and what else asks whether the app is in front: with an extra window in front it must not count as away.
+- Taking a view holds the list for a saved line, a "Pinned" line and the bookmarks bar (`intake.rs`, `saved_toggle.rs`) from `view` and `open`, the main window's only. An extra window needs its own.
 - A message for a conversation the sidebar lacks joins no rows, in the main window too: a DM closed elsewhere that stays open shows it after the next load.
-- App: taking a view holds the list for a saved line, a "Pinned" line and the bookmarks bar (`intake.rs`, `saved_toggle.rs`) from `view` and `open`, the main window's only. An extra window needs its own.
 
 ## For steps 5 and 6
 
@@ -64,4 +78,6 @@ First version: header, messages, composer, thread in place. Search, Preferences 
 - Opening an unknown channel shows the toast a bad link shows and opens nothing. A cache that cannot be read closes the window again · alt: an error in the window.
 - A command to a closed window still runs, so a message is not lost, and changes nothing shown.
 - App controls, slash commands, recordings and files with a message run for the main window until step 6 needs them · cost: answers such as an ephemeral show there.
+- A notification stays away when the window in front shows the conversation, also scrolled up, as the main window did before · alt: only at its latest rows.
+- Coming back to a window does not end a mark unread, only opening the channel again does, in any window · alt: focus ends it.
 - A jump from a window's "Files and links" tab to another conversation shows in the main window · alt: nothing.

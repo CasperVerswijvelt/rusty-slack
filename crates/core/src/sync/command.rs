@@ -177,9 +177,9 @@ pub enum Command {
         key: String,
         text: String,
     },
-    /// The window gained or lost focus: a notification for the open conversation waits for
-    /// the loss.
-    WindowFocus(bool),
+    /// The window of this workspace that is in front, if any: only what it shows is marked read
+    /// and does not notify. Send it before that window's reports.
+    WindowFocus(Option<crate::Win>),
     /// The composer of `channel` (thread `thread_ts`) was edited: a `typing` frame, at most
     /// one per 3 s per conversation or thread, only while connected. Snap runs are demo only,
     /// so their frames go to the demo's recording sender, never to Slack.

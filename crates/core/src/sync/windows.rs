@@ -4,11 +4,12 @@
 use super::history::{refresh_channel, show_cached};
 use super::serve::Ctx;
 use super::{
-    ChannelAdminCommand, Command, FilesCommand, PdfCommand, ShareCommand, TextFilesCommand,
-    closed_dms, link_open,
+    ChannelAdminCommand, Command, FilesCommand, NoticeCommand, PdfCommand, ShareCommand,
+    TextFilesCommand, closed_dms, link_open,
 };
 use crate::drafts::split_composer_key;
 use crate::media::ClipKey;
+use crate::on_view;
 use crate::source::SlackSource;
 use std::sync::Arc;
 
@@ -72,6 +73,26 @@ fn open<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: String) {
     }
 }
 
+/// [`Command::WindowFocus`].
+pub(super) fn focus<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, front: Option<Win>) {
+    let (started, window) = {
+        let mut m = ctx.model.lock().unwrap();
+        let slot = match &front {
+            Some(Win::Conv(channel)) => Some(m.slot_of(channel)),
+            _ => None,
+        };
+        let Some(started) = m.set_front(front) else {
+            return;
+        };
+        (started, ctx.at(slot))
+    };
+    if started {
+        ctx.publish();
+    }
+    let timer = window.model.lock().unwrap().time_open_mark();
+    on_view::start_timer(&window, timer);
+}
+
 pub(super) fn close<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: &str) {
     if ctx.model.lock().unwrap().drop_extra(channel) {
         ctx.publish();
@@ -90,6 +111,7 @@ pub(super) fn acts_in(cmd: &Command, channel: &str) -> bool {
         | Command::HighlightSeen { .. }
         | Command::RowsShown { .. }
         | Command::ConversationSeen(_)
+        | Command::Notices(NoticeCommand::ThreadSeen { .. })
         | Command::RetrySend { .. }
         // From its "Files and links" tab: only its list may have the file.
         | Command::Files(

@@ -10,11 +10,10 @@ use std::collections::HashSet;
 /// What [`announcement`] needs to know besides the message.
 pub(crate) struct AnnounceCtx<'a> {
     pub me: &'a str,
-    /// The window has focus.
-    pub focused: bool,
-    /// The conversation in the user's sight, when a new message joins its rows.
+    /// The conversation in the user's sight, in the window in front, when a new message joins
+    /// its rows.
     pub seen: Option<&'a str>,
-    /// The open thread.
+    /// The open thread of that window.
     pub thread: Option<&'a Thread>,
     pub names: &'a Names<'a>,
 }
@@ -24,7 +23,7 @@ pub(crate) fn announcement(msg: &MessageRecord, ctx: &AnnounceCtx) -> Option<Str
     // An app's post is chat too.
     let subtype = msg.subtype.as_deref();
     let chat = written(subtype) || subtype == Some("bot_message");
-    if !chat || !ctx.focused || msg.user.as_deref() == Some(ctx.me) {
+    if !chat || msg.user.as_deref() == Some(ctx.me) {
         return None;
     }
     let root = msg.thread_ts.as_deref().filter(|t| *t != msg.ts);

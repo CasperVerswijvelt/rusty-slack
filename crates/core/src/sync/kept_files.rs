@@ -218,7 +218,7 @@ impl Model {
             return self.uploads.pane_shown;
         }
         let (channel, root) = split_composer_key(key);
-        self.box_shown(channel, root) && self.takes_sends(channel)
+        self.box_shown(channel, root, 0) && self.takes_sends(channel)
     }
 }
 

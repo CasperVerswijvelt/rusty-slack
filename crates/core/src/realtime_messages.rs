@@ -89,8 +89,12 @@ pub(super) fn on_message<S: SlackSource + 'static>(
         let in_channel = root.is_none() || rec.subtype.as_deref() == Some("thread_broadcast");
         let at_latest = m.at_latest(channel);
         let mut to_store = vec![rec.clone()];
-        if in_channel && !own && !m.open.messages.iter().any(|r| r.ts == rec.ts) {
-            m.restart_unread(channel, &rec.ts);
+        if in_channel && !own {
+            m.each_conversation(|m| {
+                if !m.open.messages.iter().any(|r| r.ts == rec.ts) {
+                    m.restart_unread(channel, &rec.ts, at_latest);
+                }
+            });
         }
         m.add_new(&rec);
         if let Some(root) = &root {
@@ -176,7 +180,7 @@ fn followed(m: &mut Model, rec: &MessageRecord, parent_user: Option<&str>) -> Op
 }
 
 /// The notification for a new message, if it earns one. The demo's live events only notify
-/// while the window is unfocused, once per [`DEMO_NOTIFY_EVERY`]. `tz` is the zone Do Not
+/// while no window is in front, once per [`DEMO_NOTIFY_EVERY`]. `tz` is the zone Do Not
 /// Disturb reads in when the user has none. `say` takes what a screen reader is told.
 fn notification(
     m: &mut Model,
@@ -202,11 +206,12 @@ fn notification(
     let now = crate::saved::now_secs();
     let me = m.self_id.as_deref()?;
     let names = Names::new(&m.users, &m.convs, &m.groups, &m.emoji, Some(me), m.display);
+    let front = m.front_conv();
+    let thread = front.and_then(|f| f.thread.as_ref());
     let looking = AnnounceCtx {
         me,
-        focused: !m.unfocused,
-        seen: m.open.seen.as_deref().filter(|c| m.shows_latest(c)),
-        thread: m.open.thread.as_ref(),
+        seen: front.and_then(|f| f.seen.as_deref().filter(|c| f.shows_latest(c))),
+        thread,
         names: &names,
     };
     if let Some(text) = announcement(rec, &looking) {
@@ -224,9 +229,9 @@ fn notification(
     let ctx = NotifyCtx {
         me,
         team_id: &team_id,
-        focused: !m.unfocused,
-        open: m.shown_conversation(),
-        open_thread: m.open.thread.as_ref().map(|t| (&*t.channel, &*t.root_ts)),
+        focused: front.is_some(),
+        open: front.and_then(|f| m.shown_in(f)),
+        open_thread: thread.map(|t| (&*t.channel, &*t.root_ts)),
         local: &m.choices.notifications,
         conv,
         muted: m.is_muted(&rec.channel),
@@ -244,7 +249,7 @@ fn notification(
         let recent = m
             .demo_notified
             .is_some_and(|t| now.duration_since(t) < DEMO_NOTIFY_EVERY);
-        if !m.unfocused || recent {
+        if front.is_some() || recent {
             return None;
         }
         m.demo_notified = Some(now);

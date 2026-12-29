@@ -441,10 +441,7 @@ pub(super) async fn mark_after_delay<S: SlackSource + 'static>(
             return;
         }
         m.open.pending_mark = None;
-        if !m.auto_mark_allowed(&channel)
-            || m.shown_conversation() != Some(channel.as_str())
-            || !m.needs_mark(&channel, &ts)
-        {
+        if !m.auto_mark_allowed(&channel) || !m.in_sight(&channel) || !m.needs_mark(&channel, &ts) {
             return;
         }
         m.auto_marking(&channel, &ts);

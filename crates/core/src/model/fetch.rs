@@ -55,18 +55,21 @@ impl Model {
         }
     }
 
-    /// `channel` is open and the app last reported its newest message in view (D9).
+    /// The window in front shows `channel`, and the app last reported its newest message in
+    /// view (D9).
     pub fn at_latest(&self, channel: &str) -> bool {
         // Marked unread, or viewing marks nothing: what arrives stays unread too.
         self.auto_mark_allowed(channel)
-            && self.shown_conversation() == Some(channel)
-            && self.open.viewed.as_ref().is_some_and(|(c, ts)| {
-                c == channel && self.open.messages.last().is_some_and(|m| m.ts == *ts)
+            && self.front_conv().is_some_and(|conv| {
+                let viewed = conv.viewed.as_ref().filter(|(c, _)| c == channel);
+                let newest = conv.messages.last();
+                self.shown_in(conv) == Some(channel)
+                    && viewed.is_some_and(|(_, ts)| newest.is_some_and(|m| m.ts == *ts))
             })
     }
 
     pub fn has_older(&self) -> bool {
-        !self.open.messages.is_empty() && (self.open.older.cached || self.open.older.on_server)
+        self.open.has_older()
     }
 
     /// Opens `id` on `msgs` (its latest cached page) and fixes the divider at its read cursor.

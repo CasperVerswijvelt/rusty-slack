@@ -5,7 +5,7 @@ use crate::windows::*;
 use slack_api::DndInfo;
 
 /// C1 in the main window, and `extras` loaded in windows of their own.
-async fn start_with(f: Fake, gw: UnboundedSender<GatewayEvent>, extras: &[&str]) -> Run {
+pub async fn start_with(f: Fake, gw: UnboundedSender<GatewayEvent>, extras: &[&str]) -> Run {
     let r = start(f, gw).await;
     r.open("C1", 2).await;
     for channel in extras {
@@ -37,7 +37,7 @@ fn said(c: &ConvView) -> Vec<String> {
 }
 
 /// Both windows on C1.
-fn both(v: &ViewState) -> [&ConvView; 2] {
+pub fn both(v: &ViewState) -> [&ConvView; 2] {
     [&v.open, &v.extra["C1"]]
 }
 
