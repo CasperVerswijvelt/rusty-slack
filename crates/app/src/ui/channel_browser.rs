@@ -159,6 +159,18 @@ impl State {
         }
     }
 
+    /// The pointer moved over row `i`. The focused button of another row is about to fade out,
+    /// and Rune would give its focus to the dialog's first stop: the search field takes it.
+    fn browser_pointed(&mut self, i: usize, tx: &mut Tx) {
+        let button = |k: &str| k.starts_with("browse-join-") || k.starts_with("browse-leave-");
+        if self.browser.as_ref().is_some_and(|b| b.selected != i)
+            && tx.focused().is_some_and(button)
+        {
+            tx.focus(INPUT_KEY, tx.focus_visible());
+        }
+        self.browser_hover(i);
+    }
+
     /// What the list shows: another id fades through. Loading until the first answer.
     pub(super) fn browser_list_id(&self) -> Option<&'static str> {
         self.browser.as_ref()?;
@@ -665,7 +677,7 @@ fn channel_row(i: usize, r: &BrowserRow, (selected, field_focused): (bool, bool)
         .child(info.a11y_hidden())
         .children(button)
         // Only a moving pointer chooses a row: a still one under changing rows does not.
-        .on_pointer_move(move |s: &mut State, _| s.browser_hover(i));
+        .on_pointer_move_local(move |s: &mut State, _, tx: &mut Tx| s.browser_pointed(i, tx));
     line = pick_list::active_option(line, selected, field_focused);
     if selected {
         line = line.fill(t.hover_pane);

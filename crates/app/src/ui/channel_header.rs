@@ -469,7 +469,7 @@ fn bell_button(c: &ConvView, pane: Pane, t: &Theme) -> Option<El> {
     let bell = clickable(
         el,
         t.hover_pane,
-        Some(move |s: &mut State| s.open_header_bell(pane)),
+        Some(move |s: &mut State, tx: &mut Tx| s.open_header_bell(pane, tx.by_keys())),
     );
     Some(bell.press_on_return())
 }
@@ -488,7 +488,7 @@ fn search_button(t: &Theme) -> El {
 }
 
 fn kebab_button(pane: Pane, t: &Theme) -> El {
-    clickable(
+    let more = clickable(
         row()
             .key(KEBAB_KEY)
             .role("button")
@@ -500,8 +500,9 @@ fn kebab_button(pane: Pane, t: &Theme) -> El {
             .center()
             .child(icon(&icons::KEBAB, GLYPH).color(t.toolbar_glyph)),
         t.hover_pane,
-        Some(move |s: &mut State| s.open_channel_menu(pane)),
-    )
+        Some(move |s: &mut State, tx: &mut Tx| s.open_channel_menu(pane, tx.by_keys())),
+    );
+    more.press_on_return()
 }
 
 impl State {
@@ -531,7 +532,7 @@ impl State {
     }
 
     /// The kebab: details, mark as read, leave.
-    fn open_channel_menu(&mut self, pane: Pane) {
+    fn open_channel_menu(&mut self, pane: Pane, by_key: bool) {
         let Some(h) = self.view.header_of(self.conv(pane)) else {
             return;
         };
@@ -551,7 +552,7 @@ impl State {
         if self.conv(pane).bell.is_some() && !shown.iter().any(|k| k == HEADER_BELL) {
             items.push(
                 Item::new("header-menu-notifications", "Notifications")
-                    .on(move |s: &mut State, _: &mut Tx| s.open_header_bell(pane)),
+                    .on(move |s: &mut State, tx: &mut Tx| s.open_header_bell(pane, tx.by_keys())),
             );
         }
         if h.unread {
@@ -574,14 +575,12 @@ impl State {
             items.push(Item::separator());
             items.push(leave);
         }
-        self.open_menu(Menu::new(
-            "header-menu",
-            Anchor::Element {
-                key: KEBAB_KEY.into(),
-                placement: Placement::BottomEnd,
-                gap: MENU_GAP,
-            },
-            items,
-        ));
+        let anchor = Anchor::Element {
+            key: KEBAB_KEY.into(),
+            placement: Placement::BottomEnd,
+            gap: MENU_GAP,
+        };
+        let menu = Menu::new("header-menu", anchor, items);
+        self.open_menu(if by_key { menu.keyed() } else { menu });
     }
 }

@@ -260,6 +260,19 @@ fn unreads_group_button_marks_group() {
     );
 }
 
+/// Pressed by the keys, the button goes with its group: the next header has the focus.
+#[test]
+fn a_group_marked_by_keys_hands_the_focus_on() {
+    let mut rt = open_unreads();
+    let groups = group_channels(&rt);
+    let button = format!("unread-mark-{}", groups[0]);
+    rt.update(move |_, tx| tx.focus(button, true));
+    press(&mut rt, Key::Enter, Mods::NONE);
+    settle(&mut rt);
+    let next = format!("unread-toggle-{}", groups[1]);
+    assert_eq!(focused_key(&rt), Some(next));
+}
+
 #[test]
 fn unreads_message_click_jumps() {
     let mut rt = open_unreads();

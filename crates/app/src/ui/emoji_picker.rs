@@ -405,6 +405,13 @@ pub(super) fn search_box(field: El, t: &Theme) -> El {
 
 /// The Emoji tab: the search, the section tabs, the grid and the footer.
 fn emoji_body(s: &State, p: &Picker, t: &Theme) -> Vec<El> {
+    let searching = !query(&p.search.text).is_empty();
+    let found = searching.then(|| {
+        let q = query(&p.search.text);
+        search_emoji(q, PICKER_LIMIT, &s.view.custom_emoji)
+    });
+    // No grid to point at while nothing matches.
+    let listed = found.as_ref().is_none_or(|f| !f.is_empty());
     let field = text_input(&p.search, TextStyle::new(PICKER_SEARCH_FONT, 400.0))
         .key(SEARCH_KEY)
         .grow(1.0)
@@ -414,8 +421,7 @@ fn emoji_body(s: &State, p: &Picker, t: &Theme) -> Vec<El> {
         .label("Search emoji")
         // The grid's owner: a reader follows the arrows from here.
         .role("combobox")
-        .controls(GRID_KEY)
-        .expanded(true)
+        .expanded(listed)
         .on_mount({
             let take = p.focus_on_mount;
             move |_: &mut State, tx: &mut Tx| {
@@ -433,14 +439,13 @@ fn emoji_body(s: &State, p: &Picker, t: &Theme) -> Vec<El> {
         .on_input_change(|s: &mut State, tx: &mut Tx| s.picker_searched(tx))
         .on_key_preview(|s: &mut State, ev: &KeyEvent, tx: &mut Tx| s.picker_key(ev, tx))
         .on_submit(|s: &mut State, _: &mut Tx| s.picker_submit());
+    let field = match listed {
+        true => field.controls(GRID_KEY),
+        false => field,
+    };
     let search = search_box(field, t);
-    let searching = !query(&p.search.text).is_empty();
     let tabs = tab_row(p, searching, t);
     let t = *t;
-    let found = searching.then(|| {
-        let q = query(&p.search.text);
-        search_emoji(q, PICKER_LIMIT, &s.view.custom_emoji)
-    });
     // Among search results it is wherever its name is now.
     let active = p.active.as_ref().and_then(|a| match &found {
         Some(found) => a.found_at(found),

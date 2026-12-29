@@ -253,6 +253,51 @@ fn enter_on_the_browser_join_button_joins() {
     assert_joined(&mut rt);
 }
 
+/// Tabs to the button of the second row that has one. Returns its key.
+fn tab_to_second_button(rt: &mut Runtime<State>) -> String {
+    let browser = rt.state.view_state().browser.clone().unwrap();
+    let row = (browser.rows.iter())
+        .filter(|r| !r.archived)
+        .nth(1)
+        .unwrap();
+    let what = if row.joined { "leave" } else { "join" };
+    let button = format!("browse-{what}-{}", row.id);
+    for _ in 0..30 {
+        if focused_key(rt).as_deref() == Some(button.as_str()) {
+            break;
+        }
+        press(rt, Key::Tab, Mods::NONE);
+    }
+    settle(rt);
+    assert_eq!(focused_key(rt).as_deref(), Some(button.as_str()));
+    button
+}
+
+/// Only the highlighted row shows its button: Tab takes the highlight along.
+#[test]
+fn tab_shows_the_button_it_reaches() {
+    let mut rt = ready();
+    open_browser(&mut rt);
+    let button = tab_to_second_button(&mut rt);
+    let drawn = info(&rt, &button).unwrap().opacity;
+    assert!(drawn > 0.9, "focused and not drawn: {drawn}");
+}
+
+#[test]
+fn the_pointer_leaves_a_focused_button_for_the_search_field() {
+    let mut rt = ready();
+    open_browser(&mut rt);
+    let button = tab_to_second_button(&mut rt);
+    let first = rt.state.view_state().browser.as_ref().unwrap().rows[0]
+        .id
+        .clone();
+    let (x, y) = centre(&rt, &format!("browse-{first}"));
+    rt.pointer_move(x, y);
+    settle(&mut rt);
+    assert!(info(&rt, &button).unwrap().opacity < 0.5, "another row");
+    assert_eq!(focused_key(&rt).as_deref(), Some("browser-input"));
+}
+
 fn assert_joined(rt: &mut Runtime<State>) {
     wait(rt, "the joined channel", |s| {
         s.view_state().selected.as_deref() == Some(BOOK_CLUB) && s.view_state().browser.is_none()

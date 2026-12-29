@@ -195,11 +195,14 @@ fn line(s: &State, item: &ActivityItem, focused: bool, t: &Theme) -> El {
         },
         t,
     );
-    // A row the arrows of the list reach takes the cursor, so R and C act on it.
+    // A row the focus reaches takes the cursor, so R and C act on it.
     let key = item.key.clone();
     let row = row.on_focus_change(move |s: &mut State, focused, tx| {
         if focused && tx.focus_visible() {
             s.move_cursor(&key);
+            // The row it left may go, which moves the places.
+            s.release_side_hold(tx);
+            s.focus_activity(&key);
         } else {
             tx.live_only();
         }
