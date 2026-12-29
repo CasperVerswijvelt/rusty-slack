@@ -129,6 +129,6 @@ async fn a_command_on_its_way_is_no_text_of_the_box() {
     r.s.me_release.notify_one();
     let v = r.until(|v| v.composer_restores.len() > seen).await;
     let back = v.composer_restores.last().unwrap();
-    assert_eq!(back.text, "/me waves");
+    assert_eq!(back.doc, Some(para(vec![text("/me waves")])));
     assert_eq!(v.drafts["C1"], "kept");
 }
