@@ -1,6 +1,6 @@
 //! The full sync: [`sync`] and what it fetches, run on launch, on refresh and after events.
 
-use super::history::fetch_history_in_pass;
+use super::history::{Pass, fetch_history_in_pass};
 use super::reread::{self, Outcome};
 use super::serve::{Ctx, SyncError, start_realtime};
 use super::users::{drop_token, has_picture, keep_last_read, merge, peers, user_record};
@@ -83,9 +83,9 @@ async fn sync_run<S: SlackSource + 'static>(
         ctx.publish();
         if refetch_open {
             let open = ctx.model.lock().unwrap().open_channels();
-            let mut unreached = false;
+            let mut pass = Pass::default();
             for id in open {
-                let _ = fetch_history_in_pass(&ctx, id, false, &mut unreached).await;
+                let _ = fetch_history_in_pass(&ctx, id, false, &mut pass).await;
             }
         }
         if !ctx.sync_again.load(Ordering::SeqCst) {

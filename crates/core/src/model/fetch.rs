@@ -12,6 +12,7 @@ impl Model {
             channel: channel.to_string(),
             thread: thread.map(str::to_string),
             arrived: Vec::new(),
+            late: false,
         });
         self.next_fetch
     }
@@ -33,6 +34,21 @@ impl Model {
             .filter(|r| page.iter().all(|p| p.ts != r.ts))
             .cloned()
             .collect()
+    }
+
+    /// No later fetch of the same has landed: the answer to `id` may.
+    pub fn may_land(&self, id: u64) -> bool {
+        self.fetches.iter().any(|f| f.id == id && !f.late)
+    }
+
+    /// The answer to `id` is in: earlier fetches of the same come too late.
+    pub fn landed(&mut self, id: u64) {
+        let Some(at) = self.fetches.iter().position(|f| f.id == id) else {
+            return;
+        };
+        let (before, from) = self.fetches.split_at_mut(at);
+        let same = |f: &&mut Fetch| f.channel == from[0].channel && f.thread == from[0].thread;
+        before.iter_mut().filter(same).for_each(|f| f.late = true);
     }
 
     pub fn end_fetch(&mut self, id: u64) {

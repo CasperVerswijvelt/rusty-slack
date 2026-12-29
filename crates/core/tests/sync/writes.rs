@@ -263,6 +263,8 @@ fn an_alias_toggles_the_same_pill() {
     };
     core.send(toggle("+1"));
     wait_for(&core, &rx, |v| v.messages[0].reactions[0].count == 2);
+    // Sent before it is taken back: an add not sent yet is dropped, with no call.
+    wait_for(&core, &rx, |_| writes.lock().unwrap().len() == 1);
     core.send(toggle("thumbsup"));
     let v = wait_for(&core, &rx, |v| !v.messages[0].reactions[0].mine);
     assert_eq!(v.messages[0].reactions.len(), 1);
@@ -296,6 +298,8 @@ fn toggle_reaction_adds_then_removes_own() {
     core.send(toggle("tada"));
     let v = wait_for(&core, &rx, |v| v.messages[0].reactions.len() == 2);
     assert_eq!(pills(&v)[1], ("tada".to_string(), 1, true));
+    // Both sent before they are taken back: an add not sent yet is dropped, with no call.
+    wait_for(&core, &rx, |_| writes.lock().unwrap().len() == 2);
 
     core.send(toggle("+1"));
     core.send(toggle("tada"));
@@ -623,6 +627,7 @@ fn toggle_reaction_reverts_on_error() {
     let mut f = writes_fake();
     f.write_gate = Some(gate.clone());
     let errors = f.write_errors.clone();
+    let writes = writes_of(&f);
     let (core, rx) = ready_on(Store::open_in_memory().unwrap(), f, "C1", 2);
     let pills = |v: &ViewState| -> Vec<(String, u32, bool)> {
         v.messages[0]
@@ -641,6 +646,8 @@ fn toggle_reaction_reverts_on_error() {
     toggle("+1");
     gate.add_permits(1);
     wait_for(&core, &rx, |v| pills(v) == [("+1".to_string(), 2, true)]);
+    // Sent before it is taken back: an add not sent yet is dropped, with no call.
+    wait_for(&core, &rx, |_| writes.lock().unwrap().len() == 1);
 
     // Two toggles in flight: taking back +1 fails, adding tada succeeds. Whatever order they
     // finish in, the failure undoes only its own toggle.
@@ -718,15 +725,18 @@ fn a_reaction_added_and_taken_back_is_sent_in_that_order() {
     f.write_gate = Some(gate.clone());
     let writes = writes_of(&f);
     let (core, rx) = ready_on(Store::open_in_memory().unwrap(), f, "C1", 2);
-    for count in [2, 1] {
+    let toggle = |count: usize| {
         core.send(Command::ToggleReaction {
             channel: "C1".into(),
             ts: HELLO.into(),
             name: "tada".into(),
         });
         wait_for(&core, &rx, |v| v.messages[0].reactions.len() == count);
-    }
+    };
+    toggle(2);
+    // Sent before it is taken back: an add not sent yet is dropped, with no call.
     wait_for(&core, &rx, |_| !writes.lock().unwrap().is_empty());
+    toggle(1);
     assert_eq!(
         *writes.lock().unwrap(),
         [format!("react C1 {HELLO} tada")],

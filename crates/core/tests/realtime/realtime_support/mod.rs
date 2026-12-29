@@ -30,8 +30,8 @@ pub struct Fake {
     pub boot_limits: Arc<Mutex<Vec<Duration>>>,
     pub history_limits: Arc<Mutex<Vec<Duration>>>,
     pub replies_limits: Arc<Mutex<Vec<Duration>>>,
-    /// The next `conversation_history` of these channels does not reach Slack.
-    pub history_unreached: Arc<Mutex<HashSet<String>>>,
+    /// The next `conversation_history` of these channels fails so.
+    pub history_fails: Arc<Mutex<HashMap<String, slack_api::Error>>>,
     /// Latest pages by channel.
     pub history: Arc<Mutex<HashMap<String, HistoryPage>>>,
     /// `history_range` answers by (channel, latest).
@@ -238,8 +238,8 @@ impl SlackSource for Fake {
     ) -> slack_api::Result<HistoryPage> {
         self.call(format!("history {channel}"));
         limited(&self.history_limits)?;
-        if self.history_unreached.lock().unwrap().remove(channel) {
-            return Err(slack_api::ProxyError::Unreachable.into());
+        if let Some(e) = self.history_fails.lock().unwrap().remove(channel) {
+            return Err(e);
         }
         pass(&self.history_gate).await;
         let h = self.history.lock().unwrap();
@@ -594,7 +594,7 @@ pub fn fake() -> (Fake, UnboundedSender<GatewayEvent>) {
         boot_limits: Arc::default(),
         history_limits: Arc::default(),
         replies_limits: Arc::default(),
-        history_unreached: Arc::default(),
+        history_fails: Arc::default(),
         history: Arc::new(Mutex::new(history)),
         older: HashMap::new(),
         threads: Arc::default(),
