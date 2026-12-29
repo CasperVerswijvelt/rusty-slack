@@ -372,8 +372,8 @@ impl State {
     /// Whether the strips show: the run's choice, except in a low window, where they are away
     /// until Aa asks.
     pub(super) fn strip_shown(&self) -> bool {
-        if self.low.get().strip {
-            self.low_strip_shown
+        if self.frame.low.get().strip {
+            self.frame.low_strip_shown
         } else {
             !self.strip_hidden
         }
@@ -382,8 +382,8 @@ impl State {
     /// Aa: shows or hides the strip. Kept for the run, for every composer and edit box; in a low
     /// window only while it is low.
     pub(super) fn toggle_strip(&mut self, pane: Pane, field: &Field, tx: &mut Tx) {
-        if self.low.get().strip {
-            self.low_strip_shown = !self.low_strip_shown;
+        if self.frame.low.get().strip {
+            self.frame.low_strip_shown = !self.frame.low_strip_shown;
         } else {
             self.strip_hidden = !self.strip_hidden;
         }

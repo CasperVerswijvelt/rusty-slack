@@ -21,6 +21,7 @@ pub(crate) use channel_admin::Settled;
 pub(crate) use extra::{Parked, Slot};
 pub(crate) use local_changes::{Change, LEGACY_MUTES, LocalChanges};
 pub(crate) use menu::takes_public;
+pub(crate) use messages::Removed;
 pub(crate) use names::Names;
 pub(crate) use open::{OpenConv, Seqs};
 
@@ -148,8 +149,8 @@ pub(crate) struct Model {
     pub searches: Vec<String>,
     /// See [`crate::autocomplete::AcData::cached_names`]. Read once, with the cache.
     pub cached_names: Arc<HashSet<String>>,
-    /// The window lost focus (the app says so with `Command::WindowFocus`).
-    pub unfocused: bool,
+    /// The window in front (the app says so with `Command::WindowFocus`).
+    pub front: extra::Front,
     /// Where the demo's clock stops for [`crate::Show::Active`]: its data has fixed dates.
     pub clock_end: Option<i64>,
     /// When the demo's live events last notified.
@@ -315,6 +316,8 @@ pub(crate) struct Fetch {
     channel: String,
     thread: Option<String>,
     arrived: Vec<MessageRecord>,
+    /// The answer to a later one landed.
+    late: bool,
 }
 
 impl Fetch {

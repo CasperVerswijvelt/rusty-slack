@@ -428,3 +428,31 @@ async fn an_item_says_what_its_reply_box_needs() {
     let v = r.until(|v| threads(v).len() == 3).await;
     assert!(!item(&v, R3).unwrap().can_reply);
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_live_reply_reaches_a_second_window_and_the_list() {
+    let r = loaded_list().await;
+    let page = thread(R3, T6, true);
+    let msgs: Vec<_> = std::iter::once(page.root.clone())
+        .chain(page.latest_replies)
+        .collect();
+    (r.s.replies.lock().unwrap()).insert(R3.into(), msgs);
+    r.send(Command::Window(WindowCommand::Open("C1".into())));
+    r.until(|v| v.extra.contains_key("C1")).await;
+    let open = Command::OpenThread {
+        channel: "C1".into(),
+        ts: R3.into(),
+    };
+    r.core.send_in(&Win::Conv("C1".into()), open);
+    let pane = |v: &ViewState| {
+        let thread = v.extra["C1"].thread.as_ref();
+        thread.map_or(0, |t| t.rows.len())
+    };
+    r.until(|v| pane(v) == 4).await;
+    arrives(&r, reply("1700000700.000000", R3, "U1", "news"));
+    let v = r
+        .until(|v| pane(v) == 5 && replies(v, R3).last().is_some_and(|t| t == "news"))
+        .await;
+    // That window is not in front: nobody read it.
+    assert_eq!(item(&v, R3).unwrap().unread, 3);
+}

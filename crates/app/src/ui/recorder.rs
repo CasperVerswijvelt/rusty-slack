@@ -13,7 +13,7 @@ pub use camera_fake::FakeCamera;
 pub(crate) use devices::RecorderMic;
 pub use devices::{Devices, FakeDevices, MicCapture};
 
-use super::{Pane, State};
+use super::{Pane, Slot, State};
 use capture::{Answers, Asked, Capture};
 use rune::{Key, KeyEvent, LiveRegion, Mods, NativeSurface, Tx};
 use slack_core::record::{
@@ -89,15 +89,15 @@ pub(super) fn card_key(id: &str) -> String {
     format!("record-mark-{id}")
 }
 
-fn pane_of(target: &RecordTarget) -> Pane {
-    if target.composer.contains(':') {
-        Pane::Thread
-    } else {
-        Pane::Channel
-    }
-}
-
 impl State {
+    /// The pane of the window in turn that has the message box of `target`.
+    fn pane_of(&self, target: &RecordTarget) -> Pane {
+        self.pane(match target.composer.contains(':') {
+            true => Slot::Thread,
+            false => Slot::Channel,
+        })
+    }
+
     /// Turns recording on, on `devices`, keeping files in `dir`. What earlier runs left there is
     /// read first, off this thread.
     pub fn set_recording(&mut self, devices: Box<dyn Devices>, dir: PathBuf) {
@@ -267,16 +267,13 @@ impl State {
     /// when one came or went.
     fn sync_posters(&mut self, known: ScreenFlags) -> bool {
         use RecordPhase as P;
-        let shown = [Pane::Channel, Pane::Thread]
-            .into_iter()
-            .filter_map(|pane| {
-                let composer = self.pane_info(pane)?.id;
-                let view = self.recording_view(&composer)?;
-                let ready = matches!(view.phase, P::Preview | P::Sending | P::Failed(_));
-                let video = view.kind == RecordKind::Video && ready;
-                (video && self.recorder_shown(&self.record_target(&composer), known))
-                    .then_some(view.id)
-            });
+        let shown = self.panes().into_iter().filter_map(|pane| {
+            let composer = self.pane_info(pane)?.id;
+            let view = self.recording_view(&composer)?;
+            let ready = matches!(view.phase, P::Preview | P::Sending | P::Failed(_));
+            let video = view.kind == RecordKind::Video && ready;
+            (video && self.recorder_shown(&self.record_target(&composer), known)).then_some(view.id)
+        });
         let shown: Vec<String> = shown.collect();
         self.show_posters(&shown)
     }
@@ -284,11 +281,12 @@ impl State {
     /// Playback of a recording stops when its card goes: its composer is hidden, or the
     /// recording is being sent or is gone. The recording stays.
     fn check_playback(&mut self, known: ScreenFlags) {
-        let Some((pane, id)) = self.playing_recording() else {
+        let playing = self.playing_recording();
+        let Some((pane, id)) = playing.filter(|(pane, _)| pane.win == self.win.id) else {
             return;
         };
         let records = &self.recordings.records;
-        let target = records.target_of(id).filter(|t| pane_of(t) == pane);
+        let target = records.target_of(id).filter(|t| self.pane_of(t) == pane);
         let shown = target.is_some_and(|target| {
             let view = records.view(target);
             view.is_some_and(|v| v.id == id && v.phase.ready())
@@ -328,7 +326,7 @@ impl State {
         // while another composer records.
         let next = self.recordings.records.view(target);
         if let Some(next) = next.filter(|v| held && v.id != id) {
-            let pre = pane_of(target).prefix();
+            let pre = self.pane_of(target).prefix();
             let part = if self.mic_busy() {
                 "card"
             } else {
@@ -396,7 +394,7 @@ impl State {
     }
 
     fn card_focused(&self, target: &RecordTarget, tx: &Tx) -> bool {
-        tx.focus_within(&format!("{}record-panel", pane_of(target).prefix()))
+        tx.focus_within(&format!("{}record-panel", self.pane_of(target).prefix()))
     }
 
     /// The control of the preview `view` that takes the focus: Play, or the bin of a video that
@@ -421,7 +419,7 @@ impl State {
     ) {
         use RecordPhase as P;
         let after = self.recordings.records.view(target);
-        let pane = pane_of(target);
+        let pane = self.pane_of(target);
         let pre = pane.prefix();
         let ring = tx.focus_visible();
         match after.as_ref().map(|v| (&v.phase, v)) {
@@ -509,7 +507,7 @@ impl State {
     /// The message box of `target` is on screen: core decides, from what the caller knows
     /// (`known`) and the state now. Never inside [`State::at`], which moves the active workspace.
     pub(super) fn recorder_shown(&self, target: &RecordTarget, known: ScreenFlags) -> bool {
-        let pane = pane_of(target);
+        let pane = self.pane_of(target);
         let flags = ScreenFlags {
             new_message: self.new_msg.is_some(),
             thread_full: self.pane_full(),

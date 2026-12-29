@@ -147,29 +147,15 @@ pub(crate) fn file_event<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, file_id: &
         let m = ctx.model.lock().unwrap();
         let has =
             |r: &&slack_store::MessageRecord| r.files.iter().any(|f| f.id == file_id && is_stub(f));
-        let channel = m.open.selected.as_ref().and_then(|c| {
-            m.open
-                .messages
-                .iter()
-                .find(has)
-                .map(|r| (c.clone(), r.clone()))
-        });
-        let thread = || {
-            let t = m.open.thread.as_ref()?;
-            let r = t.messages.iter().find(has)?;
-            Some((t.channel.clone(), r.clone()))
-        };
-        let listed = || {
-            let r = m.views.threads.records().find(has)?;
-            Some((r.channel.clone(), r.clone()))
-        };
-        channel.or_else(thread).or_else(listed)
+        let loaded = m.conversations().flat_map(|c| c.loaded());
+        let mut loaded = loaded.chain(m.views.threads.records());
+        loaded.find(has).cloned()
     };
-    let Some((channel, rec)) = found else {
+    let Some(rec) = found else {
         return;
     };
     let ctx = ctx.clone();
     tokio::spawn(async move {
-        refetch(&ctx, &channel, &rec.ts, rec.thread_ts.as_deref()).await;
+        refetch(&ctx, &rec.channel, &rec.ts, rec.thread_ts.as_deref()).await;
     });
 }

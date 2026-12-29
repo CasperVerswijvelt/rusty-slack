@@ -3,7 +3,7 @@
 use crate::realtime_support::*;
 
 /// C1 with A and B, C2 with C and D, G1 with E; each has an older page.
-fn three() -> (Fake, UnboundedSender<GatewayEvent>) {
+pub fn three() -> (Fake, UnboundedSender<GatewayEvent>) {
     let (mut f, gw) = fake();
     {
         let mut h = f.history.lock().unwrap();
@@ -25,20 +25,20 @@ fn three() -> (Fake, UnboundedSender<GatewayEvent>) {
     (f, gw)
 }
 
-fn open(channel: &str) -> Command {
+pub fn open(channel: &str) -> Command {
     Command::Window(WindowCommand::Open(channel.into()))
 }
 
-fn close(channel: &str) -> Command {
+pub fn close(channel: &str) -> Command {
     Command::Window(WindowCommand::Close(channel.into()))
 }
 
 /// Sends to the window of `channel`.
-fn send_in(r: &Run, channel: &str, cmd: Command) {
+pub fn send_in(r: &Run, channel: &str, cmd: Command) {
     r.core.send_in(&Win::Conv(channel.into()), cmd);
 }
 
-fn thread(channel: &str, ts: &str) -> Command {
+pub fn thread(channel: &str, ts: &str) -> Command {
     Command::OpenThread {
         channel: channel.into(),
         ts: ts.into(),
@@ -46,12 +46,12 @@ fn thread(channel: &str, ts: &str) -> Command {
 }
 
 /// The texts in the window of `channel`; `None` when there is none.
-fn extra(v: &ViewState, channel: &str) -> Option<Vec<String>> {
+pub fn extra(v: &ViewState, channel: &str) -> Option<Vec<String>> {
     v.extra.get(channel).map(|c| texts(&c.messages))
 }
 
 /// Holds the calls from now on behind a gate of their own.
-fn hold_next(gate: &Gate) -> Arc<Semaphore> {
+pub fn hold_next(gate: &Gate) -> Arc<Semaphore> {
     hold(gate);
     gate.lock().unwrap().clone().unwrap()
 }
@@ -196,7 +196,7 @@ async fn a_thread_in_a_window_leaves_the_main_one_alone() {
     assert_eq!(v.recents, ["C1"]);
 }
 
-/// The second that marks an opened conversation read runs in each window.
+/// The second that marks an opened conversation read runs apart in each window, in front only.
 #[tokio::test(start_paused = true)]
 async fn the_open_timers_do_not_end_each_other() {
     let (f, gw) = three();
@@ -211,8 +211,10 @@ async fn the_open_timers_do_not_end_each_other() {
     r.send(Command::ConversationSeen(Some("C1".into())));
     r.send(open("C2"));
     send_in(&r, "C2", Command::ConversationSeen(Some("C2".into())));
-    r.until(|v| !row(v, "C1").unread && !row(v, "C2").unread)
-        .await;
+    let v = r.until(|v| !row(v, "C1").unread).await;
+    assert!(row(&v, "C2").unread);
+    r.send(Command::WindowFocus(Some(Win::Conv("C2".into()))));
+    r.until(|v| !row(v, "C2").unread).await;
     r.settle().await;
     let mut marks = calls.lock().unwrap().clone();
     marks.retain(|c| c.starts_with("mark "));
@@ -287,4 +289,21 @@ async fn a_dm_a_sync_lacks_keeps_its_window() {
     let v = r.core.view();
     assert!(has_row(&v, "G1"));
     assert_eq!(extra(&v, "G1").unwrap(), ["five"]);
+}
+
+/// The app draws a window from this: its own conversation, nothing the main window has over it.
+#[tokio::test(start_paused = true)]
+async fn a_windows_view_shows_its_conversation_only() {
+    let (f, gw) = three();
+    let r = start(f, gw).await;
+    r.send(open("C2"));
+    r.send(Command::OpenView(ViewKind::Threads));
+    let v = r
+        .until(|v| v.view.is_some() && extra(v, "C2").is_some_and(|t| t.len() == 2))
+        .await;
+    let own = v.for_window((*v.extra["C2"]).clone());
+    assert_eq!(own.selected.as_deref(), Some("C2"));
+    assert_eq!(texts(&own.messages), ["three", "four"]);
+    assert!(own.view.is_none() && own.extra.is_empty());
+    assert_eq!(own.team_id, v.team_id);
 }

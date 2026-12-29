@@ -10,7 +10,7 @@ pub(super) use edit::ProfileEditUi;
 pub(super) use full::{edit_dialog, pane};
 
 use super::{
-    Pane, State,
+    Pane, Slot, State,
     avatar::{self, Dot, Place},
     clickable::{Grow, clickable, roomy_inner},
     emoji_picker, fit, icons,
@@ -70,7 +70,7 @@ impl State {
         let from_thread = self
             .profile_anchor
             .as_ref()
-            .is_some_and(|a| a.contains(Pane::Thread.prefix()));
+            .is_some_and(|a| a.contains(Slot::Thread.prefix()));
         if self.view.profile.is_some() && (from_thread || !thread_only) {
             self.profile_anchor = None;
             self.profile_anchor_rect = None;

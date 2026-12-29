@@ -48,10 +48,10 @@ async fn own_messages_other_conversations_and_edits_say_nothing() {
 #[tokio::test(start_paused = true)]
 async fn an_unfocused_or_covered_window_says_nothing() {
     let r = looking().await;
-    r.send(Command::WindowFocus(false));
+    r.send(Command::WindowFocus(None));
     r.event(new_message("C1", msg(C, "U1", "away")));
     assert_eq!(said(&r).await, None);
-    r.send(Command::WindowFocus(true));
+    r.send(Command::WindowFocus(Some(Win::Main)));
     r.send(Command::ConversationSeen(None));
     r.event(new_message("C1", msg(D, "U1", "covered")));
     assert_eq!(said(&r).await, None);

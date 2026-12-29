@@ -89,15 +89,17 @@ impl State {
         self.sync_focus();
     }
 
-    /// Runs `f` with workspace `i` as the active one, then restores.
+    /// Runs `f` for the main window, with workspace `i` as the active one, then restores.
     pub(super) fn at<R>(&mut self, i: usize, f: impl FnOnce(&mut State) -> R) -> R {
+        let turn = self.turn_to(WinId::MAIN);
         let before = std::mem::replace(&mut self.active, i);
         let out = f(self);
         self.active = before;
+        self.turn_to(turn);
         out
     }
 
-    /// The active workspace.
+    /// The workspace of the window in turn: the active one for the main window.
     pub(super) fn ws(&self) -> Option<&Workspace> {
         self.workspaces.get(self.active)
     }

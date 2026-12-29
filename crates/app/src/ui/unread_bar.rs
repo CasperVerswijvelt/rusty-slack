@@ -40,7 +40,7 @@ impl State {
     /// The first unread message is on screen in a focused window: the bar has done its work.
     pub(super) fn see_unread(&mut self, pane: Pane) {
         if self.bar_sight(pane) == Some(BarSight::Seen)
-            && self.window_focused
+            && self.frame.focused
             && self.conversation_visible()
             && let Some(channel) = self.conv(pane).selected.clone()
         {

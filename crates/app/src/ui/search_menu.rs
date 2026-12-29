@@ -424,7 +424,7 @@ fn body(s: &State, t: &Theme) -> El {
             }
         });
     }
-    let px_per_pt = s.px_scale.get()[1];
+    let px_per_pt = s.frame.px_scale.get()[1];
     let mut list = bounds::scrolling(list);
     if let Some(n) = m.in_view {
         list = list.max_h(list_h(&m.items, n, px_per_pt));

@@ -5,7 +5,7 @@
 
 use super::{PendingOwner, PendingUse, close_menu as close};
 use crate::ui::{
-    Pane, State, WsUi,
+    Pane, State,
     attachments::spans,
     bounds, empty, icons, list_counts,
     menu::{self, heading},
@@ -232,8 +232,8 @@ impl State {
     }
 
     fn control_popover_move(&mut self, down: bool, tx: &mut Tx) -> bool {
-        // Two fields of one workspace, borrowed apart.
-        let ws: &mut WsUi = self;
+        // Two fields of one window, borrowed apart.
+        let ws = &mut self.win;
         let Some(p) = &mut ws.control_popover else {
             return false;
         };

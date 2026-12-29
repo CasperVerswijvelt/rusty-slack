@@ -17,7 +17,7 @@ async fn side_list_keeps_conversation_open_for_auto_mark() {
         .collect();
     assert_eq!(dms.len(), 3);
     assert_eq!(v.sidebar_order(), dms);
-    r.send(Command::WindowFocus(true));
+    r.send(Command::WindowFocus(Some(Win::Main)));
     r.send(Command::ViewedLatest {
         channel: "D1".into(),
     });

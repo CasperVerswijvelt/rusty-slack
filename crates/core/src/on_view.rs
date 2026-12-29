@@ -99,20 +99,24 @@ impl Model {
         let on_view = self.choices.on_view;
         // The app reports again under the new choice: the mark waits anew.
         self.choices_gen += 1;
-        self.open.pending_mark = None;
-        if on_view != OnView::LeftOff {
-            self.open.open_mark = None;
-        }
-        if on_view == OnView::NewestUnread {
-            self.open.viewed = None;
+        for c in self.conversations_mut() {
+            c.pending_mark = None;
+            if on_view != OnView::LeftOff {
+                c.open_mark = None;
+            }
+            if on_view == OnView::NewestUnread {
+                c.viewed = None;
+            }
         }
         shows
     }
 
     /// No automatic mark waits for `channel` any more.
     pub(crate) fn drop_mark(&mut self, channel: &str) {
-        self.open.pending_mark.take_if(|p| p.0 == channel);
-        self.open.open_mark.take_if(|o| o.channel == channel);
+        for c in self.conversations_mut() {
+            c.pending_mark.take_if(|p| p.0 == channel);
+            c.open_mark.take_if(|o| o.channel == channel);
+        }
     }
 
     /// The conversation just opened as a click opens it: its open mark waits. Returns the
@@ -149,7 +153,8 @@ impl Model {
     }
 
     /// [`crate::Command::ConversationSeen`]. Returns the timer to start: the whole second
-    /// again when it comes back in sight.
+    /// again when it comes back in sight, also when its window comes to the front
+    /// ([`Model::time_open_mark`]).
     pub(crate) fn set_seen(&mut self, channel: Option<String>) -> Option<u64> {
         if self.open.seen == channel {
             return None;
@@ -158,11 +163,42 @@ impl Model {
         self.time_open_mark()
     }
 
+    /// What the window in front, about to leave, showed read here before its mark went out: the
+    /// conversation and its newest message. Not after a lost link, when some may be missed.
+    pub(crate) fn read_unmarked(&self) -> Option<(String, String)> {
+        let (channel, _) = self.open.viewed.as_ref()?;
+        let ts = &self.open.messages.last()?.ts;
+        let conv = self.convs.iter().find(|c| c.id == *channel)?;
+        let read = !conv.unread && conv.mentions == 0;
+        let whole = self.open.gap.is_none() && self.open.missed.is_none();
+        (read
+            && whole
+            && self.in_sight(channel)
+            && self.shows_latest(channel)
+            && self.auto_mark_allowed(channel)
+            && self.needs_mark(channel, ts))
+        .then(|| (channel.clone(), ts.clone()))
+    }
+
+    /// The window of the open conversation is no longer the one in front: no mark waits out its
+    /// second, and missed messages count as not seen. Returns whether there were any.
+    pub(crate) fn leave_front(&mut self) -> bool {
+        self.open.pending_mark = None;
+        self.open.open_timer = self.seqs.next();
+        self.start_missed()
+    }
+
+    /// The messages of `channel` show in this window, and it is the one in front.
+    pub(crate) fn in_sight(&self, channel: &str) -> bool {
+        self.in_front(&self.open) && self.shown_conversation() == Some(channel)
+    }
+
     /// Ends the running timer; a new one when the open mark's rows are in sight.
-    fn time_open_mark(&mut self) -> Option<u64> {
+    pub(crate) fn time_open_mark(&mut self) -> Option<u64> {
         self.open.open_timer = self.seqs.next();
         let mark = self.open.open_mark.as_ref().filter(|o| o.shown)?;
-        (self.open.seen.as_ref() == Some(&mark.channel)).then_some(self.open.open_timer)
+        let seen = self.open.seen.as_ref() == Some(&mark.channel);
+        (seen && self.in_front(&self.open)).then_some(self.open.open_timer)
     }
 
     /// The second is over: marks read up to the open mark's target. What came after it stays
@@ -178,7 +214,7 @@ impl Model {
             ..
         } = self.open.open_mark.take()?;
         if !self.auto_mark_allowed(&channel)
-            || self.shown_conversation() != Some(channel.as_str())
+            || !self.in_sight(&channel)
             || !self.needs_mark(&channel, &ts)
         {
             return None;

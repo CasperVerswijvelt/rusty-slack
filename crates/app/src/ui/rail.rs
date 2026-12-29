@@ -154,7 +154,7 @@ pub(super) struct Nav {
 impl Nav {
     pub(super) fn new(s: &State) -> Nav {
         let icons_only = s.settings.rail_icons_only;
-        let room = items_room(s.window_h, icons_only);
+        let room = items_room(s.frame.window_h, icons_only);
         let (shown, hidden) = rail_split(&s.settings, room, item_pitch(icons_only));
         Nav {
             pane: s.view_kind(),
@@ -170,7 +170,7 @@ impl Nav {
             more_open: s.more_menu_open(),
             shown,
             hidden,
-            window_h: s.window_h,
+            window_h: s.frame.window_h,
             icons_only,
         }
     }

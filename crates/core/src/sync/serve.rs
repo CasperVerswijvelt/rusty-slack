@@ -293,7 +293,13 @@ pub(super) async fn serve<S: SlackSource + 'static>(
                 }
             }
             Command::Notices(NoticeCommand::ThreadSeen { channel, root, ts }) => {
-                ctx.withdraw(|n| n.thread_read(&channel, &root, Some(&ts)));
+                let front = {
+                    let m = ctx.model.lock().unwrap();
+                    m.in_front(&m.open)
+                };
+                if front {
+                    ctx.withdraw(|n| n.thread_read(&channel, &root, Some(&ts)));
+                }
             }
             Command::RowsShown { ask, shown } => {
                 if ctx.model.lock().unwrap().rows_shown(ask, &shown) {
@@ -303,10 +309,7 @@ pub(super) async fn serve<S: SlackSource + 'static>(
             Command::MarkRead { channel } => {
                 let ts = {
                     let mut m = ctx.model.lock().unwrap();
-                    m.dismiss_bar(&channel);
-                    if m.open.selected.as_ref() == Some(&channel) {
-                        m.open.missed = None;
-                    }
+                    m.end_bars(|c| c == channel);
                     m.drop_mark(&channel);
                     // Esc ends a mark unread's hold.
                     m.reads.held.remove(&channel);
@@ -340,16 +343,7 @@ pub(super) async fn serve<S: SlackSource + 'static>(
                 reminders::changed(&ctx);
                 ctx.publish();
             }
-            Command::WindowFocus(focused) => {
-                let started = {
-                    let mut m = ctx.model.lock().unwrap();
-                    m.unfocused = !focused;
-                    !focused && m.start_missed()
-                };
-                if started {
-                    ctx.publish();
-                }
-            }
+            Command::WindowFocus(front) => windows::focus(&ctx, front),
             Command::Typing { channel, .. } if !ctx.has_conversation(&channel) => {}
             Command::Typing { channel, thread_ts } => typing::typing_out(&ctx, channel, thread_ts),
             Command::SignOut => {
@@ -440,14 +434,13 @@ pub(super) async fn serve<S: SlackSource + 'static>(
                     let mut m = ctx.model.lock().unwrap();
                     // Newer messages are not loaded: none of them is seen. Marked unread:
                     // read only once opened again (D12). Nor when viewing marks nothing.
-                    // A view or the files tab hides it: not seen.
-                    let hidden = m.shown_conversation().is_none();
-                    if hidden || m.jumped(&channel) || !m.auto_mark_allowed(&channel) {
+                    // Another window in front, a view or the files tab hides it: not seen.
+                    if !m.in_sight(&channel) || m.jumped(&channel) || !m.auto_mark_allowed(&channel)
+                    {
                         continue;
                     }
-                    let latest = (m.open.selected.as_deref() == Some(channel.as_str()))
-                        .then(|| m.latest(&channel))
-                        .flatten();
+                    let own = m.open.messages.last().map(|r| r.ts.clone());
+                    let latest = own.or_else(|| m.latest(&channel));
                     m.open.viewed = latest.clone().map(|ts| (channel.clone(), ts));
                     let ts = latest.filter(|ts| m.needs_mark(&channel, ts));
                     let key = ts.map(|ts| (channel, ts));

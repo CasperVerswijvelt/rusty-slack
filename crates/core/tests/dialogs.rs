@@ -167,7 +167,7 @@ async fn a_press_opens_a_dialog_that_submits_again_after_errors() {
     let app = d.app.as_ref().unwrap();
     assert_eq!(app.name, "giphy", "from bots.info");
     assert!(app.icon.is_some());
-    r.send(Command::WindowFocus(true));
+    r.send(Command::WindowFocus(Some(Win::Main)));
     r.settle().await;
     assert!(Arc::ptr_eq(&d, &top(&r)), "nothing changed");
 

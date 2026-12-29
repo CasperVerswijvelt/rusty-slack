@@ -9,6 +9,12 @@ pub struct State {
     /// Every signed-in workspace, in the rail's order; only `active` is drawn.
     pub(super) workspaces: Vec<Workspace>,
     pub(super) active: usize,
+    /// The extra window whose turn it is, with the main window's `active` (`windows.rs`).
+    pub(super) turn: Option<(WinId, usize)>,
+    /// How many extra windows there have been.
+    pub(super) windows_made: u32,
+    /// What the window in turn measures and holds.
+    pub(super) frame: Frame,
     /// Stands in for the active workspace while there is none (the sign-in screen).
     pub(super) idle: WsUi,
     /// The decoder cache all workspaces share.
@@ -43,18 +49,10 @@ pub struct State {
     pub(super) side_flip: Option<bool>,
     /// `None` in headless tests: nothing wakes the UI, the test refreshes by hand.
     pub(super) app: Option<AppHandle<State>>,
-    pub(super) sidebar: PaneState,
     /// Which sidebar rows are built (`sidebar_window.rs`).
     pub(super) sidebar_window: super::sidebar_window::SidebarWindow,
     /// The list shown over the messages (`list_over.rs`).
     pub(super) list_over: Option<super::list_over::ListOver>,
-    /// The sidebar, then the thread pane: resized by the user and not saved yet.
-    pub(super) pane_moved: [bool; 2],
-    /// The width the card (sidebar, message pane and thread pane) laid out at: the window's, so
-    /// one for every workspace.
-    pub(super) card_w: f32,
-    /// The window as last laid out, in view points.
-    pub(super) view_size: [f32; 2],
     pub(super) signin: Signin,
     /// A helper run from the main view failed or was cancelled: a banner says so until dismissed.
     pub(super) signin_failed: bool,
@@ -68,9 +66,6 @@ pub struct State {
     /// The channel [`State::open_channel`] asked core for last, until core shows it: a core
     /// that has not read the command yet has not counted its loads.
     pub(super) open_requested: RefCell<Option<String>>,
-    /// The last view's zoom and the device pixels per view point (screen scale times zoom):
-    /// what a picture drawn at some points needs decoded (`State::image_sized`).
-    pub(super) px_scale: Cell<[f32; 2]>,
     /// The read-position reports (`ViewedLatest`, `ScrolledAway`), kept apart so a test of
     /// something else is not bothered by the list's own reports.
     pub(super) sent_reads: Vec<Command>,
@@ -81,8 +76,6 @@ pub struct State {
     pub(super) sent_held: Vec<bool>,
     /// The `WindowFocus` values sent per workspace team, when a test asked for the record.
     pub(super) focus_sent: RefCell<Option<Vec<(String, bool)>>>,
-    /// The window is the active one. Rune reports changes; until it does, it counts as focused.
-    pub(super) window_focused: bool,
     /// The window is closed and the app runs on (see `background`).
     pub(super) closed: bool,
     pub(super) background: super::tray::Background,
@@ -131,11 +124,6 @@ pub struct State {
     pub(super) sent_drafts: Vec<Command>,
     /// Aa hid the formatting strip: for every composer, for the run.
     pub(super) strip_hidden: bool,
-    /// What the window folds for its height, and whether Aa brought the strip back meanwhile.
-    pub(super) low: Cell<slack_core::LowWindow>,
-    /// The window's height in view points as last laid out: what the rail has.
-    pub(super) window_h: f32,
-    pub(super) low_strip_shown: bool,
     /// What the system and the settings say together, as the view last read them.
     pub(super) text_scale: Cell<f32>,
     pub(super) underline_links: Cell<bool>,
@@ -156,22 +144,12 @@ pub struct State {
     pub(super) clips: super::clip_player::Clips,
     /// Recordings being made or waiting to be sent (`recorder.rs`).
     pub(super) recordings: super::recorder::Recordings,
-    /// The primary pointer cannot hover, as the last build of the window saw.
-    pub(super) hoverless: std::cell::Cell<bool>,
     /// The system's appearance as last drawn, for `/darkmode`.
     pub(super) system_dark: std::cell::Cell<bool>,
     /// A screen reader listens, as the last build of the window saw.
     pub(super) reader_on: std::cell::Cell<bool>,
     /// Draws as if a screen reader listened. Tests set it.
     pub reader_listening: bool,
-    /// What gets the focus back when a dialog closes (`dialog_focus.rs`).
-    pub(super) opener: super::dialog_focus::Opener,
-    /// The pointer and the focus on the toast.
-    pub(super) toast_hold: super::toast::Hold,
-    /// Some element has the real keyboard focus (`message_focus.rs`).
-    pub(super) real_focus: bool,
-    /// The real focus is inside the focused message's row.
-    pub(super) focus_in_row: bool,
     /// The daily release check: `None` in the demo, tests and with the check off.
     pub(super) updates: Option<UpdateChecker>,
     /// Demo only: draws as if Increase Contrast were on (snaps).
@@ -226,6 +204,9 @@ impl State {
         let mut s = State {
             workspaces: Vec::new(),
             active: 0,
+            turn: None,
+            windows_made: 0,
+            frame: Frame::main(),
             idle: WsUi::new(image_cache.clone()),
             image_cache,
             demo: false,
@@ -246,28 +227,19 @@ impl State {
             dm_query: super::search::single_line(),
             side_flip: None,
             app,
-            // Dragging stops at the minimum: a sidebar dragged shut had no way back.
-            card_w: 0.0,
-            view_size: [0.0; 2],
-            pane_moved: [false; 2],
             sidebar_window: Default::default(),
             list_over: None,
-            sidebar: PaneState::new(theme::SIDEBAR_W)
-                .range(theme::SIDEBAR_MIN_W, theme::SIDEBAR_MAX_W)
-                .auto_collapse(false),
             signin: Signin::Idle,
             signin_failed: false,
             signin_failed_text: slack_auth::SIGNIN_FAILED_TEXT,
             sent: None,
             media_sent: RefCell::new(None),
             open_requested: RefCell::new(None),
-            px_scale: Cell::new([1.0, 1.0]),
             sent_reads: Vec::new(),
             sent_typing: Vec::new(),
             sent_seen: Vec::new(),
             sent_held: Vec::new(),
             focus_sent: RefCell::new(None),
-            window_focused: true,
             closed: false,
             background: Default::default(),
             badge_sink: Arc::new(crate::badge::NoopBadge),
@@ -297,9 +269,6 @@ impl State {
             settings_dir: None,
             sent_drafts: Vec::new(),
             strip_hidden: false,
-            window_h: 0.0,
-            low: Cell::default(),
-            low_strip_shown: false,
             text_scale: Cell::new(1.0),
             underline_links: Cell::new(false),
             animations_play: Cell::new(true),
@@ -312,14 +281,9 @@ impl State {
             today: slack_core::today_in(tz),
             clips: Default::default(),
             recordings: Default::default(),
-            hoverless: Default::default(),
             system_dark: Default::default(),
             reader_on: Default::default(),
             reader_listening: false,
-            opener: Default::default(),
-            toast_hold: Default::default(),
-            real_focus: false,
-            focus_in_row: false,
             updates: None,
             force_contrast: false,
             right_click_picks_word: cfg!(target_os = "macos"),

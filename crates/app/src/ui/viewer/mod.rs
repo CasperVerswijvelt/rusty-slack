@@ -14,7 +14,7 @@
 //! focus returns to the image it was opened from.
 
 use super::{
-    Pane, State, clip_large, clips,
+    Pane, Slot, State, clip_large, clips,
     files::{card_button, overlay_dark, viewer_download},
     motion::Motion,
     switcher::{cross_fade, viewer_layer},
@@ -80,12 +80,12 @@ impl State {
         self.viewer = Some(viewer);
         self.viewer_pane = pane;
         self.viewer_return = None;
-        let list = match pane {
-            Pane::Channel => GalleryList::Conversation,
-            Pane::Thread => GalleryList::Thread,
+        let list = match pane.slot {
+            Slot::Channel => GalleryList::Conversation,
+            Slot::Thread => GalleryList::Thread,
         };
         self.open_steps(&[list]);
-        if pane == Pane::Thread {
+        if pane.is_thread() {
             self.viewer_thread = self.conv(pane).thread.as_ref().map(|t| t.root_ts.clone());
         }
         match self.viewer.clone() {
@@ -119,7 +119,7 @@ impl State {
     /// returns to the row.
     pub(super) fn open_listed_viewer(&mut self, viewer: ImageViewer, back: String, tx: &mut Tx) {
         let was_open = self.viewer.is_some();
-        self.open_viewer(viewer, Pane::Channel, tx);
+        self.open_viewer(viewer, self.pane(Slot::Channel), tx);
         if !was_open && self.viewer.is_some() {
             self.viewer_return = Some(back);
             // Not the conversation's: the file list the row is in.
@@ -543,8 +543,8 @@ mod tests {
     #[test]
     fn the_matched_id_names_the_pane() {
         assert_ne!(
-            matched_id(Pane::Channel, "F1"),
-            matched_id(Pane::Thread, "F1")
+            matched_id(Pane::CHANNEL, "F1"),
+            matched_id(Pane::THREAD, "F1")
         );
     }
 }

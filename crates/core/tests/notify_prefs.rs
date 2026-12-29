@@ -309,7 +309,7 @@ async fn temp_mute_expires() {
         })
         .await;
     assert!(v.bell.as_ref().unwrap().temp_muted_until_label.is_none());
-    r.send(Command::WindowFocus(false));
+    r.send(Command::WindowFocus(None));
     r.say("C1", "U1", "<@U0> back");
     assert_eq!(r.notified().await, ["Ann: @Me back"]);
     // Temporarily muting writes the end.
@@ -360,7 +360,7 @@ async fn set_channel_level_writes_desktop_with_sync() {
     // Each success reads the prefs again (D9).
     assert_eq!(r.s.prefs_calls.lock().unwrap().len(), calls + 2);
     // C2 is open: it notifies once the window lost focus.
-    r.send(Command::WindowFocus(false));
+    r.send(Command::WindowFocus(None));
     r.say("C2", "U1", "now loud");
     assert_eq!(r.notified().await, ["Ann: now loud"]);
     // The details show the same bell.
@@ -392,7 +392,7 @@ async fn unmute_with_legacy_muted_channels() {
         r.s.writes(),
         ["notify muted C1 false sync=false", "pref muted_channels C2"]
     );
-    r.send(Command::WindowFocus(false));
+    r.send(Command::WindowFocus(None));
     r.say("C1", "U1", "<@U0> hi");
     assert_eq!(r.notified().await, ["Ann: @Me hi"]);
     // An unmute of a channel only the newer pref lists writes just that.

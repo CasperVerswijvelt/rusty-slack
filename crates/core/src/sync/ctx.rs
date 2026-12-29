@@ -47,6 +47,15 @@ impl SyncError {
             _ => None,
         }
     }
+
+    /// Slack was not reached, or a rate limit outlasted the retry.
+    pub(crate) fn unreached(&self) -> bool {
+        use slack_api::Error::{Http, Proxy, RateLimited};
+        matches!(
+            self,
+            SyncError::Api(Http(_) | Proxy(_) | RateLimited { .. })
+        )
+    }
 }
 
 /// The status line text for an error: plain words, no URL or raw error.
@@ -112,6 +121,24 @@ impl<S> Ctx<S> {
             true => self.at(None),
             false => self.clone(),
         }
+    }
+
+    /// This context, then that of each other window that shows `channel`.
+    pub(super) fn showing(self: &Arc<Self>, channel: &str) -> Vec<Arc<Self>> {
+        let mut all = vec![self.clone()];
+        let (main, extra) = {
+            let m = self.model.lock_main().unwrap();
+            let main = m.open.selected.as_deref() == Some(channel);
+            let extra = m.extra.contains_key(channel);
+            (main, extra.then(|| m.slot_of(channel)))
+        };
+        if main && self.is_window() {
+            all.push(self.at(None));
+        }
+        if self.model.window() != Some(channel) && extra.is_some() {
+            all.push(self.at(extra));
+        }
+        all
     }
 
     /// It is the context of an extra conversation's window.
@@ -421,11 +448,7 @@ impl<S> Ctx<S> {
         let mut m = self.model.lock().unwrap();
         m.status = match e {
             SyncError::Api(slack_api::Error::InvalidAuth) => Status::SignedOut { by_user: false },
-            SyncError::Api(
-                slack_api::Error::Http(_)
-                | slack_api::Error::Proxy(_)
-                | slack_api::Error::RateLimited { .. },
-            ) if !m.convs.is_empty() => Status::Offline,
+            e if e.unreached() && !m.convs.is_empty() => Status::Offline,
             e => Status::Error(user_message(&e)),
         };
         if matches!(m.status, Status::SignedOut { .. }) {

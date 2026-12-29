@@ -72,8 +72,8 @@ async fn newest_unread_never_marks_by_itself() {
     viewed(&r, "C1");
     ms(3000).await;
     // The focus comes back, a message arrives, the link drops and comes back.
-    r.send(Command::WindowFocus(false));
-    r.send(Command::WindowFocus(true));
+    r.send(Command::WindowFocus(None));
+    r.send(Command::WindowFocus(Some(Win::Main)));
     arrives(&r, mention(T4));
     viewed(&r, "C1");
     ms(3000).await;

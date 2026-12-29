@@ -57,8 +57,7 @@ pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: TextFiles
 
 /// Builds the rows that show file `id` again.
 pub(super) fn redraw(m: &mut Model, id: &str) {
-    let thread = m.open.thread.as_mut().map(|t| &mut t.messages);
-    for msgs in std::iter::once(&mut m.open.messages).chain(thread) {
+    for msgs in m.conversations_mut().flat_map(|c| c.lists_mut()) {
         for ts in msgs.with_file(id) {
             msgs.redraw(&ts);
         }
@@ -114,13 +113,8 @@ pub(super) fn lookup<S: SlackSource + 'static>(
         return find_file(ctx, &channel, &ts, id);
     }
     let m = ctx.model.lock().unwrap();
-    let in_thread = || m.open.thread.as_ref().map(|t| &*t.messages);
     let loaded = || {
-        let msgs = m
-            .open
-            .messages
-            .iter()
-            .chain(in_thread().into_iter().flatten());
+        let msgs = m.conversations().flat_map(|c| c.loaded());
         msgs.flat_map(|msg| &msg.files).find(|f| f.id == id)
     };
     let listed = m.listed_file(id).map(|e| &e.file);

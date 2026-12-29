@@ -59,7 +59,7 @@ impl State {
 
     /// Composer `id` holds a mention of a person: core reads the member list if it should.
     pub(super) fn check_members(&mut self, id: &str) {
-        let channel = [Pane::Channel, Pane::Thread].into_iter().find_map(|pane| {
+        let channel = self.panes().into_iter().find_map(|pane| {
             let p = self.pane_info(pane)?;
             (p.id == id).then(|| p.channel.to_string())
         });
@@ -77,13 +77,13 @@ impl State {
 
     /// A box came on screen, or its channel's size became known: a kept draft is checked.
     pub(super) fn check_shown_boxes(&mut self, before: &ViewState) {
-        let shown = |view: &ViewState, pane| {
-            pane_info_in(view, pane).map(|p| {
+        let shown = |view: &ViewState, pane: Pane| {
+            pane_info_in(view, pane.slot).map(|p| {
                 let sized = view.audiences.get(p.channel).is_some_and(|a| a.members > 0);
                 (p.id.to_string(), sized)
             })
         };
-        for pane in [Pane::Channel, Pane::Thread] {
+        for pane in self.panes() {
             let now = shown(&self.view, pane);
             if let Some((id, _)) = now.as_ref().filter(|_| now != shown(before, pane)) {
                 self.composer_mut(id);
@@ -94,8 +94,9 @@ impl State {
 
     /// The box that waits is gone: the question goes with it.
     pub(super) fn drop_stale_absent(&mut self, next: &ViewState) {
-        let gone =
-            |p: &mut PendingAbsent| pane_info_in(next, p.pane).is_none_or(|i| i.id != p.composer);
+        let gone = |p: &mut PendingAbsent| {
+            pane_info_in(next, p.pane.slot).is_none_or(|i| i.id != p.composer)
+        };
         self.confirm_absent.take_if(gone);
     }
 

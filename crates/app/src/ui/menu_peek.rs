@@ -75,7 +75,7 @@ impl State {
     /// Layout told the open menu something. It is sized once the whole frame has reported, as
     /// rows report one by one.
     fn menu_laid(&mut self, tx: &mut Tx, told: impl FnOnce(&mut Menu)) {
-        let window_h = self.window_h;
+        let window_h = self.frame.window_h;
         let Some(m) = self.menu.as_mut() else {
             return;
         };
@@ -87,7 +87,7 @@ impl State {
 
     /// Caps a menu that scrolls. One that opened scrolled to its choice keeps it in view.
     fn menu_peek(&mut self, tx: &mut Tx) {
-        let window_h = self.window_h;
+        let window_h = self.frame.window_h;
         let Some(m) = self.menu.as_mut() else {
             return;
         };

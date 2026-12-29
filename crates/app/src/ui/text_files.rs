@@ -239,7 +239,7 @@ impl State {
             _ => None,
         };
         let mut glide = std::collections::HashSet::new();
-        for (pane, changed) in [(Pane::Channel, channel), (Pane::Thread, replies)] {
+        for (pane, changed) in self.panes().into_iter().zip([channel, replies]) {
             let Some((ts, shrank)) = changed else {
                 continue;
             };

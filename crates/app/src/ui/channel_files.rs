@@ -3,7 +3,7 @@
 //! what `file_actions` says.
 
 use super::{
-    Pane, State, empty,
+    Pane, Slot, State, empty,
     file_actions::{Listed, item_key, joined, row_with_actions},
     icons, messages, switcher,
     theme::*,
@@ -48,7 +48,7 @@ impl State {
         // Its command does not pass `command`.
         self.leave_list();
         if self.view.selected.as_deref() == Some(id) {
-            self.show_channel_tab(Pane::Channel, ChannelTab::Messages);
+            self.show_channel_tab(self.pane(Slot::Channel), ChannelTab::Messages);
         }
         self.open_channel(id);
     }
@@ -66,17 +66,17 @@ impl State {
             }
             return;
         }
-        if self.files_tab(Pane::Channel) {
+        if self.files_tab(self.pane(Slot::Channel)) {
             self.open.channel_ui = ChannelUi::default();
             self.open.msg_focus = None;
             self.ac.clear();
             // Hidden fields take no keys.
-            if let Some(id) = self.pane_info(Pane::Channel).map(|p| p.id)
+            if let Some(id) = self.pane_info(self.pane(Slot::Channel)).map(|p| p.id)
                 && let Some(edit) = self.composers.get_mut(&id)
             {
                 edit.focused = false;
             }
-            if let Some(e) = self.editing.as_mut().filter(|e| e.pane == Pane::Channel) {
+            if let Some(e) = self.editing.as_mut().filter(|e| !e.pane.is_thread()) {
                 e.edit.focused = false;
             }
         } else {
@@ -88,7 +88,7 @@ impl State {
                 || self.overlay_open()
                 || self.view_shown();
             if !elsewhere {
-                self.focus_composer(Pane::Channel);
+                self.focus_composer(self.pane(Slot::Channel));
             }
         }
     }
@@ -121,7 +121,7 @@ impl State {
     }
 
     pub(super) fn channel_tab_poll(&mut self, tx: &mut Tx) {
-        if self.open.channel_ui.to_divider && !self.files_tab(Pane::Channel) {
+        if self.open.channel_ui.to_divider && !self.files_tab(self.pane(Slot::Channel)) {
             self.open.channel_ui.to_divider = false;
             self.scroll_shown_to_divider(tx);
         }

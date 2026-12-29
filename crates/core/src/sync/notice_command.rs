@@ -4,7 +4,7 @@
 pub enum NoticeCommand {
     /// Ids an earlier run left delivered: this workspace's are taken back once read.
     Adopt(Vec<String>),
-    /// The focused window shows the open thread's replies up to `ts`: their notifications are
+    /// The window in front shows the open thread's replies up to `ts`: their notifications are
     /// taken back. Nothing is marked read at Slack.
     ThreadSeen {
         channel: String,

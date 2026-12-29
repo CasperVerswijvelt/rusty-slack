@@ -30,13 +30,13 @@ fn open_large() -> (Runtime<State>, Players, ClipKey) {
 }
 
 fn phase(rt: &Runtime<State>, video: &ClipKey) -> ClipPhase {
-    view(rt, Pane::Channel, video).phase
+    view(rt, Pane::CHANNEL, video).phase
 }
 
 #[test]
 fn large_view_keeps_position_and_play_state() {
     let (mut rt, players, video) = open_large();
-    let before = view(&rt, Pane::Channel, &video).position;
+    let before = view(&rt, Pane::CHANNEL, &video).position;
     assert!(before > 2.0, "{before}");
     assert_eq!(phase(&rt, &video), ClipPhase::Playing);
     assert_eq!(players.borrow().len(), 1, "the same player");
@@ -48,7 +48,7 @@ fn large_view_keeps_position_and_play_state() {
     assert!(has_key(&rt, &large("bar")));
     assert!(!has_key(&rt, &large("large")), "nothing larger to open");
     assert!(!has_key(&rt, "viewer-rotate") && !has_key(&rt, "viewer-zoom-slider"));
-    let at = view(&rt, Pane::Channel, &video).position as u32;
+    let at = view(&rt, Pane::CHANNEL, &video).position as u32;
     assert!(has_text(&rt, &format!("0:{at:02} / 0:10")));
     assert_eq!(
         controls(&rt, "viewer-controls"),
@@ -69,7 +69,7 @@ fn large_view_keeps_position_and_play_state() {
 }
 
 fn position_name(rt: &Runtime<State>, video: &ClipKey) -> String {
-    let at = view(rt, Pane::Channel, video).position as u32;
+    let at = view(rt, Pane::CHANNEL, video).position as u32;
     format!("Position, 0:{at:02} of 0:10, bench-run.mp4")
 }
 
@@ -93,7 +93,7 @@ fn closing_large_continues_inline() {
     press(&mut rt, Key::Escape, Mods::NONE);
     settle(&mut rt);
     assert_eq!(rt.state.viewer_file(), None);
-    let after = view(&rt, Pane::Channel, &video);
+    let after = view(&rt, Pane::CHANNEL, &video);
     assert_eq!((after.phase, after.muted), (ClipPhase::Paused, true));
     assert!(after.position > 2.0);
     assert!(!player(&players, 0).borrow().dropped);
@@ -113,7 +113,7 @@ fn a_clip_that_ends_while_large_stays_open() {
     // Play starts it again, in the large view.
     rt.click(&large("play"));
     wait(&mut rt, "the clip", |s| {
-        s.clip_view(Pane::Channel, &video).phase == ClipPhase::Playing
+        s.clip_view(Pane::CHANNEL, &video).phase == ClipPhase::Playing
     });
     assert_eq!(rt.state.viewer_file(), Some(VIDEO));
     assert_eq!(players.borrow().len(), 2);
@@ -224,10 +224,10 @@ fn controls_hide_only_while_playing_without_pointer_or_focus() {
     assert_eq!(opacity(&rt, &bar), 1.0, "the keyboard in the bar");
     blur(&mut rt);
     assert_eq!(opacity(&rt, &bar), 0.0);
-    rt.state.toggle_clip(Pane::Channel, &video);
+    rt.state.toggle_clip(Pane::CHANNEL, &video);
     redraw(&mut rt);
     assert_eq!(opacity(&rt, &bar), 1.0, "paused");
-    rt.state.toggle_clip(Pane::Channel, &video);
+    rt.state.toggle_clip(Pane::CHANNEL, &video);
     redraw(&mut rt);
     assert_eq!(opacity(&rt, &bar), 0.0);
     rt.core_mut().set_touch_controls(true);
@@ -268,7 +268,7 @@ fn a_hidden_bar_takes_no_clicks() {
 #[test]
 fn the_ring_animates_only_while_loading() {
     let (mut rt, _players) = tall();
-    let pane = Pane::Channel;
+    let pane = Pane::CHANNEL;
     let video = key(&rt, pane, VIDEO);
     let ring = id("ring");
     let spins = |rt: &Runtime<State>| info(rt, &ring).is_some_and(|e| e.loop_phase.is_some());
@@ -292,13 +292,13 @@ fn the_ring_animates_only_while_loading() {
 #[test]
 fn focus_moves_with_the_play_button() {
     let (mut rt, players) = tall();
-    let video = key(&rt, Pane::Channel, VIDEO);
+    let video = key(&rt, Pane::CHANNEL, VIDEO);
     focus(&mut rt, &id("big"));
     // Space: on macOS Return is not a button's key.
     press(&mut rt, Key::Text(" ".into()), Mods::NONE);
     assert_eq!(focused_key(&rt), Some(id("big")), "loading");
     wait(&mut rt, "the clip", |s| {
-        s.clip_view(Pane::Channel, &video).phase == ClipPhase::Playing
+        s.clip_view(Pane::CHANNEL, &video).phase == ClipPhase::Playing
     });
     assert_eq!(focused_key(&rt), Some(id("play")));
     player(&players, 0).borrow_mut().state = PlayerState::Ended;

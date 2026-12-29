@@ -501,9 +501,10 @@ impl Model {
     pub(crate) fn listed_arrived(&mut self, rec: &MessageRecord) {
         let Some(root) = root_of(rec) else { return };
         let mine = rec.user.is_some() && rec.user == self.self_id;
+        // Only the window in front reads.
         let open = || {
-            let mut threads = self.conversations().filter_map(|c| c.thread.as_ref());
-            threads.any(|t| t.is(&rec.channel, root))
+            let thread = self.front_conv().and_then(|c| c.thread.as_ref());
+            thread.is_some_and(|t| t.is(&rec.channel, root))
         };
         let seen = mine || open();
         if self.views.threads.arrived(rec, seen) {

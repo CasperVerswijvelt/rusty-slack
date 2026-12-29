@@ -50,12 +50,16 @@ pub(super) struct ListOver {
 impl State {
     /// The window has no room to dock the list.
     pub(super) fn list_hidden(&self) -> bool {
-        !slack_core::list_has_room(self.card_w, self.sidebar.width(), self.split_main_min())
+        !slack_core::list_has_room(
+            self.frame.card_w,
+            self.frame.sidebar.width(),
+            self.split_main_min(),
+        )
     }
 
     /// The list is docked and in sight.
     pub(super) fn sidebar_shown(&self) -> bool {
-        self.sidebar.is_open() && !self.list_hidden()
+        self.frame.sidebar.is_open() && !self.list_hidden()
     }
 
     /// Cmd+Shift+D and the header's button.
@@ -65,7 +69,7 @@ impl State {
         } else if self.list_hidden() {
             self.open_list();
         } else {
-            self.sidebar.toggle();
+            self.frame.sidebar.toggle();
         }
     }
 
@@ -138,7 +142,7 @@ impl State {
         };
         if !self.list_hidden() {
             self.close_list();
-            self.sidebar.set_open(true);
+            self.frame.sidebar.set_open(true);
             tx.instant();
         } else {
             let now = self.shown();

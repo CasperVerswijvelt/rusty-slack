@@ -209,7 +209,7 @@ async fn demo_live_notifies_only_unfocused_and_rarely() {
     let core = ready(true).await;
     tokio::time::sleep(Duration::from_secs(300)).await;
     assert!(core.take_notifications().is_empty(), "focused window");
-    core.send(Command::WindowFocus(false));
+    core.send(Command::WindowFocus(None));
     tokio::time::sleep(Duration::from_secs(300)).await;
     let n = core.take_notifications().len();
     assert!((1..=10).contains(&n), "{n} notifications in 5 minutes");

@@ -455,7 +455,9 @@ async fn a_deleted_file_in_no_list_is_told_too() {
 /// one leaves the other's.
 #[tokio::test(start_paused = true)]
 async fn two_windows_have_a_tab_each() {
-    let t = Tab::on(vec![vec![pdf("F1", 30)]], vec![vec![]]).await;
+    let mut file = pdf("F1", 30);
+    file.shares = vec![share("C2", "1700000030.000000")];
+    let t = Tab::on(vec![vec![file]], vec![vec![]]).await;
     t.r.core
         .send(Command::Window(WindowCommand::Open("C2".into())));
     t.r.until(|v| v.extra.contains_key("C2")).await;
@@ -471,6 +473,18 @@ async fn two_windows_have_a_tab_each() {
     };
     let v = t.r.until(|v| ready(&v.extra["C2"])).await;
     assert!(!ready(&v.open));
+    // The file is in this window's list only, and its message shows in this window.
+    let jump = FilesCommand::Jump {
+        id: "F1".into(),
+        channel: Some("C2".into()),
+    };
+    t.r.core.send_in(&window, Command::Files(jump));
+    t.r.until(|v| v.extra["C2"].channel_files.is_none()).await;
+    assert!(!t.r.s.take().contains(&"info F1".to_string()));
+    let v = t.r.core.view();
+    assert_eq!(v.selected.as_deref(), Some("C1"));
+    show(ChannelTab::Files);
+    t.r.until(|v| ready(&v.extra["C2"])).await;
     gate.add_permits(1);
     t.shows(&["F1"]).await;
     show(ChannelTab::Messages);

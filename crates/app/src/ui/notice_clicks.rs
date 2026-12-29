@@ -55,7 +55,7 @@ impl State {
         let posted: Vec<_> = notes.iter().filter(|n| !n.quiet).collect();
         posted.iter().for_each(|n| self.notifier.post(n));
         let wanted = self.settings.notifications.flash_taskbar;
-        if slack_core::flash(wanted, !posted.is_empty(), self.window_focused) {
+        if slack_core::flash(wanted, !posted.is_empty(), self.frame.focused) {
             self.badge_sink.flash();
         }
         if let Some(sound) = sound {

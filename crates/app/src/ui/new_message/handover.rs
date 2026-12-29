@@ -1,6 +1,6 @@
 //! What the New message pane hands to the conversation it opened, or gets back.
 
-use super::super::{Pane, State, richtext_edit};
+use super::super::{Slot, State, richtext_edit};
 use super::NewMessage;
 use slack_core::{Command, Doc, SlashOpen, ViewState, merge_restore_doc};
 
@@ -17,9 +17,9 @@ impl State {
         self.new_msg_stash = None;
         self.snippet = Default::default();
         if self.new_msg.take().is_some() {
-            self.report_seen(Pane::Channel);
+            self.report_seen(self.pane(Slot::Channel));
             if self.browser.is_none() {
-                self.focus_composer(Pane::Channel);
+                self.focus_composer(self.pane(Slot::Channel));
             }
         }
     }
@@ -34,7 +34,7 @@ impl State {
         }
         self.new_msg_seq = o.seq;
         let Some(id) = &o.opened else {
-            let ws = &mut **self;
+            let ws = &mut self.win;
             for n in ws.new_msg.iter_mut().chain(&mut ws.new_msg_stash) {
                 if let Some(sent) = n.sent.take() {
                     n.held |= o.refused;
@@ -73,7 +73,7 @@ impl State {
         self.slash_seq = asked.seq;
         self.command(Command::LeaveNewMessage { to: to.clone() });
         if view.selected == self.view.selected {
-            self.report_seen(Pane::Channel);
+            self.report_seen(self.pane(Slot::Channel));
             if self.browser.is_none() {
                 self.composer_with(to, view).focused = true;
             }

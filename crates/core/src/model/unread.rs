@@ -48,13 +48,9 @@ impl Model {
         unread_count: Option<u32>,
         mention_count: Option<u32>,
     ) -> Option<ConversationRecord> {
-        if self
-            .open
-            .pending_mark
-            .as_ref()
-            .is_some_and(|(c, p)| c == channel && ts_num(p) <= ts_num(ts))
-        {
-            self.open.pending_mark = None;
+        let covers = |(c, p): &mut (String, String)| c == channel && ts_num(p) <= ts_num(ts);
+        for conv in self.conversations_mut() {
+            conv.pending_mark.take_if(covers);
         }
         // A kept mark Slack has after all: its counts are right.
         let kept = self.reads.kept.contains(channel);
@@ -94,13 +90,14 @@ impl Model {
             .filter(|(id, ts)| self.raise_mark_all(id, ts))
             .map(|(id, _)| id)
             .collect();
-        // The open conversation may have been read elsewhere while the socket was down.
-        if let Some(open) = self.open.selected.clone()
-            && let Some(n) = by_id.get(open.as_str())
-            && (raised.contains(open.as_str())
-                || !(self.wished(&open) || self.reads.touched_since(&open, since)))
-        {
-            self.read_elsewhere(&open, n.last_read.as_deref());
+        // An open conversation may have been read elsewhere while the socket was down.
+        for open in self.open_channels() {
+            if let Some(n) = by_id.get(open.as_str())
+                && (raised.contains(open.as_str())
+                    || !(self.wished(&open) || self.reads.touched_since(&open, since)))
+            {
+                self.read_elsewhere(&open, n.last_read.as_deref());
+            }
         }
         let mut changed = Vec::new();
         let reads = &self.reads;
@@ -199,17 +196,17 @@ impl Model {
         self.drop_mark(channel);
     }
 
-    /// The newest message of `channel` as far as known: the last loaded one when it is open,
-    /// else the latest ts from counts.
+    /// The newest message of `channel` as far as known: the last loaded one in the windows
+    /// that show it, else the latest ts from counts.
     pub fn latest(&self, channel: &str) -> Option<String> {
-        if self.open.selected.as_deref() == Some(channel) {
-            if let Some(m) = self.open.messages.last() {
-                return Some(m.ts.clone());
-            }
-            // A jumped window still loading: nothing is shown to be read.
-            if self.open.window.newer {
-                return None;
-            }
+        let shown = || self.conversations().filter(|c| c.shows(channel));
+        let newest = shown().filter_map(|c| c.messages.last());
+        if let Some(m) = newest.max_by_key(|m| ts_num(&m.ts)) {
+            return Some(m.ts.clone());
+        }
+        // A jumped window still loading: nothing is shown to be read.
+        if shown().any(|c| c.window.newer) {
+            return None;
         }
         self.convs
             .iter()
@@ -245,8 +242,10 @@ impl Model {
             })
     }
 
-    /// Marks `channel` read up to `ts`: no unread, no mentions. Returns the state before.
+    /// Marks `channel` read up to `ts`: no unread, no mentions. What that covers is read in the
+    /// other windows too. Returns the state before.
     pub fn mark(&mut self, channel: &str, ts: &str) -> Option<ReadState> {
+        self.bars_read(channel, ts, 1);
         let c = self.convs.iter_mut().find(|c| c.id == channel)?;
         let before = (c.unread, c.mentions, c.last_read.clone());
         self.reads.touch(channel);

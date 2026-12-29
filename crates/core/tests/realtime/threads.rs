@@ -326,7 +326,7 @@ async fn an_open_focused_thread_stays_silent() {
     };
     r.event(new_message("C1", to_a(C)));
     assert_eq!(bodies(&r).await, [""; 0]);
-    r.send(Command::WindowFocus(false));
+    r.send(Command::WindowFocus(None));
     r.event(new_message("C1", to_a(D)));
     assert_eq!(bodies(&r).await, ["Peer U2: here"]);
 }

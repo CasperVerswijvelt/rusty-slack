@@ -311,6 +311,26 @@ impl RailBadge {
 }
 
 impl ViewState {
+    /// This view for a window that shows only `open`: what the main window shows in place of its
+    /// conversation or over it is left out. A large view reads its file's text or page by id.
+    pub fn for_window(&self, open: ConvView) -> ViewState {
+        ViewState {
+            open,
+            extra: BTreeMap::new(),
+            search: None,
+            view: None,
+            side: None,
+            browser: None,
+            create_channel: None,
+            profile: None,
+            full_profile: None,
+            group: None,
+            dialog: None,
+            details: None,
+            ..self.clone()
+        }
+    }
+
     /// Conversation `id` can be opened: you are in it, or visiting it.
     pub fn has_conversation(&self, id: &str) -> bool {
         self.conversations.contains(id)

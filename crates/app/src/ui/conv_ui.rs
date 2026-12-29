@@ -4,24 +4,23 @@ use super::*;
 use rune::TextEdit;
 
 impl State {
-    /// The conversation `pane` shows, and in [`State::conv_ui`] what the UI keeps of it. These
-    /// are the only place that knows which conversation a pane shows: a pane of another window
-    /// will answer with its own.
-    pub(super) fn conv(&self, _: Pane) -> &ConvView {
-        &self.view.open
+    /// The conversation `pane` shows, and in [`State::conv_ui`] what the UI keeps of it: those of
+    /// the pane's window. One that is gone shows none.
+    pub(super) fn conv(&self, pane: Pane) -> &ConvView {
+        &self.win_ui(pane.win).view.open
     }
 
-    pub(super) fn conv_ui(&self, _: Pane) -> &ConvUi {
-        &self.open
+    pub(super) fn conv_ui(&self, pane: Pane) -> &ConvUi {
+        &self.win_ui(pane.win).open
     }
 
-    pub(super) fn conv_ui_mut(&mut self, _: Pane) -> &mut ConvUi {
-        &mut self.open
+    pub(super) fn conv_ui_mut(&mut self, pane: Pane) -> &mut ConvUi {
+        &mut self.win_ui_mut(pane.win).open
     }
 
     /// What `pane`'s list and composer are about, in the published view.
     pub(super) fn pane_info(&self, pane: Pane) -> Option<PaneInfo<'_>> {
-        pane_info_in(self.conv(pane), pane)
+        pane_info_in(self.conv(pane), pane.slot)
     }
 
     /// The box of `pane`'s composer.
@@ -30,7 +29,7 @@ impl State {
     }
 }
 
-/// The shown conversation's part of [`WsUi`].
+/// The shown conversation's part of [`WinUi`].
 pub(super) struct ConvUi {
     /// An edit box just got the focus unasked (a refused edit reopened, a dialog closed): its row
     /// is to be brought into view.
@@ -123,11 +122,11 @@ pub(super) struct ConvUi {
 }
 
 impl ConvUi {
-    /// The messages in sight in `pane`'s list.
-    pub(super) fn shown(&self, pane: Pane) -> &[String] {
-        match pane {
-            Pane::Channel => &self.shown_rows,
-            Pane::Thread => &self.shown_replies,
+    /// The messages in sight in the list of `slot`.
+    pub(super) fn shown(&self, slot: Slot) -> &[String] {
+        match slot {
+            Slot::Channel => &self.shown_rows,
+            Slot::Thread => &self.shown_replies,
         }
     }
 
