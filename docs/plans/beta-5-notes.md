@@ -70,6 +70,8 @@ Fifth beta of 0.2.0, with voice messages, a much larger Preferences, custom them
 - Show all conversations, unreads only or mentions only, for the whole sidebar or per section, and hide muted ones.
 - Hide conversations without activity for 30 days with "Active only". It is off until you choose it.
 - Sort and filter Unread messages.
+- Hide the items at the top you do not use, such as Threads or Later. Hidden ones are under More.
+- Show the left bar with icons only.
 - Copy the names of a channel's members.
 
 **Away and status**
@@ -87,6 +89,7 @@ Fifth beta of 0.2.0, with voice messages, a much larger Preferences, custom them
 - Choose where a channel opens, whether viewing it marks it as read, and whether marking everything as read asks first.
 - Larger emoji in messages without text, your own one-click reactions, a default skin tone, and animations that play on their own or only on hover.
 - Choose what the Up arrow does, the default reminder time, and the app or system font, and turn off previews of links or files.
+- Turn spell check off, and choose the speed voice messages play at.
 - Start at login, and choose the folder downloads go to.
 - Accessibility: underline links, reduce motion, and have new messages in the open conversation announced to a screen reader.
 - Also open it from the workspace menu, the tray menu or, on macOS, the app menu.
@@ -137,6 +140,7 @@ Fifth beta of 0.2.0, with voice messages, a much larger Preferences, custom them
 
 **Drafts & sent**
 - All unsent messages and voice recordings of this computer in one list, to open, send or delete.
+- "Save as draft" puts your text aside, several per conversation.
 - Everything you sent, newest first. Click one to go there.
 
 **Look**
