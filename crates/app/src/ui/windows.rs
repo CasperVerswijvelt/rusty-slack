@@ -55,6 +55,7 @@ pub(super) struct Frame {
     pub(super) opener: super::dialog_focus::Opener,
     /// The pointer and the focus on the toast.
     pub(super) toast_hold: super::toast::Hold,
+    pub(super) toast_said: std::cell::Cell<super::toast::Said>,
 }
 
 impl Frame {
@@ -77,6 +78,7 @@ impl Frame {
             focus_in_row: false,
             opener: Default::default(),
             toast_hold: Default::default(),
+            toast_said: Default::default(),
         }
     }
 

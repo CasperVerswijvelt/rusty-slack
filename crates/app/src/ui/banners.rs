@@ -1,6 +1,6 @@
 //! The status banners under the channel header: one slot, the most important notice.
 
-use super::{State, clickable::clickable, icons, switcher::fade_through_slot, theme::*};
+use super::{Slot, State, clickable::clickable, icons, switcher::fade_through_slot, theme::*};
 use rune::{Color, El, TextStyle, Tx, icon, row, spacer, text};
 use slack_core::{Status, UpdateNotice, ViewState, session_ended_text};
 
@@ -15,7 +15,13 @@ pub(super) fn slot(s: &State, v: &ViewState, t: &Theme) -> El {
                 s.signin_failed_text,
                 t.danger_fill,
                 t.on_danger,
-                Some(("Dismiss", Some(|s| s.signin_failed = false))),
+                Some((
+                    "Dismiss",
+                    Some(|s: &mut State, tx: &mut Tx| {
+                        s.signin_failed = false;
+                        s.focus_rest(s.pane(Slot::Channel), tx);
+                    }),
+                )),
                 t,
             ),
         )),
@@ -30,7 +36,8 @@ pub(super) fn slot(s: &State, v: &ViewState, t: &Theme) -> El {
                 t.on_danger,
                 Some((
                     "Sign in again",
-                    s.can_add_workspace().then_some(|s| s.add_workspace()),
+                    s.can_add_workspace()
+                        .then_some(|s: &mut State, _: &mut Tx| s.add_workspace()),
                 )),
                 t,
             ),
@@ -85,9 +92,9 @@ pub(super) fn slot(s: &State, v: &ViewState, t: &Theme) -> El {
 }
 
 /// A banner's button: its label and what it does, `None` while it cannot.
-type BannerButton = Option<(&'static str, Option<fn(&mut State)>)>;
+type BannerButton = Option<(&'static str, Option<fn(&mut State, &mut Tx)>)>;
 
-const RETRY: BannerButton = Some(("Try again", Some(|s| s.retry())));
+const RETRY: BannerButton = Some(("Try again", Some(|s, _| s.retry())));
 
 /// `role` is `alert` for a failure the user must hear (sign-in, offline, error), `status` for
 /// a notice.
@@ -182,9 +189,10 @@ fn update_banner(n: UpdateNotice, t: &Theme) -> El {
             .center()
             .child(icon(&icons::CLOSE_14, z(10.0)).color(ink)),
         t.hover_accent,
-        Some(move |s: &mut State| {
+        Some(move |s: &mut State, tx: &mut Tx| {
             if let Some(u) = &s.updates {
                 u.dismiss(&version);
+                s.focus_rest(s.pane(Slot::Channel), tx);
             }
         }),
     );

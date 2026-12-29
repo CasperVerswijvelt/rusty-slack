@@ -156,9 +156,10 @@ pub use a11y::rows::{failed_action_label, has_links};
 pub use a11y::{
     ListCount, ListNoun, OPENS_CONVERSATION, SEND_FAILED, TAB_IS_TEXT, bell_label, bell_name,
     card_open_label, details_label, feed_label, gif_count_label, later_item_label,
-    menu_value_label, more_item_label, option_label, person_label, picture_name, rail_item_label,
-    rail_self_label, rail_tile_label, row_actions, schedule_time_name, spans_text, spoken_emoji,
-    thread_line_label, top_item_label, upload_bar_label, upload_label,
+    menu_value_label, more_item_label, option_label, page_said, person_label, picture_name,
+    place_said, rail_item_label, rail_self_label, rail_tile_label, row_actions, schedule_time_name,
+    spans_text, spoken_emoji, thread_line_label, top_item_label, upload_bar_label, upload_label,
+    zoom_said,
 };
 pub use absent::{
     Absent, AbsentInvite, AbsentPerson, AbsentWords, InviteState, Roster, mentioned_people,

@@ -513,6 +513,21 @@ pub fn row_actions<'a>(
     .collect()
 }
 
+/// Said when a button moved an item of a list: where it is now. `at` counts from 0.
+pub fn place_said(name: &str, at: usize, of: usize) -> String {
+    format!("{name}, {} of {of}", at + 1)
+}
+
+/// Said when a button changed the zoom.
+pub fn zoom_said(percent: u16) -> String {
+    format!("Zoom {percent}%")
+}
+
+/// Said when a page turned, from "2 of 14".
+pub fn page_said(label: &str) -> String {
+    format!("Page {label}")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -701,5 +716,12 @@ mod tests {
     fn an_emoji_is_spoken_with_spaces() {
         assert_eq!(spoken_emoji(":sweat_smile:"), "sweat smile");
         assert_eq!(spoken_emoji("+1"), "+1");
+    }
+
+    #[test]
+    fn a_move_a_zoom_and_a_page_are_said() {
+        assert_eq!(place_said("Activity", 1, 5), "Activity, 2 of 5");
+        assert_eq!(zoom_said(110), "Zoom 110%");
+        assert_eq!(page_said("2 of 14"), "Page 2 of 14");
     }
 }

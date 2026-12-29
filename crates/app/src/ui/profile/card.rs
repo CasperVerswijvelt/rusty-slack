@@ -137,7 +137,13 @@ fn buttons(p: &ProfileView, t: &Theme) -> El {
         modal::Kind::Outline,
         modal::MEDIUM,
         t,
-        move |s: &mut State, tx: &mut Tx| s.open_full_profile(&user, tx),
+        move |s: &mut State, tx: &mut Tx| {
+            s.open_full_profile(&user, tx);
+            // The card goes: to the first control of the profile.
+            if tx.focus_visible() {
+                tx.focus_when_shown("full-profile-close", true);
+            }
+        },
     );
     let top = row().w_full().gap(8.0).child(main.grow(1.0));
     match vip_control("profile-vip", &p.user_id, p.vip, p.vip_can_change, t) {

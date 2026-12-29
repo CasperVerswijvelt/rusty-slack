@@ -13,6 +13,8 @@ use std::collections::{HashMap, HashSet};
 mod dialogs;
 #[path = "a11y_known.rs"]
 mod known;
+#[path = "a11y_presses.rs"]
+mod presses;
 #[path = "a11y_reach.rs"]
 mod reach;
 
@@ -309,6 +311,7 @@ fn opened_on_title_button(rt: &Runtime<State>) -> Option<String> {
 
 fn audit(wanted: impl Fn(usize, &str) -> bool) {
     let mut failures = Vec::new();
+    let mut pressed = presses::Presses::default();
     let scenes = SCENES.iter().enumerate();
     for (_, (name, setup)) in scenes.filter(|(i, (name, _))| wanted(*i, name)) {
         // Shown with a failure: a setup that panics does not name its scene.
@@ -360,10 +363,14 @@ fn audit(wanted: impl Fn(usize, &str) -> bool) {
                 }
             }
         }
+        let keys = presses::buttons(&rt);
         // Last: it presses keys and closes what is open.
+        let dialog = dialogs::top_dialog(&rt).is_some();
         let found = dialogs::dialog(name, &mut rt);
         failures.extend(found.map(|c| format!("{name}: {c}")));
+        pressed.scene(name, *setup, keys, (!dialog).then_some(rt));
     }
+    failures.extend(pressed.finish());
     assert!(failures.is_empty(), "\n{}\n", failures.join("\n"));
 }
 

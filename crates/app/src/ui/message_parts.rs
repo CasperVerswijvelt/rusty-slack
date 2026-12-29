@@ -201,7 +201,7 @@ pub(super) fn failed_line(
     local_id: u64,
     why: Option<&str>,
     place: &str,
-    (pane, ts): (Pane, &str),
+    pane: Pane,
     t: &Theme,
 ) -> El {
     let font = TextStyle::new(SECONDARY_FONT, 600.0);
@@ -215,17 +215,12 @@ pub(super) fn failed_line(
             tall_below(),
             z(3.0),
             t.hover_pane,
-            Some({
-                let ts = ts.to_string();
-                move |s: &mut State, tx: &mut Tx| {
-                    // The line goes: to its message, or to the box when the row goes too.
-                    match cmd {
-                        Command::DiscardFailed { .. } => s.focus_composer(pane),
-                        _ if tx.focus_visible() => s.focus_message(pane, &ts, tx),
-                        _ => {}
-                    }
-                    s.command(cmd.clone())
+            Some(move |s: &mut State, tx: &mut Tx| {
+                // The line goes, and a failed or waiting message takes no focus: the box does.
+                if matches!(cmd, Command::DiscardFailed { .. }) || tx.focus_visible() {
+                    s.focus_composer(pane);
                 }
+                s.command(cmd.clone())
             }),
         )
     };

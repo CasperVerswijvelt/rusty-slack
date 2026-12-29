@@ -527,6 +527,7 @@ impl State {
         self.apply_edit_reveal(tx);
         let swapped = std::mem::discriminant(&self.view.status) != before;
         let join_swapped = self.composer_bar_changed(&before_view, tx);
+        self.hand_on(&before_view, tx);
         let notice_swapped = self.dm_notice_changed(&before_view, tx);
         // The channel browser, the pinned list and the large view of a text or a PDF fade from
         // loading to content (or a failure, and back), unless that lands while the surface is still appearing. A surface opening or closing is no swap:

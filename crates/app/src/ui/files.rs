@@ -295,6 +295,11 @@ pub(super) fn overlay_download(
     dark_ring(button, z(6.0), t)
 }
 
+/// The download of this file runs: its button waits, and keeps the focus.
+pub(super) fn download_waits(s: &State, channel: &str, ts: &str, file_id: &str) -> bool {
+    Plan::new(s, channel, ts, file_id).waits()
+}
+
 /// A download button's label, glyph and press action (`None` is disabled).
 pub(super) fn download_parts(
     s: &State,

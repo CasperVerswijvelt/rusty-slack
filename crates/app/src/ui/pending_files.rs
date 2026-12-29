@@ -596,13 +596,37 @@ fn remove(
         REMOVE / 2.0,
         Color::srgba(0xffffff28),
         // Core refuses while the post completes: the button is disabled then.
-        enabled.then_some(move |s: &mut State| {
+        enabled.then_some(move |s: &mut State, tx: &mut Tx| {
+            s.pass_pending_focus(&key, local_id, tx);
             s.command(Command::RemovePending {
                 key: key.clone(),
                 local_id,
             });
         }),
     )
+}
+
+impl State {
+    /// Pressed by the keys, a tile's Remove goes with its tile: the next one's takes the focus,
+    /// else the message box.
+    fn pass_pending_focus(&mut self, id: &str, local_id: u64, tx: &mut Tx) {
+        if !tx.by_keys() {
+            return;
+        }
+        let Some(p) = self.view_state().pending_files.get(id) else {
+            return;
+        };
+        let files = p.files.iter().map(|f| f.local_id);
+        let mut tiles = files.chain(p.gifs.iter().map(|g| g.local_id));
+        tiles.find(|t| *t == local_id);
+        let next = tiles.next();
+        let slot = (tx.focused_path()).is_some_and(|p| p.contains("/side-thread/"));
+        let pane = self.pane(if slot { Slot::Thread } else { Slot::Channel });
+        match next {
+            Some(next) => tx.focus(format!("{}pending-remove-{next}", pane.prefix()), true),
+            None => self.focus_rest(pane, tx),
+        }
+    }
 }
 
 /// A small "Retry" button, placed by the caller where it covers nothing. `ring` draws its focus

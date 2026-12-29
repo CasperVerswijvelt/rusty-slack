@@ -29,6 +29,30 @@ pub(super) struct Hold {
     focus: bool,
 }
 
+/// Where the pill of toast `seq` was first placed, and whether it has moved from there.
+#[derive(Default, Clone, Copy)]
+pub(super) struct Said {
+    seq: u64,
+    over: bool,
+    moved: bool,
+}
+
+impl Said {
+    /// Whether the pill of toast `seq`, over a dialog or not, is still to be said: not once it
+    /// was built elsewhere, which a screen reader would take for news.
+    fn live(&mut self, seq: u64, over: bool) -> bool {
+        if self.seq != seq {
+            *self = Said {
+                seq,
+                over,
+                moved: false,
+            };
+        }
+        self.moved |= self.over != over;
+        !self.moved
+    }
+}
+
 #[derive(Clone, Copy)]
 enum On {
     Pointer,
@@ -161,9 +185,12 @@ fn strip(s: &State, action: bool, t: &Theme) -> El {
     });
     let pill = s.view_state().toast.as_ref().map(|toast| {
         let seq = toast.seq;
+        let mut said = s.frame.toast_said.get();
+        let live = said.live(seq, !action);
+        s.frame.toast_said.set(said);
         let mut pill = row()
             .key(format!("toast-{}", toast.seq))
-            .role("status")
+            .role(if live { "status" } else { "group" })
             .label(toast.text.clone())
             .h(TOAST_H)
             .max_w_full()

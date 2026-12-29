@@ -171,7 +171,7 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
             _ => s.conv(pane).channel_title.clone(),
         };
         let why = s.view_state().send_errors.get(&id).map(String::as_str);
-        text_col = text_col.child(failed_line(id, why, &place, (pane, &m.ts), t));
+        text_col = text_col.child(failed_line(id, why, &place, pane, t));
     }
     let (top, bottom) = if editing.is_some() {
         (EDIT_BAND_PAD, EDIT_BAND_PAD)
