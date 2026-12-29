@@ -127,7 +127,7 @@ pub(super) struct Nav {
 
 impl Nav {
     pub(super) fn new(s: &State) -> Nav {
-        let room = items_room(s.window_h);
+        let room = items_room(s.frame.window_h);
         let (shown, hidden) = rail_split(&s.settings, room, RAIL_ITEM_PITCH);
         Nav {
             pane: s.view_kind(),
@@ -137,7 +137,7 @@ impl Nav {
             more_open: s.more_menu_open(),
             shown,
             hidden,
-            window_h: s.window_h,
+            window_h: s.frame.window_h,
         }
     }
 

@@ -2,7 +2,7 @@
 
 use super::{State, element_key};
 use crate::ui::{
-    Pane,
+    Slot,
     attachments::spans,
     blocks::{self, Owner},
     clickable::{DISABLED, clickable, roomy, waiting},
@@ -75,7 +75,7 @@ fn row_content(s: &State, d: &DialogView, r: &DialogRow, i: usize, t: &Theme) ->
 /// A block without controls, as a message draws it.
 fn block(s: &State, d: &DialogView, b: &BlockRow, i: usize, t: &Theme) -> Vec<El> {
     let owner = Owner {
-        pane: Pane::Channel,
+        pane: s.pane(Slot::Channel),
         ts: "dialog",
         menu: false,
     };

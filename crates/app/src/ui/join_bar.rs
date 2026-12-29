@@ -2,7 +2,7 @@
 //! ([`slack_core::ComposerBar`]), and what that means for the focus. Same place, margins and
 //! width as the message box.
 
-use super::{Pane, State, details::Confirm, icons, modal, theme::*};
+use super::{Pane, Slot, State, details::Confirm, icons, modal, theme::*};
 use rune::{El, TextStyle, Tx, col, el, icon, row, text};
 use slack_core::{ArchivedBar, ChannelAdminCommand, Command, ComposerBar, JoinBar, ViewState};
 
@@ -12,9 +12,9 @@ fn button_key(pane: Pane) -> String {
 }
 
 fn pane_bar(view: &ViewState, pane: Pane) -> Option<&ComposerBar> {
-    match pane {
-        Pane::Channel => view.composer_bar.as_ref(),
-        Pane::Thread => view.thread.as_ref()?.composer_bar.as_ref(),
+    match pane.slot {
+        Slot::Channel => view.composer_bar.as_ref(),
+        Slot::Thread => view.thread.as_ref()?.composer_bar.as_ref(),
     }
 }
 
@@ -242,7 +242,7 @@ impl State {
     /// `Tx`, so the bar takes it up as it is drawn ([`mark`]). A covered bar is not asked: the
     /// ask would wait for it and take the focus much later.
     pub(super) fn ask_bar(&mut self, pane: Pane) {
-        if pane == Pane::Thread || self.conversation_drawn() {
+        if pane.is_thread() || self.conversation_drawn() {
             self.ask_uncovering_bar(pane);
         }
     }
@@ -250,7 +250,7 @@ impl State {
     /// Also for a bar still under what is closing now, a thread or the search results: core's
     /// answer to the close draws it. Not under a pane view or the files tab, which stay.
     pub(super) fn ask_uncovering_bar(&mut self, pane: Pane) {
-        if pane == Pane::Channel && (self.view_shown() || self.files_tab(pane)) {
+        if !pane.is_thread() && (self.view_shown() || self.files_tab(pane)) {
             return;
         }
         if let Some(channel) = self.composer_bar(pane).and_then(bar_channel) {
@@ -274,16 +274,16 @@ impl State {
 
     /// The bar that stands in for `pane`'s composer now.
     pub(super) fn composer_bar(&self, pane: Pane) -> Option<&ComposerBar> {
-        match pane {
-            Pane::Channel if self.new_msg.is_some() => None,
-            Pane::Channel => self.conv(pane).composer_bar.as_ref(),
-            Pane::Thread => self.thread_shown(pane)?.composer_bar.as_ref(),
+        match pane.slot {
+            Slot::Channel if self.new_msg.is_some() => None,
+            Slot::Channel => self.conv(pane).composer_bar.as_ref(),
+            Slot::Thread => self.thread_shown(pane)?.composer_bar.as_ref(),
         }
     }
 
     /// A composer the bar stands in for has no focus: nothing typed or pressed reaches it.
     pub(super) fn unfocus_barred(&mut self) {
-        for pane in [Pane::Channel, Pane::Thread] {
+        for pane in [self.pane(Slot::Channel), self.pane(Slot::Thread)] {
             if self.composer_bar(pane).is_none() {
                 continue;
             }
@@ -313,13 +313,13 @@ impl State {
         let in_thread = |v: &ViewState| v.thread.as_ref()?.composer_bar.as_ref().map(card_key);
         let channel = (in_channel(before), in_channel(&self.view));
         let thread = (in_thread(before), in_thread(&self.view));
-        let went = |pane: Pane| match pane {
-            Pane::Channel => same_channel && matches!(channel, (Some(_), None)),
-            Pane::Thread => same_thread && matches!(thread, (Some(_), None)),
+        let went = |pane: Pane| match pane.slot {
+            Slot::Channel => same_channel && matches!(channel, (Some(_), None)),
+            Slot::Thread => same_thread && matches!(thread, (Some(_), None)),
         };
         let mut held = tx.focused().map(str::to_string);
         let started = |p: Pane| !bar_busy(pane_bar(before, p)) && bar_busy(self.composer_bar(p));
-        let waits = [Pane::Thread, Pane::Channel]
+        let waits = [self.pane(Slot::Thread), self.pane(Slot::Channel)]
             .into_iter()
             .find(|p| started(*p) && held.as_deref() == Some(button_key(*p).as_str()));
         if let Some(pane) = waits {
@@ -336,18 +336,18 @@ impl State {
             if !bar_busy(bar) {
                 let failed = bar.is_some();
                 self.open.bar_wait = None;
-                if failed && held.is_none() && self.focused(Pane::Channel).is_none() {
+                if failed && held.is_none() && self.focused(self.pane(Slot::Channel)).is_none() {
                     tx.focus(button_key(pane), true);
                 }
             }
         }
-        let to = [Pane::Thread, Pane::Channel]
+        let to = [self.pane(Slot::Thread), self.pane(Slot::Channel)]
             .into_iter()
             .filter(|p| went(*p))
             .find(|p| match &held {
                 // Without "Unarchive", "Close channel" has the focus when someone else unarchives.
                 Some(k) => *k == button_key(*p) || *k == close_key(*p),
-                None => self.focused(Pane::Channel).is_none(),
+                None => self.focused(self.pane(Slot::Channel)).is_none(),
             });
         if let Some(pane) = to {
             self.focus_composer(pane);
@@ -356,13 +356,15 @@ impl State {
         let replaced = |(a, b): (Option<&str>, Option<&str>)| {
             a == Some("archived-bar") && b == Some("join-bar")
         };
-        let to_join = [Pane::Thread, Pane::Channel].into_iter().find(|p| {
-            let here = match p {
-                Pane::Channel => same_channel && replaced(channel),
-                Pane::Thread => same_thread && replaced(thread),
-            };
-            here && held.as_deref() == Some(close_key(*p).as_str())
-        });
+        let to_join = [self.pane(Slot::Thread), self.pane(Slot::Channel)]
+            .into_iter()
+            .find(|p| {
+                let here = match p.slot {
+                    Slot::Channel => same_channel && replaced(channel),
+                    Slot::Thread => same_thread && replaced(thread),
+                };
+                here && held.as_deref() == Some(close_key(*p).as_str())
+            });
         if let Some(button) = to_join.and_then(|p| self.working_button(p)) {
             tx.focus_when_shown(button, tx.focus_visible());
         }

@@ -38,7 +38,12 @@ impl State {
             max: theme::THREAD_MAX_W,
             main_min: theme::CHANNEL_MIN_W,
         };
-        slack_core::pane_widths(self.card_w, sidebar, self.sidebar.is_open(), thread)
+        slack_core::pane_widths(
+            self.frame.card_w,
+            sidebar,
+            self.frame.sidebar.is_open(),
+            thread,
+        )
     }
 
     /// What the split view keeps for its message column (`SplitView::main_min_width`). A list the
@@ -55,22 +60,22 @@ impl State {
     /// Gives each pane the width it has in this window, unless the user is moving it. True when
     /// one changed.
     pub(super) fn fit_panes(&mut self) -> bool {
-        let before = [self.sidebar.width(), self.open.thread_pane.width()];
+        let before = [self.frame.sidebar.width(), self.open.thread_pane.width()];
         // The sidebar first: the thread's room follows from its width.
-        if !self.pane_moved[SIDEBAR] && !self.sidebar.is_resizing() {
+        if !self.frame.pane_moved[SIDEBAR] && !self.frame.sidebar.is_resizing() {
             let w = self.pane_targets()[SIDEBAR];
-            self.sidebar.set_width(w);
+            self.frame.sidebar.set_width(w);
         }
-        if !self.pane_moved[THREAD] && !self.open.thread_pane.is_resizing() {
+        if !self.frame.pane_moved[THREAD] && !self.open.thread_pane.is_resizing() {
             let w = self.pane_targets()[THREAD];
             self.open.thread_pane.set_width(w);
         }
-        before != [self.sidebar.width(), self.open.thread_pane.width()]
+        before != [self.frame.sidebar.width(), self.open.thread_pane.width()]
     }
 
     /// The sidebar's edge moved by a user resize.
     pub(super) fn sidebar_width_changed(&mut self) {
-        self.pane_moved[SIDEBAR] = true;
+        self.frame.pane_moved[SIDEBAR] = true;
         self.save_widths(false);
     }
 
@@ -81,7 +86,7 @@ impl State {
         if self.open.thread_pane.is_resizing() && (width - default).abs() <= theme::THREAD_SNAP {
             self.open.thread_pane.set_width(default);
         }
-        self.pane_moved[THREAD] = true;
+        self.frame.pane_moved[THREAD] = true;
         // A key or a double click, which the split may have cut short.
         self.save_widths(!self.open.thread_pane.is_resizing());
     }
@@ -90,17 +95,17 @@ impl State {
     /// release for a drag. A width back where it was is not a change; the default saves none.
     /// `at_once` for a change no drag made. True when a resize ended.
     pub(super) fn save_widths(&mut self, at_once: bool) -> bool {
-        let split = at_once.then_some((self.card_w, self.split_main_min()));
+        let split = at_once.then_some((self.frame.card_w, self.split_main_min()));
         let targets = self.pane_targets();
         let mut picks = [None; 2];
         let mut ended = false;
         // Copies: the flags are cleared along the way.
-        let panes = [self.sidebar, self.open.thread_pane];
+        let panes = [self.frame.sidebar, self.open.thread_pane];
         for (i, pane) in panes.into_iter().enumerate() {
-            if !self.pane_moved[i] || pane.is_resizing() {
+            if !self.frame.pane_moved[i] || pane.is_resizing() {
                 continue;
             }
-            self.pane_moved[i] = false;
+            self.frame.pane_moved[i] = false;
             ended = true;
             let w = pane.width();
             if w != targets[i].round() {

@@ -13,7 +13,7 @@ impl State {
     /// The focused message joined a run, or its run grew: the focus is on that row now.
     pub(super) fn follow_runs(&mut self, next: &slack_core::ViewState) {
         if let Some((pane, _, ts)) = &mut self.open.msg_focus
-            && let Some(p) = pane_info_in(next, *pane)
+            && let Some(p) = pane_info_in(next, pane.slot)
             && let Some(m) = p.rows.iter().find(|m| m.run.is_some() && m.holds(ts))
         {
             ts.clone_from(&m.ts);
@@ -56,7 +56,7 @@ pub(super) fn system_row(s: &State, m: &MessageRow, run: &JoinRun, t: &Theme, pa
         .a11y_hidden();
     // The keyboard's focus opens the tooltip with every name, as the focus bar shows it.
     let focused = s.is_message_focused(pane, &m.ts);
-    let open = focused && !s.real_focus && s.window_focused;
+    let open = focused && !s.frame.real_focus && s.frame.focused;
     let words = tooltip::tip(words, run.names.clone(), Vec::new()).help_open(open);
     let pad = if compact { COMPACT_PAD_Y } else { z(3.15) };
     let line = row()
@@ -96,7 +96,7 @@ pub(super) fn system_row(s: &State, m: &MessageRow, run: &JoinRun, t: &Theme, pa
         .child(line)
         .role("article")
         .label(m.a11y_label(s.today));
-    if focused && !s.real_focus {
+    if focused && !s.frame.real_focus {
         body = body.a11y_focused();
     }
     if (s.conv_ui(pane).msg_focus.as_ref()).is_some_and(|(p, _, ts)| *p == pane && *ts == m.ts) {

@@ -31,7 +31,7 @@ pub(super) fn stands(next: &ViewState, anchor: &str, stamp: Option<Stamp>) -> bo
 
 use super::edit_flow::Return;
 use super::motion::Motion;
-use super::{Pane, State};
+use super::{Slot, State};
 use rune::{TextEdit, Tx};
 use slack_core::dialogs::echo::Echo;
 use slack_core::dialogs::view_data::{DialogRow, DialogView, InputField, Phase};
@@ -160,10 +160,11 @@ impl State {
             if self.app_dialog.key.is_none() {
                 // It goes over a modal that is open, which stays.
                 let from = self.begin_modal_unless(false);
-                self.app_dialog.from = Some(from.unwrap_or(Return::Composer(Pane::Channel)));
+                self.app_dialog.from =
+                    Some(from.unwrap_or(Return::Composer(self.pane(Slot::Channel))));
                 self.open.pins_open = None;
                 self.close_profile_from(false);
-                self.close_day_calendar(Pane::Channel);
+                self.close_day_calendar(self.pane(Slot::Channel));
                 self.rail_menu = None;
                 self.recent_open = false;
             } else {

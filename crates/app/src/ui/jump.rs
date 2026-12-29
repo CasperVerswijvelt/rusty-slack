@@ -5,7 +5,7 @@
 //! flash's end.
 
 use super::{
-    Pane, State, composer,
+    Pane, Slot, State, composer,
     motion::Motion,
     theme::{THREAD_COMPOSER_MARGIN_TOP, Theme},
 };
@@ -53,9 +53,9 @@ pub(super) struct Flash {
 }
 
 fn slot(pane: Pane) -> usize {
-    match pane {
-        Pane::Channel => 0,
-        Pane::Thread => 1,
+    match pane.slot {
+        Slot::Channel => 0,
+        Slot::Thread => 1,
     }
 }
 
@@ -88,9 +88,9 @@ impl State {
     /// The key of the row showing the highlighted message of `pane`, when it is in the list.
     fn flash_row(&self, pane: Pane) -> Option<&str> {
         let ts = self.conv_ui(pane).flash.panes[slot(pane)].ts.as_deref()?;
-        let rows = match pane {
-            Pane::Channel => &self.conv(pane).messages,
-            Pane::Thread => &self.conv(pane).thread.as_ref()?.rows,
+        let rows = match pane.slot {
+            Slot::Channel => &self.conv(pane).messages,
+            Slot::Thread => &self.conv(pane).thread.as_ref()?.rows,
         };
         rows.iter().find(|m| m.holds(ts)).map(|m| m.key())
     }
@@ -122,9 +122,9 @@ impl State {
 
     /// How much of the end of `pane`'s list lies under the composer block.
     fn hidden_end(&self, pane: Pane) -> f32 {
-        composer::hidden_under_box(match pane {
-            Pane::Channel => 0.0,
-            Pane::Thread => THREAD_COMPOSER_MARGIN_TOP,
+        composer::hidden_under_box(match pane.slot {
+            Slot::Channel => 0.0,
+            Slot::Thread => THREAD_COMPOSER_MARGIN_TOP,
         })
     }
 
@@ -146,9 +146,9 @@ impl State {
     fn flash_finished(&mut self, pane: Pane) {
         self.conv_ui_mut(pane).flash.panes[slot(pane)].done = true;
         self.command(Command::HighlightSeen {
-            pane: match pane {
-                Pane::Channel => HighlightPane::Channel,
-                Pane::Thread => HighlightPane::Thread,
+            pane: match pane.slot {
+                Slot::Channel => HighlightPane::Channel,
+                Slot::Thread => HighlightPane::Thread,
             },
         });
     }
@@ -195,7 +195,7 @@ impl State {
 pub(super) fn anchor(s: &State, pane: Pane, m: &MessageRow) -> Option<El> {
     let p = &s.conv_ui(pane).flash.panes[slot(pane)];
     let flashed = p.ts.as_deref().is_some_and(|ts| m.holds(ts)) && !p.done;
-    let divider = pane == Pane::Channel && m.new_divider;
+    let divider = !pane.is_thread() && m.new_divider;
     let focused =
         (s.conv_ui(pane).msg_focus.as_ref()).is_some_and(|(at, _, ts)| *at == pane && *ts == m.ts);
     (flashed || divider || focused).then(|| {
@@ -216,9 +216,9 @@ pub(super) fn tint(s: &State, pane: Pane, m: &MessageRow, t: &Theme) -> Option<E
     if !p.ts.as_deref().is_some_and(|ts| m.holds(ts)) || p.done {
         return None;
     }
-    let token = match pane {
-        Pane::Channel => TOKEN_CHANNEL,
-        Pane::Thread => TOKEN_THREAD,
+    let token = match pane.slot {
+        Slot::Channel => TOKEN_CHANNEL,
+        Slot::Thread => TOKEN_THREAD,
     };
     Some(
         el().key("flash")
@@ -271,9 +271,9 @@ fn await_row(tx: &mut Tx, pane: Pane) {
 
 /// The scroll scope and row key of message `ts` in `pane` (the thread pane keys its rows apart).
 pub(super) fn row_target(pane: Pane, channel: &str, ts: &str) -> (String, String) {
-    match pane {
-        Pane::Channel => (super::messages::scope_key(channel), ts.to_string()),
-        Pane::Thread => (
+    match pane.slot {
+        Slot::Channel => (super::messages::scope_key(channel), ts.to_string()),
+        Slot::Thread => (
             super::thread::scope_key().to_string(),
             super::thread::row_key(ts),
         ),

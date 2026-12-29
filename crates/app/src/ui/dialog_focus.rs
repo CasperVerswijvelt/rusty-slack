@@ -2,7 +2,7 @@
 //! opened by mouse, or whose control is gone, leaves it where its own close put it: the message
 //! box. Run by `poll`, which sees each open and close.
 
-use super::{Pane, State};
+use super::{Pane, Slot, State};
 use rune::Tx;
 
 /// How many frames the control under a closed dialog is waited for.
@@ -28,39 +28,38 @@ impl State {
         // These count as modals too, and each hands the focus back itself.
         let popover = self.menu.is_some()
             || self.picker.is_some()
-            || self.rail_menu.is_some()
-            || self.recent_open
+            || self.title_menu_open()
             || self.day_calendar_open()
             || self.search.controls.is_open()
             || self.files_picker_open();
         let dialog = self.modal_open() && !popover;
         // A large view that stepped goes to the picture it shows.
         if self.stepping() {
-            self.opener.at = None;
+            self.frame.opener.at = None;
         }
         if dialog {
-            if !std::mem::replace(&mut self.opener.open, true) && !tx.focus_visible() {
-                self.opener.at = None;
+            if !std::mem::replace(&mut self.frame.opener.open, true) && !tx.focus_visible() {
+                self.frame.opener.at = None;
             }
             return;
         }
         if popover {
             return;
         }
-        if !std::mem::take(&mut self.opener.open) {
+        if !std::mem::take(&mut self.frame.opener.open) {
             let at = match tx.focused() {
                 // A composer or an edit box has its own way back.
                 Some(k) => (!k.ends_with("-input")).then(|| At::Control(k.to_string())),
                 None => self
-                    .focused(Pane::Channel)
+                    .focused(self.pane(Slot::Channel))
                     .map(|(pane, ts)| At::Message(pane, ts.to_string())),
             };
             let at = at.filter(|_| tx.focus_visible());
-            self.opener.at = at.map(|at| (at, self.view.selected.clone()));
+            self.frame.opener.at = at.map(|at| (at, self.view.selected.clone()));
             return;
         }
         // Not once the dialog took you to another conversation, or signed you out.
-        let Some((at, selected)) = self.opener.at.take() else {
+        let Some((at, selected)) = self.frame.opener.at.take() else {
             return;
         };
         if self.shows_signin() || selected != self.view.selected {
@@ -79,7 +78,7 @@ impl State {
 
     /// What the open dialog does takes the control `gone` away: the focus goes to `instead`.
     pub(super) fn dialog_takes(&mut self, gone: &str, instead: &str) {
-        if let Some((At::Control(key), _)) = &mut self.opener.at
+        if let Some((At::Control(key), _)) = &mut self.frame.opener.at
             && key == gone
         {
             *key = instead.to_string();
@@ -106,10 +105,10 @@ impl State {
             if e.focusable && !e.disabled && !e.inert {
                 s.blur_boxes();
                 tx.focus(key, true);
-            } else if key.starts_with(Pane::Thread.prefix()) {
-                s.focus_composer(Pane::Thread);
+            } else if key.starts_with(Slot::Thread.prefix()) {
+                s.focus_composer(s.pane(Slot::Thread));
             } else {
-                s.focus_composer(Pane::Channel);
+                s.focus_composer(s.pane(Slot::Channel));
             }
         });
     }

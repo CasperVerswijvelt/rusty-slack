@@ -2,7 +2,7 @@
 
 use super::theme::{RAIL_SELF_SIZE, RAIL_TILE_H, RAIL_TILE_W};
 use super::workspace_menu::WhichMenu;
-use super::{Pane, Signin, State, Workspace, WsUi, modal, rail};
+use super::{Signin, Slot, State, Workspace, WsUi, modal, rail};
 use rune::Tx;
 use slack_auth::SessionStore;
 use slack_core::arrange::{Side, stepped};
@@ -98,7 +98,7 @@ impl State {
         let i = match at {
             Some(i) => {
                 let team = self.workspaces[i].view.team_id.clone();
-                self.forget_clips(&team);
+                self.forget_clips(&team, None);
                 self.release_sends(&team);
                 let mut old = std::mem::replace(&mut self.workspaces[i], ws);
                 self.workspaces[i].ui.take_typed(&mut old.ui);
@@ -130,7 +130,7 @@ impl State {
                 self.command(Command::ScrolledAway { channel });
             }
         }
-        self.tell_seen(Pane::Channel, None);
+        self.tell_seen(self.pane(Slot::Channel), None);
         self.release_toast();
         self.set_held(false);
         self.clear_vip_search();
@@ -168,7 +168,7 @@ impl State {
         // Its panes mount as the window is now: nothing to swap.
         self.fit_panes();
         self.open.layout_full = self.pane_full();
-        self.report_read(Pane::Channel);
+        self.report_read(self.pane(Slot::Channel));
         self.workspace_shown();
         self.save_active_team();
         self.prefs_theme_moved();
@@ -223,7 +223,7 @@ impl State {
     /// Takes workspace `i` off the rail. The active one passing on makes the next (the one now at
     /// its index, else the last) active and gives it the focus and read report.
     pub(super) fn remove_workspace(&mut self, i: usize) {
-        self.forget_clips(&self.workspaces[i].view.team_id.clone());
+        self.forget_clips(&self.workspaces[i].view.team_id.clone(), None);
         let gone = self.workspaces.remove(i);
         self.withdraw_notifications(&gone.core);
         self.release_sends(&gone.view.team_id);
@@ -239,7 +239,7 @@ impl State {
             self.leave_side_list(false);
             self.blur_on_mount(gone.ui.search.lost_menu);
             self.sync_focus();
-            self.report_read(Pane::Channel);
+            self.report_read(self.pane(Slot::Channel));
             self.workspace_shown();
             self.prefs_theme_moved();
         }
@@ -295,7 +295,7 @@ impl State {
         self.notifier.adopt_delivered();
         if i == self.active {
             self.sync_focus();
-            self.report_read(Pane::Channel);
+            self.report_read(self.pane(Slot::Channel));
             self.save_active_team();
         } else {
             self.set_active(i);

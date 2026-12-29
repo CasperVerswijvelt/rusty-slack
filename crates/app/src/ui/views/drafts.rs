@@ -165,7 +165,7 @@ fn item(s: &State, r: &DraftRow, rule: bool, focused: bool, t: &Theme) -> El {
         line
     };
     let line = clickable(line, t.row_hover, open).w_full();
-    let line = if focused && !s.real_focus {
+    let line = if focused && !s.frame.real_focus {
         line.a11y_focused()
     } else {
         line

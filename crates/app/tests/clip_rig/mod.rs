@@ -154,7 +154,7 @@ pub fn open(rt: &mut Runtime<State>, channel: &str) {
 }
 
 pub fn open_thread(rt: &mut Runtime<State>) {
-    let ts = key(rt, Pane::Channel, VIDEO).ts;
+    let ts = key(rt, Pane::CHANNEL, VIDEO).ts;
     rt.state.notification_clicked(HELP_DESK, Some(&ts));
     wait(rt, "the thread", |s| {
         s.view_state()
@@ -166,9 +166,9 @@ pub fn open_thread(rt: &mut Runtime<State>) {
 
 pub fn key(rt: &Runtime<State>, pane: Pane, file: &str) -> ClipKey {
     let v = rt.state.view_state();
-    let rows = match pane {
-        Pane::Channel => &v.messages,
-        Pane::Thread => &v.thread.as_ref().expect("a thread").rows,
+    let rows = match pane.slot {
+        ui::Slot::Channel => &v.messages,
+        ui::Slot::Thread => &v.thread.as_ref().expect("a thread").rows,
     };
     let has = |m: &&Arc<MessageRow>| m.files.iter().any(|f| f.id == file);
     ClipKey {
@@ -198,7 +198,7 @@ pub fn play_in(rt: &mut Runtime<State>, pane: Pane, file: &str) -> ClipKey {
 }
 
 pub fn play(rt: &mut Runtime<State>, file: &str) -> ClipKey {
-    play_in(rt, Pane::Channel, file)
+    play_in(rt, Pane::CHANNEL, file)
 }
 
 pub fn run(rt: &mut Runtime<State>, seconds: f64) {

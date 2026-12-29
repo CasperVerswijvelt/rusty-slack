@@ -4,7 +4,7 @@
 
 use super::edit_flow::Return;
 use super::{
-    Pane, State,
+    Pane, Slot, State,
     clickable::{DISABLED, clickable},
     composer_parts::{also_send_row, scheduled_note, typing_row},
     composer_room,
@@ -38,7 +38,14 @@ pub(super) fn view(s: &State, pane: Pane, t: &Theme) -> Option<El> {
 /// The composer under the New message pane's To field, `None` while the pane is closed.
 pub(super) fn new_message_view(s: &State, t: &Theme) -> Option<El> {
     s.new_msg.as_ref()?;
-    Some(build(s, t, Pane::Channel, NEW_KEY.into(), None, true))
+    Some(build(
+        s,
+        t,
+        s.pane(Slot::Channel),
+        NEW_KEY.into(),
+        None,
+        true,
+    ))
 }
 
 /// The reply composer of the thread pane: the same box with the "Also send" row, `None` while no
@@ -104,13 +111,13 @@ fn build(
     // A recording counts as a file.
     let with_files = files || !s.record_can_schedule(&id, true);
     let pre = pane.prefix();
-    let (placeholder, label) = match pane {
-        Pane::Channel if new => ("Start a new message".to_string(), "New message".to_string()),
-        Pane::Channel => (
+    let (placeholder, label) = match pane.slot {
+        Slot::Channel if new => ("Start a new message".to_string(), "New message".to_string()),
+        Slot::Channel => (
             c.composer_placeholder.clone(),
             format!("Message {}", c.channel_title),
         ),
-        Pane::Thread => ("Reply...".to_string(), "Reply in thread".to_string()),
+        Slot::Thread => ("Reply...".to_string(), "Reply in thread".to_string()),
     };
 
     let key = id.clone();
@@ -132,15 +139,15 @@ fn build(
         field
             .on_focus_change(|s: &mut State, focused: bool, _: &mut Tx| {
                 if focused {
-                    s.search.from = Return::Composer(Pane::Channel);
+                    s.search.from = Return::Composer(s.pane(Slot::Channel));
                 }
             })
             .on_input_paste(|s: &mut State, c: &ClipboardContent, _: &mut Tx| {
-                s.paste_files(Pane::Channel, c) || s.paste_rich(&Field::New, c)
+                s.paste_files(s.pane(Slot::Channel), c) || s.paste_rich(&Field::New, c)
             })
             .on_input_change(|s: &mut State, tx: &mut Tx| {
                 s.typed_markdown(&Field::New, tx);
-                s.ac_changed(NEW_KEY, Pane::Channel, true, tx);
+                s.ac_changed(NEW_KEY, s.pane(Slot::Channel), true, tx);
             })
             .on_key_preview(|s: &mut State, ev: &KeyEvent, tx: &mut Tx| {
                 if s.ac_key(NEW_KEY, ev, tx) {
@@ -184,7 +191,7 @@ fn build(
             })
             .on_edit(edit_access(move |s: &mut State| s.composer_edit(pane, &id)))
             .on_focus_change(move |s: &mut State, focused: bool, tx: &mut Tx| {
-                if pane == Pane::Thread {
+                if pane.is_thread() {
                     s.thread_input_focus_changed(focused, tx.frame_id());
                 }
             })
@@ -216,11 +223,7 @@ fn build(
     // The thread's reply box sits inside its own landmark, so only this one is a form.
     let boxed = col()
         .key(format!("{pre}composer"))
-        .role(if pane == Pane::Channel {
-            "form"
-        } else {
-            "group"
-        })
+        .role(if !pane.is_thread() { "form" } else { "group" })
         .label("Message composer")
         .w_full()
         .radius(COMPOSER_RADIUS)
@@ -258,15 +261,15 @@ fn around(s: &State, t: &Theme, pane: Pane, new: bool, boxed: El) -> El {
     let (v, c) = (s.view_state(), s.conv(pane));
     let pre = pane.prefix();
     // The typing line lives in the gap under the box: its row is always there.
-    let line = match pane {
-        Pane::Channel if new => None,
-        Pane::Channel => c.selected.as_deref().and_then(|c| v.typing_line(c, None)),
-        Pane::Thread => s
+    let line = match pane.slot {
+        Slot::Channel if new => None,
+        Slot::Channel => c.selected.as_deref().and_then(|c| v.typing_line(c, None)),
+        Slot::Thread => s
             .thread_shown(pane)
             .and_then(|t| v.typing_line(&t.channel, Some(&t.root_ts))),
     };
-    let outer = match pane {
-        Pane::Channel => col()
+    let outer = match pane.slot {
+        Slot::Channel => col()
             .w_full()
             .px(COMPOSER_MARGIN)
             .child(scheduled_note(
@@ -277,7 +280,7 @@ fn around(s: &State, t: &Theme, pane: Pane, new: bool, boxed: El) -> El {
             .child(super::long_paste::slot(s, t, pane))
             .child(boxed)
             .child(typing_row(pre, line, TYPING_ROW_H + COMPOSER_MARGIN, t)),
-        Pane::Thread => col()
+        Slot::Thread => col()
             .w_full()
             .px(COMPOSER_MARGIN)
             .pt(THREAD_COMPOSER_MARGIN_TOP)
@@ -293,15 +296,15 @@ fn around(s: &State, t: &Theme, pane: Pane, new: bool, boxed: El) -> El {
 fn framed(s: &State, pane: Pane, new: bool, kind: &str, outer: El) -> El {
     let pre = pane.prefix();
     // Another conversation brings its own composer, whole, with no swap.
-    let which = match pane {
-        Pane::Channel if new => NEW_KEY.to_string(),
-        Pane::Channel => s
+    let which = match pane.slot {
+        Slot::Channel if new => NEW_KEY.to_string(),
+        Slot::Channel => s
             .conv(pane)
             .selected
             .as_deref()
             .unwrap_or_default()
             .to_string(),
-        Pane::Thread => s
+        Slot::Thread => s
             .thread_shown(pane)
             .map(|t| t.root_ts.clone())
             .unwrap_or_default(),
@@ -370,7 +373,7 @@ pub(super) fn strip_slot(s: &State, t: &Theme, pane: Pane, field: &Field, edit: 
     // Focus on a button of a strip that a low window folded goes to its box.
     let back = field.clone();
     let refocus = move |s: &mut State, within: bool, _: &mut Tx| {
-        if !within && s.low.get().strip && !s.strip_shown() {
+        if !within && s.frame.low.get().strip && !s.strip_shown() {
             s.focus_field(pane, &back);
         }
     };

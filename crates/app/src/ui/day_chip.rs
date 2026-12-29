@@ -101,7 +101,7 @@ fn reports(pill: El, pane: Pane) -> El {
 
 /// The sticky row of a thread's day: only its chip, centred. Its pointer events pass to the
 /// messages it covers while stuck.
-pub(super) fn sticky_row(key: String, label: &str, t: &Theme) -> El {
+pub(super) fn sticky_row(pane: Pane, key: String, label: &str, t: &Theme) -> El {
     let pill = chip(label, t, false).key(format!("pill-{key}"));
     row()
         .key(key)
@@ -113,7 +113,7 @@ pub(super) fn sticky_row(key: String, label: &str, t: &Theme) -> El {
         .inert()
         .sticky_top(STICK_INSET)
         .paint_order(CHIP_ORDER)
-        .child(reports(pill, Pane::Thread))
+        .child(reports(pill, pane))
 }
 
 /// The sticky row of a day whose chip opens the jump menu. Only the chip takes the

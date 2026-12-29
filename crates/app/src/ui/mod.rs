@@ -134,6 +134,8 @@ mod tabs;
 mod take_back;
 #[cfg(feature = "test-support")]
 mod test_hooks;
+#[cfg(feature = "test-support")]
+pub use test_hooks::{extra_poll, extra_view};
 mod text_files;
 pub mod theme;
 mod theme_offer;
@@ -189,7 +191,9 @@ mod state_launch;
 #[cfg(feature = "test-support")]
 mod steady;
 mod tray;
+mod win_ui;
 mod window;
+mod windows;
 mod workspace;
 pub use background::{on_close, on_close_request, on_power, on_quit, on_reopen};
 pub(crate) use clip_player::ClipSource;
@@ -199,7 +203,10 @@ pub(crate) use recorder::RecorderMic;
 pub use recorder::{Devices, FakeCamera, FakeDevices, MicCapture};
 pub use state::State;
 pub use state_launch::demo_downloads;
+pub use win_ui::WinUi;
 pub use window::{on_placement, on_visibility, on_window, placement_of, poll, view};
+use windows::Frame;
+pub use windows::{WinId, enter_window, leave_window};
 pub use workspace::WsUi;
 use workspace::{Editing, Workspace};
 
@@ -214,18 +221,47 @@ pub(crate) enum Signin {
 /// Which message list a row, an edit or a menu belongs to. The root of an open thread is in both
 /// lists, so each one scopes its element keys and its edit state.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Pane {
+pub enum Slot {
     Channel,
     Thread,
 }
 
-impl Pane {
-    /// Prefix of the element keys of this pane's rows and composer.
-    pub(crate) fn prefix(self) -> &'static str {
+impl Slot {
+    fn prefix(self) -> &'static str {
         match self {
-            Pane::Channel => "",
-            Pane::Thread => "thread-",
+            Slot::Channel => "",
+            Slot::Thread => "thread-",
         }
+    }
+}
+
+/// A [`Slot`] of one window. It outlives the window's turn: the clip that plays, a recording and
+/// a dialog's way back keep it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Pane {
+    pub win: WinId,
+    pub slot: Slot,
+}
+
+impl Pane {
+    /// The main window's panes.
+    pub const CHANNEL: Pane = Pane {
+        win: WinId::MAIN,
+        slot: Slot::Channel,
+    };
+    pub const THREAD: Pane = Pane {
+        win: WinId::MAIN,
+        slot: Slot::Thread,
+    };
+
+    pub(crate) fn is_thread(self) -> bool {
+        self.slot == Slot::Thread
+    }
+
+    /// Prefix of the element keys of this pane's rows and composer. Each window has a tree of
+    /// its own, so its keys need no window.
+    pub(crate) fn prefix(self) -> &'static str {
+        self.slot.prefix()
     }
 }
 
@@ -243,9 +279,9 @@ struct PaneInfo<'a> {
 
 /// [`State::pane_info`] of `v`, a view before or after the published one. `None` while the pane
 /// has no conversation or thread.
-fn pane_info_in(v: &ConvView, pane: Pane) -> Option<PaneInfo<'_>> {
-    Some(match pane {
-        Pane::Channel => {
+fn pane_info_in(v: &ConvView, slot: Slot) -> Option<PaneInfo<'_>> {
+    Some(match slot {
+        Slot::Channel => {
             let channel = v.selected.as_deref()?;
             PaneInfo {
                 channel,
@@ -256,7 +292,7 @@ fn pane_info_in(v: &ConvView, pane: Pane) -> Option<PaneInfo<'_>> {
                 list_key: messages::LIST_KEY.to_string(),
             }
         }
-        Pane::Thread => {
+        Slot::Thread => {
             let t = v.thread.as_ref()?;
             PaneInfo {
                 channel: &t.channel,

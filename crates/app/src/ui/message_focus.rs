@@ -1,15 +1,15 @@
 //! The focused message and the real keyboard focus: which one a screen reader is on, the Tab
 //! into the row and when the message is let go.
 
-use super::{Pane, State, keys, message_actions, right_click};
+use super::{Pane, Slot, State, keys, message_actions, right_click};
 use rune::{KeyEvent, Tx};
 use slack_core::shortcuts::{Chord, Key};
 
 impl State {
     /// The real focus entered or left the window's elements.
     pub(super) fn window_focus_within(&mut self, within: bool, tx: &mut Tx) {
-        let changed = self.real_focus != within;
-        self.real_focus = within;
+        let changed = self.frame.real_focus != within;
+        self.frame.real_focus = within;
         if self.open.msg_focus.is_none() {
             // A list's arrow cursor gives the reader up to the real focus.
             if changed && (self.view_ui.keyed || self.side_ui.keyed) {
@@ -18,7 +18,7 @@ impl State {
             return tx.live_only();
         }
         // Landed outside the message's row (F6 too): the message is let go.
-        if within && !self.focus_in_row && !self.overlay_open() {
+        if within && !self.frame.focus_in_row && !self.overlay_open() {
             self.open.msg_focus = None;
         } else if !changed {
             tx.live_only();
@@ -28,7 +28,7 @@ impl State {
     /// The real focus entered or left the focused message's row. Not let go for what the row
     /// opened over the window.
     pub(super) fn row_focus_within(&mut self, pane: Pane, within: bool, tx: &mut Tx) {
-        self.focus_in_row = within;
+        self.frame.focus_in_row = within;
         if !within && tx.focused().is_some() && !self.overlay_open() {
             self.conv_ui_mut(pane).msg_focus = None;
         } else {
@@ -43,7 +43,7 @@ impl State {
         if self.overlay_open() {
             return false;
         }
-        let pane = Pane::Channel;
+        let pane = self.pane(Slot::Channel);
         if tx.focused().is_none() && self.focused(pane).is_some_and(|(p, _)| p == pane) {
             if !back {
                 self.leave_for_box(pane, tx);
@@ -65,7 +65,7 @@ impl State {
                 p.contains("/sidebar-pane/") || (!self.sidebar_shown() && p.contains("/rail/"))
             }
         });
-        if !enters || !self.conversation_drawn() || self.files_tab(Pane::Channel) {
+        if !enters || !self.conversation_drawn() || self.files_tab(self.pane(Slot::Channel)) {
             return false;
         }
         let last = (self.conv_ui(pane).last_message.as_ref())

@@ -3,7 +3,7 @@
 //! `ViewState.sections_editable`); this builds the menus and sends the commands.
 
 use super::{
-    State, emoji_picker, form_modal,
+    Slot, State, emoji_picker, form_modal,
     menu::{Anchor, Item, Menu},
     modal,
     notify_menu::bell_items,
@@ -480,13 +480,13 @@ impl State {
     pub(super) fn section_delete_confirmed(&mut self) {
         if let Some(id) = self.confirm_section.take() {
             self.command(Command::DeleteSection { id });
-            self.focus_composer(super::Pane::Channel);
+            self.focus_composer(self.pane(Slot::Channel));
         }
     }
 
     pub(super) fn cancel_section_delete(&mut self) {
         if self.confirm_section.take().is_some() {
-            self.focus_composer(super::Pane::Channel);
+            self.focus_composer(self.pane(Slot::Channel));
         }
     }
 }

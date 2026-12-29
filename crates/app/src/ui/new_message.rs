@@ -9,7 +9,7 @@
 mod handover;
 
 use super::{
-    Pane, State, avatar,
+    Slot, State, avatar,
     clickable::{clickable, roomy},
     composer, composer_room,
     edit_flow::Return,
@@ -161,7 +161,7 @@ impl State {
             // A pane closed while its Send waited comes back as it was.
             let stashed = self.new_msg_stash.take();
             self.new_msg = Some(stashed.unwrap_or_else(NewMessage::empty));
-            self.report_seen(Pane::Channel);
+            self.report_seen(self.pane(Slot::Channel));
             self.new_message_shown();
         }
         tx.focus(TO_KEY, true);
@@ -208,10 +208,10 @@ impl State {
     /// Closes the pane, its draft dropped; the open conversation's composer gets the focus.
     pub(super) fn close_new_message(&mut self) {
         if self.drop_new_message() {
-            self.report_seen(Pane::Channel);
+            self.report_seen(self.pane(Slot::Channel));
             // The browser over it keeps the keys.
             if self.browser.is_none() {
-                self.focus_composer(Pane::Channel);
+                self.focus_composer(self.pane(Slot::Channel));
             }
         }
     }
@@ -277,7 +277,7 @@ impl State {
     /// Tells core what a restored pane holds now, so the next start brings that back and not
     /// the older text. Nothing while its Send waits.
     pub(super) fn keep_restored_new_message(&mut self) {
-        let ws = &mut **self;
+        let ws = &mut self.win;
         let Some(n) = ws.new_msg.as_mut().or(ws.new_msg_stash.as_mut()) else {
             return;
         };
@@ -459,7 +459,7 @@ impl State {
             n.text.focused = focused;
         }
         match run {
-            Ok(open) => self.open_from_slash(open, Pane::Channel, tx),
+            Ok(open) => self.open_from_slash(open, self.pane(Slot::Channel), tx),
             Err(()) => self.command(Command::RunPaneSlash(doc)),
         }
         Err(())
@@ -574,7 +574,7 @@ pub(super) fn pane(s: &State, t: &Theme) -> Option<El> {
     let hint = (n.chips.is_empty() && n.to.text.is_empty()).then(|| {
         empty::top("new-message-hint")
             // Less air above it in a low pane, so both sentences show.
-            .pt((s.window_h - 470.0).clamp(z(8.0), z(56.0)))
+            .pt((s.frame.window_h - 470.0).clamp(z(8.0), z(56.0)))
             .gap(z(6.0))
             .child(empty::line(
                 HINT_TITLE,
@@ -603,11 +603,16 @@ pub(super) fn pane(s: &State, t: &Theme) -> Option<El> {
                 .grow(1.0)
                 .min_h(0.0)
                 .children(hint),
-            Pane::Channel,
+            s.pane(Slot::Channel),
         ))
         .children(composer::new_message_view(s, t))
         .child(super::toast::slot(s, t, Some("composer")));
-    Some(pending_files::drop_target(s, t, Pane::Channel, body))
+    Some(pending_files::drop_target(
+        s,
+        t,
+        s.pane(Slot::Channel),
+        body,
+    ))
 }
 
 /// A picked person: name and a remove button.

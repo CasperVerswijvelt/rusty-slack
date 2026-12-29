@@ -36,8 +36,10 @@ impl State {
 
     /// Takes a published view. A conversation that just opened gets its composer focused (D18).
     pub(super) fn take_view(&mut self, view: Arc<ViewState>) {
-        self.hold_view_taken(&view);
-        self.side_hold_taken(&view);
+        if self.in_main() {
+            self.hold_view_taken(&view);
+            self.side_hold_taken(&view);
+        }
         // The sign-in screen takes over: nothing of the old workspace stays open behind it.
         if matches!(view.status, Status::SignedOut { .. } | Status::NoSession) {
             self.drop_app_popups();
@@ -58,7 +60,7 @@ impl State {
         self.drop_typed_by_another(&view);
         let typed = (self.new_message_taken(&view)).or_else(|| self.new_message_left(&view));
         if view.selected != self.view.selected {
-            self.forget_clips(&view.team_id);
+            self.forget_clips(&view.team_id, Some(self.win.id));
             // The first conversation a start shows leaves a restored pane alone.
             if self.view.selected.is_some() {
                 self.drop_new_message();
@@ -71,7 +73,7 @@ impl State {
             self.drop_app_popups();
             self.menu = None;
             self.picker = None;
-            self.close_day_calendar(Pane::Channel);
+            self.close_day_calendar(self.pane(Slot::Channel));
             self.day_scroll_dropped();
             self.ac.clear();
             self.confirm_delete = None;
@@ -162,19 +164,22 @@ impl State {
         self.track_profile_edit();
         self.check_shown_boxes(&before);
         self.layout_swapped();
-        self.report_read(Pane::Channel);
-        self.load_older_if_needed(Pane::Channel);
+        self.report_read(self.pane(Slot::Channel));
+        self.load_older_if_needed(self.pane(Slot::Channel));
         self.search_view_taken();
         self.threads_page_if_needed();
         self.files_page_if_needed();
-        self.channel_files_page_if_needed(Pane::Channel);
+        self.channel_files_page_if_needed(self.pane(Slot::Channel));
+        if self.in_main() {
+            self.windows_taken();
+        }
     }
 
     /// An edit, menu, picker or confirm whose message left the rows (a delete by someone else)
     /// closes with it, so Esc belongs to the list again.
     pub(super) fn drop_stale(&mut self, next: &ViewState) {
         let gone = |pane: Pane, ts: &str| {
-            pane_info_in(next, pane).is_none_or(|p| !p.rows.iter().any(|m| m.ts == ts))
+            pane_info_in(next, pane.slot).is_none_or(|p| !p.rows.iter().any(|m| m.ts == ts))
         };
         let left = self.editing.as_ref().filter(|e| gone(e.pane, &e.ts));
         if let Some((pane, focused)) = left.map(|e| (e.pane, e.edit.focused)) {
@@ -200,15 +205,15 @@ impl State {
         // The box that waits for the broadcast confirm is gone: the confirm goes with it, and
         // the box now in front gets the focus.
         let box_gone = |p: &mut super::broadcast_confirm::PendingSend| {
-            pane_info_in(next, p.pane).is_none_or(|i| i.id != p.composer)
+            pane_info_in(next, p.pane.slot).is_none_or(|i| i.id != p.composer)
         };
         if self.confirm_broadcast.take_if(box_gone).is_some() {
             let pane = if next.thread.is_some() {
-                Pane::Thread
+                self.pane(Slot::Thread)
             } else {
-                Pane::Channel
+                self.pane(Slot::Channel)
             };
-            if let Some(p) = pane_info_in(next, pane) {
+            if let Some(p) = pane_info_in(next, pane.slot) {
                 self.composer_with(&p.id, next).focused = true;
             }
         }
@@ -226,7 +231,9 @@ impl State {
         // Whether the control keyed `key` of message `ts` is still as `stamp` says. It left
         // with its message, which can be an ephemeral one, or by an update of it.
         let stands = |pane: Pane, ts: &str, key: &str, stamp| {
-            let rows = pane_info_in(next, pane).into_iter().flat_map(|p| p.rows);
+            let rows = pane_info_in(next, pane.slot)
+                .into_iter()
+                .flat_map(|p| p.rows);
             let rows = rows.map(|m| &**m);
             let own = next.ephemerals.iter().map(|r| &r.message);
             rows.chain(own).any(|m| {
@@ -279,7 +286,7 @@ impl State {
             if self
                 .picker
                 .as_ref()
-                .is_some_and(|p| p.pane() == Pane::Thread)
+                .is_some_and(|p| p.pane() == Some(self.pane(Slot::Thread)))
             {
                 self.picker = None;
             }
@@ -466,35 +473,46 @@ impl State {
     ) {
         let before = std::mem::discriminant(&self.view.status);
         let modals = self.modal_kinds();
-        let lists = (self.browser_list_id(), self.pins_list_id(Pane::Channel));
+        let lists = (
+            self.browser_list_id(),
+            self.pins_list_id(self.pane(Slot::Channel)),
+        );
         let document = self.document_stage();
         let gifs_id = self.gif_list_id();
         let bodies = (self.group_list_id(), self.full_profile_body_id());
         let before_view = self.view.clone();
         let pane_before = pane_content(&self.view);
         let menu_body = self.control_popover_body();
-        let fold_seq = self.folds.seq();
+        if self.in_main() {
+            self.folds_eased = self.folds.seq();
+        }
         let held = self.hold.rows.clone();
         let side_held = self.side_held();
         take(self);
-        self.recheck_top(Pane::Channel, tx);
+        self.recheck_top(self.pane(Slot::Channel), tx);
         self.announce_emoji_picture(&before_view, tx);
         self.answer_rows_asked(tx);
         // Also with no window to draw: what was sent must not come back at the next launch.
-        self.take_recording_outcomes(tx);
-        self.announce_messages(tx);
+        // The app's part of the news is the main window's.
+        if self.in_main() {
+            self.take_recording_outcomes(tx);
+            self.announce_messages(tx);
+            self.announce_taken_back(&before_view, tx);
+        }
         self.say_step(tx);
-        self.announce_taken_back(&before_view, tx);
         self.browser_more_taken(&before_view, tx);
         self.announce_ac_counts(tx);
         self.say_list_count(tx);
         let placed = self.dialog_focus(tx);
         let dialog_moved = self.dialog_moved(&before_view, placed, tx);
-        self.fold_sections(&before_view, &held, tx);
-        self.fold_side_rows(&before_view, &side_held, tx);
-        self.fold_drafts(&before_view, tx);
-        let section_moved = self.section_glides(&before_view, tx);
-        let chip_moved = self.chip_glides(&before_view, tx);
+        let mut sidebar_moved = false;
+        if self.in_main() {
+            self.fold_sections(&before_view, &held, tx);
+            self.fold_side_rows(&before_view, &side_held, tx);
+            self.fold_drafts(&before_view, tx);
+            sidebar_moved = self.section_glides(&before_view, tx);
+            sidebar_moved |= self.chip_glides(&before_view, tx);
+        }
         let jumped = self.apply_day_scroll(tx);
         self.apply_edit_reveal(tx);
         let swapped = std::mem::discriminant(&self.view.status) != before;
@@ -503,7 +521,10 @@ impl State {
         // The channel browser, the pinned list and the large view of a text or a PDF fade from
         // loading to content (or a failure, and back), unless that lands while the surface is still appearing. A surface opening or closing is no swap:
         // closing the pins with the channel must not animate the whole commit.
-        let (browser, pins) = (self.browser_list_id(), self.pins_list_id(Pane::Channel));
+        let (browser, pins) = (
+            self.browser_list_id(),
+            self.pins_list_id(self.pane(Slot::Channel)),
+        );
         let list_swapped = (list_swap(lists.0, browser)
             || list_swap(lists.1, pins)
             || list_swap(document, self.document_stage()))
@@ -535,8 +556,10 @@ impl State {
         if let Some((below, _)) = &pin {
             tx.keep_on_screen(below.clone());
         }
+        let seq = self.folds.seq();
+        let eased = std::mem::replace(&mut self.folds_eased, seq);
         let folded_all = match self.view.fold_all.clone() {
-            Some(all) if self.folds.seq() != fold_seq => self.ease_folds(Some(&all.channel), tx),
+            Some(all) if seq != eased => self.ease_folds(Some(&all.channel), tx),
             _ => false,
         };
         let texts_moved = self.ease_texts(&before_view, tx);
@@ -581,8 +604,7 @@ impl State {
             || dialog_swapped
             || pane_swapped
             || dialog_moved
-            || section_moved
-            || chip_moved
+            || sidebar_moved
             || gifs_swapped
             || saved.is_some()
             || self.snippet_moved(&before_view)

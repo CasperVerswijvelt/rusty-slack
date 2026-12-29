@@ -51,13 +51,14 @@ impl State {
     /// From where `pane`'s content starts to its bottom edge, `None` before both are known.
     fn pane_room(&self, pane: Pane) -> Option<f32> {
         let top = self.fit.get(&key(pane, "top"));
-        (top > 0.0 && self.window_h > 0.0).then_some(self.window_h - CHROME_FRAME - top)
+        (top > 0.0 && self.frame.window_h > 0.0).then_some(self.frame.window_h - CHROME_FRAME - top)
     }
 
     /// Where `pane`'s composer block starts, which is where its list ends in sight.
     pub(super) fn list_floor(&self, pane: Pane) -> Option<f32> {
         let block = self.fit.get(&key(pane, "block"));
-        (block > 0.0 && self.window_h > 0.0).then_some(self.window_h - CHROME_FRAME - block)
+        (block > 0.0 && self.frame.window_h > 0.0)
+            .then_some(self.frame.window_h - CHROME_FRAME - block)
     }
 
     /// What `pane`'s composer gets, with its files if `files` are pending.
@@ -84,7 +85,7 @@ impl State {
         let room = if in_list {
             self.pane_room(pane).map(|r| r - of(key(pane, "block")))
         } else {
-            (self.window_h > 0.0).then_some(self.window_h - TITLE_BAR_H - CHROME_FRAME)
+            (self.frame.window_h > 0.0).then_some(self.frame.window_h - TITLE_BAR_H - CHROME_FRAME)
         };
         let free = room
             .filter(|_| block > 0.0)

@@ -167,7 +167,7 @@ impl<'a> Transport<'a> {
     /// keyboard in the hover group, unless the pointer cannot hover.
     pub(in crate::ui) fn hiding(&self, controls: El) -> El {
         let playing = self.view.phase == ClipPhase::Playing;
-        let rest = if playing && !self.s.hoverless.get() {
+        let rest = if playing && !self.s.frame.hoverless.get() {
             0.0
         } else {
             1.0

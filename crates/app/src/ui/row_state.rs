@@ -30,20 +30,20 @@ impl State {
     pub(super) fn glide_row(&mut self, ts: &str, pane: Pane, tx: &mut Tx) {
         // Only this row glides, as a saved toggle's does.
         self.conv_ui_mut(pane).saved_glide = HashSet::from([ts.to_string()]);
-        let (pinned, own) = match pane {
-            Pane::Channel => (self.conv_ui(pane).at_bottom != Some(false), ts.to_string()),
-            Pane::Thread => (
+        let (pinned, own) = match pane.slot {
+            Slot::Channel => (self.conv_ui(pane).at_bottom != Some(false), ts.to_string()),
+            Slot::Thread => (
                 self.thread_at_bottom(pane) != Some(false),
                 super::thread::row_key(ts),
             ),
         };
         let keep = if pinned {
-            match pane {
-                Pane::Channel => {
+            match pane.slot {
+                Slot::Channel => {
                     let mut rows = self.conv(pane).messages.iter().skip_while(|m| m.ts != ts);
                     rows.nth(1).map(|m| m.key().to_string())
                 }
-                Pane::Thread => self.thread_shown(pane).and_then(|th| {
+                Slot::Thread => self.thread_shown(pane).and_then(|th| {
                     let mut rows = th.rows.iter().skip_while(|m| m.ts != ts);
                     rows.nth(1).map(|m| super::thread::row_key(m.key()))
                 }),
@@ -60,16 +60,16 @@ impl State {
     /// with the row's top out of sight, what follows the row stays, not its top. Called after
     /// [`State::glide_row`].
     pub(super) fn keep_what_follows(&self, ts: &str, pane: Pane, tx: &mut Tx) {
-        let shown = self.conv_ui(pane).shown(pane);
+        let shown = self.conv_ui(pane).shown(pane.slot);
         if shown.first().is_none_or(|first| first != ts) {
             return;
         }
-        let below = match pane {
-            Pane::Channel => {
+        let below = match pane.slot {
+            Slot::Channel => {
                 let mut rows = self.conv(pane).messages.iter().skip_while(|m| m.ts != ts);
                 rows.nth(1).map(|m| m.key().to_string())
             }
-            Pane::Thread => self.thread_shown(pane).and_then(|th| {
+            Slot::Thread => self.thread_shown(pane).and_then(|th| {
                 let mut rows = th.rows.iter().skip_while(|m| m.ts != ts);
                 rows.nth(1).map(|m| super::thread::row_key(m.key()))
             }),
