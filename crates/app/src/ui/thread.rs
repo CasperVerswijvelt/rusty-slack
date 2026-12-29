@@ -2,7 +2,7 @@
 //! composer. Numbers in `slack-ui.md` ("Thread side pane"). The pane it sits in is `side_pane.rs`.
 
 use super::{
-    Pane, State, compact_row, composer, composer_room, day_chip, ephemeral, messages,
+    Pane, Slot, State, compact_row, composer, composer_room, day_chip, ephemeral, messages,
     motion::Motion, pending_files, side_pane, switcher::fade_through, theme::*,
 };
 use rune::{El, GrowthSpec, ScrollSpec, Spring, TextStyle, Tx, col, el, row, text};
@@ -38,8 +38,8 @@ pub(super) fn view(s: &State, pane: Pane, t: &Theme) -> El {
         |s: &mut State| {
             s.close_thread();
             // New message stands over the composer `track_thread` focuses: its field takes it.
-            s.focus_composer(Pane::Channel);
-            s.ask_uncovering_bar(Pane::Channel);
+            s.focus_composer(s.pane(Slot::Channel));
+            s.ask_uncovering_bar(s.pane(Slot::Channel));
         },
         s.pane_full()
             .then(|| super::list_over::button(s, t))
@@ -67,7 +67,7 @@ fn body(s: &State, pane: Pane, thread: &ThreadView, t: &Theme) -> El {
             // Nothing scrolls yet, so the day's chip is no sticky row but its line is drawn.
             let chip = m
                 .day_label(s.today)
-                .map(|label| day_chip::sticky_row(day_chip::key(pane, &m.ts), &label, t));
+                .map(|label| day_chip::sticky_row(pane, day_chip::key(pane, &m.ts), &label, t));
             chip.into_iter()
                 .chain([messages::message(s, m, t, pane).key(row_key(&m.ts))])
         }));
@@ -172,6 +172,7 @@ fn list(s: &State, pane: Pane, root: &str, count: usize, t: &Theme) -> El {
                             };
                             match item {
                                 ListItem::Day { row, .. } => day_chip::sticky_row(
+                                    pane,
                                     day_chip::key(pane, &th.rows[row].ts),
                                     &items[i].chip_label(s.today).unwrap_or_default(),
                                     &t,

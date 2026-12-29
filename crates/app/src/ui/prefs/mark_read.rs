@@ -7,7 +7,7 @@ use super::{
     page,
     rows::{radio_row, switch_row},
 };
-use crate::ui::{Pane, State, theme::*};
+use crate::ui::{Slot, State, theme::*};
 use rune::El;
 use slack_core::{Command, OnView, Settings};
 
@@ -33,9 +33,12 @@ impl State {
     fn set_on_view(&mut self, on_view: OnView) {
         self.set_choices(|set| set.on_view = on_view);
         for w in &mut self.workspaces {
-            w.ui.open.reported = None;
+            let others = &mut w.ui.others;
+            for win in others.iter_mut().chain([&mut w.ui.win]) {
+                win.open.reported = None;
+            }
         }
-        self.report_read(Pane::Channel);
+        self.report_read(self.pane(Slot::Channel));
     }
 }
 

@@ -140,11 +140,11 @@ fn recording_pauses_a_clip_and_nothing_plays_meanwhile() {
     let key = clip_rig::play(&mut rt, VOICE);
     click(&mut rt, MIC);
     assert_eq!(calls(&players, 0).last().unwrap(), "pause");
-    let phase = |rt: &Runtime<State>| rt.state.clip_view(Pane::Channel, &key).phase;
+    let phase = |rt: &Runtime<State>| rt.state.clip_view(Pane::CHANNEL, &key).phase;
     assert_eq!(phase(&rt), ClipPhase::Paused);
     let button = format!("clip-play-{VOICE}");
     assert!(disabled(&rt, &button));
-    rt.state.toggle_clip(Pane::Channel, &key);
+    rt.state.toggle_clip(Pane::CHANNEL, &key);
     settle(&mut rt);
     assert_eq!(phase(&rt), ClipPhase::Paused);
     assert_eq!(calls(&players, 0).last().unwrap(), "pause");

@@ -2,7 +2,7 @@
 //! sidebar, jump to the "New" divider. They only send commands: what is unread and where each
 //! key goes is decided in `slack-core`, and which key is which in its shortcut table.
 
-use super::{Pane, State, jump};
+use super::{Slot, State, jump};
 use rune::Tx;
 use slack_core::{
     ChannelTab, Command, NavDir, NavTarget, composer_key, first_unread_ts, next_row, next_unread,
@@ -75,9 +75,9 @@ impl State {
     /// Cmd+J: scrolls the open conversation to its "New" divider, at once and without the jump
     /// highlight (the divider already marks the place). Nothing without one.
     pub(super) fn scroll_to_divider(&mut self, tx: &mut Tx) -> bool {
-        if self.files_tab(Pane::Channel) && !self.view_shown() && !self.pane_full() {
+        if self.files_tab(self.pane(Slot::Channel)) && !self.view_shown() && !self.pane_full() {
             // Its messages first: the scroll follows once they show.
-            self.show_channel_tab(Pane::Channel, ChannelTab::Messages);
+            self.show_channel_tab(self.pane(Slot::Channel), ChannelTab::Messages);
             self.open.channel_ui.to_divider = true;
             return true;
         }
@@ -95,8 +95,8 @@ impl State {
             return false;
         };
         if let Some(ts) = first_unread_ts(&self.view) {
-            let key = self.element_ts(Pane::Channel, &ts);
-            let (scope, key) = jump::centre_target(Pane::Channel, &channel, &key);
+            let key = self.element_ts(self.pane(Slot::Channel), &ts);
+            let (scope, key) = jump::centre_target(self.pane(Slot::Channel), &channel, &key);
             tx.scroll_center_unless_visible_in_instant(scope, key);
         }
         true

@@ -2,7 +2,7 @@
 //! large view go. Which files are yours and what the delete does are `slack_core`'s.
 
 use super::{
-    Pane, State,
+    Pane, Slot, State,
     menu::Item,
     message_actions::more_key,
     modal::{self, Dialog, Kind},
@@ -123,7 +123,7 @@ impl State {
         // A file's card in a thread opens the view as the channel's does.
         let pane = match self.message_in(self.viewer_pane, &v.ts) {
             Some(_) => self.viewer_pane,
-            None => Pane::Thread,
+            None => self.pane(Slot::Thread),
         };
         self.focus_message(pane, &v.ts, tx);
     }

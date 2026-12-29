@@ -9,6 +9,7 @@ mod clips;
 mod clips_away;
 mod clips_large;
 mod clips_position;
+mod clips_windows;
 mod content;
 mod copy_image;
 mod download_all;

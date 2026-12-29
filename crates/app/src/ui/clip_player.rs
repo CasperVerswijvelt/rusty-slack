@@ -17,7 +17,7 @@ pub(super) use strip::{BAR_H, Strip};
 
 use super::files::fallback_key;
 use super::motion::Motion;
-use super::{Pane, State};
+use super::{Pane, State, WinId};
 use rune::{Player, Tx, WakeKey, Waker};
 use slack_core::clip::ClipInfo;
 use slack_core::clip::{ClipSpeed, SEEK_STEP, clip_info, clip_of, clip_still_shown, next_speed};
@@ -108,7 +108,7 @@ impl Clips {
 /// Whether the clip `key` of `pane` is no longer there to play or show.
 pub(super) fn gone(view: &ViewState, pane: Pane, thread: Option<&str>, key: &ClipKey) -> bool {
     let signed_out = matches!(view.status, Status::SignedOut { .. } | Status::NoSession);
-    let covered = pane == Pane::Channel && (view.view.is_some() || view.search.is_some());
+    let covered = !pane.is_thread() && (view.view.is_some() || view.search.is_some());
     signed_out || covered || !clip_still_shown(view, thread, key)
 }
 
@@ -622,7 +622,18 @@ impl State {
         }
     }
 
+    /// The window the clip under way was started in.
+    fn clip_window(&self) -> Option<WinId> {
+        self.clips.playing.as_ref().map(|p| p.at.pane.win)
+    }
+
     fn cant_play(&mut self) {
+        if let Some(win) = self.clip_window() {
+            self.in_window(win, State::cant_play_here);
+        }
+    }
+
+    fn cant_play_here(&mut self) {
         let Some((at, bar)) = self.clips.playing.as_ref().map(|p| (p.at.clone(), p.bar)) else {
             return;
         };
@@ -660,7 +671,7 @@ impl State {
             let size = p.player.as_ref().and_then(|p| p.natural_size());
             let (at, over, kind) = (p.at.clone(), p.over(), p.kind);
             if let Some(key) = at.source.message() {
-                self.fit_clip_viewer(at.pane, key, size);
+                self.in_window(at.pane.win, |s| s.fit_clip_viewer(at.pane, key, size));
             }
             match over {
                 Some(true) => self.cant_play(),

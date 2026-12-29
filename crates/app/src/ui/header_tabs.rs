@@ -55,7 +55,7 @@ impl State {
     /// A low window folds the tabs row and the bookmarks bar, and the header menu holds what
     /// they did. Not under "Files and links": its tab is the way back.
     pub(super) fn tabs_folded(&self, pane: Pane) -> bool {
-        self.low.get().tabs && !self.files_tab(pane)
+        self.frame.low.get().tabs && !self.files_tab(pane)
     }
 
     /// Focus on a tab or a bookmark that a low window folded goes to the composer.

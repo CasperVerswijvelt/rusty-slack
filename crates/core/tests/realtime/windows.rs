@@ -290,3 +290,20 @@ async fn a_dm_a_sync_lacks_keeps_its_window() {
     assert!(has_row(&v, "G1"));
     assert_eq!(extra(&v, "G1").unwrap(), ["five"]);
 }
+
+/// The app draws a window from this: its own conversation, nothing the main window has over it.
+#[tokio::test(start_paused = true)]
+async fn a_windows_view_shows_its_conversation_only() {
+    let (f, gw) = three();
+    let r = start(f, gw).await;
+    r.send(open("C2"));
+    r.send(Command::OpenView(ViewKind::Threads));
+    let v = r
+        .until(|v| v.view.is_some() && extra(v, "C2").is_some_and(|t| t.len() == 2))
+        .await;
+    let own = v.for_window((*v.extra["C2"]).clone());
+    assert_eq!(own.selected.as_deref(), Some("C2"));
+    assert_eq!(texts(&own.messages), ["three", "four"]);
+    assert!(own.view.is_none() && own.extra.is_empty());
+    assert_eq!(own.team_id, v.team_id);
+}

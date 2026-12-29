@@ -16,8 +16,8 @@ impl State {
     /// Called by every run of the view, before it sets its zoom: `env_scale` is the previous
     /// run's screen scale times its zoom, `zoom` the one this run sets.
     pub(super) fn track_scale(&self, env_scale: f32, zoom: f32) {
-        let [last, _] = self.px_scale.get();
-        self.px_scale.set([zoom, env_scale / last * zoom]);
+        let [last, _] = self.frame.px_scale.get();
+        self.frame.px_scale.set([zoom, env_scale / last * zoom]);
     }
 
     /// The decoded image of `key` when it is already decoded; asks for nothing.
@@ -39,7 +39,7 @@ impl State {
     fn decoded_in(&self, i: usize, key: &MediaKey, pt: f32, still: bool) -> Option<Image> {
         let w = self.workspaces.get(i)?;
         let px = if pt > 0.0 {
-            (pt * self.px_scale.get()[1]).ceil().max(1.0) as u32
+            (pt * self.frame.px_scale.get()[1]).ceil().max(1.0) as u32
         } else {
             0
         };

@@ -328,7 +328,7 @@ fn a_clip_stops_at_a_step_and_stepping_to_it_does_not_play() {
     assert!(clip_rig::player(&players, 0).borrow().dropped);
     key(&mut rt, back.1);
     assert_eq!(rt.state.viewer_file(), Some(clip_rig::VIDEO));
-    let phase = clip_rig::view(&rt, Pane::Channel, &video).phase;
+    let phase = clip_rig::view(&rt, Pane::CHANNEL, &video).phase;
     assert_eq!(phase, ClipPhase::Idle);
     assert_eq!(players.borrow().len(), 1);
 }
@@ -461,7 +461,7 @@ fn closing_on_a_playing_video_whose_message_is_out_of_sight_plays_on_in_the_bar(
     assert_eq!(rt.state.viewer_file(), None);
     let made = clip_rig::player(&players, 0);
     assert!(!made.borrow().calls.contains(&"pause".to_string()));
-    let phase = clip_rig::view(&rt, Pane::Channel, &video).phase;
+    let phase = clip_rig::view(&rt, Pane::CHANNEL, &video).phase;
     assert_eq!(phase, ClipPhase::Playing);
     assert!(rt.state.clip_bar().is_some());
 }

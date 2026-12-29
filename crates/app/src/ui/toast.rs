@@ -56,7 +56,7 @@ impl Hold {
     }
 
     /// Lets go: the seq of the toast that was held, if one was.
-    fn release(&mut self) -> Option<u64> {
+    pub(super) fn release(&mut self) -> Option<u64> {
         let held = std::mem::take(self);
         (held.hover || held.focus).then_some(held.seq)
     }
@@ -64,14 +64,14 @@ impl Hold {
 
 impl State {
     fn hold_toast(&mut self, seq: u64, what: On, on: bool) {
-        if let Some(over) = self.toast_hold.set(seq, what, on) {
+        if let Some(over) = self.frame.toast_hold.set(seq, what, on) {
             self.command(Command::ToastOver { seq, over });
         }
     }
 
     /// Before another workspace becomes active: a later leave would be told to that one.
     pub(super) fn release_toast(&mut self) {
-        if let Some(seq) = self.toast_hold.release() {
+        if let Some(seq) = self.frame.toast_hold.release() {
             self.command(Command::ToastOver { seq, over: false });
         }
     }

@@ -4,7 +4,7 @@
 use super::{ClipBar, ClipSource, ClipView, Place, control_key};
 use crate::ui::motion::Motion;
 use crate::ui::side_pane::profile_shown;
-use crate::ui::{Pane, State};
+use crate::ui::{Pane, Slot, State};
 use rune::Tx;
 use slack_core::{ClipKey, MessageRow};
 
@@ -63,21 +63,22 @@ fn still(bar: ClipBar) -> ClipBar {
 }
 
 impl State {
-    /// The height the bar takes from the window's column.
+    /// The height the bar takes from the column of the window in turn: the main one's only.
     pub(in crate::ui) fn bar_room(&self) -> f32 {
-        if self.clips.bar.open { BAR_H } else { 0.0 }
+        let here = self.clips.bar.open && self.in_main();
+        if here { BAR_H } else { 0.0 }
     }
 
     /// Where the card of rail and panes ends: the window's height less the bar's.
     pub(in crate::ui) fn card_bottom(&self) -> f32 {
-        self.window_h - self.bar_room()
+        self.frame.window_h - self.bar_room()
     }
 
     /// The bar to draw, `None` while there is none, not even one shutting.
     pub(in crate::ui) fn strip(&self) -> Option<Strip<'_>> {
         let state = &self.clips.bar;
         let moving = self.fold_moving(FOLD);
-        if !state.open && !moving {
+        if !self.in_main() || (!state.open && !moving) {
             return None;
         }
         let (pane, source, last) = state.last.as_ref()?;
@@ -154,7 +155,9 @@ impl State {
             return;
         };
         let shown = self.clips.playing.as_ref().filter(|p| {
-            p.at.team == self.view.team_id && matches!(p.at.source, ClipSource::Message(_))
+            p.at.team == self.view.team_id
+                && p.at.pane.win == self.win.id
+                && matches!(p.at.source, ClipSource::Message(_))
         });
         match shown {
             Some(p) => {
@@ -167,11 +170,11 @@ impl State {
             None => {
                 let thread = self.pane_full()
                     && profile_shown(self).is_none()
-                    && self.pane_info(Pane::Thread).is_some();
+                    && self.pane_info(self.pane(Slot::Thread)).is_some();
                 if thread {
-                    self.focus_composer(Pane::Thread);
+                    self.focus_composer(self.pane(Slot::Thread));
                 } else if self.new_msg.is_some() || self.conversation_drawn() {
-                    self.focus_composer(Pane::Channel);
+                    self.focus_composer(self.pane(Slot::Channel));
                 } else {
                     // A view, the search results or the files tab: no message box.
                     tx.focus_next_in("main-pane", ring);
@@ -265,9 +268,9 @@ impl State {
             self.clips.bar.reveal = None;
             return;
         }
-        let thread = self.conv(Pane::Thread).thread.as_ref();
+        let thread = self.conv(self.pane(Slot::Thread)).thread.as_ref();
         let there = thread.is_some_and(|t| t.channel == key.channel && t.root_ts == key.ts);
-        let shown = self.conv_ui(Pane::Thread).shown(Pane::Thread);
+        let shown = self.conv_ui(self.pane(Slot::Thread)).shown(Slot::Thread);
         if there && !shown.is_empty() {
             if !shown.contains(&key.ts) {
                 tx.scroll_into_view(crate::ui::thread::row_key(&key.ts));

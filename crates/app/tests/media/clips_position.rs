@@ -25,7 +25,7 @@ fn no_wake_is_armed_when_paused_or_ended() {
     rt.state.pause_clip();
     settle(&mut rt);
     assert!(!ticking(&rt), "paused");
-    rt.state.toggle_clip(Pane::Channel, &video);
+    rt.state.toggle_clip(Pane::CHANNEL, &video);
     settle(&mut rt);
     assert!(!ticking(&rt), "not moving yet");
     moves(&mut rt, &players, 0);
@@ -41,14 +41,14 @@ fn an_undrawn_video_ends_at_its_duration() {
     let video = play(&mut rt, VIDEO);
     // Started, then scrolled away: the fake's time stands still, as such a video's does.
     run(&mut rt, 1.0);
-    rt.state.next_clip_speed(Pane::Channel, &video);
-    rt.state.next_clip_speed(Pane::Channel, &video);
-    let at = view(&rt, Pane::Channel, &video).position;
+    rt.state.next_clip_speed(Pane::CHANNEL, &video);
+    rt.state.next_clip_speed(Pane::CHANNEL, &video);
+    let at = view(&rt, Pane::CHANNEL, &video).position;
     run(&mut rt, 2.0);
-    let moved = view(&rt, Pane::Channel, &video).position - at;
+    let moved = view(&rt, Pane::CHANNEL, &video).position - at;
     assert!((moved - 4.0).abs() < 0.3, "double speed: {moved}");
     run(&mut rt, 4.0);
-    let ended = view(&rt, Pane::Channel, &video);
+    let ended = view(&rt, Pane::CHANNEL, &video);
     assert_eq!((ended.phase, ended.position), (ClipPhase::Idle, 0.0));
     assert_eq!(ended.speed, 2.0);
     assert_stopped(&rt, &players, &video);
@@ -60,12 +60,12 @@ fn an_undrawn_video_ends_at_its_duration() {
 fn a_video_loaded_undrawn_waits_and_plays_when_drawn() {
     let (mut rt, players) = rig();
     UNDRAWN.set(true);
-    let video = key(&rt, Pane::Channel, VIDEO);
-    rt.state.seek_clip(Pane::Channel, &video, 4.0);
+    let video = key(&rt, Pane::CHANNEL, VIDEO);
+    rt.state.seek_clip(Pane::CHANNEL, &video, 4.0);
     play(&mut rt, VIDEO);
     // Longer than the clip.
     run(&mut rt, 15.0);
-    let waiting = view(&rt, Pane::Channel, &video);
+    let waiting = view(&rt, Pane::CHANNEL, &video);
     assert_eq!((waiting.phase, waiting.position), (ClipPhase::Playing, 4.0));
     assert!(!player(&players, 0).borrow().dropped);
     assert!(!ticking(&rt), "nothing to redraw");
@@ -73,12 +73,12 @@ fn a_video_loaded_undrawn_waits_and_plays_when_drawn() {
     player(&players, 0).borrow_mut().state = PlayerState::Playing;
     redraw(&mut rt);
     run(&mut rt, 2.0);
-    assert_eq!(view(&rt, Pane::Channel, &video).position, 4.0);
+    assert_eq!(view(&rt, Pane::CHANNEL, &video).position, 4.0);
     assert!(!ticking(&rt), "not started");
     moves(&mut rt, &players, 0);
     assert!(ticking(&rt));
     run(&mut rt, 1.0);
-    let at = view(&rt, Pane::Channel, &video).position;
+    let at = view(&rt, Pane::CHANNEL, &video).position;
     assert!(at > 4.5, "{at}");
 }
 
@@ -86,7 +86,7 @@ fn a_video_loaded_undrawn_waits_and_plays_when_drawn() {
 #[test]
 fn a_video_seeked_near_its_end_is_not_ended_before_it_moves() {
     let (mut rt, players) = rig();
-    let pane = Pane::Channel;
+    let pane = Pane::CHANNEL;
     let video = play(&mut rt, VIDEO);
     for to in [9.8, 10.0] {
         rt.state.seek_clip(pane, &video, to);
@@ -115,14 +115,14 @@ fn the_position_waits_while_the_player_starts() {
     UNDRAWN.set(true);
     let video = play(&mut rt, VIDEO);
     run(&mut rt, 1.0);
-    assert_eq!(view(&rt, Pane::Channel, &video).position, 0.0);
+    assert_eq!(view(&rt, Pane::CHANNEL, &video).position, 0.0);
     // A time that moved is a start too.
     player(&players, 0).borrow_mut().time = 0.5;
     rt.invalidate();
     rt.frame(1.0 / 60.0);
-    assert_eq!(view(&rt, Pane::Channel, &video).position, 0.5);
+    assert_eq!(view(&rt, Pane::CHANNEL, &video).position, 0.5);
     run(&mut rt, 1.0);
-    let at = view(&rt, Pane::Channel, &video).position;
+    let at = view(&rt, Pane::CHANNEL, &video).position;
     assert!(at > 1.0, "{at}");
 }
 
@@ -133,16 +133,16 @@ fn the_position_waits_while_the_player_starts() {
 fn a_real_video_out_of_sight_starts_in_the_bar() {
     let state = State::demo(None, false, chrono_tz::Tz::UTC, None);
     let mut rt = start(state, (1200.0, 500.0));
-    let video = key(&rt, Pane::Channel, VIDEO);
+    let video = key(&rt, Pane::CHANNEL, VIDEO);
     let r = rect(&rt, &format!("preview-{VIDEO}"));
     assert!(r[1] + r[3] < 0.0, "out of sight: {r:?}");
-    rt.state.toggle_clip(Pane::Channel, &video);
+    rt.state.toggle_clip(Pane::CHANNEL, &video);
     support::wait(&mut rt, "the clip", |s| {
-        s.clip_view(Pane::Channel, &video).phase == ClipPhase::Playing
+        s.clip_view(Pane::CHANNEL, &video).phase == ClipPhase::Playing
     });
     assert!(rt.state.clip_bar().is_some());
     run(&mut rt, 2.0);
-    let at = view(&rt, Pane::Channel, &video).position;
+    let at = view(&rt, Pane::CHANNEL, &video).position;
     assert!(at > 0.5, "{at}");
 }
 
@@ -179,8 +179,8 @@ fn a_video_drawn_again_shows_the_players_position() {
     let video = play(&mut rt, VIDEO);
     run(&mut rt, 3.0);
     player(&players, 0).borrow_mut().time = 1.5;
-    assert_eq!(view(&rt, Pane::Channel, &video).position, 1.5);
+    assert_eq!(view(&rt, Pane::CHANNEL, &video).position, 1.5);
     run(&mut rt, 0.2);
-    let at = view(&rt, Pane::Channel, &video).position;
+    let at = view(&rt, Pane::CHANNEL, &video).position;
     assert!((1.5..2.0).contains(&at), "{at}");
 }

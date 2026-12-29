@@ -5,7 +5,7 @@
 
 use super::edit_flow::Return;
 use super::{
-    Pane, State, bounds,
+    Pane, State, WinUi, bounds,
     clickable::{DISABLED, clickable},
     form_modal, icons, keys,
     long_paste::Pasted,
@@ -197,7 +197,9 @@ impl State {
 
     fn snippet_prefill(&mut self, key: &str) {
         let ws: &mut super::workspace::WsUi = self;
-        if let (Some(draft), Some(edit)) = (ws.snippet.drafts.get_mut(key), ws.composers.get(key)) {
+        if let (Some(draft), Some(edit)) =
+            (ws.win.snippet.drafts.get_mut(key), ws.composers.get(key))
+        {
             draft.take(edit);
         }
     }
@@ -279,6 +281,11 @@ impl State {
         self.long_paste_left(before);
         let sends = self.view.snippets.clone();
         for (key, send) in sends.iter() {
+            // Filled in in another window: that one takes the answer.
+            let has = |w: &WinUi| w.snippet.drafts.contains_key(key);
+            if !has(&self.win) && self.others.iter().any(has) {
+                continue;
+            }
             let handled = self.snippet.handled.get(key).copied().unwrap_or(0);
             if send.seq > handled {
                 self.snippet_taken(key, send);

@@ -305,14 +305,16 @@ pub(super) fn placeholders(t: &Theme) -> El {
 
 #[cfg(test)]
 mod tests {
+    use super::super::Slot;
     use super::*;
     use rune::{Env, Runtime};
 
     /// The body keeps touching the banner while the banner appears: same start, curve and duration.
     #[test]
     fn body_moves_with_the_banner() {
-        let view =
-            |s: &State, _: &mut rune::Cx<State>| pane(s, Pane::Channel, &Theme::new(true), None);
+        let view = |s: &State, _: &mut rune::Cx<State>| {
+            pane(s, s.pane(Slot::Channel), &Theme::new(true), None)
+        };
         let state = State::new(None, None, chrono_tz::Tz::UTC);
         let mut rt = Runtime::new(state, view, (800.0, 600.0), Env::new(true, 1.0));
         rt.frame(0.0);

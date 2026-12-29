@@ -6,7 +6,7 @@
 //! fades out over `Motion::SHORT`.
 
 use super::{
-    Pane, State,
+    Pane, Slot, State,
     clickable::clickable,
     day_chip,
     emoji_picker::Target,
@@ -77,15 +77,15 @@ pub(super) fn toolbar_top(s: &State, m: &MessageRow, pane: Pane) -> Option<f32> 
         return Some(top);
     }
     let room = &s.conv_ui(pane).toolbar_room;
-    let list = room.lists[pane as usize];
-    let known = room.row(pane, &m.ts).zip(room.chips[pane as usize]);
+    let list = room.lists[pane.slot as usize];
+    let known = room.row(pane, &m.ts).zip(room.chips[pane.slot as usize]);
     let Some(((row, chip), list)) = known.zip(list) else {
         return Some(top);
     };
     let ceiling = list.y.top
-        + match pane {
-            Pane::Channel => s.unread_bar_cover(pane),
-            Pane::Thread => 0.0,
+        + match pane.slot {
+            Slot::Channel => s.unread_bar_cover(pane),
+            Slot::Thread => 0.0,
         };
     // What is out of sight above the list, or under the unread bar, is cleared as a chip is.
     let above = Block {
@@ -144,7 +144,7 @@ pub(super) fn bridge(s: &State, m: &MessageRow, pane: Pane) -> Option<El> {
 /// The left and right edge of the toolbar of a row that ends at `row_right`.
 fn bar_x(s: &State, pane: Pane, row_right: f32) -> [f32; 2] {
     // Its buttons: the quick reactions, React, Forward, Save, More, and Reply in the channel.
-    let buttons = s.view_state().quick_reactions.len() + 4 + usize::from(pane == Pane::Channel);
+    let buttons = s.view_state().quick_reactions.len() + 4 + usize::from(!pane.is_thread());
     let right = row_right - TOOLBAR_RIGHT;
     let width = buttons as f32 * TOOLBAR_BUTTON + 2.0 * TOOLBAR_PAD;
     [right - width, right]
@@ -160,15 +160,15 @@ fn layout_top(s: &State, m: &MessageRow, pane: Pane) -> Option<f32> {
             TOOLBAR_TOP_CONTINUATION
         });
     }
-    let list = s.conv_ui(pane).toolbar_room.lists[pane as usize];
+    let list = s.conv_ui(pane).toolbar_room.lists[pane.slot as usize];
     let row = s.conv_ui(pane).toolbar_room.row(pane, &m.ts);
     let Some((row, list)) = row.zip(list) else {
         return Some(TOOLBAR_RISE);
     };
     // The unread bar lies over the channel list's top, the message box over a list's bottom.
-    let cover = match pane {
-        Pane::Channel => s.unread_bar_cover(pane),
-        Pane::Thread => 0.0,
+    let cover = match pane.slot {
+        Slot::Channel => s.unread_bar_cover(pane),
+        Slot::Thread => 0.0,
     };
     let area = VSpan {
         top: list.y.top + cover,
@@ -182,7 +182,7 @@ impl State {
     /// row spans its list.
     fn may_meet_chip(&self, pane: Pane) -> bool {
         let room = &self.conv_ui(pane).toolbar_room;
-        room.lists[pane as usize].is_some_and(|l| {
+        room.lists[pane.slot as usize].is_some_and(|l| {
             slack_core::may_meet_chip(bar_x(self, pane, l.x[1]), l.x, day_chip::MAX_PILL_W)
         })
     }
@@ -205,9 +205,9 @@ impl State {
         {
             return;
         }
-        let list = match pane {
-            Pane::Channel => messages::LIST_KEY.to_string(),
-            Pane::Thread => self
+        let list = match pane.slot {
+            Slot::Channel => messages::LIST_KEY.to_string(),
+            Slot::Thread => self
                 .thread_shown(pane)
                 .map(|t| thread::list_key(&t.root_ts))
                 .unwrap_or_default(),
@@ -272,17 +272,17 @@ impl State {
 
     /// The message list of `pane` is at `rect`.
     pub(super) fn list_moved(&mut self, pane: Pane, rect: [f32; 4]) {
-        self.conv_ui_mut(pane).toolbar_room.lists[pane as usize] = Some(block(rect));
+        self.conv_ui_mut(pane).toolbar_room.lists[pane.slot as usize] = Some(block(rect));
     }
 
     /// A day chip's pill of `pane` is at `rect`. Only one at the list's top, stuck or being
     /// pushed off it, is kept. The view runs again only when that moves a toolbar.
     pub(super) fn chip_moved(&mut self, pane: Pane, rect: [f32; 4], tx: &mut Tx) {
-        let cover = match pane {
-            Pane::Channel => self.unread_bar_cover(pane),
-            Pane::Thread => 0.0,
+        let cover = match pane.slot {
+            Slot::Channel => self.unread_bar_cover(pane),
+            Slot::Thread => 0.0,
         };
-        let list = self.conv_ui(pane).toolbar_room.lists[pane as usize];
+        let list = self.conv_ui(pane).toolbar_room.lists[pane.slot as usize];
         if list.is_none_or(|l| rect[1] > l.y.top + cover + day_chip::STUCK_PILL_TOP + 0.5) {
             return tx.live_only();
         }
@@ -292,7 +292,7 @@ impl State {
             rows.map(|r| s.toolbar_place_of(pane, &r.1)).collect()
         };
         let before = tops(self);
-        self.conv_ui_mut(pane).toolbar_room.chips[pane as usize] = Some(block(rect));
+        self.conv_ui_mut(pane).toolbar_room.chips[pane.slot as usize] = Some(block(rect));
         if tops(self) == before {
             tx.live_only();
         }
@@ -406,7 +406,7 @@ pub(super) fn toolbar(s: &State, m: &MessageRow, t: &Theme, pane: Pane) -> Optio
             }
         }),
     ));
-    if pane == Pane::Channel {
+    if !pane.is_thread() {
         group = group.child(clickable(
             button(
                 format!("reply-{ts}"),
@@ -499,7 +499,7 @@ pub(super) fn reader_actions(s: &State, m: &MessageRow, pane: Pane, mut line: El
     let pin = s.view_state().pin_label(channel, m.pinned_by.is_some());
     let live = s.messages_change(pane);
     let all = files::download_all(s, m, pane).flatten().is_some();
-    for (action, label) in slack_core::row_actions(m, pane == Pane::Thread, live, pin, all) {
+    for (action, label) in slack_core::row_actions(m, pane.is_thread(), live, pin, all) {
         let ts = m.ts.clone();
         line = line.a11y_action(
             format!("{action:?}"),
@@ -578,7 +578,7 @@ fn more_menu(
             },
         ));
     }
-    if pane == Pane::Channel {
+    if !pane.is_thread() {
         let (channel, ts) = (channel.clone(), ts.to_string());
         items.push(
             Item::new("menu-unread", "Mark unread")
@@ -643,11 +643,11 @@ impl State {
     /// Slack takes reactions, pins, edits and deletes in the conversation of `pane`. A thread
     /// pane that is closing still goes by its own.
     pub(super) fn messages_change(&self, pane: Pane) -> bool {
-        match pane {
-            Pane::Channel => {
+        match pane.slot {
+            Slot::Channel => {
                 (self.pane_channel(pane)).is_some_and(|c| !self.conv(pane).is_archived(c))
             }
-            Pane::Thread => self.thread_shown(pane).is_some_and(|t| {
+            Slot::Thread => self.thread_shown(pane).is_some_and(|t| {
                 let bar = t.composer_bar.as_ref();
                 bar.and_then(ComposerBar::archived).is_none()
             }),

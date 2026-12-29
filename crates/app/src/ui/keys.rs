@@ -2,7 +2,7 @@
 
 use super::edit_flow::Return;
 use super::workspace_menu::WhichMenu;
-use super::{Pane, State, emoji_picker, files, saving, window};
+use super::{Pane, Slot, State, emoji_picker, files, saving, window};
 use rune::{Key, KeyEvent, Mods, PhysicalKeyCode, Tx};
 use slack_core::UpArrow;
 use slack_core::shortcuts::{
@@ -123,7 +123,7 @@ impl State {
     /// A key while a message has the focus. Keys that do not apply do nothing.
     fn message_key(&mut self, ev: &KeyEvent, tx: &mut Tx) -> bool {
         let Some((pane, ts)) = self
-            .focused(Pane::Channel)
+            .focused(self.pane(Slot::Channel))
             .map(|(pane, ts)| (pane, ts.to_string()))
         else {
             return false;
@@ -190,7 +190,7 @@ impl State {
             | MessageAction::PreviousDay
             | MessageAction::NextDay => self.focus_far(action, pane, &ts, tx),
             MessageAction::LeaveThread => {
-                if pane == Pane::Thread {
+                if pane.is_thread() {
                     self.leave_thread(tx);
                 }
             }
@@ -227,7 +227,7 @@ impl State {
             }
             MessageAction::Forward => self.open_forward(pane, &ts, tx),
             MessageAction::MarkUnread => {
-                if pane == Pane::Channel {
+                if !pane.is_thread() {
                     self.mark_unread(&channel, &ts);
                 }
             }
@@ -238,7 +238,7 @@ impl State {
             }
             MessageAction::OpenThread => {
                 // Replies have no thread of their own: T does nothing in the thread pane.
-                if pane == Pane::Channel {
+                if !pane.is_thread() {
                     // A broadcast reply opens its parent's thread.
                     let root = self
                         .message_in(pane, &ts)
@@ -253,7 +253,7 @@ impl State {
 impl State {
     /// Home, End and the page and day keys: the focus goes further than a neighbour.
     fn focus_far(&mut self, action: MessageAction, pane: Pane, ts: &str, tx: &mut Tx) {
-        let shown = self.conv_ui(pane).shown(pane);
+        let shown = self.conv_ui(pane).shown(pane.slot);
         let Some(rows) = self.pane_info(pane).map(|p| p.rows) else {
             return;
         };
@@ -283,16 +283,16 @@ impl State {
         };
         let (channel, root) = (thread.channel.clone(), thread.root_ts.clone());
         let behind = self.view.selected.as_deref() == Some(channel.as_str());
-        if !behind || self.view_shown() || self.files_tab(Pane::Channel) {
+        if !behind || self.view_shown() || self.files_tab(self.pane(Slot::Channel)) {
             return;
         }
         if self.thread_full() {
             self.close_thread();
         }
-        if self.message_in(Pane::Channel, &root).is_some() {
-            self.focus_message(Pane::Channel, &root, tx);
+        if self.message_in(self.pane(Slot::Channel), &root).is_some() {
+            self.focus_message(self.pane(Slot::Channel), &root, tx);
         } else {
-            self.leave_for_box(Pane::Channel, tx);
+            self.leave_for_box(self.pane(Slot::Channel), tx);
         }
     }
 
@@ -309,11 +309,12 @@ impl State {
             Some(if n.to_focused() {
                 Return::To
             } else {
-                Return::Composer(Pane::Channel)
+                Return::Composer(self.pane(Slot::Channel))
             })
         } else {
-            [Pane::Thread, Pane::Channel]
+            self.panes()
                 .into_iter()
+                .rev()
                 .find(|p| focused(*p))
                 .map(Return::Composer)
         }
@@ -331,10 +332,10 @@ impl State {
         pane: Pane,
         fits: impl Fn(&slack_core::MessageRow) -> bool,
     ) -> Option<String> {
-        if pane == Pane::Channel && !self.conversation_drawn() {
+        if !pane.is_thread() && !self.conversation_drawn() {
             return None;
         }
-        let shown = self.conv_ui(pane).shown(pane);
+        let shown = self.conv_ui(pane).shown(pane.slot);
         // The row being edited has no toolbar to hang the picker from.
         let edited =
             |ts: &str| (self.editing.as_ref()).is_some_and(|e| e.pane == pane && e.ts == ts);
@@ -353,23 +354,20 @@ impl State {
         }
         let back = self.focused_box();
         let focused = self
-            .focused(Pane::Channel)
+            .focused(self.pane(Slot::Channel))
             .map(|(pane, ts)| (pane, ts.to_string()));
         let found = focused.or_else(|| {
             let in_thread = self.thread_full()
-                || self.open.composer_within == Some(Pane::Thread)
+                || self.open.composer_within == Some(self.pane(Slot::Thread))
                 || match back {
-                    Some(Return::Composer(pane)) => pane == Pane::Thread,
-                    Some(Return::Edit) => self
-                        .editing
-                        .as_ref()
-                        .is_some_and(|e| e.pane == Pane::Thread),
+                    Some(Return::Composer(pane)) => pane.is_thread(),
+                    Some(Return::Edit) => self.editing.as_ref().is_some_and(|e| e.pane.is_thread()),
                     _ => false,
                 };
             let pane = if in_thread {
-                Pane::Thread
+                self.pane(Slot::Thread)
             } else {
-                Pane::Channel
+                self.pane(Slot::Channel)
             };
             self.newest_in_sight(pane, |m| m.run.is_none())
                 .map(|ts| (pane, ts))
@@ -568,7 +566,7 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         return true;
     }
     if box_action(ev, tx) == Some(BoxAction::MarkRead) {
-        return s.esc_closes_results() || s.mark_read_on_esc(Pane::Channel);
+        return s.esc_closes_results() || s.mark_read_on_esc(s.pane(Slot::Channel));
     }
     // Rune skips the window's key preview while nothing has focus: the global keys run here too.
     if hide_right_sidebar(s, ev) || global_keys(s, ev, tx) {

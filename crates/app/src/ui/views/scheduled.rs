@@ -4,7 +4,7 @@
 //! with the inline edit box. What the rows hold is `slack-core` view data.
 
 use super::{State, action_strip, error_line, loading};
-use crate::ui::Pane;
+use crate::ui::Slot;
 use crate::ui::empty;
 use crate::ui::{
     avatar,
@@ -234,7 +234,7 @@ fn item(s: &State, r: &ScheduledRow, rule: bool, focused: bool, t: &Theme) -> El
         (false, true) => line.fill(t.row_hover),
         _ => line,
     };
-    let line = if focused && editing.is_none() && !s.real_focus {
+    let line = if focused && editing.is_none() && !s.frame.real_focus {
         line.a11y_focused()
     } else {
         line
@@ -262,7 +262,7 @@ fn edit_box(s: &State, e: &ScheduledEdit, t: &Theme) -> El {
         prefix: "scheduled-edit",
         label: "Edit scheduled message",
         field: Field::Scheduled,
-        pane: Pane::Channel,
+        pane: s.pane(Slot::Channel),
         access: |s| s.scheduled_edit.as_mut().map(|e| &mut e.edit),
         cancel: State::cancel_scheduled_edit,
         save: State::save_scheduled_edit,

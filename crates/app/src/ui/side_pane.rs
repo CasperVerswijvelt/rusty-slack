@@ -3,7 +3,7 @@
 //! fades one through to the other and closes whichever is there.
 
 use super::{
-    Pane, State, clickable::clickable, icons, profile, switcher::fade_through_pane, theme::*,
+    Slot, State, clickable::clickable, icons, profile, switcher::fade_through_pane, theme::*,
     thread,
 };
 use rune::{El, Key, KeyEvent, Mods, TextStyle, col, el, icon, row, spacer, text};
@@ -27,7 +27,7 @@ pub(super) fn profile_shown(s: &State) -> Option<&FullProfileView> {
 pub(super) fn view(s: &State, t: &Theme) -> El {
     let (id, content) = match profile_shown(s) {
         Some(p) => ("side-profile", profile::pane(s, p, t)),
-        None => ("side-thread", thread::view(s, Pane::Thread, t)),
+        None => ("side-thread", thread::view(s, s.pane(Slot::Thread), t)),
     };
     fade_through_pane(id, col().w_full().h_full().child(content))
         .w_full()
@@ -114,7 +114,7 @@ impl State {
             || self.ac_open()
             || self.edit_focused()
             || self.scheduled_edit.is_some()
-            || self.focused(Pane::Channel).is_some()
+            || self.focused(self.pane(Slot::Channel)).is_some()
             || self.search.field.focused
             || self.new_msg.is_some()
             || (self.people.field.focused && !self.people.field.text.is_empty())

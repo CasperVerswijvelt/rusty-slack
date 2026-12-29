@@ -28,7 +28,7 @@ pub(super) use side::column as side_column;
 pub(super) use side_hold::SideHold;
 
 use super::{
-    Pane, State, avatar, compact_row, empty, fit, icons, messages, modal, motion::Motion, switcher,
+    Slot, State, avatar, compact_row, empty, fit, icons, messages, modal, motion::Motion, switcher,
     theme::*, toast,
 };
 use rune::{
@@ -164,7 +164,8 @@ impl State {
         }
         let Some(data) = self.view.view.clone() else {
             let activity = matches!(self.side_kind(), Some(ViewKind::Activity(_)));
-            if !activity || self.composer_busy() || self.focused(Pane::Channel).is_some() {
+            if !activity || self.composer_busy() || self.focused(self.pane(Slot::Channel)).is_some()
+            {
                 return false;
             }
             // Enter and Space act on the control the keyboard is on, if any.
@@ -246,7 +247,7 @@ impl State {
 
     /// The thread pane's composer has the focus: letters are text, not keys.
     fn typing_in_thread(&self) -> bool {
-        self.pane_info(Pane::Thread)
+        self.pane_info(self.pane(Slot::Thread))
             .is_some_and(|p| self.composers.get(&p.id).is_some_and(|c| c.focused))
     }
 

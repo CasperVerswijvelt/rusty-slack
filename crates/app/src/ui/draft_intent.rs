@@ -4,7 +4,7 @@
 
 use super::views::can_send;
 use super::{
-    Pane, State, emoticons, modal,
+    Pane, Slot, State, emoticons, modal,
     richtext_edit::{doc_from_edit, empty_edit},
     theme::*,
 };
@@ -140,13 +140,13 @@ impl State {
                     channel: channel.clone(),
                     ts,
                 });
-                Pane::Thread
+                self.pane(Slot::Thread)
             }
             None => {
                 // A thread covering the message area would hide the box.
                 self.uncover_thread();
                 if self.view.selected.as_deref() == Some(channel.as_str())
-                    && self.files_tab(Pane::Channel)
+                    && self.files_tab(self.pane(Slot::Channel))
                 {
                     self.command(Command::SetChannelTab(ChannelTab::Messages));
                 }
@@ -160,7 +160,7 @@ impl State {
                         thread_ts: None,
                     });
                 }
-                Pane::Channel
+                self.pane(Slot::Channel)
             }
         };
         *self.drafts.intent.borrow_mut() = Some(Intent {
@@ -201,7 +201,7 @@ impl State {
         let shows = i.team == self.view.team_id
             && self.view.view.is_none()
             && self.pane_info(i.pane).is_some_and(|p| p.id == i.key);
-        let covered = i.pane == Pane::Channel && !self.conversation_visible();
+        let covered = !i.pane.is_thread() && !self.conversation_visible();
         if !shows || covered {
             // Not there yet; or it was, and something else took its place.
             if i.arrived || i.team != self.view.team_id {
@@ -225,8 +225,7 @@ impl State {
             return arrives;
         }
         // A thread is there once its messages are.
-        let empty =
-            i.pane == Pane::Thread && self.pane_info(i.pane).is_some_and(|p| p.rows.is_empty());
+        let empty = i.pane.is_thread() && self.pane_info(i.pane).is_some_and(|p| p.rows.is_empty());
         if loading || empty || self.awaits_members(&i) {
             return arrives;
         }

@@ -185,7 +185,7 @@ fn line(s: &State, item: &ActivityItem, focused: bool, t: &Theme) -> El {
             selected: false,
             open,
             focused,
-            reader: focused && !s.real_focus,
+            reader: focused && !s.frame.real_focus,
         },
         move |s: &mut State| {
             s.side_hold.by_keys = false;

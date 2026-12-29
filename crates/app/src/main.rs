@@ -83,7 +83,8 @@ fn main() {
         ui::on_window(w);
         badge::window_created(w);
     })
-    .on_window_released(badge::window_released);
+    .on_window_released(badge::window_released)
+    .turn_scope_with_key(ui::enter_window, ui::leave_window);
     let app = match window {
         // Rune drops a place no connected screen shows.
         Some(w) if cfg!(target_os = "macos") => app.window_placement(ui::placement_of(w)),

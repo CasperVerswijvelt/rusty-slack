@@ -133,7 +133,7 @@ fn plays_on_wherever_you_go() {
 
     let (mut rt, players) = tall();
     open_thread(&mut rt);
-    play_in(&mut rt, Pane::Thread, REPLY);
+    play_in(&mut rt, Pane::THREAD, REPLY);
     redrawn(&mut rt);
     assert_eq!(bar(&rt), None);
     rt.click("thread-close");
@@ -149,8 +149,8 @@ fn plays_on_wherever_you_go() {
 #[test]
 fn a_load_goes_on_while_away_and_a_failure_is_toasted() {
     let (mut rt, players) = rig();
-    let video = key(&rt, Pane::Channel, VIDEO);
-    rt.state.toggle_clip(Pane::Channel, &video);
+    let video = key(&rt, Pane::CHANNEL, VIDEO);
+    rt.state.toggle_clip(Pane::CHANNEL, &video);
     let other = other_channel(&rt);
     open(&mut rt, &other);
     wait(&mut rt, "the player", |s| {
@@ -171,7 +171,7 @@ fn a_load_goes_on_while_away_and_a_failure_is_toasted() {
 fn a_clip_paused_inline_is_freed_on_leaving_and_one_paused_in_the_bar_stays() {
     let (mut rt, players) = tall();
     let video = play(&mut rt, VIDEO);
-    rt.state.toggle_clip(Pane::Channel, &video);
+    rt.state.toggle_clip(Pane::CHANNEL, &video);
     let other = other_channel(&rt);
     to_channel(&mut rt, &other);
     assert_stopped(&rt, &players, &video);
@@ -272,8 +272,8 @@ fn the_bars_controls_work_from_another_workspace() {
 
     // A press while it loads stops the load.
     to_workspace(&mut rt, true);
-    let voice = key(&rt, Pane::Channel, VOICE);
-    rt.state.toggle_clip(Pane::Channel, &voice);
+    let voice = key(&rt, Pane::CHANNEL, VOICE);
+    rt.state.toggle_clip(Pane::CHANNEL, &voice);
     // Before any frame takes core's answer.
     rt.state.press_bar_clip();
     assert_eq!((bar(&rt), cancels(&rt, &voice)), (None, 1));
@@ -288,9 +288,9 @@ fn go_to_message(rt: &mut Runtime<State>) {
 #[test]
 fn go_to_message_brings_each_kind_back() {
     // A channel message, from the other workspace; a thread's root, played in the thread.
-    for (pane, file) in [(Pane::Channel, VOICE), (Pane::Thread, VIDEO)] {
+    for (pane, file) in [(Pane::CHANNEL, VOICE), (Pane::THREAD, VIDEO)] {
         let (mut rt, players) = tall();
-        if pane == Pane::Thread {
+        if pane == Pane::THREAD {
             open_thread(&mut rt);
         }
         play_in(&mut rt, pane, file);
@@ -305,7 +305,7 @@ fn go_to_message_brings_each_kind_back() {
 
     let (mut rt, players) = tall();
     open_thread(&mut rt);
-    play_in(&mut rt, Pane::Thread, REPLY);
+    play_in(&mut rt, Pane::THREAD, REPLY);
     let other = other_channel(&rt);
     to_channel(&mut rt, &other);
     go_to_message(&mut rt);

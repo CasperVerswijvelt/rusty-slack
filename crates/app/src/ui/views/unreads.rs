@@ -353,7 +353,7 @@ fn header(s: &State, groups: &[UnreadGroup], gi: usize, t: &Theme) -> El {
         },
         Some(move |s: &mut State, tx: &mut Tx| s.toggle_group(&id, tx)),
     );
-    if focused && !s.real_focus {
+    if focused && !s.frame.real_focus {
         left = left.a11y_focused();
     }
     let mark = g.channel.clone();

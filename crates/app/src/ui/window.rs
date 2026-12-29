@@ -182,20 +182,17 @@ pub(super) fn sync_min_size(s: &mut State, tx: &mut Tx) {
 /// main pane, an edit box due for a reveal is scrolled to, and the day chips follow the date (true
 /// when the day moved).
 pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
+    let mut moved = s.poll_window(tx);
     let title = s.title();
     if title != s.window_title {
         tx.set_title(title.clone());
         s.window_title = title;
     }
-    s.apply_edit_reveal(tx);
-    s.flash_poll(tx);
-    s.poll_dialog_focus(tx);
     // The system's text size moved while the app runs: the minimum follows.
     if s.text_scale.get() != s.min_text_scale {
         sync_min_size(s, tx);
     }
     s.refocus_profile_edit(tx);
-    s.channel_tab_poll(tx);
     // A pane edge let go of: its width is saved, and the other pane fits beside it.
     let refit = s.save_widths(false) && s.layout_swapped();
     if refit {
@@ -204,19 +201,29 @@ pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     // After the layouts are fitted: a covering thread hides the list and its clip.
     let clip_moved = s.clip_poll(clock, tx);
     let record_moved = s.record_poll(clock, tx);
-    let invited = s.absent_poll(tx);
     let drafted = s.drafts_poll(tx);
     let opened = s.poll_slash_open(tx);
-    s.say_dm_notice(tx);
     s.keep_restored_new_message();
-    s.keep_open_edit();
-    let jumped = super::day_jump::poll(s, clock, tx);
+    moved |= super::day_jump::poll(s, clock, tx);
     s.poll_copy(tx);
     let docked = s.poll_list(tx);
-    docked || jumped || clip_moved || refit || record_moved || invited || drafted || opened
+    moved || docked || clip_moved || refit || record_moved || drafted || opened
 }
 
 impl State {
+    /// The part of [`poll`] that any window needs for its own conversation.
+    pub(super) fn poll_window(&mut self, tx: &mut Tx) -> bool {
+        let taken = self.take_next(tx);
+        self.apply_edit_reveal(tx);
+        self.flash_poll(tx);
+        self.poll_dialog_focus(tx);
+        self.channel_tab_poll(tx);
+        let invited = self.absent_poll(tx);
+        self.say_dm_notice(tx);
+        self.keep_open_edit();
+        taken || invited
+    }
+
     pub(super) fn zoom_factor(&self) -> f32 {
         slack_core::zoom_factor(self.settings.zoom_percent, self.text_scale.get())
     }
@@ -256,13 +263,13 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     // Before any row asks for its picture.
     s.apply_animations();
     // Read before any pane is built: a resize rebuilds the view.
-    s.low.set(slack_core::low_window(cx.window_height()));
+    s.frame.low.set(slack_core::low_window(cx.window_height()));
     s.sidebar_window.window_h.set(cx.window_height());
     let zoom = s.zoom_factor();
     s.track_scale(cx.env().scale, zoom);
     cx.zoom(zoom);
     motion::Motion::sync(cx, s.settings.reduce_motion);
-    s.hoverless.set(cx.hover_none());
+    s.frame.hoverless.set(cx.hover_none());
     s.reader_on.set(cx.a11y_active() || s.reader_listening);
     let choice = s.drawn_theme();
     let palette = slack_core::palette(choice.theme, choice.custom.as_ref());
@@ -289,12 +296,12 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .on_layout_tx(|s: &mut State, r: [f32; 4], tx: &mut Tx| {
             // The rail folds its tabs by this: in an instant commit, as a resize moves nothing.
             // The first report is no resize, and must not take the motion of what came with it.
-            if s.window_h > 0.0 && s.window_h != r[3] {
+            if s.frame.window_h > 0.0 && s.frame.window_h != r[3] {
                 tx.instant();
             }
-            s.window_h = r[3];
+            s.frame.window_h = r[3];
             // Grown: the strip Aa brought back counts for the low window only.
-            s.low_strip_shown &= slack_core::low_window(r[3]).strip;
+            s.frame.low_strip_shown &= slack_core::low_window(r[3]).strip;
             s.view_resized([r[2], r[3]])
         })
 }
@@ -319,7 +326,12 @@ fn main_window(
         .or_else(|| search_results::pane(s, t))
         .or_else(|| views::pane(s, t))
         .unwrap_or_else(|| {
-            messages::pane(s, Pane::Channel, t, composer::view(s, Pane::Channel, t))
+            messages::pane(
+                s,
+                s.pane(Slot::Channel),
+                t,
+                composer::view(s, s.pane(Slot::Channel), t),
+            )
         });
     let label = s
         .pane_name()
@@ -339,7 +351,7 @@ fn main_window(
                 tx.instant();
             }
             // A thread that covered the list may have stopped: no view says so.
-            s.recheck_top(Pane::Channel, tx);
+            s.recheck_top(s.pane(Slot::Channel), tx);
         })
         .w_full()
         .h_full()
@@ -359,8 +371,8 @@ fn main_window(
     let main = main.role("main").label(label);
     let mut split = SplitView::new(main)
         .sidebar(
-            &s.sidebar,
-            |s: &mut State| &mut s.sidebar,
+            &s.frame.sidebar,
+            |s: &mut State| &mut s.frame.sidebar,
             // Never mounted twice: the list over the messages has it.
             edge_rule(
                 if s.list_over.is_none() {
@@ -404,7 +416,7 @@ fn main_window(
         // A resize crossing the thread's threshold swaps the layouts in the commit this report
         // causes: live resizing never animates.
         .on_layout_tx(|s: &mut State, r: [f32; 4], tx: &mut Tx| {
-            s.card_w = r[2];
+            s.frame.card_w = r[2];
             s.layout_swapped();
             s.check_clip_away();
             tx.instant();
@@ -488,14 +500,14 @@ fn main_window(
             .chain(group::view(s, t))
             .chain(add_people::view(s, t))
             .chain(size.and_then(|size| viewer::view(s, t, size)))
-            .chain(day_jump::calendar(s, t, Pane::Channel, dark))
+            .chain(day_jump::calendar(s, t, s.pane(Slot::Channel), dark))
             .chain(status_modal::calendar(s, t, dark, window_h))
             .chain(search_pickers::view(s, t, dark))
             .chain(views::files_picker(s, t))
             .chain(reaction_tip::view(s, t))
             .chain(emoji_picker::popover(s, t, false))
             .chain(autocomplete::popover(s, t))
-            .chain(pins::popover(s, t, Pane::Channel))
+            .chain(pins::popover(s, t, s.pane(Slot::Channel)))
             .chain(profile::popover(s, t, window_h))
             .chain(modal::delete_confirm(s, t))
             .chain(super::file_delete::confirm(s, t))
@@ -571,7 +583,7 @@ mod tests {
         assert!(rt.state.shows_signin());
         rt.window_focus(true);
         rt.frame(0.1);
-        assert!(rt.state.window_focused);
+        assert!(rt.state.frame.focused);
     }
 
     /// A status change fades only once the window has been up for `Motion::MEDIUM`.

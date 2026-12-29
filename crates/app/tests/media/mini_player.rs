@@ -215,7 +215,7 @@ fn go_to_message_in_the_same_conversation() {
 fn go_to_message_in_a_thread_scrolled_away_from_its_root() {
     let (mut rt, _players) = rig_sized((640.0, 387.5));
     open_thread(&mut rt);
-    let clip = play_in(&mut rt, Pane::Thread, VIDEO);
+    let clip = play_in(&mut rt, Pane::THREAD, VIDEO);
     publish(&mut rt, |view| {
         let thread = view.thread.as_mut().unwrap();
         let mut rows = thread.rows.to_vec();
@@ -312,8 +312,8 @@ fn a_failed_go_to_message_is_forgotten() {
 #[test]
 fn a_clip_that_cannot_play_as_you_leave_is_toasted() {
     let (mut rt, _players) = rig();
-    let video = key(&rt, Pane::Channel, VIDEO);
-    rt.state.toggle_clip(Pane::Channel, &video);
+    let video = key(&rt, Pane::CHANNEL, VIDEO);
+    rt.state.toggle_clip(Pane::CHANNEL, &video);
     let other = other_channel(&rt);
     publish(&mut rt, |v| {
         v.open.selected = Some(other);
@@ -333,7 +333,7 @@ fn a_clip_that_cannot_play_as_you_leave_is_toasted() {
 fn a_thread_swapped_away_and_back_mid_fade_leaves_no_bar() {
     let (mut rt, players) = tall();
     open_thread(&mut rt);
-    let clip = play_in(&mut rt, Pane::Thread, VIDEO);
+    let clip = play_in(&mut rt, Pane::THREAD, VIDEO);
     redraw(&mut rt);
     assert!(!has_key(&rt, BAR));
     let here = rt.state.view_state().thread.clone().unwrap();
@@ -355,7 +355,7 @@ fn a_thread_swapped_away_and_back_mid_fade_leaves_no_bar() {
     swap(&mut rt, here);
     redraw(&mut rt);
     assert!(!has_key(&rt, BAR), "its message is in sight");
-    assert_eq!(view(&rt, Pane::Thread, &clip).phase, ClipPhase::Playing);
+    assert_eq!(view(&rt, Pane::THREAD, &clip).phase, ClipPhase::Playing);
     assert!(!player(&players, 0).borrow().dropped);
 }
 

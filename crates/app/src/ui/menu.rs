@@ -559,7 +559,7 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
     }
     // Always a scrolling list: a menu taller than the room left in the window scrolls.
     let list = col().key(format!("{}-list", m.key)).w_full();
-    let list = peek::list(list, m.max_h, m.peek.height(s.window_h));
+    let list = peek::list(list, m.max_h, m.peek.height(s.frame.window_h));
     surface = surface.child(bounds::scrolling(list.children(items)));
     if let Some(parent) = m.hot.filter(|_| m.sub_open).map(|h| (h, &m.items[h])) {
         let sub =

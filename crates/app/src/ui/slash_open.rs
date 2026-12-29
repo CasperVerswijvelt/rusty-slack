@@ -3,7 +3,7 @@
 //! yes or no goes back to core.
 
 use super::{
-    Pane, State, details::Confirm, edit_flow::Return, menu::Menu, notify_menu::HEADER_BELL,
+    Pane, Slot, State, details::Confirm, edit_flow::Return, menu::Menu, notify_menu::HEADER_BELL,
 };
 use rune::Tx;
 use rune_kit::Placement;
@@ -78,11 +78,13 @@ impl State {
         } = asked.clone();
         self.slash_seq = seq;
         let key = composer_key(&conversation, thread.as_deref());
-        let in_thread = self.pane_info(Pane::Thread).is_some_and(|p| p.id == key);
+        let in_thread = self
+            .pane_info(self.pane(Slot::Thread))
+            .is_some_and(|p| p.id == key);
         let pane = if in_thread {
-            Pane::Thread
+            self.pane(Slot::Thread)
         } else {
-            Pane::Channel
+            self.pane(Slot::Channel)
         };
         match open {
             SlashOpen::ConfirmArchive { name } => {

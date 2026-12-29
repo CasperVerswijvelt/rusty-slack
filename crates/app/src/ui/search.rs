@@ -4,8 +4,8 @@
 
 use super::edit_flow::Return;
 use super::{
-    Pane, State, list_counts, motion::Motion, nav_bar, search_controls::Controls, search_menu,
-    search_results::Paging, theme::*,
+    Pane, Slot, State, list_counts, motion::Motion, nav_bar, search_controls::Controls,
+    search_menu, search_results::Paging, theme::*,
 };
 use rune::{
     Color, El, Icon, InputPress, Key, KeyEvent, Mods, TextEdit, TextStyle, Tx, col,
@@ -71,14 +71,15 @@ pub(super) fn single_line() -> TextEdit {
 }
 
 impl SearchUi {
-    pub(super) fn new() -> SearchUi {
+    /// For the window whose channel pane is `pane`.
+    pub(super) fn new(pane: Pane) -> SearchUi {
         static NEXT: AtomicU64 = AtomicU64::new(0);
         SearchUi {
             field: single_line(),
             open: MenuOpen::Click,
             menus: Default::default(),
             sel: None,
-            from: Return::Composer(Pane::Channel),
+            from: Return::Composer(pane),
             live: false,
             resting: false,
             prefilled: false,
@@ -219,7 +220,7 @@ impl State {
 
     /// The field the menu came from gets the focus back, the channel's composer when it is gone.
     fn restore_from_pane(&mut self) {
-        let channel = Return::Composer(Pane::Channel);
+        let channel = Return::Composer(self.pane(Slot::Channel));
         let mut from = std::mem::replace(&mut self.search.from, channel);
         if let Return::Composer(pane) = from
             && self.pane_info(pane).is_none()
@@ -243,8 +244,14 @@ impl State {
 
     /// A composer is being edited: its pane gets the focus back when a menu opened later closes.
     pub(super) fn composer_pane_focused(&mut self, id: &str) {
-        let thread = self.pane_info(Pane::Thread).is_some_and(|p| p.id == id);
-        let pane = if thread { Pane::Thread } else { Pane::Channel };
+        let thread = self
+            .pane_info(self.pane(Slot::Thread))
+            .is_some_and(|p| p.id == id);
+        let pane = if thread {
+            self.pane(Slot::Thread)
+        } else {
+            self.pane(Slot::Channel)
+        };
         self.search.from = Return::Composer(pane);
     }
 
@@ -295,9 +302,9 @@ impl State {
     /// view or the results leave the thread beside them.
     fn field_marked(&self) -> bool {
         let channel = self.channel_drawn();
-        let drawn = |pane| match pane {
-            Pane::Channel => channel,
-            Pane::Thread => self.view.thread.is_some(),
+        let drawn = |pane: Pane| match pane.slot {
+            Slot::Channel => channel,
+            Slot::Thread => self.view.thread.is_some(),
         };
         let composer = |pane| drawn(pane) && self.composer_of(pane).is_some_and(|c| c.focused);
         // A covering thread hides whatever the main pane holds.
@@ -306,8 +313,7 @@ impl State {
         let scheduled = new_msg.is_none()
             && self.view.search.is_none()
             && (self.view.view.as_ref()).is_some_and(|d| d.kind == ViewKind::Scheduled);
-        composer(Pane::Channel)
-            || composer(Pane::Thread)
+        self.panes().into_iter().any(composer)
             || (self.editing.as_ref()).is_some_and(|e| e.edit.focused && drawn(e.pane))
             || main && new_msg.is_some_and(|n| n.focused())
             || main && scheduled && self.scheduled_edit.as_ref().is_some_and(|e| e.edit.focused)
@@ -382,8 +388,8 @@ impl State {
             self.command(Command::CloseSearch);
         }
         self.search.paging.reset();
-        self.focus_composer(super::Pane::Channel);
-        self.ask_uncovering_bar(super::Pane::Channel);
+        self.focus_composer(self.pane(Slot::Channel));
+        self.ask_uncovering_bar(self.pane(Slot::Channel));
     }
 
     /// The view changed: a closed search forgets its paging, a session that is back the menu it
@@ -514,7 +520,7 @@ pub(super) fn workspace_mark(s: &State) -> El {
                 }
                 tx.blur();
                 // A request for a composer that is not there would replace the blur.
-                if s.channel_drawn() && s.pane_info(Pane::Channel).is_some() {
+                if s.channel_drawn() && s.pane_info(s.pane(Slot::Channel)).is_some() {
                     tx.focus(COMPOSER_KEY, false);
                 }
             }

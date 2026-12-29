@@ -1,9 +1,9 @@
 //! The clip whose message is away: whether it is, what leaving does, and what its bar shows
 //! and does. Nothing here draws.
 
-use super::{ClipSource, ClipView, fold_key, gone};
+use super::{At, ClipSource, ClipView, fold_key, gone};
 use crate::ui::side_pane::profile_shown;
-use crate::ui::{Pane, State};
+use crate::ui::{Pane, Slot, State, WinId};
 use slack_core::clip::{clip_gone, clip_info};
 use slack_core::{ClipKey, ClipKind, ClipLoadState, ImagePreview, NoticeTarget, Status};
 
@@ -28,13 +28,17 @@ impl State {
     }
 
     /// Whether the message of the clip under way is off screen. `None` while its list has not
-    /// yet said which rows it shows. A recording's preview is never away.
+    /// yet said which rows it shows. A recording's preview is never away, nor a clip of an
+    /// extra window, which has no column for the bar. Ask in the main window's turn.
     pub(super) fn clip_away(&self) -> Option<bool> {
         let p = self.clips.playing.as_ref()?;
         let ClipSource::Message(key) = &p.at.source else {
             return Some(false);
         };
         let pane = p.at.pane;
+        if pane.win != WinId::MAIN {
+            return Some(false);
+        }
         if p.at.team != self.view.team_id {
             return Some(true);
         }
@@ -60,13 +64,18 @@ impl State {
             return Some(true);
         }
         // Emptied as its list unmounts (`list_unmounted`), so these are the drawn list's.
-        let shown = self.conv_ui(pane).shown(pane);
+        let shown = self.conv_ui(pane).shown(pane.slot);
         (!shown.is_empty()).then(|| !shown.contains(&key.ts))
     }
 
     /// Opens the bar for a clip that plays or loads away, and ends it once the message is back.
     /// True when it flips.
     pub(in crate::ui) fn check_clip_away(&mut self) -> bool {
+        // By the clip's window, whichever one has the turn.
+        self.in_window(WinId::MAIN, State::check_clip_away_here)
+    }
+
+    fn check_clip_away_here(&mut self) -> bool {
         let Some(away) = self.clip_away() else {
             return false;
         };
@@ -86,29 +95,38 @@ impl State {
         self.at(i, |s| {
             s.flash_list_unmounted(pane);
             let ui = s.conv_ui_mut(pane);
-            match pane {
-                Pane::Channel => ui.shown_rows.clear(),
-                Pane::Thread => ui.shown_replies.clear(),
+            match pane.slot {
+                Slot::Channel => ui.shown_rows.clear(),
+                Slot::Thread => ui.shown_replies.clear(),
             }
         });
     }
 
     /// Stops the clip for good: its own large view closes, one of another video stays.
     pub(super) fn end_clip(&mut self) {
-        let playing = self.clips.playing.as_ref();
-        if let Some(key) = playing.and_then(|p| p.at.source.message())
-            && self.viewer_on(playing.map_or(Pane::Channel, |p| p.at.pane), &key.file_id)
-        {
-            self.close_clip_viewer();
-        }
-        self.free_clip();
+        let Some(win) = self.clip_window() else {
+            return;
+        };
+        self.in_window(win, |s| {
+            let playing = s.clips.playing.as_ref();
+            if let Some(p) = playing
+                && let Some(key) = p.at.source.message()
+                && s.viewer_on(p.at.pane, &key.file_id)
+            {
+                s.close_clip_viewer();
+            }
+            s.free_clip();
+        });
     }
 
-    /// Called after a workspace's view was taken, with that workspace the active one: stops a
-    /// clip whose message is gone, frees one left behind, and follows core's load of it.
+    /// Called after a window took its view, with its workspace the active one: stops a clip
+    /// whose message is gone, frees one left behind, and follows core's load of it. Only the
+    /// view of the clip's window says where its message is; the load is the workspace's, so any
+    /// of its views may answer it.
     pub(in crate::ui) fn clip_view_taken(&mut self) {
         let view = self.view.clone();
         self.clip_viewer_view_taken(&view);
+        let here = self.win.id;
         let Some(p) = self
             .clips
             .playing
@@ -121,18 +139,21 @@ impl State {
         let Some(key) = p.at.source.message() else {
             return;
         };
+        let win = p.at.pane.win;
+        let own = win == here;
         let thread = p.thread.as_deref();
         let load = view.clip_load.as_ref().filter(|l| l.key == *key);
         // `Gone` counts also once the player is there.
         if matches!(view.status, Status::SignedOut { .. } | Status::NoSession)
             || load.is_some_and(|l| matches!(l.state, ClipLoadState::Gone))
-            || clip_gone(&view, thread, key)
+            || (own && clip_gone(&view, thread, key))
         {
             self.end_clip();
             return;
         }
         // The row's words, while it is loaded: a name may arrive late.
         let rows = match thread {
+            _ if !own => None,
             None => (view.selected.as_deref() == Some(key.channel.as_str()))
                 .then_some(&view.open.messages),
             Some(root) => view
@@ -144,7 +165,7 @@ impl State {
         if let Some(info) = rows.and_then(|r| clip_info(r, &key.ts, &key.file_id)) {
             p.info = Some(info);
         }
-        let left = gone(&view, p.at.pane, p.thread.as_deref(), key);
+        let left = own && gone(&view, p.at.pane, p.thread.as_deref(), key);
         if left && !p.stays() {
             self.free_clip();
             return;
@@ -154,16 +175,20 @@ impl State {
             Some(ClipLoadState::Ready(path)) => self.start_player(path),
             Some(ClipLoadState::Failed) => {
                 self.free_clip();
-                self.toast_on_screen("Couldn't load the clip".to_string());
+                let text = "Couldn't load the clip".to_string();
+                self.in_window(win, |s| s.toast_on_screen(text));
             }
             Some(ClipLoadState::TooLarge) => self.cant_play(),
             Some(ClipLoadState::Gone | ClipLoadState::Loading) | None => {}
         }
     }
 
-    /// The user leaves where the clip is: one paused with no bar, and a recording, is freed.
+    /// The user leaves where the clip of the window in turn is: one paused with no bar, and a
+    /// recording, is freed.
     pub(in crate::ui) fn leave_clip(&mut self) {
-        if self.clips.playing.as_ref().is_some_and(|p| !p.stays()) {
+        let here = self.win.id;
+        let playing = self.clips.playing.as_ref();
+        if playing.is_some_and(|p| p.at.pane.win == here && !p.stays()) {
             self.free_clip();
         }
     }
@@ -171,35 +196,38 @@ impl State {
     /// Leaves a clip of the channel's list: something else takes the list's place.
     pub(in crate::ui) fn stop_channel_clip(&mut self) {
         let playing = self.clips.playing.as_ref();
-        if playing.is_some_and(|p| p.at.pane == Pane::Channel) {
+        if playing.is_some_and(|p| p.at.pane == self.pane(Slot::Channel)) {
             self.close_clip_viewer();
             self.leave_clip();
         }
     }
 
-    /// `team`'s channel changed: its clip is left, and no other is remembered.
-    pub(in crate::ui) fn forget_clips(&mut self, team: &str) {
+    /// Window `win` of `team` changed its channel: its clip is left, and no other of it is
+    /// remembered.
+    pub(in crate::ui) fn forget_clips(&mut self, team: &str, win: WinId) {
         // The large view may show a clip that ended.
-        if self.view.team_id == team {
+        if self.view.team_id == team && self.win.id == win {
             self.close_clip_viewer();
         }
         let playing = self.clips.playing.as_ref();
-        if playing.is_some_and(|p| p.at.team == team) {
+        if playing.is_some_and(|p| p.at.team == team && p.at.pane.win == win) {
             self.leave_clip();
         }
-        self.clips.kept.retain(|at, _| at.team != team);
+        let kept = &mut self.clips.kept;
+        kept.retain(|at, _| at.team != team || at.pane.win != win);
     }
 
-    /// The workspace of `team` goes, or its core: its clip stops and none is remembered.
-    pub(in crate::ui) fn drop_clips(&mut self, team: &str) {
-        if self.view.team_id == team {
+    /// Window `win` of `team` goes, or (`None`) the whole workspace or its core: its clip stops
+    /// and none is remembered.
+    pub(in crate::ui) fn drop_clips(&mut self, team: &str, win: Option<WinId>) {
+        let of = |at: &At| at.team == team && win.is_none_or(|w| at.pane.win == w);
+        if self.view.team_id == team && win.is_none_or(|w| self.win.id == w) {
             self.close_clip_viewer();
         }
-        let playing = self.clips.playing.as_ref();
-        if playing.is_some_and(|p| p.at.team == team) {
+        if self.clips.playing.as_ref().is_some_and(|p| of(&p.at)) {
             self.free_clip();
         }
-        self.clips.kept.retain(|at, _| at.team != team);
+        self.clips.kept.retain(|at, _| !of(at));
     }
 
     /// What the bar shows, `Some` only while it is to be open.
