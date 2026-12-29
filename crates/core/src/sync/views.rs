@@ -145,7 +145,7 @@ pub(super) fn jump_to<S: SlackSource + 'static>(
     ts: String,
     thread_ts: Option<String>,
 ) {
-    {
+    if !ctx.is_window() {
         let mut m = ctx.model.lock().unwrap();
         m.record(NavTarget::Conversation(channel.clone()));
         close(&mut m);

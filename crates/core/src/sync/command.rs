@@ -10,7 +10,7 @@ use crate::record::RecordTarget;
 use crate::richtext::Doc;
 use crate::sync::{
     BookmarkCommand, ChannelAdminCommand, EmojiAddCommand, FilesCommand, PdfCommand,
-    ScheduledCommand, ShareCommand, SnippetCommand, TextFilesCommand, VipCommand,
+    ScheduledCommand, ShareCommand, SnippetCommand, TextFilesCommand, VipCommand, WindowCommand,
 };
 use crate::window;
 use std::path::PathBuf;
@@ -201,8 +201,7 @@ pub enum Command {
         query: String,
         sort: crate::SearchSort,
     },
-    /// Shows `tab` of the open search, or retries its failed first page. Unlike
-    /// [`Command::Search`] the query is not remembered.
+    /// Shows `tab` of the open search, or retries its failed first page. The query is not kept.
     SearchTab {
         tab: crate::SearchTab,
     },
@@ -701,6 +700,7 @@ pub enum Command {
     EmojiAdd(EmojiAddCommand),
     TextFiles(TextFilesCommand),
     Pdf(PdfCommand),
+    Window(WindowCommand),
     /// The GIF picker's results for `query` once typing rests, the featured GIFs when it is
     /// blank: [`ViewState::gifs`].
     SearchGifs {

@@ -1,7 +1,7 @@
 //! A core with no session: what it still does with the commands the app sends.
 
 use super::recording::refuse_signed_out;
-use super::{Command, FlushTicket, Shared};
+use super::{Command, FlushTicket, Shared, WindowCommand};
 use crate::compose::Outgoing;
 use crate::drafts::composer_key;
 use crate::media::{ClipKey, ClipLoad, ClipLoadState, next_seq};
@@ -35,7 +35,11 @@ pub(super) fn wait_without_session(
     prefs: &mut Prefs,
 ) -> Waited {
     loop {
-        match rx.blocking_recv() {
+        let cmd = rx.blocking_recv().map(|cmd| match cmd {
+            Command::Window(WindowCommand::In(_, cmd)) => *cmd,
+            cmd => cmd,
+        });
+        match cmd {
             Some(Command::Refresh) if retry => return Waited::Retry,
             Some(Command::SignOut) => return Waited::SignOut,
             // The cached rows show: a clip pressed there must not wait for ever.

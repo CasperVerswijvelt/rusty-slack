@@ -74,10 +74,7 @@ pub(super) fn before<S>(ctx: &Ctx<S>, cmd: &Command) {
 /// Before each publish: a conversation or thread no longer shown was left.
 pub(super) fn shown_only(m: &mut crate::model::Model) {
     let mut t = std::mem::take(&mut m.take_back);
-    t.keep_shown(|channel, thread| match thread {
-        None => m.shown_conversation() == Some(channel),
-        Some(root) => m.open.thread.as_ref().is_some_and(|t| t.is(channel, root)),
-    });
+    t.keep_shown(|channel, thread| m.box_shown(channel, thread));
     m.take_back = t;
 }
 

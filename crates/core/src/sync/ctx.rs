@@ -9,11 +9,12 @@
 //! no more commands.
 
 use super::launch::Forget;
+use super::model_handle::ModelHandle;
 use super::{Shared, Status, disk, reread, sidebar_filter};
 use crate::drafts::{Drafts, Unsaved};
 use crate::idle::counted_blocking;
 use crate::media::MediaCache;
-use crate::model::Model;
+use crate::model::{Model, Slot};
 use crate::notify::Notification;
 use crate::source::SlackSource;
 use crate::user_lookup::UserLookup;
@@ -81,10 +82,48 @@ pub(super) fn api_message(e: &slack_api::Error) -> String {
     }
 }
 
+/// The context as one window has it: `model` shows that window's conversation as the open one.
+/// The rest is the same for all.
 pub(crate) struct Ctx<S> {
+    pub model: ModelHandle,
+    common: Arc<Common<S>>,
+}
+
+impl<S> std::ops::Deref for Ctx<S> {
+    type Target = Common<S>;
+
+    fn deref(&self) -> &Common<S> {
+        &self.common
+    }
+}
+
+impl<S> Ctx<S> {
+    /// The context of the window of `slot`; `None` for the main one.
+    pub(super) fn at(&self, slot: Option<Slot>) -> Arc<Self> {
+        Arc::new(Ctx {
+            model: self.model.at(slot),
+            common: self.common.clone(),
+        })
+    }
+
+    /// The main window's, for what no other window has.
+    pub(super) fn main(self: &Arc<Self>) -> Arc<Self> {
+        match self.is_window() {
+            true => self.at(None),
+            false => self.clone(),
+        }
+    }
+
+    /// It is the context of an extra conversation's window.
+    pub(crate) fn is_window(&self) -> bool {
+        self.model.window().is_some()
+    }
+}
+
+/// What the contexts of all windows share.
+pub(crate) struct Common<S> {
     pub source: Arc<S>,
     pub store: Mutex<Store>,
-    pub model: Mutex<Model>,
     /// Lock order: `drafts`, then [`Unsaved::lock_disk`], then `model`, then `store`.
     pub drafts: Mutex<Drafts>,
     pub(super) shared: Arc<Shared>,
@@ -205,10 +244,9 @@ impl<S> Ctx<S> {
             make_private: source.can_make_private(),
             posting: source.posting_editable(),
         };
-        let ctx = Arc::new(Ctx {
+        let common = Arc::new(Common {
             source: Arc::new(source),
             store: Mutex::new(store),
-            model: Mutex::new(model),
             drafts: Mutex::default(),
             shared,
             tz,
@@ -235,6 +273,8 @@ impl<S> Ctx<S> {
             downloads_settled: tokio::sync::Notify::new(),
             published: tokio::sync::Notify::new(),
         });
+        let model = ModelHandle::new(model);
+        let ctx = Arc::new(Ctx { model, common });
         sidebar_filter::serve_bells(&ctx);
         ctx
     }
@@ -251,7 +291,7 @@ impl<S> Ctx<S> {
     pub fn publish(&self) {
         crate::idle::slow();
         {
-            let mut m = self.model.lock().unwrap();
+            let mut m = self.model.lock_main().unwrap();
             // A task still in flight at sign-out must not bring the workspace back.
             if self.forgotten.load(Ordering::SeqCst) {
                 m.status = Status::SignedOut { by_user: true };
@@ -261,6 +301,7 @@ impl<S> Ctx<S> {
             // Stored under the model lock: else another thread's newer view can be stored
             // first and this older one stays.
             crate::thread_line::fill(&mut m, &self.store);
+            m.each_extra(|m| crate::thread_line::fill(m, &self.store));
             // Of the choices, whose writers say nothing.
             if let Some(trouble) = self.store.lock().unwrap().waiting() {
                 self.disk.met(trouble);
@@ -427,8 +468,7 @@ impl<S> Ctx<S> {
     /// In the sidebar, or open (or about to) from a jump or a link though the sidebar lacks it.
     pub(super) fn has_conversation(&self, id: &str) -> bool {
         let m = self.model.lock().unwrap();
-        let mut visited = m.open.window.visiting.iter().chain(&m.entering);
-        m.convs.iter().any(|c| c.id == id) || visited.any(|v| v.id == id)
+        m.details_conv(id).is_some() || m.entering.as_ref().is_some_and(|v| v.id == id)
     }
 
     /// Stores message `ts` when `sure` that its row is what Slack has, and publishes.

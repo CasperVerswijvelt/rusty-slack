@@ -72,9 +72,11 @@ impl Model {
     /// Opens `id` on `msgs` (its latest cached page) and fixes the divider at its read cursor.
     /// Ends a jump; a conversation the sidebar lacks stays shown while it is the one opened.
     pub fn open(&mut self, id: String, msgs: Vec<MessageRecord>, cached_older: bool) {
-        let entering = self.entering.take_if(|v| v.id == id);
+        let extra = self.open.is_extra();
+        let entering = self.entering.take_if(|v| !extra && v.id == id);
         self.open.window = Window {
-            visiting: entering.or_else(|| self.open.window.visiting.take().filter(|v| v.id == id)),
+            // Another window may know a conversation the sidebar lacks.
+            visiting: entering.or_else(|| self.visited(&id).cloned()),
             ..Window::default()
         };
         // Opened again: a mark unread no longer holds off the auto read.
@@ -89,7 +91,8 @@ impl Model {
             .find(|c| c.id == id)
             .and_then(|c| c.last_read.clone());
         if self.open.channel_files.channel != id {
-            self.open.channel_files.reset(String::new(), false);
+            let seq = self.seqs.next();
+            (self.open.channel_files).reset(String::new(), false, seq);
         }
         self.open.selected = Some(id);
         self.open.messages.set(msgs);
