@@ -3,6 +3,7 @@
 
 mod content;
 mod elements;
+mod emoji_use;
 mod files;
 mod kept;
 mod outbox;
@@ -23,9 +24,9 @@ pub use elements::{
 };
 pub use kept::{Trouble, cache_files};
 pub use records::{
-    BotRecord, ClipRecord, ConversationKind, ConversationRecord, FileRecord, MessageRecord,
-    OutboxRecord, ReactionRecord, RootRecord, SectionRecord, StatusRecentRecord, ThumbRecord,
-    UserRecord, WorkspaceRecord,
+    BotRecord, ClipRecord, ConversationKind, ConversationRecord, EmojiUseRecord, FileRecord,
+    MessageRecord, OutboxRecord, ReactionRecord, RootRecord, SectionRecord, StatusRecentRecord,
+    ThumbRecord, UserRecord, WorkspaceRecord,
 };
 
 use kept::Waiting;

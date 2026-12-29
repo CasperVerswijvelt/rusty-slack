@@ -41,9 +41,17 @@ pub struct SavedItem {
     pub due_label: Option<String>,
     pub overdue: bool,
     pub completed: bool,
-    /// The message's words in one line (its author is `message.author`); empty while its body is
-    /// not known.
+    /// The message's words in one line, under [`SavedItem::author`]; empty while its body is not
+    /// known.
     pub preview: String,
+}
+
+impl SavedItem {
+    /// The name to put above the preview: none for a `/me` message, whose preview starts with it.
+    pub fn author(&self) -> &str {
+        let said = self.message.as_ref().filter(|m| !m.me);
+        said.map_or("", |m| m.author.as_str())
+    }
 }
 
 /// The words of `spans` as one line: mentions with their sign, emoji as the character (or
@@ -482,6 +490,13 @@ impl Model {
                     && let Some(body) = body
                 {
                     preview = crate::stand_in::line(body, &names, &self.hidden_files.deleted);
+                }
+                if let Some(body) = body
+                    && let subtype = body.subtype.as_deref()
+                    && crate::said::is_me(subtype)
+                {
+                    let who = crate::said::sender(body, &names);
+                    preview = crate::said::attributed(&who, &preview, subtype);
                 }
                 let due = e.due.filter(|_| tab == LaterTab::InProgress);
                 SavedItem {

@@ -3,6 +3,7 @@
 
 use crate::model::{Names, Thread, written};
 use crate::notify::{author, plain, truncate};
+use crate::said::attributed;
 use crate::stand_in::{StandIn, stand_in};
 use slack_store::MessageRecord;
 use std::collections::HashSet;
@@ -36,7 +37,7 @@ pub(crate) fn announcement(msg: &MessageRecord, ctx: &AnnounceCtx) -> Option<Str
     let author = author(msg, ctx.names);
     let text = plain(&msg.text, ctx.names);
     if !text.is_empty() {
-        return Some(truncate(&format!("{author}: {text}")));
+        return Some(truncate(&attributed(&author, &text, subtype)));
     }
     let said = match stand_in(msg, ctx.names, &HashSet::new())? {
         StandIn::Did(did) => format!("{author} {did}"),

@@ -1033,6 +1033,19 @@ chooses. A probe must record:
 
 Record the answers in docs/reference/slack-web-api.md with the date.
 
+## Named group DMs (pending)
+
+Nothing here has run. The app reads a group DM's own name from the first of `name`,
+`name_normalized` and `properties.name` that is not blank and not an `mpdm-` handle, and takes a
+rename from `channel_rename`, `group_rename` or `mpim_rename`. No custom name was ever recorded.
+A probe must record:
+
+- With a named group DM: which field holds the name in `client.userBoot`.
+- The same in `conversations.info`, and whether it can lack a name the boot has.
+- From the official client naming, renaming and unnaming a group DM: the event's type and fields.
+
+Record the answers in docs/reference/slack-web-api.md with the date.
+
 ## Voice recording
 
 Casper's check of the real microphone in rusty-slack itself, without `slack-live`.

@@ -16,7 +16,7 @@ use super::attach::too_many_files;
 use super::file_delete::already_gone;
 use super::posted::show_posted;
 use super::serve::{Ctx, SyncError, user_message};
-use super::uploads::{Post, advance, message, post_files, start};
+use super::uploads::{Post, advance, count_comment, message, post_files, start};
 use super::{Command, Shared, THREAD_PAGE};
 use crate::compose::Outgoing;
 use crate::drafts;
@@ -408,6 +408,10 @@ pub(super) async fn complete<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, post: P
         Err(Failure { auth: true, .. }) => return ctx.fail(Api::InvalidAuth.into()),
         Err(_) => return ctx.publish(),
     };
+    super::used::went_out(&ctx);
+    if sent.text {
+        count_comment(&ctx, &post);
+    }
     if let Some(draft) = post.draft.filter(|_| sent.text)
         && let Err(e) = drafts::sent(&ctx, &post.key, draft)
     {

@@ -91,6 +91,8 @@ pub struct Root {
     pub rich_text: Vec<RichTextBlock>,
     /// Names (else titles) of its files; empty for a file without either.
     pub files: Vec<String>,
+    /// The sender of a parent that is a `/me` message.
+    pub me_by: Option<String>,
 }
 
 fn root_of(v: &Value) -> Option<Root> {
@@ -113,6 +115,9 @@ fn root_of(v: &Value) -> Option<Root> {
                     .unwrap_or_default()
             })
             .collect(),
+        me_by: (str_at(v, "subtype").as_deref() == Some("me_message"))
+            .then(|| str_at(v, "user"))
+            .flatten(),
     })
 }
 

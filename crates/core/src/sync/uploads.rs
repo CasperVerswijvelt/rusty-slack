@@ -422,6 +422,10 @@ async fn complete<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, post: Post) {
             return ctx.write_failed(e, Some(&words));
         }
     };
+    super::used::went_out(&ctx);
+    if sent.text {
+        count_comment(&ctx, &post);
+    }
     if let Some(draft) = post.draft.filter(|_| sent.text)
         && let Err(e) = drafts::sent(&ctx, &post.key, draft)
     {
@@ -435,6 +439,14 @@ async fn complete<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, post: Post) {
     match all_went {
         true => ctx.publish(),
         false => ctx.toast(ALREADY, None),
+    }
+}
+
+/// The emoji of the text that went with files.
+pub(super) fn count_comment<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, post: &Post) {
+    let custom = ctx.model.lock().unwrap().emoji.clone();
+    if let Some(text) = post.out.wire_text(&custom) {
+        super::used::message(ctx, &text);
     }
 }
 

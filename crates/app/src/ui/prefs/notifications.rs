@@ -21,7 +21,7 @@ use rune::{
 use rune_kit::Placement;
 use slack_core::{
     Choice, Command, DayFrom, DayMode, DayRowView, DndSchedule, FormKey, FormText, Level,
-    ScheduleView, TimeSelect, menu_value_label, schedule_time_name,
+    ScheduleView, Settings, TimeSelect, menu_value_label, schedule_time_name,
 };
 
 pub(super) const SECTION: Section = Section {
@@ -98,7 +98,12 @@ fn pane(s: &State, p: &Prefs, t: &Theme, _: bool) -> El {
         .child(level_section(pane.global, t))
         .child(keywords_section(p, t))
         .child(schedule_section(&pane.schedule_view, t))
-        .child(sound_section(pane.mute_sounds, p.show_schedule, t))
+        .child(sound_section(
+            pane.mute_sounds,
+            s.settings.send_sound,
+            p.show_schedule,
+            t,
+        ))
         .child(notify_here::view(s, t))
 }
 
@@ -413,7 +418,7 @@ fn day_row(i: usize, day: &DayRowView, t: &Theme) -> El {
 
 /// The pane below the schedule: scrolling it into view shows the whole schedule above it
 /// (`scroll_to` is the one shot of "Set a notification schedule").
-fn sound_section(muted: bool, scroll_to: bool, t: &Theme) -> El {
+fn sound_section(muted: bool, on_send: bool, scroll_to: bool, t: &Theme) -> El {
     let mut c = section("Sounds", t).key(SOUND_KEY);
     if scroll_to {
         c = c.on_layout_tx(|s: &mut State, _: [f32; 4], tx: &mut Tx| {
@@ -429,6 +434,16 @@ fn sound_section(muted: bool, scroll_to: bool, t: &Theme) -> El {
         "Mute all sounds from Slack",
         muted,
         Some(move |s: &mut State| s.command(Command::SetMuteSounds(!muted))),
+        None,
+        t,
+    ))
+    .child(switch_row(
+        "notif-send-sound",
+        "Play a sound when you send a message",
+        on_send,
+        (!muted).then_some(move |s: &mut State| {
+            s.change_settings(|s: &mut Settings| s.send_sound = !on_send)
+        }),
         None,
         t,
     ))

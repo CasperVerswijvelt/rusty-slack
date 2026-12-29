@@ -23,6 +23,7 @@ fn found(text: &str) -> SearchMatch {
         username: None,
         text: text.into(),
         thread_ts: None,
+        me: false,
     }
 }
 

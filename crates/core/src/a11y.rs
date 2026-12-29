@@ -241,10 +241,19 @@ impl MessageRow {
         if let Some(run) = &self.run {
             return format!("{}, {}", run.names, self.time_label);
         }
-        let mut s = format!("{}, {}", self.author, self.time_label);
         let (text, cut) = read_text(&self.spans);
+        // A `/me` message is one sentence, "10:42, Ana waves".
+        let me = self.me && !text.is_empty();
+        let mut s = match me {
+            true => self.time_label.clone(),
+            false => format!("{}, {}", self.author, self.time_label),
+        };
         if !text.is_empty() {
             s.push_str(", ");
+            if me {
+                s.push_str(&self.author);
+                s.push(' ');
+            }
             s.push_str(if cut {
                 text.trim_end()
             } else {

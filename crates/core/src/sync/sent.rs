@@ -121,6 +121,7 @@ impl Sent {
             files: (rec.files.iter())
                 .filter_map(|f| f.name.clone().or_else(|| f.title.clone()))
                 .collect(),
+            me: crate::said::is_me(rec.subtype.as_deref()),
             ts: rec.ts.clone(),
             channel_id: rec.channel.clone(),
             channel_name: None,
@@ -264,7 +265,15 @@ mod tests {
             username: None,
             text: String::new(),
             thread_ts: None,
+            me: false,
         }
+    }
+
+    #[test]
+    fn a_posted_me_message_is_marked() {
+        let mut sent = Sent::default();
+        sent.posted(&mine("1.0", Some("me_message")));
+        assert!(sent.matches()[0].me);
     }
 
     fn page(ts: &[&str], pages: u32) -> Result<SearchPage, String> {

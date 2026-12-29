@@ -68,6 +68,19 @@ async fn activity_items_hydrated_with_messages() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_me_message_previews_with_its_sender() {
+    let s = Shared {
+        me: true.into(),
+        ..Default::default()
+    };
+    let r = start_with(s).await;
+    let v = r.activity(ActivityFilter::All, 3).await;
+    let mention = &list(&v).unwrap().items[0];
+    assert!(mention.preview.starts_with("u9 hey"), "{}", mention.preview);
+    assert!(mention.message.as_ref().unwrap().me);
+}
+
+#[tokio::test(start_paused = true)]
 async fn activity_mark_read_sends_entry() {
     let r = start().await;
     r.activity(ActivityFilter::All, 3).await;

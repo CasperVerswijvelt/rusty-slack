@@ -118,6 +118,7 @@ async fn run<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, job: Job) {
     let mut fatal = None;
     let phase = match deliver(&ctx, &job).await {
         Ok(msg) => {
+            super::used::went_out(&ctx);
             fatal = show_posted(&ctx, &job.channel, msg).err();
             SnippetPhase::Sent
         }

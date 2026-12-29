@@ -663,6 +663,7 @@ fn a_broadcast_root_parses_leniently() {
             blocks: Vec::new(),
             rich_text: Vec::new(),
             files: vec!["a.pdf".into(), String::new()],
+            me_by: None,
         })
     );
     for odd in ["null", "7", r#""x""#, "[]", "{}", r#"{"ts":{}}"#] {

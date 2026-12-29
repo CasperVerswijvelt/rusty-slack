@@ -138,7 +138,7 @@ impl SavedItem {
             self.title.as_str(),
             self.due_label.as_deref().unwrap_or_default(),
             flag(self.completed, "completed"),
-            self.message.as_ref().map_or("", |m| m.author.as_str()),
+            self.author(),
             &self.preview,
         ])
     }
@@ -234,11 +234,17 @@ impl ScheduledRow {
 impl SearchRow {
     /// A row of the Sent tab or of the search results: "#general, Dec 14th at 16:28, Ana, the text".
     pub fn a11y_label(&self) -> String {
+        let said = words(self.spans.iter().map(|s| &s.span));
+        // A `/me` message is one sentence with its sender.
+        let (author, said) = match self.me {
+            true => ("", format!("{} {said}", self.author)),
+            false => (self.author.as_str(), said),
+        };
         sentence([
             self.channel_label.as_str(),
             &self.stamp_label,
-            &self.author,
-            &words(self.spans.iter().map(|s| &s.span)),
+            author,
+            &said,
         ])
     }
 }

@@ -199,3 +199,23 @@ fn a_thread_is_read_and_replaced_through_its_index() {
         assert!(!plan.contains("(channel=?)"), "the whole channel: {plan}");
     }
 }
+
+#[test]
+fn emoji_use_is_replaced_whole_and_survives_a_restart() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("cache.sqlite");
+    let used = |name: &str, count| crate::EmojiUseRecord {
+        name: name.into(),
+        count,
+        used_at: 7,
+    };
+    let s = Store::open(&path).unwrap();
+    s.replace_emoji_use(&[used("eyes", 1)]).unwrap();
+    s.replace_emoji_use(&[used("heart", 2), used("tada", 3)])
+        .unwrap();
+    drop(s);
+    let s = Store::open(&path).unwrap();
+    assert_eq!(s.emoji_use().unwrap(), [used("heart", 2), used("tada", 3)]);
+    s.replace_emoji_use(&[]).unwrap();
+    assert!(s.emoji_use().unwrap().is_empty());
+}

@@ -12,6 +12,9 @@ pub const SOUND_RATE: u32 = 44_100;
 /// The loudest sample of a sound.
 const PEAK: f32 = 0.4;
 
+/// What a message of yours going out sounds like.
+pub const SEND_SOUND: Sound = Sound::Pop;
+
 /// What a notification sounds like.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]

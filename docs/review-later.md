@@ -335,7 +335,9 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 
 ## Emoji
 
-- Picker: tabs per group, Custom first, hovered name in the footer, no frequently used, instant tab jump by fixed heights · alt: usage tracking.
+- Picker: tabs per group, "Frequently used" then Custom first, hovered name in the footer, instant tab jump by fixed heights.
+- Send sound: the Pop tone. Text plays at the press; files, clips, snippets, `/me` and forwards once Slack took them. "Mute all sounds from Slack" silences it; a scheduled message sent now does not play.
+- Frequently used: uses here plus Slack's list weighing 30 at the top and one less per place; 100 names kept; commands the server runs and edits are not counted (`/shrug` posts a message from here, so it counts) · alt: Slack's own frecency.
 - Names: lowercase letters, digits, `_`, `-`, up to 100 · alt: Slack's rule once recorded.
 - Pictures over 128 KB or 50 frames are refused · alt: shrink them · cost: an image resize.
 - Alias shares the dialog; no name from the file; closing returns to the picker.
@@ -895,3 +897,18 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - Messages left by an earlier run are looked for too, whatever stopped them.
 - Whether files may be there already is forgotten at a quit: after a restart they are uploaded and sent as new.
 - A read mark that did not reach Slack is not said, and waits in memory for the next mark or connection · alt: a toast · cost: one per conversation while offline.
+
+## `/me` messages
+
+- The words are slanted, the name and the grouping stay as for any message. Emoji and code blocks are not slanted.
+- One line reads "Ana text" wherever it names the sender or would name nobody (notifications, announcements, DMs list, activity, Later, the thread parent's line), your own too ("Ana", not "You").
+- A screen reader hears "10:42, Ana waves" for a row. A reminder says "In #general: Ana waves".
+- A search result is marked only when the match carries the `me_message` subtype; whether Slack's search sends it is not recorded.
+- `/me` draws no pending row: the message shows when Slack sends it back, as before.
+
+## Named group DMs
+
+- A custom name shows everywhere the member list did, and the group is still found by its people. No new cache column: the name column holds it.
+- Which field carries the name, and the rename event, are guesses: docs/live-testing.md, "Named group DMs".
+- `conversations.info` wins over the boot for the name, so a reply without it would hide one until the next sync.
+- A group cannot be named or renamed from the app.

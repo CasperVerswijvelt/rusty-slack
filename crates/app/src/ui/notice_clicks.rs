@@ -21,6 +21,11 @@ impl State {
             notes.extend(new.map(|n| n.named_for(name, count)));
         }
         self.deliver_notifications(&notes);
+        // Taken with the switch off too, so turning it on plays nothing old.
+        let went = self.workspaces.iter().map(|w| w.core.take_went_out());
+        if went.fold(false, |any, one| any | one) && self.settings.send_sound {
+            self.sound_player.play(slack_core::SEND_SOUND);
+        }
         // After the posts, so one taken back at once is there to take.
         for w in &self.workspaces {
             self.withdraw_notifications(&w.core);
