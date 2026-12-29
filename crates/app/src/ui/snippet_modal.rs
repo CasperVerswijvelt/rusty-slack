@@ -93,9 +93,22 @@ impl Draft {
     fn join(&mut self, other: Draft) {
         if self.is_blank() {
             *self = other;
-        } else if !other.is_blank() && other.content.text != self.content.text {
-            let both = format!("{}\n\n{}", self.content.text, other.content.text);
-            self.content = TextEdit::new(both);
+            return;
+        }
+        // One title fits: its own, else the other's. Another one goes above its text.
+        let mut more = vec![self.content.text.clone()];
+        if self.title.text.trim().is_empty() {
+            self.title = TextEdit::new(other.title.text.clone());
+        } else if other.title.text != self.title.text {
+            more.push(other.title.text.clone());
+        }
+        if other.content.text != self.content.text {
+            more.push(other.content.text.clone());
+        }
+        more.retain(|t| !t.trim().is_empty());
+        let text = more.join("\n\n");
+        if text != self.content.text {
+            self.content = TextEdit::new(text);
         }
     }
 
