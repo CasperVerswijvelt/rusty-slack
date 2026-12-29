@@ -897,6 +897,7 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - A quit is held only for typed text (drafts, edits, unsent messages) a disk refuses, and asks "Try again" or "Quit anyway"; other data is lost unasked. A cache that could not be opened at start (memory only) never holds a quit · alt: ask for choices too, and for a memory cache · cost: more dialogs.
 - Logout and shutdown are never held: what can be written is, the rest is lost · alt: hold a macOS logout · cost: macOS says the app cancelled it.
 - A quit while the core thread is busy is held only when a direct write finds the disk full, read-only or failing, not for a file in use. "Try again" then keeps the dialog until the core answers · alt: wait for the core · cost: a slow quit.
+- The quit check counts a draft in a cache file that cannot be opened as unsaved · alt: trust the last write · cost: text lost when the file does not have it.
 - The damaged cache file stays as one `.damaged` copy until sign-out, and a second damage replaces it · cost: its size on disk.
 - Damage met while running is repaired at once: the file is rebuilt, drafts and unsent messages it lost are written again from memory, and a sync refills the rest. Choices and folds it lost come back only from memory they still wait in · alt: write every choice again · cost: a second write path for each.
 - A repair that fails is tried again every 30 s and at quit; until then nothing is written, and the banner says so.

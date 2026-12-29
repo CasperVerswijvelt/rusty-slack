@@ -155,7 +155,7 @@ fn speed_cycles() {
 
 /// [`listed`] for a clip of message "5.0" among rows `rows` (ts, has the file).
 fn still(rows: &[(&str, bool)], older: bool, newer: bool) -> bool {
-    listed(rows.iter().copied(), "5.0", older, newer)
+    listed(rows.iter().copied(), "5.0", older, newer, false)
 }
 
 #[test]
@@ -334,7 +334,8 @@ fn a_list_with_a_failed_page_is_not_complete() {
     assert!(!clip_gone(&v, None, &key), "no rows, and a failed page");
 }
 
-/// Cached rows shown while Slack is asked may end before the clip, or be none at all.
+/// Cached rows shown while Slack is asked may end before the clip, have a hole where it is,
+/// or be none at all.
 #[test]
 fn cached_rows_are_not_the_newest_until_slack_sent_them() {
     let key = ClipKey {
@@ -344,7 +345,7 @@ fn cached_rows_are_not_the_newest_until_slack_sent_them() {
     };
     let message =
         |ts: &str| serde_json::from_value(serde_json::json!({"ts": ts, "text": "x"})).unwrap();
-    for cached in [&["1.0"][..], &[]] {
+    for cached in [&["1.0"][..], &["1.0", "9.0"], &[]] {
         let mut m = crate::model::Model::default();
         let rows = cached.iter().map(|ts| message(ts)).collect();
         m.open("C1".into(), crate::sync::records("C1", rows), false);
@@ -365,12 +366,13 @@ fn a_cached_thread_is_not_complete() {
         ts: "5.0".into(),
         file_id: "F1".into(),
     };
-    let reply = serde_json::from_value(serde_json::json!({"ts": "4.0", "text": "x"})).unwrap();
+    let reply = |ts| serde_json::from_value(serde_json::json!({"ts": ts, "text": "x"})).unwrap();
+    let replies = vec![reply("4.0"), reply("9.0")];
     let mut m = crate::model::Model::default();
     m.open.thread = Some(crate::model::Thread {
         channel: "C1".into(),
         root_ts: "4.0".into(),
-        messages: crate::sync::records("C1", vec![reply]).into(),
+        messages: crate::sync::records("C1", replies).into(),
         complete: false,
     });
     let v = m.view(chrono_tz::UTC);
