@@ -77,7 +77,7 @@ pub(super) fn body(data: &ViewData, tab: LaterTab, t: &Theme) -> (&'static str, 
                 None => el(),
             },
         );
-    ("list", side::scroll("side-list", "Later").child(rows))
+    ("list", side::scroll("Later").child(rows))
 }
 
 fn item_id(i: &SavedItem) -> String {

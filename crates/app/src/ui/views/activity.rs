@@ -93,7 +93,7 @@ pub(super) fn body(s: &State, data: &ViewData, t: &Theme) -> (&'static str, El) 
                 }
             },
         );
-    ("list", side::scroll("side-list", "Activity").child(rows))
+    ("list", side::scroll("Activity").child(rows))
 }
 
 /// No item to draw: the Unreads switch first, else the kinds menu.

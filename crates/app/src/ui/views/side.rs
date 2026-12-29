@@ -3,6 +3,7 @@
 //! A swap between the channel sidebar and a list is instant, as opening a conversation is
 //! (docs/motion.md); loading to content fades through.
 
+use super::side_hold::{ACTIVITY, DMS, LATER};
 use super::{State, activity, dms, later, side_controls};
 use crate::ui::empty;
 use crate::ui::{clickable::clickable, message_row, switcher, theme::*, tooltip};
@@ -12,10 +13,10 @@ use slack_core::{ViewKind, ViewStatus};
 /// The side list's column; `None` while the channel sidebar shows (or for a list not drawn yet).
 pub(in crate::ui) fn column(s: &State, t: &Theme) -> Option<El> {
     let data = s.view.side.as_ref()?;
-    let (slug, title, (id, body)) = match data.kind {
-        ViewKind::Dms => ("dms", "Direct messages", dms::body(s, data, t)),
-        ViewKind::Activity(_) => ("activity", "Activity", activity::body(s, data, t)),
-        ViewKind::Later(tab) => ("later", "Later", later::body(data, tab, t)),
+    let (key, title, (id, body)) = match data.kind {
+        ViewKind::Dms => (DMS, "Direct messages", dms::body(s, data, t)),
+        ViewKind::Activity(_) => (ACTIVITY, "Activity", activity::body(s, data, t)),
+        ViewKind::Later(tab) => (LATER, "Later", later::body(data, tab, t)),
         _ => return None,
     };
     // Under the header: the DMs search field, or the tabs of Activity and Later.
@@ -71,11 +72,7 @@ pub(in crate::ui) fn column(s: &State, t: &Theme) -> Option<El> {
                 .grow(1.0)
                 .min_h(0.0),
         );
-    Some(
-        switcher::instant(format!("side-{slug}"), content)
-            .w_full()
-            .h_full(),
-    )
+    Some(switcher::instant(key, content).w_full().h_full())
 }
 
 /// The tabs `(slug, label, view)` of list `list` under its header, compact to fit the card: the
@@ -286,11 +283,10 @@ pub(super) fn line(l: Line, action: impl Fn(&mut State) + 'static, t: &Theme) ->
 
 /// The scroll container of the side list `name`: one Tab stop, Up and Down move among its rows.
 /// Reports its end for the next page.
-pub(super) fn scroll(key: &'static str, name: &'static str) -> El {
+pub(super) fn scroll(name: &'static str) -> El {
     col()
         .w_full()
         .grow(1.0)
-        .key(key)
         .role("list")
         .label(name)
         .focus_group()

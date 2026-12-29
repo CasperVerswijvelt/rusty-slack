@@ -11,9 +11,12 @@ use std::collections::HashSet;
 /// The surface key of a menu opened from a side list: it holds the rows while open.
 pub(in crate::ui) const SIDE_MENU: &str = "side-menu";
 
-/// The lists' names in fold ids and keys.
+/// The lists' names: the side column's element key, and in fold ids and keys.
 pub(super) const DMS: &str = "side-dms";
 pub(super) const ACTIVITY: &str = "side-activity";
+pub(super) const LATER: &str = "side-later";
+/// Every key the side column can have.
+pub(super) const COLUMNS: [&str; 3] = [DMS, ACTIVITY, LATER];
 
 #[derive(Default)]
 pub(in crate::ui) struct SideHold {

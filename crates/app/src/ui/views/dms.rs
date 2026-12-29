@@ -46,10 +46,7 @@ pub(super) fn body(s: &State, data: &ViewData, t: &Theme) -> (&'static str, El) 
                 None => el(),
             },
         );
-    (
-        "list",
-        side::scroll("side-list", "Direct messages").child(rows),
-    )
+    ("list", side::scroll("Direct messages").child(rows))
 }
 
 /// No row to draw: the query first, else the Unreads switch.

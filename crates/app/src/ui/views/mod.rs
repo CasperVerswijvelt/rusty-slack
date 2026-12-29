@@ -161,7 +161,7 @@ impl State {
         if own
             && tx.focus_visible()
             && (tx.focus_within("sidebar-rows")
-                || tx.focus_within("side-list")
+                || side_hold::COLUMNS.iter().any(|k| tx.focus_within(k))
                 || tx.focus_within("rail"))
         {
             return false;

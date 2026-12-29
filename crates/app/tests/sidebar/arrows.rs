@@ -165,7 +165,75 @@ fn arrows_on_a_row_beside_a_view_move_the_focus_not_the_views_cursor() {
     assert!(in_rows(&rt), "{}", path(&rt));
     assert_ne!(focused_key(&rt), at);
     key(&mut rt, Key::Enter);
-    assert!(!support::has_key(&rt, "scheduled-menu"));
+    assert!(!support::has_key(&rt, "scheduled-menu-send"));
+}
+
+/// Opens the pane view or side list `kind`.
+fn open(rt: &mut Runtime<State>, kind: slack_core::ViewKind) {
+    rt.state.send(slack_core::Command::OpenView(kind));
+    support::wait(rt, "the view", |s| {
+        let v = s.view_state();
+        let shown = v.view.iter().chain(v.side.iter());
+        shown
+            .into_iter()
+            .any(|d| d.kind == kind && d.state == slack_core::ViewStatus::Ready)
+    });
+}
+
+/// The keys of the first two rows of the side list.
+fn side_rows(rt: &Runtime<State>) -> [String; 2] {
+    let side = rt.state.view_state().side.as_ref().expect("a side list");
+    let rows: Vec<String> = match side.activity() {
+        Some(a) => (a.items.iter())
+            .map(|i| format!("activity-item-{}", i.key))
+            .collect(),
+        None => (side.dms().iter())
+            .map(|r| format!("dm-row-{}", r.id))
+            .collect(),
+    };
+    [rows[0].clone(), rows[1].clone()]
+}
+
+#[test]
+fn arrows_on_a_side_row_move_the_focus_not_the_cursor_behind_it() {
+    use slack_core::{ActivityFilter, ViewKind};
+    let activity = ViewKind::Activity(ActivityFilter::All);
+    for (view, side) in [(Some(ViewKind::Unreads), ViewKind::Dms), (None, activity)] {
+        let mut rt = ready();
+        // The side list first: opening one closes a pane view.
+        open(&mut rt, side);
+        if let Some(view) = view {
+            open(&mut rt, view);
+        }
+        settle(&mut rt);
+        assert_eq!(rt.state.view_state().view.is_some(), view.is_some());
+        let [first, next] = side_rows(&rt);
+        rt.update(|_, tx| tx.focus(first.clone(), true));
+        settle(&mut rt);
+        key(&mut rt, Key::Down);
+        assert_eq!(focused_key(&rt), Some(next), "{side:?}");
+        key(&mut rt, Key::Up);
+        assert_eq!(focused_key(&rt), Some(first), "{side:?}");
+    }
+}
+
+#[test]
+fn enter_on_a_side_row_beside_scheduled_opens_the_row() {
+    let mut rt = ready();
+    open(&mut rt, slack_core::ViewKind::Dms);
+    open(&mut rt, slack_core::ViewKind::Scheduled);
+    settle(&mut rt);
+    assert!(rt.state.view_state().view.is_some());
+    let [first, next] = side_rows(&rt);
+    rt.update(|_, tx| tx.focus(first, true));
+    settle(&mut rt);
+    key(&mut rt, Key::Down);
+    key(&mut rt, Key::Enter);
+    assert!(!support::has_key(&rt, "scheduled-menu-send"));
+    let id = next.strip_prefix("dm-row-").expect("a DM row");
+    support::wait(&mut rt, "the conversation", |s| {
+        s.view_state().selected.as_deref() == Some(id)
+    });
 }
 
 #[test]
@@ -175,7 +243,7 @@ fn the_rail_is_one_tab_stop_that_presses_on_enter() {
     settle(&mut rt);
     key(&mut rt, Key::Down);
     assert_eq!(focused_key(&rt).as_deref(), Some("rail-tile-DMs"));
-    assert!(!support::has_key(&rt, "side-list"), "arrows open nothing");
+    assert!(rt.state.view_state().side.is_none(), "arrows open nothing");
     key(&mut rt, Key::Enter);
     support::wait(&mut rt, "Enter presses", |s| s.view_state().side.is_some());
     settle(&mut rt);
