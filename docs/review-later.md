@@ -263,7 +263,7 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - Channels left out of search are kept on this computer per workspace, not read from or written to the account · alt: `search_exclude_channels` · cost: an unprobed web-only preference.
 - They hide loaded messages and files only, a file only when every known place is left out; tab counts stay Slack's totals · alt: also filter Channels and "Files and links".
 - Files with no known place (all of them in the default order) stay, and the Files tab says some may be from left out channels · alt: ask where each was shared · cost: a request per file.
-- `in:` naming a left out channel shows its results; "Show" lasts while the query text is the same · alt: always hide; remember it.
+- With an `in:` nothing is hidden, as every result comes from the channels it names; "Show" lasts while the query text is the same · alt: always hide; remember it.
 - A page that shows nothing new waits for "Load more" · alt: fetch on until a result shows · cost: every page of a large search.
 - Only joined channels are offered to leave out, at most 8 matches · alt: every channel.
 - Scheduling `+:emoji:` alone schedules it as text · alt: refuse it.

@@ -453,7 +453,14 @@ impl State {
         let app = self.app.clone();
         move || {
             if let Some(app) = &app {
-                app.update(|s, tx| s.wake_core(tx, State::refresh));
+                app.update(|s, tx| {
+                    // A test holding the core: a late publish (a draft's write) draws nothing.
+                    #[cfg(feature = "test-support")]
+                    if s.core_held {
+                        return tx.live_only();
+                    }
+                    s.wake_core(tx, State::refresh)
+                });
             }
         }
     }

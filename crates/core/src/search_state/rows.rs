@@ -122,12 +122,7 @@ impl SearchState {
     pub fn view(&mut self, p: &Parts) -> SearchView {
         let users = p.users.generation;
         let me = || p.me.map(Into::into);
-        let out = p.excluded.hidden_for(&self.query, |id| {
-            let joined = p.convs.iter().find(|c| c.id == id);
-            joined
-                .map(|c| c.name.clone())
-                .or_else(|| p.names.channel(id))
-        });
+        let out = p.excluded.hidden_for(&self.query);
         let shown = self.show_left_out;
         let left = (p.excluded.generation, shown);
         let message_out = |m: &SearchMatch| out.contains(m.channel_id.as_str());

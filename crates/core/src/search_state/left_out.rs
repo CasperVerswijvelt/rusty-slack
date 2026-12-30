@@ -37,32 +37,14 @@ impl Excluded {
         true
     }
 
-    /// Those left out of a search for `query`: a channel an `in:` names (case ignored, `-in:`
-    /// not counted) shows. `name` is what a channel is called.
-    pub(crate) fn hidden_for(
-        &self,
-        query: &str,
-        name: impl Fn(&str) -> Option<String>,
-    ) -> HashSet<&str> {
-        if self.ids.is_empty() {
+    /// Those left out of a search for `query`: none with an `in:` (`-in:` not counted), since
+    /// every result then comes from the channels it names.
+    pub(crate) fn hidden_for(&self, query: &str) -> HashSet<&str> {
+        let named = |f: &Filter| matches!(f, Filter::In { negate: false, .. });
+        if self.ids.is_empty() || crate::search::parse(query).filters.iter().any(named) {
             return HashSet::new();
         }
-        let asked: Vec<String> = crate::search::parse(query)
-            .filters
-            .into_iter()
-            .filter_map(|f| match f {
-                Filter::In {
-                    name,
-                    negate: false,
-                } => Some(name.to_lowercase()),
-                _ => None,
-            })
-            .collect();
-        self.ids
-            .iter()
-            .map(String::as_str)
-            .filter(|id| !name(id).is_some_and(|n| asked.contains(&n.to_lowercase())))
-            .collect()
+        self.ids.iter().map(String::as_str).collect()
     }
 }
 

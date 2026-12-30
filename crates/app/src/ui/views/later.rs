@@ -238,7 +238,12 @@ fn item(s: &State, i: &SavedItem, tab: LaterTab, t: &Theme) -> El {
         );
     }
     if let Some(m) = &i.message {
-        let face = avatar::of_message(s, m, LATER_AVATAR, LATER_AVATAR / 4.0, z(8.0), t);
+        // An emoji with no picture draws its name in the body colour.
+        let on_sidebar = Theme {
+            text_body: t.sidebar_text,
+            ..*t
+        };
+        let face = avatar::of_message(s, m, LATER_AVATAR, LATER_AVATAR / 4.0, z(8.0), &on_sidebar);
         let mut words = col().w(0.0).grow(1.0).min_w(0.0);
         if !i.author().is_empty() {
             words = words.child(

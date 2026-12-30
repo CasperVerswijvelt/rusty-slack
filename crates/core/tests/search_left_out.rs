@@ -118,4 +118,6 @@ async fn in_the_default_order_files_have_no_place_and_the_tab_says_so() {
     let unplaced = "Slack does not say where these files were shared, \
                     so some may be from channels you left out";
     assert_eq!(s.left_out_line().as_deref(), Some(unplaced));
+    let s = r.search("plan in:#random", SearchTab::Files, 1).await;
+    assert!(!s.left_out.unplaced, "every file is from #random");
 }

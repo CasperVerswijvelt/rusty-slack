@@ -16,16 +16,12 @@ fn channel(id: &str, name: &str, member: bool) -> AcChannel {
 }
 
 #[test]
-fn in_naming_a_left_out_channel_shows_it_unless_negated() {
+fn an_in_hides_nothing_unless_negated() {
     let e = excluded(&["C1", "C2"]);
-    let name = |id: &str| match id {
-        "C1" => Some("Alerts".to_string()),
-        _ => Some("deploys".to_string()),
-    };
-    assert_eq!(e.hidden_for("boom", name), ["C1", "C2"].into());
-    assert_eq!(e.hidden_for("boom in:#alerts", name), ["C2"].into());
-    assert_eq!(e.hidden_for("boom in:ALERTS", name), ["C2"].into());
-    assert_eq!(e.hidden_for("boom -in:#alerts", name), ["C1", "C2"].into());
+    assert_eq!(e.hidden_for("boom"), ["C1", "C2"].into());
+    assert!(e.hidden_for("boom in:#alerts").is_empty());
+    assert!(e.hidden_for("boom in:#general").is_empty(), "not left out");
+    assert_eq!(e.hidden_for("boom -in:#alerts"), ["C1", "C2"].into());
 }
 
 #[test]
