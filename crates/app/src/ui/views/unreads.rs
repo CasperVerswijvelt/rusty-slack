@@ -414,7 +414,6 @@ fn header(s: &State, groups: &[UnreadGroup], gi: usize, t: &Theme) -> El {
 }
 
 impl State {
-    /// Sends a new sort or filter: the list starts over at the top.
     /// Another choice lists other groups: from the first one.
     fn back_to_top(&mut self, tx: &mut Tx) {
         self.view_ui.focus_id = None;
@@ -422,6 +421,7 @@ impl State {
         tx.scroll_to_y("unread-rows", 0.0);
     }
 
+    /// Sends a new sort or filter: the list starts over at the top.
     fn choose_unreads(&mut self, choice: SideChoice, tx: &mut Tx) {
         self.back_to_top(tx);
         match choice {

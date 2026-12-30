@@ -12,7 +12,7 @@ use rune::{
 };
 use slack_core::{
     ADD_PEOPLE_LIMIT, AddMany, AddPersonRow, Command, FormKey, FormText, ManyFrom, MediaKey,
-    PersonRow, initial, list_text,
+    PersonRow, initial, list_paste, list_rest, list_text,
 };
 use slack_core::{person_label, recipient_said};
 
@@ -58,6 +58,8 @@ pub(super) struct AddPeople {
     selected: usize,
     /// The list or group being looked up: its number and the field's text then.
     waiting: Option<(u64, String)>,
+    /// More was pasted or entered during that lookup: it is looked up next.
+    again: bool,
     /// What the last one left out.
     line: String,
     /// The height the dropdown's room got: less than `DROPDOWN_ROOM` in a low window.
@@ -91,6 +93,7 @@ impl State {
             chips,
             selected: 0,
             waiting: None,
+            again: false,
             line: String::new(),
             room: 0.0,
         });
@@ -99,6 +102,22 @@ impl State {
 
     pub(super) fn close_add_people(&mut self) {
         if self.add_people.take().is_some() {
+            self.command(Command::AddPeopleSearch {
+                conversation: String::new(),
+                query: String::new(),
+                picked: Vec::new(),
+            });
+        }
+    }
+
+    /// Ends the lookup under way and keeps the picker.
+    pub(super) fn stop_add_people_lookup(&mut self) {
+        let Some(a) = &mut self.add_people else {
+            return;
+        };
+        if a.waiting.take().is_some() {
+            a.again = false;
+            a.line.clear();
             self.command(Command::AddPeopleSearch {
                 conversation: String::new(),
                 query: String::new(),
@@ -142,16 +161,24 @@ impl State {
         let Some(a) = &mut self.add_people else {
             return false;
         };
-        let typed = match a.query.selected().is_empty() {
-            true => a.query.text.as_str(),
-            false => "",
-        };
-        let Some(text) = list_text(typed, pasted) else {
+        let at = (a.query.anchor, a.query.focus);
+        let Some(text) = list_paste(&a.query.text, at, pasted) else {
             return false;
         };
         put(&mut a.query, text.clone());
-        self.add_people_many(ManyFrom::List(text), tx);
+        self.add_people_list(text, tx);
         true
+    }
+
+    /// Looks `text`, the field's, up; after the lookup under way, if there is one.
+    fn add_people_list(&mut self, text: String, tx: &mut Tx) {
+        match &mut self.add_people {
+            Some(a) if a.waiting.is_some() => {
+                a.again |= a.waiting.as_ref().is_some_and(|w| w.1 != text);
+                self.add_people_search();
+            }
+            _ => self.add_people_many(ManyFrom::List(text), tx),
+        }
     }
 
     /// Asks core who a list or group stands for.
@@ -190,15 +217,23 @@ impl State {
                 a.chips.push(Chip::of(p));
             }
         }
-        // Text changed since stays as it is.
-        if a.query.text == sent {
+        let again = std::mem::take(&mut a.again);
+        if again {
+            let text = list_rest(&sent, &found.rest, &a.query.text);
+            put(&mut a.query, text);
+        } else if a.query.text == sent {
+            // Text changed since stays as it is.
             put(&mut a.query, found.rest.clone());
         }
+        let next = (again && !a.query.text.is_empty()).then(|| a.query.text.clone());
         a.line.clone_from(&found.line);
         let count = found.added.len();
         let added = if count == 1 { "person" } else { "people" };
         say(format!("{count} {added} picked. {}", a.line), tx);
-        self.add_people_search();
+        match next {
+            Some(text) => self.add_people_many(ManyFrom::List(text), tx),
+            None => self.add_people_search(),
+        }
     }
 
     fn add_people_move(&mut self, down: bool) -> bool {
@@ -222,6 +257,14 @@ impl State {
     fn add_people_pick(&mut self, row: &AddPersonRow, tx: &mut Tx) {
         let person = &row.person;
         if row.group {
+            // One lookup at a time: its row is disabled meanwhile.
+            if self
+                .add_people
+                .as_ref()
+                .is_some_and(|a| a.waiting.is_some())
+            {
+                return;
+            }
             if let Some(a) = &mut self.add_people {
                 a.query.clear();
             }
@@ -251,8 +294,8 @@ impl State {
     /// Enter: picks the highlighted person, else (an empty field) adds the pills.
     fn add_people_enter(&mut self, tx: &mut Tx) {
         let typed = self.add_people.as_ref().map(|a| a.query.text.clone());
-        if let Some(text) = typed.and_then(|t| list_text("", &t)) {
-            return self.add_people_many(ManyFrom::List(text), tx);
+        if let Some(t) = typed.filter(|t| list_text(t).is_some()) {
+            return self.add_people_list(t, tx);
         }
         let at = self.add_people.as_ref().map_or(0, |a| a.selected);
         let pick = AddPersonRow::pick_at(self.add_people_rows(), at).cloned();
@@ -552,8 +595,9 @@ fn dropdown(s: &State, t: &Theme) -> Option<El> {
             );
         }
         let current = i == selected && !r.already_member;
-        // A member has no action: it renders disabled.
-        let action = (!r.already_member).then(|| {
+        // A member has no action, nor a group during a lookup: they render disabled.
+        let busy = r.group && a.waiting.is_some();
+        let action = (!r.already_member && !busy).then(|| {
             let row = r.clone();
             move |s: &mut State, tx: &mut Tx| s.add_people_pick(&row, tx)
         });

@@ -85,9 +85,9 @@ pub struct WinUi {
     pub(super) confirm_alt: Option<super::alt_confirm::PendingAlt>,
     /// What a confirm is sending right now, and the questions answered for it.
     pub(super) answered: Option<super::absent_confirm::Answered>,
-    /// The mark all read confirm is open: what gets the focus back.
     /// Numbers the lists and groups "Add people" looks up.
     pub(super) add_people_seq: u64,
+    /// The mark all read confirm is open: what gets the focus back.
     pub(super) confirm_mark_all: Option<(super::edit_flow::Return, slack_core::UnreadScope)>,
     /// An app's date and time pickers.
     pub(super) app_picker: super::controls::Pickers,

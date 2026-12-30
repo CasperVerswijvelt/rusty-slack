@@ -193,6 +193,8 @@ pub(crate) struct Common<S> {
     pub user_lookup: UserLookup,
     /// A user changed: the status timer ([`super::status::watch_expiry`]) looks again.
     pub(super) status_wake: tokio::sync::Notify,
+    /// The Unreads view was regrouped at publish ([`super::views::watch_sections`]).
+    pub(super) regroup_wake: tokio::sync::Notify,
     /// The saved items changed: the reminder timer ([`super::reminders::watch`]) looks again.
     pub(super) reminders_wake: tokio::sync::Notify,
     /// A download ended: a "Download all" waiting for it looks again.
@@ -296,6 +298,7 @@ impl<S> Ctx<S> {
             away: Mutex::default(),
             user_lookup: UserLookup::default(),
             status_wake: tokio::sync::Notify::new(),
+            regroup_wake: tokio::sync::Notify::new(),
             reminders_wake: tokio::sync::Notify::new(),
             downloads_settled: tokio::sync::Notify::new(),
             published: tokio::sync::Notify::new(),
@@ -324,6 +327,9 @@ impl<S> Ctx<S> {
                 m.status = Status::SignedOut { by_user: true };
             }
             super::take_back::shown_only(&mut m);
+            if super::views::follow_sections(&mut m) {
+                self.regroup_wake.notify_one();
+            }
             crate::outbox::clear(&mut m, &self.store);
             // Stored under the model lock: else another thread's newer view can be stored
             // first and this older one stays.

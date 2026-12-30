@@ -287,7 +287,7 @@ fn section(slot: Slot, layout: &SidebarLayout, names: &impl NameLookup) -> Sideb
     SidebarSection {
         show,
         effective_show: show.unwrap_or(layout.show),
-        title: title(&slot),
+        title: section_title(slot.kind, slot.name, slot.wire),
         rows,
         id: slot.id.to_owned(),
         kind: slot.kind,
@@ -303,17 +303,17 @@ fn section(slot: Slot, layout: &SidebarLayout, names: &impl NameLookup) -> Sideb
     }
 }
 
-fn title(s: &Slot) -> String {
-    if !s.name.is_empty() {
-        return s.name.to_owned();
+pub(crate) fn section_title(kind: SectionKind, name: &str, wire: &str) -> String {
+    if !name.is_empty() {
+        return name.to_owned();
     }
-    match s.kind {
+    match kind {
         SectionKind::Starred => "Starred".into(),
         SectionKind::Channels => "Channels".into(),
         SectionKind::DirectMessages => "Direct messages".into(),
         SectionKind::Apps => "Apps".into(),
         SectionKind::Vip | SectionKind::Custom | SectionKind::Other => {
-            let words = s.wire.replace('_', " ");
+            let words = wire.replace('_', " ");
             let mut chars = words.chars();
             chars
                 .next()

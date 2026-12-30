@@ -11,8 +11,10 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, ask: AddMany) {
-    let ctx = ctx.clone();
-    tokio::spawn(async move {
+    stop(ctx);
+    let task = ctx.clone();
+    let run = tokio::spawn(async move {
+        let ctx = task;
         let done = match &ask.from {
             ManyFrom::List(text) => list(&ctx, &ask, text).await,
             ManyFrom::Group(id) => group(&ctx, &ask, id).await,
@@ -35,6 +37,14 @@ pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, ask: AddMany) 
         drop(m);
         ctx.publish();
     });
+    ctx.model.lock().unwrap().channels.many_run = Some(run.abort_handle());
+}
+
+/// Ends the lookup under way, if any: one runs at a time, and none once its picker closed.
+pub(super) fn stop<S>(ctx: &Ctx<S>) {
+    if let Some(run) = ctx.model.lock().unwrap().channels.many_run.take() {
+        run.abort();
+    }
 }
 
 /// Ids to pick, what stays in the field and the line; `None` when signed out.
@@ -88,8 +98,29 @@ async fn list<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, ask: &AddMany, text: 
         };
         found.push((entry, one));
     }
-    let out = sort_found(found, &ask.picked, &held_members(ctx, &ask.conversation));
+    let members = all_members(ctx, &ask.conversation).await;
+    load(ctx, &mut found, me.as_deref());
+    let out = sort_found(found, &ask.picked, &members);
     Some((out.add, out.rest.join(", "), out.line))
+}
+
+/// Loads the people found, so each gets a pill: one the app cannot load stays in the field.
+fn load<S>(ctx: &Ctx<S>, found: &mut [(String, Found)], me: Option<&str>) {
+    let ids = found.iter().filter_map(|(_, f)| match f {
+        Found::One(id) => Some(id.clone()),
+        _ => None,
+    });
+    // A cache that cannot be read leaves them unloaded, which is said below.
+    let _ = ctx.known_users(ids.collect());
+    let m = ctx.model.lock().unwrap();
+    for (_, found) in found {
+        let Found::One(id) = found else { continue };
+        match m.users.get(id) {
+            None => *found = Found::Unchecked,
+            Some(u) if u.deleted || u.is_bot || Some(u.id.as_str()) == me => *found = Found::Nobody,
+            Some(_) => {}
+        }
+    }
 }
 
 fn held_members<S>(ctx: &Ctx<S>, conversation: &str) -> Vec<String> {
@@ -144,15 +175,18 @@ async fn group<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, ask: &AddMany, id: &
         .filter(|id| m.users.get(id).is_none_or(|u| !u.is_bot && !u.deleted))
         .collect();
     let already = people.iter().filter(|id| members.contains(id)).count();
-    let add = people
+    let wanted = people
         .iter()
         .filter(|id| !members.contains(id) && !ask.picked.contains(id))
-        .filter(|id| Some(id.as_str()) != me)
-        .map(|id| (*id).clone())
-        .collect();
-    Some((
-        add,
-        String::new(),
-        group_line(&handle, people.len(), already),
-    ))
+        .filter(|id| Some(id.as_str()) != me);
+    // One who could not be loaded gets no pill: the line counts them.
+    let (add, lost): (Vec<&&String>, Vec<&&String>) =
+        wanted.partition(|id| m.users.get(id).is_some());
+    let mut line = group_line(&handle, people.len(), already);
+    if !lost.is_empty() {
+        let lost = format!("Couldn't load {} of @{handle}. Try again.", lost.len());
+        line = [line, lost].join(" ").trim().to_string();
+    }
+    let add = add.into_iter().map(|id| (**id).clone()).collect();
+    Some((add, String::new(), line))
 }

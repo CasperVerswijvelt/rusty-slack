@@ -62,6 +62,7 @@ pub(super) async fn serve<S: SlackSource + 'static>(
     media::restore_downloads(&ctx);
     kept_files::bring_back(&ctx);
     tokio::spawn(status::watch_expiry(ctx.clone()));
+    tokio::spawn(views::watch_sections(ctx.clone()));
     tokio::spawn(disk::watch(ctx.clone()));
     tokio::spawn(sync(ctx.clone(), false));
     while let Some(cmd) = inbox.next().await {

@@ -2,9 +2,9 @@
 
 use super::{UnreadFilter, UnreadList};
 use crate::model::{Model, Names};
-use crate::section_rules::all_sections;
+use crate::section_rules::{all_sections, section_key};
 use crate::view::SidebarSection;
-use crate::view_sidebar::{SectionKind, sidebar};
+use crate::view_sidebar::{SectionKind, section_title, sidebar};
 use std::collections::HashSet;
 
 /// A sidebar section the view can be limited to.
@@ -164,14 +164,33 @@ impl Model {
     pub(crate) fn unread_section_choices(&self) -> Vec<UnreadSection> {
         let on = self.unread_sections_on();
         let filled = self.filled_sections();
-        filled
+        let mut out: Vec<(String, UnreadSection)> = filled
             .into_iter()
             .filter(|s| s.kind != SectionKind::Vip)
-            .map(|s| UnreadSection {
-                on: on.contains(&s.id),
-                id: s.id,
-                title: s.title,
+            .map(|s| {
+                let choice = UnreadSection {
+                    on: on.contains(&s.id),
+                    id: s.id,
+                    title: s.title,
+                };
+                (section_key(s.kind, &choice.id), choice)
             })
-            .collect()
+            .collect();
+        // A chosen one the sidebar leaves out while it is empty stays chosen.
+        for s in all_sections(self.layout.sections.as_deref()) {
+            let chosen = on.iter().any(|id| id == s.id);
+            if chosen && !out.iter().any(|(_, c)| c.id == s.id) {
+                let (name, wire) = s.rec.map_or(("", s.id), |r| (&r.name, &r.kind));
+                let choice = UnreadSection {
+                    on: true,
+                    id: s.id.into(),
+                    title: section_title(s.kind, name, wire),
+                };
+                out.push((section_key(s.kind, s.id), choice));
+            }
+        }
+        let order = self.layout.full_order();
+        out.sort_by_cached_key(|(key, _)| order.iter().position(|k| k == key));
+        out.into_iter().map(|(_, choice)| choice).collect()
     }
 }

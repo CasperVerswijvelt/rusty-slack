@@ -663,7 +663,7 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 ## Unreads sort and filter
 
 - The filter is by kind (Slack filters by sidebar section). Mentions takes conversations with a mention count.
-- "Mark ... Read" under a filter marks what the filter takes, past the 25 too. Muted conversations without a mention stay.
+- "Mark ... Read" under a filter marks what the filter takes, past the 25 too; limited to sections it marks only the conversations shown. Muted conversations without a mention stay.
 - Newest and oldest go by the conversation's latest message, unknown ones last.
 - Changing sort or filter keeps loaded messages and fetches only new or moved conversations.
 - With unread conversations past the loaded ones the view says "More unread messages" with "Show them".

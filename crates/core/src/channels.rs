@@ -349,6 +349,8 @@ pub(crate) struct Channels {
     pub add_groups: Vec<(String, String, String)>,
     /// The last list or group looked up.
     pub many: Option<crate::add_list::PeopleMany>,
+    /// The lookup under way.
+    pub many_run: Option<tokio::task::AbortHandle>,
     /// The cached users a people search reads, with the user generation they were read at;
     /// read again when users change, dropped when the picker opens a conversation.
     pub known: Option<(u64, Vec<UserRecord>)>,

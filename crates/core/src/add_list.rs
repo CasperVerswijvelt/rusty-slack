@@ -50,10 +50,19 @@ pub(crate) fn match_groups(
         .collect()
 }
 
+const SEPARATORS: [char; 5] = [',', ';', '\n', '\r', '\t'];
+
 /// The entries of `text`, split at commas, semicolons and line breaks.
 fn entries(text: &str) -> impl Iterator<Item = &str> {
-    let parts = text.split([',', ';', '\n', '\r', '\t']);
-    parts.map(str::trim).filter(|e| !e.is_empty())
+    let parts = text.split(SEPARATORS);
+    parts.map(str::trim).filter(|e| !e.is_empty()).map(address)
+}
+
+/// The email of "Ann Lee <ann@x.com>"; any other entry as it is.
+fn address(entry: &str) -> &str {
+    let named = entry.strip_suffix('>').and_then(|e| e.rsplit_once('<'));
+    let email = named.map(|(_, email)| email.trim());
+    email.filter(|e| is_email(e)).unwrap_or(entry)
 }
 
 pub(crate) fn is_email(entry: &str) -> bool {
@@ -63,14 +72,51 @@ pub(crate) fn is_email(entry: &str) -> bool {
     !name.is_empty() && domain.contains('.') && !entry.contains(char::is_whitespace)
 }
 
-/// `current` with `pasted` after it as one line, when that is a list to look up: it has a
-/// separator, or is one email address. `None` for anything else, which is typed text.
-pub fn list_text(current: &str, pasted: &str) -> Option<String> {
-    let text = format!("{current}{pasted}");
-    let all: Vec<&str> = entries(&text).collect();
-    let separated = text.trim().contains([',', ';', '\n', '\r', '\t']);
+/// `text` as one line, when it is a list to look up: it has a separator, or is one email
+/// address. `None` for anything else, which is typed text.
+pub fn list_text(text: &str) -> Option<String> {
+    let all: Vec<&str> = entries(text).collect();
+    let separated = text.trim().contains(SEPARATORS);
     let list = separated || all.first().is_some_and(|e| is_email(e));
     (list && !all.is_empty()).then(|| all.join(", "))
+}
+
+/// The field after `pasted` went into `current`, when either is a list to look up: the pasted
+/// entries stand on their own, where the caret is or else after the entry it is in. `selection`
+/// is its two ends, in bytes, which the paste replaces. `None` leaves it to the editor.
+pub fn list_paste(current: &str, selection: (usize, usize), pasted: &str) -> Option<String> {
+    let (start, end) = (selection.0.min(selection.1), selection.0.max(selection.1));
+    let head = current.get(..start)?;
+    let rest = [head, current.get(end..)?].concat();
+    if list_text(pasted).is_none() && !rest.contains(SEPARATORS) {
+        return None;
+    }
+    let before = head.trim_end_matches(' ');
+    let after = rest[start..].trim_start_matches(' ');
+    let between = before.is_empty()
+        || before.ends_with(SEPARATORS)
+        || after.is_empty()
+        || after.starts_with(SEPARATORS);
+    let at = match between {
+        true => start,
+        false => rest[start..]
+            .find(SEPARATORS)
+            .map_or(rest.len(), |i| start + i),
+    };
+    let all: Vec<&str> = entries(&rest[..at])
+        .chain(entries(pasted))
+        .chain(entries(&rest[at..]))
+        .collect();
+    (!all.is_empty()).then(|| all.join(", "))
+}
+
+/// The field once a lookup of `sent` left `rest`, when more was added to make `current`
+/// meanwhile: what was left, then what was added.
+pub fn list_rest(sent: &str, rest: &str, current: &str) -> String {
+    let asked: Vec<&str> = entries(sent).collect();
+    let added = entries(current).filter(|e| !asked.contains(e));
+    let all: Vec<&str> = entries(rest).chain(added).collect();
+    all.join(", ")
 }
 
 pub(crate) fn list_entries(text: &str) -> Vec<String> {
@@ -186,15 +232,30 @@ mod tests {
 
     #[test]
     fn only_separated_text_and_emails_are_a_list() {
-        assert_eq!(list_text("", "Ann Lee"), None);
-        assert_eq!(list_text("", " , \n"), None);
-        assert_eq!(list_text("", "a@x.com").as_deref(), Some("a@x.com"));
+        assert_eq!(list_text("Ann Lee"), None);
+        assert_eq!(list_text(" , \n"), None);
+        assert_eq!(list_text("a@x.com").as_deref(), Some("a@x.com"));
         let pasted = "Ann Lee;bo\r\n c@x.com,\n";
-        assert_eq!(
-            list_text("", pasted).as_deref(),
-            Some("Ann Lee, bo, c@x.com")
-        );
+        assert_eq!(list_text(pasted).as_deref(), Some("Ann Lee, bo, c@x.com"));
+        let named = "Ann Lee <ann@x.com>";
+        assert_eq!(list_text(named).as_deref(), Some("ann@x.com"));
         assert_eq!(list_entries("Bo, bo, Ann"), ["Bo", "Ann"]);
+    }
+
+    #[test]
+    fn a_paste_is_never_glued_to_what_is_there() {
+        let paste = |now: &str, at: usize, new: &str| list_paste(now, (at, at), new);
+        let got = |s: &str| Some(s.to_string());
+        assert_eq!(paste("zed", 3, "b@x.com"), got("zed, b@x.com"));
+        assert_eq!(paste("ann, zed", 1, "bo;cy"), got("ann, bo, cy, zed"));
+        assert_eq!(paste("ann, zed", 5, "b@x.com"), got("ann, b@x.com, zed"));
+        assert_eq!(paste("zed", 0, "b@x.com"), got("b@x.com, zed"));
+        assert_eq!(
+            list_paste("ann, zed", (8, 5), "b@x.com"),
+            got("ann, b@x.com")
+        );
+        assert_eq!(paste("zed", 3, "x"), None);
+        assert_eq!(list_rest("a, b", "b", "a, b, c"), "b, c");
     }
 
     #[test]

@@ -336,16 +336,22 @@ impl Model {
     }
 
     /// [`Model::mark_all`] for the conversations the Unreads view takes under `filter`, past
-    /// the ones it has loaded too.
+    /// the ones it has loaded too. Limited to sections, only those it shows.
     pub(crate) fn mark_filtered(&mut self, scope: &crate::UnreadScope) -> (usize, bool) {
         // A section gone since the press marks nothing: never more than was shown.
         let sections = &scope.sections;
         let members = (!sections.is_empty()).then(|| self.conversations_in(sections));
+        let listed = |id: &str| self.views.unreads.iter().any(|g| g.channel == id);
+        let taken = |id: &str| {
+            members
+                .as_ref()
+                .is_none_or(|m| m.contains(id) && listed(id))
+        };
         let ids: Vec<_> = self
             .convs
             .iter()
             .filter(|c| self.draws_unread(c) && scope.filter.matches(c))
-            .filter(|c| members.as_ref().is_none_or(|m| m.contains(&c.id)))
+            .filter(|c| taken(&c.id))
             .filter_map(|c| Some((c.id.clone(), self.read_target(&c.id, None)?)))
             .collect();
         self.end_bars(|channel| ids.iter().any(|(id, _)| id == channel));

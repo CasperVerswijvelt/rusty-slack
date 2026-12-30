@@ -392,6 +392,34 @@ fn a_pasted_list_is_picked_and_waits_for_add() {
 }
 
 #[test]
+fn a_paste_during_a_lookup_is_looked_up_after_it() {
+    let mut rt = ready();
+    rt.click("CDEMOENG");
+    wait(&mut rt, "#engineering", |s| {
+        s.view_state().selected.as_deref() == Some("CDEMOENG")
+    });
+    open(&mut rt);
+    tab(&mut rt, "details-tab-members", DetailsTab::Members);
+    rt.click("details-add-people");
+    rt.frame(1.0 / 60.0);
+    // Nothing takes the first answer between the two.
+    rt.paste("ken@example.com; zed");
+    rt.frame(1.0 / 60.0);
+    rt.paste("Maggie; qq");
+    // The app takes the first answer, which starts the second lookup.
+    wait(&mut rt, "the first lookup", |s| {
+        s.view_state().add_people_many.is_some()
+    });
+    wait(&mut rt, "both looked up", |s| {
+        let many = s.view_state().add_people_many.as_ref();
+        many.is_some_and(|m| m.rest == "zed, qq")
+    });
+    settle(&mut rt);
+    let picked = rt.state.add_people_picked().unwrap_or_default();
+    assert_eq!(picked, ["UDEMO5", "UDEMO4"]);
+}
+
+#[test]
 fn add_people_invites_selected() {
     let mut rt = ready();
     open(&mut rt);

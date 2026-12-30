@@ -58,6 +58,10 @@ pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) 
             m.channels.people = found;
             m.channels.people_for.clone_from(&query);
         }),
+        // No conversation: the picker closed.
+        Command::AddPeopleSearch { conversation, .. } if conversation.is_empty() => {
+            super::add_list::stop(ctx)
+        }
         Command::AddPeopleSearch {
             conversation,
             query,

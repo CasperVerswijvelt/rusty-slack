@@ -386,3 +386,99 @@ async fn unreads_deleted_section_falls_out_of_the_choice() {
     r.show(ViewKind::Unreads).await;
     r.until(|v| loaded(v) && groups(v).len() == 3).await;
 }
+
+fn scope(v: &ViewState) -> UnreadScope {
+    v.view.as_ref().unwrap().unread_list().unwrap().scope()
+}
+
+/// The view open and limited to section `id`, which holds #general alone.
+async fn limited_to(store: Store, id: &str) -> Run {
+    let r = start_with(Shared::default(), store).await;
+    r.show(ViewKind::Unreads).await;
+    r.until(loaded).await;
+    r.send(Command::ChooseUnreadSection(Some(id.into())));
+    r.until(|v| loaded(v) && group_ids(v) == ["C1"]).await;
+    r
+}
+
+/// The chosen section is gone: the list, the label and the scope all say everything.
+async fn shows_everything(r: &Run) {
+    let v = r.until(|v| loaded(v) && groups(v).len() == 3).await;
+    assert!(scope(&v).sections.is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_section_deleted_here_regroups_the_open_view() {
+    let r = limited_to(sectioned(store_at(None), &SECTIONS), "S1").await;
+    r.send(Command::DeleteSection { id: "S1".into() });
+    shows_everything(&r).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_section_deleted_elsewhere_regroups_the_open_view() {
+    let r = limited_to(sectioned(store_at(None), &SECTIONS), "S1").await;
+    r.gw.send(GatewayEvent::Event(Event::SectionDeleted {
+        id: "S1".into(),
+    }))
+    .unwrap();
+    shows_everything(&r).await;
+}
+
+/// Starred goes from the sidebar when it empties: it stays chosen, shows and marks nothing.
+#[tokio::test(start_paused = true)]
+async fn a_chosen_section_that_empties_shows_and_marks_nothing() {
+    let store = store_at(None);
+    store
+        .replace_sections(&[SectionRecord {
+            id: "ST".into(),
+            name: String::new(),
+            emoji: String::new(),
+            kind: "stars".into(),
+            next_id: None,
+            channel_ids: vec!["C1".into()],
+        }])
+        .unwrap();
+    let r = limited_to(store, "ST").await;
+    r.send(Command::SetStarred {
+        channels: vec!["C1".into()],
+        starred: false,
+    });
+    let v = r.until(|v| groups(v).is_empty()).await;
+    let list = v.view.as_ref().unwrap().unread_list().unwrap();
+    assert_eq!(list.sections_label(), "Sections: Starred");
+    assert_eq!(scope(&v).sections, ["ST"]);
+    r.send(Command::MarkShownRead(scope(&v)));
+    r.settle().await;
+    assert!(r.s.marks.lock().unwrap().is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn marking_chosen_sections_covers_only_the_shown_conversations() {
+    let ids: Vec<String> = (0..30).map(|i| format!("X{i:02}")).collect();
+    let store = store_at(None);
+    store
+        .replace_sections(&[SectionRecord {
+            id: "S1".into(),
+            name: "S1".into(),
+            emoji: String::new(),
+            kind: "standard".into(),
+            next_id: None,
+            channel_ids: ids,
+        }])
+        .unwrap();
+    let s = Shared {
+        extra: 30,
+        ..Shared::default()
+    };
+    let r = start_with(s, store).await;
+    r.show(ViewKind::Unreads).await;
+    r.until(loaded).await;
+    r.send(Command::ChooseUnreadSection(Some("S1".into())));
+    let v = r
+        .until(|v| loaded(v) && group_ids(v).iter().all(|id| id.starts_with('X')))
+        .await;
+    assert_eq!(groups(&v).len(), 25);
+    r.send(Command::MarkShownRead(scope(&v)));
+    let v = r.until(|v| empty(v) == Some(UnreadEmpty::More)).await;
+    assert!(row(&v, "X29").unread, "not shown, so not marked");
+}

@@ -201,7 +201,7 @@ pub use compose::{
 pub use composer_bar::{ArchivedBar, ComposerBar};
 mod composer_assist;
 mod conversation_window;
-pub use add_list::{AddMany, ManyFrom, PeopleMany, list_text};
+pub use add_list::{AddMany, ManyFrom, PeopleMany, list_paste, list_rest, list_text};
 pub use alt_reminder::picture_to_describe;
 pub use composer_assist::{
     LONG_PASTE_OFFER, PLUS_NEW_MESSAGE, PLUS_NONE, PLUS_UNKNOWN, PlusTarget, find_part,

@@ -197,7 +197,7 @@ pub(super) fn after<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, err: Option<Syn
 }
 
 /// The groups an Unreads load still has to fetch, each with what it fetches for.
-pub(super) struct UnreadLoad {
+pub(crate) struct UnreadLoad {
     seq: u64,
     jobs: Vec<(String, FetchedFor)>,
 }
@@ -206,6 +206,7 @@ pub(super) struct UnreadLoad {
 /// is fetched again only when its conversation moved since.
 pub(super) fn regroup(m: &mut Model, keep: bool) -> UnreadLoad {
     let mut groups = m.unread_groups();
+    m.views.unreads_in = m.unread_members();
     let mut old = std::mem::take(&mut m.views.unreads);
     let mut jobs = Vec::new();
     for g in &mut groups {
@@ -228,6 +229,28 @@ pub(super) fn regroup(m: &mut Model, keep: bool) -> UnreadLoad {
     UnreadLoad {
         seq: m.views.unreads_seq,
         jobs,
+    }
+}
+
+/// Chooses the groups again when the shown view's sections, or what they hold, changed by any
+/// way there is: the list, its label and what "mark as read" covers stay one.
+pub(super) fn follow_sections(m: &mut Model) -> bool {
+    let limited = m.views.shown == Some(ViewKind::Unreads) && !m.unread_sections.is_empty();
+    if !limited || m.unread_members() == m.views.unreads_in {
+        return false;
+    }
+    m.views.unreads_load = Some(regroup(m, true));
+    true
+}
+
+/// Fetches what [`follow_sections`] chose.
+pub(super) async fn watch_sections<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>) {
+    loop {
+        ctx.regroup_wake.notified().await;
+        let load = ctx.model.lock().unwrap().views.unreads_load.take();
+        if let Some(load) = load {
+            fetch_unreads(&ctx, load);
+        }
     }
 }
 

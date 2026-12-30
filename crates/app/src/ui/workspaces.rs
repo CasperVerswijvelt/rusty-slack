@@ -187,6 +187,9 @@ impl State {
         if i != self.active && tx.is_app_dragging() {
             tx.cancel_pointer();
         }
+        if i != self.active {
+            self.stop_add_people_lookup();
+        }
         if self.set_active(i) {
             tx.blur();
         }

@@ -378,6 +378,12 @@ impl SlackSource for Fake {
     async fn leave(&self, _: &str) -> slack_api::Result<()> {
         Ok(())
     }
+    async fn delete_section(&self, _: &str) -> slack_api::Result<()> {
+        Ok(())
+    }
+    async fn set_star(&self, _: &str, _: bool) -> slack_api::Result<()> {
+        Ok(())
+    }
     async fn add_reaction(&self, c: &str, ts: &str, name: &str) -> slack_api::Result<()> {
         self.s.write(format!("react {c} {ts} {name}"))
     }

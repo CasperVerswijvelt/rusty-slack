@@ -6,7 +6,7 @@ use crate::rows::Messages;
 use crate::view::{ChannelKind, ts_num};
 use slack_api::{Presence, ThreadCounts};
 use slack_store::MessageRecord;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 pub(crate) const UNREAD_GROUPS: usize = 25;
@@ -26,6 +26,10 @@ pub(crate) struct Views {
     pub unreads: Vec<Group>,
     /// Numbers Unreads loads: an answer for an older one is dropped.
     pub unreads_seq: u64,
+    /// What the chosen sections held when the groups were chosen.
+    pub unreads_in: Option<HashSet<String>>,
+    /// What a regroup at publish has still to fetch.
+    pub unreads_load: Option<crate::sync::UnreadLoad>,
     pub threads: Threads,
     /// The last top-level message of DMs, by conversation (in memory only).
     pub previews: HashMap<String, MessageRecord>,
