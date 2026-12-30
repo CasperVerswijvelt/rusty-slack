@@ -171,3 +171,63 @@ async fn an_unlisted_unread_thread_of_the_gap_keeps_the_row_bold() {
         }
     }
 }
+
+/// The view after a reconnect whose gap made listed R1 and unlisted R4 unread.
+async fn gap_with_an_unlisted_thread() -> Run {
+    let s = Shared::default();
+    *s.read_threads.lock().unwrap() = [R2.into(), R3.into()].into();
+    let r = listing(s).await;
+    r.s.threads_unread.store(true, Ordering::SeqCst);
+    missed(&r, R1, reply(NEWS, R1, "U1", "gap"));
+    missed(&r, R4, reply(NEWS, R4, "U1", "new"));
+    reconnect(&r);
+    r.until(|v| replies(v, R1).iter().any(|t| t == "gap")).await;
+    r
+}
+
+fn row_bold(r: &Run) -> bool {
+    r.core.view().top_items[1].bold
+}
+
+/// Opened again, the page lists the thread: its item alone says from then on that it is unread.
+#[tokio::test(start_paused = true)]
+async fn a_thread_of_the_gap_that_a_page_lists_later_leaves_the_row_plain_once_read() {
+    let r = gap_with_an_unlisted_thread().await;
+    r.open("C2").await;
+    r.show(ViewKind::Threads).await;
+    r.until(|v| item(v, R4).is_some()).await;
+    marked(&r, R1, NEWS);
+    r.settle().await;
+    assert!(row_bold(&r));
+    marked(&r, R4, NEWS);
+    r.settle().await;
+    assert!(!row_bold(&r));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_mark_of_an_unlisted_thread_of_the_gap_leaves_the_row_plain() {
+    let r = gap_with_an_unlisted_thread().await;
+    marked(&r, R1, NEWS);
+    // Read up to before the gap: still unread.
+    marked(&r, R4, T3);
+    r.settle().await;
+    assert!(row_bold(&r));
+    marked(&r, R4, NEWS);
+    r.settle().await;
+    assert!(!row_bold(&r));
+}
+
+/// Read here, from its channel: no page or mark names the thread.
+#[tokio::test(start_paused = true)]
+async fn an_unlisted_thread_of_the_gap_opened_in_the_pane_leaves_the_row_plain() {
+    let r = gap_with_an_unlisted_thread().await;
+    marked(&r, R1, NEWS);
+    let mut root = msg(R4, "U1", "root");
+    root.thread_ts = Some(R4.into());
+    let all = vec![root, reply(NEWS, R4, "U1", "new")];
+    r.s.replies.lock().unwrap().insert(R4.into(), all);
+    let (channel, ts) = ("C1".into(), R4.into());
+    r.send(Command::OpenThread { channel, ts });
+    r.settle().await;
+    assert!(!row_bold(&r));
+}

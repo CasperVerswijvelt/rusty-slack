@@ -14,6 +14,7 @@ use std::collections::HashMap;
 
 mod gap;
 pub(crate) use gap::GapThread;
+use gap::Unlisted;
 
 /// Where an entry goes: unread first, then the newest reply first.
 type Rank = (bool, (i64, u32));
@@ -38,6 +39,7 @@ pub(crate) struct Threads {
     pub others_unread: bool,
     /// Slack's counts set `others_unread` and no answer has looked for that thread here yet.
     pub(super) unplaced: bool,
+    pub(super) unlisted: Unlisted,
 }
 
 pub(crate) struct ThreadEntry {
@@ -155,6 +157,7 @@ impl Threads {
     /// Adds a page. A thread listed already stays as it is: it followed every change since.
     fn add(&mut self, page: Vec<ThreadEntry>) {
         for e in page {
+            self.unlisted.remove(&e.channel, &e.root_ts);
             if self.entry(&e.channel, &e.root_ts).is_none() {
                 self.items.push(e);
             }
@@ -207,6 +210,7 @@ impl Threads {
         for l in &mut self.loads {
             l.removed.push((channel.into(), ts.into()));
         }
+        self.unlisted.remove(channel, ts);
         let known = |e: &ThreadEntry| e.channel == channel && e.state.knows(ts);
         let i = (self.slot(channel, ts)).or_else(|| self.items.iter().position(known))?;
         let e = &mut self.items[i];
@@ -254,7 +258,8 @@ impl Threads {
         }
     }
 
-    /// A reply came in, or yours was posted. Returns whether its thread is listed.
+    /// A reply came in, or yours was posted. Returns whether what shows changed: its thread is
+    /// listed, or was kept by name and is read by this.
     fn arrived(&mut self, rec: &MessageRecord, kind: Kind) -> bool {
         let Some(root) = root_of(rec) else {
             return false;
@@ -265,6 +270,11 @@ impl Threads {
             l.arrived.push((rec.clone(), kind));
         }
         let Some(i) = self.slot(&rec.channel, root) else {
+            match kind {
+                Kind::Theirs => self.unlisted.replied(&rec.channel, root, &rec.ts),
+                Kind::Seen => return self.unlisted.read(&rec.channel, root, Some(&rec.ts)),
+                Kind::Mine => {}
+            }
             return false;
         };
         self.items[i].state.arrive(&rec.ts, kind);
@@ -319,7 +329,14 @@ impl Threads {
 impl Views {
     /// The Threads row is bold while a listed thread is unread, or Slack counted another one.
     pub fn threads_bold(&self) -> bool {
-        self.threads.others_unread || self.threads.items.iter().any(|e| e.state.bold())
+        let t = &self.threads;
+        t.others_unread || !t.unlisted.is_empty() || t.any_bold()
+    }
+
+    /// You are out of `channel`: none of its threads is kept by name.
+    pub(crate) fn leave_threads(&mut self, channel: &str) {
+        self.threads.unlisted.left(channel);
+        self.touch();
     }
 
     /// Thread `thread_ts` of `channel` was marked read up to `last_read` (elsewhere too):
@@ -345,9 +362,13 @@ impl Views {
                 *kind = Kind::Theirs;
             }
         }
+        let unlisted = (self.threads.unlisted).read(channel, thread_ts, last_read.as_deref());
+        if unlisted {
+            self.touch();
+        }
         let e = self.threads.entry_mut(channel, thread_ts);
         let (Some(e), Some(last_read)) = (e, last_read) else {
-            return false;
+            return unlisted;
         };
         let before = (e.state.unread(), e.state.bold());
         e.state.mark(&last_read);
@@ -366,6 +387,10 @@ impl Views {
         root: &str,
         upto: Option<&str>,
     ) -> Option<(String, String)> {
+        // One kept by name gets no call.
+        if self.threads.unlisted.read(channel, root, upto) {
+            self.touch();
+        }
         let e = self.threads.entry_mut(channel, root)?;
         if e.state.unread() == 0 {
             return None;
@@ -603,6 +628,12 @@ impl Model {
         id: u64,
         recs: &[MessageRecord],
     ) {
+        // The pane shows these: one kept by name is read with them.
+        let newest = recs.iter().map(|r| r.ts.as_str());
+        let newest = newest.max_by_key(|ts| ts_num(ts));
+        if (self.views.threads.unlisted).read(channel, root, newest) {
+            self.views.touch();
+        }
         let load = self.views.threads.take_load(id);
         let Some(i) = self.views.threads.slot(channel, root).filter(|_| {
             // A fetch without the root says nothing of the thread.

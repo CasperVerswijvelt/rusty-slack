@@ -5,6 +5,65 @@ use crate::model::Model;
 use crate::view::ts_num;
 use slack_store::MessageRecord;
 
+/// A page: more than that many are not kept by name.
+const UNLISTED_CAP: usize = 20;
+
+/// The unread threads a gap answer named and the list does not hold: (channel, root ts, newest
+/// reply ts).
+#[derive(Default)]
+pub(crate) struct Unlisted(Vec<(String, String, String)>);
+
+impl Unlisted {
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    pub fn clear(&mut self) {
+        self.0.clear();
+    }
+
+    /// Keeps the thread. False when another one had to go for it.
+    fn add(&mut self, channel: &str, root: &str, newest: String) -> bool {
+        self.remove(channel, root);
+        self.0.push((channel.into(), root.into(), newest));
+        let fits = self.0.len() <= UNLISTED_CAP;
+        if !fits {
+            self.0.remove(0);
+        }
+        fits
+    }
+
+    /// The thread is listed, read or gone. Returns whether it was kept.
+    pub fn remove(&mut self, channel: &str, root: &str) -> bool {
+        let before = self.0.len();
+        self.0.retain(|(c, r, _)| c != channel || r != root);
+        self.0.len() != before
+    }
+
+    /// Read up to `upto`, `None`: to its end. Returns whether that was all of a kept thread.
+    pub fn read(&mut self, channel: &str, root: &str, upto: Option<&str>) -> bool {
+        let before = self.0.len();
+        let all = |newest: &str| upto.is_none_or(|u| ts_num(u) >= ts_num(newest));
+        self.0
+            .retain(|(c, r, newest)| c != channel || r != root || !all(newest));
+        self.0.len() != before
+    }
+
+    /// A reply of someone else came in.
+    pub fn replied(&mut self, channel: &str, root: &str, ts: &str) {
+        let kept = self.0.iter_mut();
+        for (_, _, newest) in kept.filter(|(c, r, _)| c == channel && r == root) {
+            if ts_num(ts) > ts_num(newest) {
+                *newest = ts.into();
+            }
+        }
+    }
+
+    pub fn left(&mut self, channel: &str) {
+        self.0.retain(|(c, _, _)| c != channel);
+    }
+}
+
 /// One thread of the first page, asked again.
 pub(crate) struct GapThread {
     pub channel: String,
@@ -18,19 +77,23 @@ pub(crate) struct GapThread {
 impl Model {
     /// Answer `id`, the first page asked again after a reconnect, landed. Each listed thread on
     /// it takes what it lacks; the list keeps its order and its threads. What an item shows
-    /// stays, and a mark only moves forward. An unread thread on it that is not listed keeps the
-    /// Threads row bold.
+    /// stays, and a mark only moves forward. An unread thread on it that is not listed is kept by
+    /// name, which keeps the Threads row bold.
     pub(crate) fn threads_gap(&mut self, id: u64, page: Vec<GapThread>) {
         let load = self.views.threads.take_load(id);
         let listed = &self.views.threads;
         let had = !listed.unplaced || listed.any_bold();
-        let mut elsewhere = false;
         for t in page {
             let (channel, root) = (t.channel.as_str(), t.root.ts.as_str());
             let open = self.front_conv().and_then(|c| c.thread.as_ref());
             let open = open.is_some_and(|o| o.is(channel, root));
             if self.views.threads.entry(channel, root).is_none() {
-                elsewhere |= !open && self.unread_unlisted(&load, &t);
+                let newest = self.unread_unlisted(&load, &t).filter(|_| !open);
+                let threads = &mut self.views.threads;
+                match newest {
+                    Some(ts) => threads.others_unread |= !threads.unlisted.add(channel, root, ts),
+                    None => drop(threads.unlisted.remove(channel, root)),
+                }
                 continue;
             }
             let same = |r: &&MessageRecord| {
@@ -74,17 +137,19 @@ impl Model {
                 threads.show(i, r.clone());
             }
         }
-        self.views.threads.place_others(had);
-        self.views.threads.others_unread |= elsewhere;
+        let threads = &mut self.views.threads;
+        // The thread the counts meant is named now.
+        threads.others_unread &= !threads.unplaced || threads.unlisted.is_empty();
+        threads.place_others(had);
         self.views.touch();
     }
 
-    /// Whether `t`, which the list does not hold, has a reply you have not read.
-    fn unread_unlisted(&self, load: &Load, t: &GapThread) -> bool {
+    /// The newest reply of `t`, which the list does not hold, when you have not read it.
+    fn unread_unlisted(&self, load: &Load, t: &GapThread) -> Option<String> {
         let (channel, root) = (t.channel.as_str(), t.root.ts.as_str());
         let gone = |ts: &str| has(&load.removed, channel, ts);
         if gone(root) {
-            return false;
+            return None;
         }
         let replies = t.replies.iter().filter(|r| !gone(&r.ts)).cloned();
         let mut e = thread_entry(
@@ -98,6 +163,6 @@ impl Model {
             let read = read.as_deref().unwrap_or(e.latest()).to_string();
             e.state.read_to(&read);
         }
-        e.state.bold()
+        e.state.bold().then(|| e.latest().to_string())
     }
 }

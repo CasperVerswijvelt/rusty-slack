@@ -995,7 +995,8 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - A reply to a thread open in a thread pane does not make its item unread, until a mark from Slack lies before it. That can be the late echo of your own mark, for a reply that came in between.
 - Counts that say no thread is unread clear the bold of the Threads row, not the numbers on the items.
 - Slack deleting a reply no page named only lowers the root's count. While a delete of yours is on its way too, the hidden count can be one too high until Slack counts that one out.
-- Slack's counts say that a thread is unread, not which. With no unread item the Threads row stays bold until the counts say otherwise, a page brings an unread thread or the whole list is loaded. With an unread item, reading it clears the bold · alt: ask for the counts again after each read · cost: a request per read.
+- Slack's counts say that a thread is unread, not which. With no unread item the Threads row stays bold until the counts say otherwise, a page brings an unread thread, a reconnect names it or the whole list is loaded. With an unread item, reading it clears the bold · alt: ask for the counts again after each read · cost: a request per read.
+- An unread thread a reconnect names outside the list keeps the Threads row bold until a page lists it, you read it or a mark says so, its root is deleted or you leave its channel. Reading it in its pane sends no mark, so Slack and the next counts can still call it unread. More than 20 such threads fall back to the counts' rule · alt: mark it read in Slack · cost: a request per thread opened.
 - Sending a reply marks a listed unread thread read with the call that opening it uses. A read or unlisted thread gets no call. A refusal is quiet.
 - A deleted root takes its item away until Slack sends the tombstone.
 - An event during the first load, for a message loaded nowhere, is lost: the page is what shows.
