@@ -46,6 +46,8 @@ pub(crate) struct OpenConv {
     /// The open conversation as the link went down, until a catch-up page is in
     /// ([`super::Model::note_gap`]).
     pub gap: Option<crate::unread_bar::Gap>,
+    /// `Model::next_fetch` as the conversation was opened: earlier requests are not for it.
+    pub opened_fetch: u64,
     /// Missed messages a catch-up brought to a focused window, until the app says which rows
     /// are on screen.
     pub missed: Option<crate::unread_bar::Missed>,

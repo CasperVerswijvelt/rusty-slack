@@ -459,6 +459,7 @@ pub(super) async fn mark_after_delay<S: SlackSource + 'static>(
             && m.in_sight(&channel)
             && m.needs_mark(&channel, &ts)
         {
+            m.reads.owed.remove(&channel);
             m.auto_marking(&channel, &ts);
             None
         } else {

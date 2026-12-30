@@ -317,10 +317,17 @@ async fn what_counted_as_read_is_marked_as_its_window_leaves() {
     assert!(row(&r.core.view(), "C1").unread);
 }
 
-/// C1 and C2 read; `E` came to C1 while its end was in view, so the second still runs.
-async fn watched() -> (Run, UnboundedSender<GatewayEvent>, Calls) {
+/// C1 and C2 read; `E` came to C1 while its end was in view, so the second still runs. The last
+/// is what Slack counts.
+async fn watched() -> (
+    Run,
+    UnboundedSender<GatewayEvent>,
+    Calls,
+    Arc<Mutex<Counts>>,
+) {
     let (f, gw) = three();
     *f.counts.lock().unwrap() = counts(&[("C1", false, 0, B, B), ("C2", false, 0, D, D)]);
+    let slack = f.counts.clone();
     let calls = Calls(f.calls.clone());
     let r = start_with(f, gw.clone(), &[]).await;
     front(&r, Some(Win::Main));
@@ -329,7 +336,7 @@ async fn watched() -> (Run, UnboundedSender<GatewayEvent>, Calls) {
     r.event(new_message("C1", msg(E, "U1", "watched")));
     r.settle().await;
     r.send(viewed("C1"));
-    (r, gw, calls)
+    (r, gw, calls, slack)
 }
 
 fn scrolled_away(channel: &str) -> Command {
@@ -339,7 +346,7 @@ fn scrolled_away(channel: &str) -> Command {
 
 #[tokio::test(start_paused = true)]
 async fn what_counted_as_read_is_marked_after_scrolling_up() {
-    let (r, _gw, calls) = watched().await;
+    let (r, _gw, calls, _) = watched().await;
     r.send(scrolled_away("C1"));
     r.settle().await;
     r.event(new_message("C1", msg(F, "U1", "<@U0> not seen")));
@@ -354,7 +361,7 @@ async fn what_counted_as_read_is_marked_after_switching() {
         Command::OpenChannel("C2".into()),
         Command::OpenView(ViewKind::Unreads),
     ] {
-        let (r, _gw, calls) = watched().await;
+        let (r, _gw, calls, _) = watched().await;
         r.send(leave);
         r.settle().await;
         r.event(new_message("C1", msg(F, "U1", "not seen")));
@@ -365,11 +372,100 @@ async fn what_counted_as_read_is_marked_after_switching() {
 
 #[tokio::test(start_paused = true)]
 async fn marked_unread_and_left_stays_unread() {
-    let (r, _gw, calls) = watched().await;
+    let (r, _gw, calls, _) = watched().await;
     let (channel, ts) = ("C1".into(), E.into());
     r.send(Command::MarkUnread { channel, ts });
     r.send(Command::OpenChannel("C2".into()));
     r.send(Command::OpenChannel("C1".into()));
     assert_eq!(calls.marks().await.len(), 1);
     assert!(row(&r.core.view(), "C1").unread);
+}
+
+/// What another device said since, in the second or after it, ends what was owed.
+#[tokio::test(start_paused = true)]
+async fn marked_unread_on_another_device_is_owed_no_more() {
+    let switch = |channel: &str| Command::OpenChannel(channel.into());
+    let phone = || Event::Marked {
+        channel: "C1".into(),
+        ts: B.into(),
+        unread_count: Some(1),
+        mention_count: Some(0),
+    };
+    // Within the second, then left.
+    let (r, _gw, calls, _) = watched().await;
+    r.event(phone());
+    r.settle().await;
+    r.send(switch("C2"));
+    assert_eq!(calls.marks().await, [""; 0]);
+
+    // After the mark went out, then passed through.
+    let (r, _gw, calls, _) = watched().await;
+    assert_eq!(calls.marks().await.len(), 1);
+    r.event(phone());
+    r.settle().await;
+    r.send(switch("C2"));
+    r.send(switch("C1"));
+    r.send(viewed("C1"));
+    r.send(switch("C2"));
+    assert_eq!(calls.marks().await.len(), 1);
+
+    // Learned from the counts after a lost link.
+    let (r, _gw, calls, slack) = watched().await;
+    *slack.lock().unwrap() = counts(&[("C1", true, 0, E, B)]);
+    reconnect(&r).await;
+    r.until(|v| row(v, "C1").unread).await;
+    r.send(switch("C2"));
+    assert_eq!(calls.marks().await, [""; 0]);
+}
+
+/// A page asked for before the link was lost answers first after it is back.
+#[tokio::test(start_paused = true)]
+async fn a_page_from_before_a_lost_link_leaves_the_gap_open() {
+    let (f, gw) = three();
+    *f.counts.lock().unwrap() = counts(&[("C1", false, 0, B, B)]);
+    let (history, gate) = (f.history.clone(), f.history_gate.clone());
+    let r = start(f, gw).await;
+    r.open("C1", 2).await;
+    front(&r, Some(Win::Main));
+    let older = hold_next(&gate);
+    r.send(Command::OpenChannel("C1".into()));
+    r.settle().await;
+    let newer = hold_next(&gate);
+    reconnect(&r).await;
+    r.settle().await;
+    older.add_permits(1);
+    r.settle().await;
+    let missed = page(&[(B, "U2", "two"), (F, "U1", "missed")], true);
+    history.lock().unwrap().insert("C1".into(), missed);
+    newer.add_permits(1);
+    let v = r.until(|v| v.messages.len() == 3).await;
+    let ask = v.rows_asked.expect("core asks for the rows");
+    r.send(Command::RowsShown { ask, shown: vec![] });
+    r.settle().await;
+    assert_eq!(starts(&r.core.view().open), (Some(F), Some(F)));
+}
+
+/// Nor does such a page start the second of an opened conversation.
+#[tokio::test(start_paused = true)]
+async fn a_page_from_before_a_lost_link_starts_no_open_mark() {
+    let (f, gw, calls) = unread();
+    let gate = f.history_gate.clone();
+    let r = start(f, gw).await;
+    r.send(Command::SetChoices(Choices {
+        on_view: OnView::LeftOff,
+        ..Choices::default()
+    }));
+    front(&r, Some(Win::Main));
+    let older = hold_next(&gate);
+    r.send(Command::OpenChannel("C1".into()));
+    r.send(seen("C1"));
+    r.settle().await;
+    let newer = hold_next(&gate);
+    reconnect(&r).await;
+    r.settle().await;
+    older.add_permits(1);
+    r.until(|v| v.messages.len() == 2).await;
+    assert_eq!(calls.marks().await, [""; 0]);
+    newer.add_permits(1);
+    assert_eq!(calls.marks().await, [format!("mark C1 {B}")]);
 }

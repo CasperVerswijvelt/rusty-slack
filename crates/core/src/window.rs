@@ -1,5 +1,6 @@
 //! Jump to a message in context: a window of history around it, newer pages after it, and
-//! per-conversation history generations, so an answer to an older request is dropped (#5).
+//! per-conversation history generations, so an answer to an older jump request is dropped (#5).
+//! A latest page or a thread is dropped only once a newer answer is in (`Model::may_land`).
 //!
 //! A jumped window lives in the model only: the cache keeps a suffix of the history (its
 //! latest page and older pages joined to it), so no page of a jump is written there.

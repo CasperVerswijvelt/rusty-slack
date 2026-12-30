@@ -18,7 +18,7 @@ Cmd+Shift+W (Ctrl+Shift+W on Windows and Linux) reopens the conversation window 
 
 - `Model.front` is the window in front (`Command::WindowFocus`). Only `in_front`, `in_sight` and `front_conv` ask about it: mark timers, `ViewedLatest`, `ThreadSeen`, announcements and notifications.
 - A window that leaves the front sends the mark of what the sidebar already shows read, and drops its other waiting marks.
-- What the sidebar showed read when the app reported it in view is owed to Slack: scrolling up or switching in the second after does not drop its mark, and what comes later stays unread.
+- What the sidebar showed read when the app reported it in view is owed to Slack: scrolling up or switching in the second after does not drop its mark, and what comes later stays unread. Slack saying anything about the read state meanwhile does drop it.
 - One read position per channel. The divider and the unread bar are per window.
 
 ## App

@@ -134,10 +134,12 @@ impl<S> Landing<S> {
             return Vec::new();
         }
         let arrived = m.arrivals(fetch, &recs);
-        m.caught_up(id, &recs, has_more);
+        // Asked before the link came back: it may end before what was missed, or the target.
+        let old = fetch <= m.link_fetch;
+        m.caught_up(id, &recs, has_more, old);
         let joined = m.merge_latest(recs, has_more, cached_older, arrived);
         self.left_off = m.left_off_page(true);
-        self.timer = m.open_mark_page(true);
+        self.timer = if old { None } else { m.open_mark_page(true) };
         m.cached_all(joined)
     }
 
@@ -214,7 +216,8 @@ pub(crate) async fn fetch_history_in_pass<S: SlackSource + 'static>(
         let page_from = recs.first().map(|m| m.ts.clone());
         let mut m = ctx.model.lock().unwrap();
         let resync = !ctx.sync_ok.load(Ordering::SeqCst);
-        if !resync && !pass.failed && matches!(m.status, Status::Offline | Status::Error(_)) {
+        let hides = pass.failed || fetch < m.failed_fetch;
+        if !resync && !hides && matches!(m.status, Status::Offline | Status::Error(_)) {
             m.status = Status::Ready;
         }
         drop(m);
@@ -231,7 +234,15 @@ pub(crate) async fn fetch_history_in_pass<S: SlackSource + 'static>(
         Ok::<bool, SyncError>(resync)
     }
     .await;
-    ctx.model.lock().unwrap().end_fetch(fetch);
+    {
+        let mut m = ctx.model.lock().unwrap();
+        m.end_fetch(fetch);
+        if r.as_ref()
+            .is_err_and(|e| !quiet_limit || e.retry_after().is_none())
+        {
+            m.failed_fetch = m.failed_fetch.max(fetch);
+        }
+    }
     match r {
         Ok(resync) => {
             ctx.publish();

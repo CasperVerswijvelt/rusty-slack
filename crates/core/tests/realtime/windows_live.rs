@@ -325,6 +325,11 @@ async fn a_newer_history_request_that_fails_drops_nothing() {
             ["one", "edited"],
             "older first: {older_first}"
         );
+        // The failure stays said: newer messages may be missing.
+        assert!(
+            matches!(v.status, Status::Error(_)),
+            "older first: {older_first}"
+        );
     }
 }
 

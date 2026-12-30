@@ -57,9 +57,10 @@ impl Model {
         before.iter_mut().filter(same).for_each(|f| f.late = true);
     }
 
-    /// A latest page of `channel` is still asked for.
+    /// A latest page of `channel`, asked since the window opened it, is still on its way.
     pub fn fetching(&self, channel: &str) -> bool {
-        let of = |f: &Fetch| f.channel == channel && f.thread.is_none();
+        let since = self.open.opened_fetch;
+        let of = |f: &Fetch| f.id > since && f.channel == channel && f.thread.is_none();
         self.fetches.iter().any(of)
     }
 
@@ -127,6 +128,7 @@ impl Model {
             (self.open.channel_files).reset(String::new(), false, seq);
         }
         self.open.selected = Some(id);
+        self.open.opened_fetch = self.next_fetch;
         self.open.messages.set(msgs);
         self.open.older = Older::opened(cached_older);
         self.open.gap = None;

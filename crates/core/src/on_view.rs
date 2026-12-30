@@ -185,13 +185,12 @@ impl Model {
     /// read, Slack is owed the mark, wherever the user is once its second is over.
     pub(crate) fn owe_mark(&mut self, channel: &str, ts: &str) {
         let conv = self.convs.iter().find(|c| c.id == channel);
-        let Some(c) = conv.filter(|c| !c.unread && c.mentions == 0) else {
+        if !conv.is_some_and(|c| !c.unread && c.mentions == 0) {
             return;
-        };
+        }
         // After a lost link some before `ts` may be missed.
         if self.open.gap.is_none() && self.open.missed.is_none() {
-            let owed = (ts.to_string(), c.last_read.clone());
-            self.reads.owed.insert(channel.to_string(), owed);
+            self.reads.owed.insert(channel.to_string(), ts.to_string());
         }
     }
 
@@ -199,18 +198,15 @@ impl Model {
     /// when still owed. What came since stays unread. Returns whether the drain must start;
     /// `None`: nothing to mark.
     pub(crate) fn pay_mark(&mut self, channel: &str, ts: &str) -> Option<bool> {
-        if self.reads.owed.get(channel)?.0 != ts {
+        if self.reads.owed.get(channel)? != ts {
             return None;
         }
-        let (_, from) = self.reads.owed.remove(channel)?;
+        self.reads.owed.remove(channel);
         let c = self.convs.iter().find(|c| c.id == channel)?;
         let (unread, mentions) = (c.unread, c.mentions);
         let cursor = c.last_read.as_deref().map(ts_num);
-        // Moved back: marked unread on another device. At `ts` or past it: marked already.
-        if cursor < from.as_deref().map(ts_num)
-            || cursor >= Some(ts_num(ts))
-            || !self.auto_mark_allowed(channel)
-        {
+        // At `ts` or past it: marked already.
+        if cursor >= Some(ts_num(ts)) || !self.auto_mark_allowed(channel) {
             return None;
         }
         self.auto_marking(channel, ts);
