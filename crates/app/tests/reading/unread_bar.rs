@@ -123,9 +123,8 @@ fn jump_days(rt: &mut Runtime<State>, days: i64) {
     click(rt, "day-jump-date");
     support::settle_frames(rt);
     // The calendar opens on the chip's day.
-    let secs = chip.rsplit('-').next().unwrap().split('.').next().unwrap();
-    let secs: i64 = secs.parse().unwrap();
-    let day = chrono::DateTime::from_timestamp(secs + days * 86_400, 0).unwrap();
+    let shown: chrono::NaiveDate = chip.strip_prefix("jump-day-").unwrap().parse().unwrap();
+    let day = shown + chrono::Duration::days(days);
     let seq = rt.state.view_state().day_scroll.as_ref().map(|d| d.seq);
     click(rt, &format!("day-calendar-day-{}", day.format("%Y-%m-%d")));
     let deadline = Instant::now() + Duration::from_secs(20);
@@ -178,7 +177,15 @@ fn a_day_jump_lands_below_the_bar() {
     let bar = info(&rt, "unread-bar").expect("still unread above").rect;
     let row = info(&rt, &to).expect("the day's first message").rect;
     // The day's chip is whole below the bar and the message starts below the chip.
-    let chip = info(&rt, &format!("jump-day-{to}")).expect("its chip").rect;
+    let rows = &rt.state.view_state().messages;
+    let day = rows
+        .iter()
+        .find(|m| m.ts == to)
+        .and_then(|m| m.day)
+        .unwrap();
+    let chip = info(&rt, &format!("jump-day-{day}"))
+        .expect("its chip")
+        .rect;
     assert!(chip[1] >= bar[1] + bar[3], "{chip:?} under {bar:?}");
     assert!(row[1] >= chip[1] + chip[3], "{chip:?} on {row:?}");
 }

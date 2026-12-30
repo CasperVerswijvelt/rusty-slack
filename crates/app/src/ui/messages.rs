@@ -197,8 +197,8 @@ fn body_content(s: &State, pane: Pane, t: &Theme) -> (&'static str, El) {
                             Some(&ListItem::Message(r)) => {
                                 Cow::Borrowed(s.conv(pane).messages[r].key())
                             }
-                            Some(&ListItem::Day { row, .. }) => {
-                                Cow::Owned(day_chip::key(pane, s.conv(pane).messages[row].key()))
+                            Some(&ListItem::Day { day, .. }) => {
+                                Cow::Owned(day_chip::key(pane, day))
                             }
                         }
                     },
@@ -207,11 +207,19 @@ fn body_content(s: &State, pane: Pane, t: &Theme) -> (&'static str, El) {
                         move |s: &State, i| match items.get(i) {
                             None => ephemeral::rows(s, &t, pane, None),
                             Some(&ListItem::Message(r)) => {
-                                message(s, &s.conv(pane).messages[r], &t, pane)
+                                let conv = s.conv(pane);
+                                let m = message(s, &conv.messages[r], &t, pane);
+                                // An older page can take this row's header off: the row below
+                                // holds the view, so what is read stays.
+                                if r == 0 && conv.has_older {
+                                    m.no_scroll_anchor()
+                                } else {
+                                    m
+                                }
                             }
-                            Some(&ListItem::Day { day, row }) => day_chip::jump_row(
+                            Some(&ListItem::Day { day, .. }) => day_chip::jump_row(
                                 pane,
-                                day_chip::key(pane, s.conv(pane).messages[row].key()),
+                                day_chip::key(pane, day),
                                 day,
                                 &items[i].chip_label(s.today).unwrap_or_default(),
                                 s.unread_bar_cover(pane),
