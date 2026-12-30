@@ -50,7 +50,8 @@ fn a_rows_menu_does_not_drop_the_focus() {
     wait_synced(&mut rt);
     filter(&mut rt, "manage-filter-unreads", Show::Unreads);
     // Read under "Unreads only", the row stays while it has the focus.
-    pick(&mut rt, ENG, &[Key::Enter]);
+    // "Mark as read" is under "Open in new window", where the menu starts.
+    pick(&mut rt, ENG, &[Key::Down, Key::Enter]);
     answered(&mut rt, "read", |s| {
         let mut rows = s.view_state().sections.iter().flat_map(|x| &x.rows);
         rows.any(|r| r.id == ENG && r.out_of_sight)
