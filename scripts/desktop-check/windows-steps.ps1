@@ -25,22 +25,49 @@ Step 'one-title-bar' {
 }
 Step 'hit-test' {
     Alive
-    $c = ClientRect; $w = Rect
-    $rows = @{ 'system title' = $w.Top + 15; 'app top band' = $c.Top + 8 }
-    $caption = $false
-    foreach ($row in $rows.Keys) {
-        $codes = foreach ($x in @(($c.Left + 20), [int]($c.Left + ($c.Right - $c.Left) * 0.25),
-                [int]($c.Left + ($c.Right - $c.Left) * 0.8), ($c.Right - 20))) {
-            $result = [IntPtr]::Zero
-            $at = [IntPtr](($rows[$row] -shl 16) -bor ($x -band 0xffff))
-            [void][W]::SendMessageTimeout($hwnd, 0x84, [IntPtr]::Zero, $at, 2, 5000, [ref]$result)
-            "x$x=$result"
-            if ($row -eq 'app top band' -and $result -eq 2) { $caption = $true }
-        }
-        Note "WM_NCHITTEST $row y=$($rows[$row]): $codes (1 client, 2 caption)"
+    $wrong = @()
+    # HTCLIENT 1, HTCAPTION 2, HTMAXBUTTON 9, HTCLOSE 20.
+    foreach ($case in @(@('drag', 2), @('search', 1), @('maximise', 9), @('close', 20))) {
+        $x, $y = BarPoint $case[0]
+        $result = [IntPtr]::Zero
+        $at = [IntPtr](($y -shl 16) -bor ($x -band 0xffff))
+        [void][W]::SendMessageTimeout($hwnd, 0x84, [IntPtr]::Zero, $at, 2, 5000, [ref]$result)
+        Note "WM_NCHITTEST $($case[0]) at $x,${y}: $result (expected $($case[1]))"
+        if ($result -ne $case[1]) { $wrong += "$($case[0]) is $result" }
     }
-    if (-not $caption) { throw 'no point of the app top band drags the window' }
+    if ($wrong) { throw ($wrong -join ', ') }
 }
+Step 'drag-bar' {
+    Alive; Focus
+    $before = Rect
+    $x, $y = BarPoint 'drag'
+    Drag $x $y 60 40
+    $after = Rect
+    Note "dragged by 60,40: $(Show-Rect $before) -> $(Show-Rect $after)"
+    if ($after.Left -eq $before.Left -or $after.Top -eq $before.Top) { throw 'the window did not move' }
+}
+Step 'edge-resize' {
+    Alive; Focus
+    $before = Rect
+    Drag ($before.Right - 4) ([int](($before.Top + $before.Bottom) / 2)) -100 0
+    $after = Rect
+    Note "right edge dragged by -100: $(Show-Rect $before) -> $(Show-Rect $after)"
+    if ($after.Right -ge $before.Right) { throw 'the width did not change' }
+}
+Step 'menu-alt-space' {
+    Alive; Focus
+    Keys 0x12, 0x20
+    if (-not (MenuShown)) { throw 'no system menu on Alt+Space' }
+}
+Keys 0x1B
+Step 'menu-right-click' {
+    Alive; Focus
+    $x, $y = BarPoint 'drag'
+    Click $x $y -Right
+    Start-Sleep 2
+    if (-not (MenuShown)) { throw 'no system menu on a right click on the bar' }
+}
+Keys 0x1B
 Step 'tree' {
     Alive
     [void]@(Nodes) # The first query switches the app's accessibility on.
@@ -113,17 +140,19 @@ Step 'maximise-double-click' {
     [void][W]::ShowWindow($hwnd, 9)
     [void][W]::MoveWindow($hwnd, 60, 40, 900, 650, $true); Focus
     $c = ClientRect; $w = Rect
-    # The system title bar while there is one, else the app's own band.
-    $y = if ($c.Top - $w.Top -gt 12) { $w.Top + 15 } else { $c.Top + 8 }
+    # Between the history buttons and the search field.
+    $y = [int]($c.Top + 20 * [W]::GetDpiForWindow($hwnd) / 96)
     $x = $w.Left + 200
     Click $x $y; Click $x $y
     Start-Sleep 2
     Note "double click at $x,${y}: $(Show-Rect (Rect)), maximised $([W]::IsZoomed($hwnd))"
     if (-not [W]::IsZoomed($hwnd)) { throw 'not maximised' }
 }
-Step 'close-to-tray' {
+Step 'close-button-to-tray' {
     Alive
-    [void][W]::PostMessage($hwnd, 0x10, 0, 0)
+    [void][W]::ShowWindow($hwnd, 9); Focus
+    $x, $y = BarPoint 'close'
+    Click $x $y
     if (-not (WaitFor 10 { @(AppWindows).Count -eq 0 })) { throw 'the window is still there' }
     Start-Sleep 3
     Alive

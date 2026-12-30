@@ -19,10 +19,36 @@ In: the tasks below and small faults the pictures show. Out: a Rune fork or patc
 
 Decide yourself, take the smallest reversible default, log it in `docs/review-later.md` under "Linux and Windows desktops". macOS behaviour and pixels do not change.
 
+## Rulings after the plan review
+
+Paths: app, core = `crates/{app,core}/src`; R = the Rune checkout's `crates`.
+
+Title bar (2):
+- `Titlebar::new(TITLE_BAR_H).own_frame(true)` on Windows and Linux only: calling it on macOS changes the lights. `cx.titlebar_height(TITLE_BAR_H * zoom)` (window points); `chrome_insets()` is in view points already.
+- The left space is decided by platform, not by the insets (macOS full screen has none and keeps `NAV_X`): a helper, `NAV_X` on macOS, `leading + CHROME_FRAME` elsewhere. Both uses: `app/ui/search.rs:573`, `search_menu.rs:269`. The field, the drag stretch and the open search panel keep clear of `trailing` too (the panel opens below the bar when it would reach under a control).
+- Conversation window: both sides `max(leading, trailing, CHROME_FRAME)`, so the name stays centred. Sign-in and blank fill: a drag band pinned on top that moves nothing.
+- `cx.caption_color(t.frame_text)` where our bar is drawn; the default over sign-in. Buttons stay lit over a scrim, and Windows does not drag while a dialog is open: accepted.
+- Tests inject insets with `set_chrome_insets` (window points).
+
+Size (3):
+- Off macOS the app is built in a `rune::run_windows` factory (`WindowSpec::from_app("main", app)`): start size clamped to the work area over its scale, `min_size` from the saved zoom. No jump. Wayland's work area is the whole display.
+- Windows only: a placement below the minimum (not maximised, full screen, minimised) grows once per undersized result, then `moved_onto_screen`. Not on Linux: a tiling window manager would fight it.
+- A lost X or Wayland display is out of scope.
+
+Quit (4):
+- SIGTERM, SIGINT, SIGHUP (unless it was ignored) on Linux: tokio's `signal`, a small thread, `AppHandle::quit()` (runs `on_quit`, skips the question). A second signal ends the app at once. Also with the window closed to the tray.
+
+Recording (6):
+- Gate at `app/microphone.rs:21`; camera and video stay macOS only, also in the demo. Linux: `.wav` path and extension in `RealDevices::mic`. Permission always reads as granted; Windows refuses at open (`Fault::Denied`, the settings button works there). The card's "System Settings" and "This Mac" words get a version per system in core (`record/view.rs:112,137,140`). A missing device on Linux reads as "Couldn't start the microphone": accepted, in the docs. Check that `.wav` plays back.
+
+Found by the first check, for 7:
+- Windows: generic icon in the title bar and taskbar (only Linux sets one, no icon in the exe).
+- Windows tray name holds the tooltip twice, with different counts.
+
 ## Tasks
 
 - [x] **1. Desktop check.** `.github/workflows/desktop-check.yml`, `scripts/desktop-check/` (Linux shell + small Python, Windows PowerShell). On demand, and on pushes to `desktop-round` until close. `contents: read`, 45 min limit, demo data, no secrets. Drives a real window, takes pictures and an accessibility tree, uploads them. `RUSTY_SLACK_DEMO_TRAY=1` turns the tray on in a demo only. Accept: artifacts for X11, Wayland and Windows, with a pass/fail line per step.
-- [ ] **2. One title bar.** Windows and Linux use Rune's title bar with own frame, main and conversation windows, at `TITLE_BAR_H` times the zoom; the bar's content keeps clear of `leading` and `trailing`; sign-in and blank screens have a drag band. macOS is unchanged. Tests: the search field and history arrows stay clear of the insets at the minimum width and at 200%; no left space without leading controls. Accept: the pictures show one bar; move, resize, double click, right click, snap work in the check.
+- [x] **2. One title bar.** Windows and Linux use Rune's title bar with own frame, main and conversation windows, at `TITLE_BAR_H` times the zoom; the bar's content keeps clear of `leading` and `trailing`; sign-in and blank screens have a drag band. macOS is unchanged. Tests: the search field and history arrows stay clear of the insets at the minimum width and at 200%; no left space without leading controls. Accept: the pictures show one bar; move, resize, double click, right click, snap work in the check.
 - [ ] **3. Window size.** Start size clamped to the work area; saved zoom's minimum at launch on every system; a window put below its minimum by snap or a program grows back or stays usable. Pure size logic in `slack-core` with tests.
 - [ ] **4. Quit and session end.** Linux SIGTERM, SIGINT and SIGHUP run the same quit cleanup (drafts saved), without the quit question. Windows session end checked in the workflow. Close with a tray hides, without a tray quits, tray host lost reopens. Tests for the logic, workflow for the real thing.
 - [ ] **5. 150% and Explorer.** Windows at 150% if the runner can be set to it, pictures; Show in Explorer selects a file whose name has spaces, a comma and non-Latin letters.

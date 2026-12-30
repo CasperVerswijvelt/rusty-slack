@@ -1,7 +1,7 @@
 //! The window: `view`, the main layout and the status fades.
 
 use super::*;
-use rune::ColorScheme;
+use rune::{ChromeInsets, ColorScheme};
 use slack_core::record::ScreenFlags;
 use slack_core::{Appearance, SavedWindow};
 
@@ -304,8 +304,10 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         // Read only while the viewer is open: a resize rebuilds the view only then.
         let size = s.viewer.is_some().then(|| cx.window_size());
         let window_w = cx.window_width();
-        let lights = cx.titlebar_inset();
-        main_window(s, &t, dark, (window_w, cx.window_height(), lights), size)
+        let top = (cx.titlebar_inset(), cx.chrome_insets());
+        // On our title bar; the sign-in screen keeps the system's colour.
+        cx.caption_color(t.frame_text);
+        main_window(s, &t, dark, (window_w, cx.window_height(), top), size)
     };
     measured(window).on_window_focus(|s: &mut State, focused, _| s.window_focus(focused))
 }
@@ -330,12 +332,18 @@ pub(super) fn themed(s: &State, cx: &mut Cx<State>) -> (Theme, bool) {
     let zoom = s.zoom_factor();
     s.track_scale(cx.env().scale, zoom);
     cx.zoom(zoom);
+    // The window buttons Rune draws off macOS are as tall as our bar.
+    cx.titlebar_height(theme::TITLE_BAR_H * zoom);
     motion::Motion::sync(cx, s.settings.reduce_motion);
     s.frame.hoverless.set(cx.hover_none());
     s.reader_on.set(cx.a11y_active() || s.reader_listening);
     let choice = s.drawn_theme();
     let palette = slack_core::palette(choice.theme, choice.custom.as_ref());
-    let t = Theme::themed(dark, contrast, &palette);
+    let mut t = Theme::themed(dark, contrast, &palette);
+    let ends = cx.chrome_insets();
+    if s.os != "macos" && (ends.leading > 0.0 || ends.trailing > 0.0) {
+        t.dialog_top = theme::TITLE_BAR_H;
+    }
     // The ring of the pane, popups and modals; the rail, the sidebar and filled buttons set their
     // own.
     cx.focus_ring(theme::RING_W, t.ring_offset, t.focus_ring);
@@ -486,7 +494,7 @@ fn main_window(
     s: &State,
     t: &Theme,
     dark: bool,
-    (window_w, window_h, lights): (f32, f32, f32),
+    (window_w, window_h, (lights, ends)): (f32, f32, (f32, ChromeInsets)),
     size: Option<(f32, f32)>,
 ) -> El {
     let pane = new_message::pane(s, t)
@@ -507,12 +515,17 @@ fn main_window(
                 .window_drag()
                 // Over the panes: the open search panel reaches down into them.
                 .paint_order(1)
-                .children(search::title_bar_content(s, t))
+                .children(search::title_bar_content(s, t, ends))
                 // Ahead of the field: see `workspace_mark`.
                 .child(search::workspace_mark(s))
                 // In the title bar's place in the tree, so Tab and F6 reach search where they
                 // always did.
-                .child(search_menu::surface(s, t, window_w, window_h, lights)),
+                .child(search_menu::surface(
+                    s,
+                    t,
+                    (window_w, window_h),
+                    (lights, ends),
+                )),
         )
         .child(
             row()

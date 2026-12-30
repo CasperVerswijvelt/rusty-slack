@@ -174,6 +174,8 @@ pub struct State {
     pub(super) updates: Option<UpdateChecker>,
     /// Demo only: draws as if Increase Contrast were on (snaps).
     pub(super) force_contrast: bool,
+    /// The system whose window frame is drawn around: `std::env::consts::OS`, or a test's.
+    pub(super) os: &'static str,
     /// A right-click on a message's text selects the word there: macOS only. Tests set it.
     pub right_click_picks_word: bool,
     /// The window's place goes into the settings: the real app only.
@@ -314,6 +316,7 @@ impl State {
             reader_listening: false,
             updates: None,
             force_contrast: false,
+            os: std::env::consts::OS,
             right_click_picks_word: cfg!(target_os = "macos"),
             keeps_window: false,
             fit_window: false,

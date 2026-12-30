@@ -53,25 +53,29 @@ impl Drop for Native {
 
 /// The hooks of a conversation window, whichever way it opens.
 fn spec(key: String, title: String, size: (f32, f32)) -> SharedWindowSpec<State> {
-    SharedWindowSpec::new(key, title, size, view)
-        .poll(|s, clock, tx| {
-            let (own, shared) = s.poll_window(clock, tx);
-            redraws(own, shared, tx)
-        })
-        .on_key(on_key)
-        .on_focus(|s, focused, _| s.window_focus(focused))
-        .on_visibility(on_visibility)
-        .on_placement(on_placement)
-        .on_close_request(super::background::on_close_request)
-        .on_close(on_close)
-        .on_open_failed(|s, why, _| {
-            eprintln!("rusty-slack: a conversation window did not open: {why}");
-            s.command(Command::ShowToast {
-                text: "Couldn't open the window".into(),
-            });
-            let_go(s);
-            s.in_turn_of(WinId::MAIN, State::keep_a_window);
-        })
+    let spec = SharedWindowSpec::new(key, title, size, view);
+    let spec = match theme::titlebar(std::env::consts::OS) {
+        Some(bar) => spec.titlebar(bar),
+        None => spec,
+    };
+    spec.poll(|s, clock, tx| {
+        let (own, shared) = s.poll_window(clock, tx);
+        redraws(own, shared, tx)
+    })
+    .on_key(on_key)
+    .on_focus(|s, focused, _| s.window_focus(focused))
+    .on_visibility(on_visibility)
+    .on_placement(on_placement)
+    .on_close_request(super::background::on_close_request)
+    .on_close(on_close)
+    .on_open_failed(|s, why, _| {
+        eprintln!("rusty-slack: a conversation window did not open: {why}");
+        s.command(Command::ShowToast {
+            text: "Couldn't open the window".into(),
+        });
+        let_go(s);
+        s.in_turn_of(WinId::MAIN, State::keep_a_window);
+    })
 }
 
 /// The window closed: what is typed stays, what plays or records there stops, and core lets go of
@@ -108,10 +112,17 @@ fn let_go(s: &mut State) {
 fn view(s: &State, cx: &mut Cx<State>) -> El {
     let (t, dark) = themed(s, cx);
     if s.channel.is_none() || s.shows_signin() {
-        return el().w_full().h_full().fill(t.pane_bg);
+        return el()
+            .w_full()
+            .h_full()
+            .fill(t.pane_bg)
+            .children(nav_bar::drag_band(s.os));
     }
     let size = s.viewer.is_some().then(|| cx.window_size());
-    let lights = cx.titlebar_inset();
+    let ends = cx.chrome_insets();
+    // As much on both sides, so the name stays centred.
+    let side = (cx.titlebar_inset().max(ends.leading)).max(ends.trailing);
+    cx.caption_color(t.frame_text);
     let window = shell(&t)
         .child(
             row()
@@ -119,12 +130,13 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
                 .w_full()
                 .h(TITLE_BAR_H)
                 // Clear of the window's buttons, and centred in the window.
-                .px(lights.max(theme::CHROME_FRAME))
+                .px(side.max(theme::CHROME_FRAME))
                 .center()
                 .fill(t.frame)
                 .window_drag()
                 .child(
                     text(s.view.workspace_name.clone())
+                        .key("window-name")
                         .font(TextStyle::new(theme::SIDEBAR_FONT, 700.0))
                         .color(t.frame_text)
                         .truncate(),

@@ -121,6 +121,9 @@ macro_rules! tokens {
             pub selected_cut: Color,
             /// The gap between a control and the ring around it.
             pub ring_offset: f32,
+            /// The room a dialog keeps from the window's top edge: more where window buttons
+            /// lie over the title bar, as they stay on top of its scrim.
+            pub dialog_top: f32,
         }
 
         impl Theme {
@@ -136,6 +139,7 @@ macro_rules! tokens {
                     sidebar_danger: Color::WHITE,
                     selected_cut: Color::WHITE,
                     ring_offset: 0.0,
+                    dialog_top: 8.0,
                 };
                 t.set_grounded(dark, &p);
                 t

@@ -75,6 +75,68 @@ s_one_title_bar() {
   top=$(xprop -id "$wid" _NET_FRAME_EXTENTS | awk -F'[=,]' '{print $4+0}')
   [ "$top" -eq 0 ] || { why="a ${top}px window manager title bar above the app's own bar"; return 1; }
 }
+# The app's title bar, 40 px at 100%: a point of it right of the search field, clear of controls.
+bar_point() {
+  geometry "$wid"
+  bx=$((x + width * 4 / 5)) by=$((y + 20))
+}
+# drag <x> <y> <dx> <dy>: presses at x,y, moves in steps and releases.
+drag() {
+  local i
+  xdotool mousemove "$1" "$2"
+  sleep 0.5
+  xdotool mousedown 1
+  for i in 1 2 3 4 5; do
+    xdotool mousemove $(($1 + $3 * i / 5)) $(($2 + $4 * i / 5))
+    sleep 0.1
+  done
+  xdotool mouseup 1
+  sleep 1.5
+}
+s_drag_bar() {
+  local ox oy
+  bar_point
+  ox=$x oy=$y
+  drag "$bx" "$by" 60 40
+  geometry "$wid"
+  note "dragged by 60,40: $ox,$oy -> $x,$y"
+  [ "$x" -ne "$ox" ] && [ "$y" -ne "$oy" ] || { why="the window did not move"; return 1; }
+  bar_point
+  drag "$bx" "$by" -60 -40
+}
+s_edge_resize() {
+  local before
+  geometry "$wid"
+  before=$width
+  drag $((x + width - 2)) $((y + height / 2)) -100 0
+  geometry "$wid"
+  note "right edge dragged by -100: width $before -> $width"
+  [ "$width" -lt "$before" ] || { why="the width did not change"; return 1; }
+  drag $((x + width - 2)) $((y + height / 2)) 100 0
+}
+s_bar_double_click() {
+  bar_point
+  xdotool mousemove "$bx" "$by" click --repeat 2 --delay 100 1
+  sleep 2
+  note "after a double click on the bar: $(size)"
+  geometry "$wid"
+  [ "$width" -ge 1390 ] || { why="not maximised: ${width}x$height"; return 1; }
+}
+s_bar_right_click() {
+  bar_point
+  shot menu-before
+  xdotool mousemove "$bx" "$by" click 3
+  sleep 1.5
+  shot menu-after
+  local differ
+  differ=$(compare -metric AE "$OUT/menu-before.png" "$OUT/menu-after.png" null: 2>&1)
+  rm "$OUT/menu-before.png" "$OUT/menu-after.png"
+  if ! xprop -root _NET_SUPPORTED | grep -q _GTK_SHOW_WINDOW_MENU; then
+    note "recorded only: the window manager offers no window menu"
+    return 0
+  fi
+  [ "${differ%% *}" != 0 ] || { why="no menu on a right click"; return 1; }
+}
 s_below_minimum() {
   local mw mh
   read -r mw mh <<<"$(min_size)"
@@ -142,7 +204,7 @@ s_tree() {
 close_window() { wmctrl -i -c "$wid"; }
 s_close_to_tray() {
   a11y_host_items
-  close_window
+  click_node 1 'button' '^Close' || { why="no close button on the bar"; return 1; }
   until_ok 10 window_count 0 || { why="the window is still there"; return 1; }
   sleep 1
   alive || { why="the process ended"; return 1; }
@@ -190,6 +252,13 @@ step launch launch
 if alive; then
   step window-hints s_hints
   step one-title-bar s_one_title_bar
+  step drag-bar s_drag_bar
+  step edge-resize s_edge_resize
+  step bar-double-click s_bar_double_click
+  wmctrl -i -r "$wid" -b remove,maximized_vert,maximized_horz
+  sleep 1
+  step bar-right-click s_bar_right_click
+  press Escape
   step tree s_tree
   step context-menu s_context_menu
   press Escape

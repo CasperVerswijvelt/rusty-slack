@@ -10,7 +10,10 @@ use super::{
     switcher::fade_in_out, theme::*,
 };
 use chrono::NaiveDate;
-use rune::{Color, El, Icon, Key, Span, TextStyle, Transition, Tx, col, el, icon, rich, row, text};
+use rune::{
+    ChromeInsets, Color, El, Icon, Key, Span, TextStyle, Transition, Tx, col, el, icon, rich, row,
+    text,
+};
 use slack_core::{
     Command, JumpItem, JumpKind, MenuAction, MenuItem, MenuLead, MenuModifier, MenuRow, SearchMenu,
 };
@@ -264,20 +267,24 @@ const BAR_CLEAR: f32 = 8.0;
 const LIGHTS_END_Y: f32 = 25.0;
 
 /// Where the bar rests in a window `window_w` wide, `[x, y, width]`: centred; in a narrow
-/// window it stops after the history buttons and then shrinks.
-fn bar_rect(window_w: f32) -> [f32; 3] {
-    let after_nav = NAV_X + 3.0 * NAV_BTN + 2.0 * z(2.0) + BAR_CLEAR;
+/// window it stops after the history buttons, which start at `start`, and then shrinks to end
+/// before the `trailing` window buttons.
+fn bar_rect(window_w: f32, start: f32, trailing: f32) -> [f32; 3] {
+    let after_nav = start + 3.0 * NAV_BTN + 2.0 * z(2.0) + BAR_CLEAR;
     let x = ((window_w - TITLE_SEARCH_W) / 2.0).max(after_nav);
-    let w = TITLE_SEARCH_W.min(window_w - x - CHROME_FRAME);
+    let w = TITLE_SEARCH_W.min(window_w - x - trailing - CHROME_FRAME);
     [x, (TITLE_BAR_H - BAR_H) / 2.0, w.max(1.0)]
 }
 
-/// The open panel's top. `lights` is where the window buttons drawn over the content end (0
-/// where there are none: other platforms, full screen); with them the panel starts under the
-/// title bar, or under the buttons where a small `zoom` brings the bar's edge up to them.
-fn panel_top(lights: f32, zoom: f32) -> f32 {
+/// The open panel's top. `lights` is where the macOS window buttons drawn over the content
+/// end (0 where there are none: other platforms, full screen); with them the panel starts
+/// under the title bar, or under the buttons where a small `zoom` brings the bar's edge up to
+/// them. `covers`: at the top it would reach under the window buttons of another system.
+fn panel_top(lights: f32, zoom: f32, covers: bool) -> f32 {
     if lights > 0.0 {
         TITLE_BAR_H.max(LIGHTS_END_Y / zoom)
+    } else if covers {
+        TITLE_BAR_H
     } else {
         TOP
     }
@@ -287,13 +294,20 @@ fn panel_top(lights: f32, zoom: f32) -> f32 {
 /// bar's rectangle, open it has the panel's, and frame motion takes it from one to the other
 /// (and back from wherever it is). The input in it never remounts. With Reduce Motion nothing
 /// travels: the two are two surfaces that cross-fade.
-pub(super) fn surface(s: &State, t: &Theme, window_w: f32, window_h: f32, lights: f32) -> El {
+pub(super) fn surface(
+    s: &State,
+    t: &Theme,
+    (window_w, window_h): (f32, f32),
+    (lights, ends): (f32, ChromeInsets),
+) -> El {
     let open = s.search_menu_open();
-    let [bar_x, bar_y, bar_w] = bar_rect(window_w);
+    let start = bar_start(s.os, ends.leading);
+    let [bar_x, bar_y, bar_w] = bar_rect(window_w, start, ends.trailing);
     let (x, y, w) = if open {
         let width = PANEL_W.min((window_w - 16.0).max(1.0));
         let x = ((window_w - width) / 2.0).max(8.0);
-        (x, panel_top(lights, s.zoom_factor()), width)
+        let covers = x < ends.leading || x + width > window_w - ends.trailing;
+        (x, panel_top(lights, s.zoom_factor(), covers), width)
     } else {
         (bar_x, bar_y, bar_w)
     };

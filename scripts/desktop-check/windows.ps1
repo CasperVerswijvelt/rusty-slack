@@ -103,6 +103,33 @@ function Click($x, $y, [switch]$Right, [switch]$Ctrl) {
     if ($Ctrl) { Start-Sleep -Milliseconds 100; [W]::keybd_event(0x11, 0, 2, [UIntPtr]::Zero) }
 }
 
+# A point of the app's title bar, 40 units high: 'drag' right of the search field, 'search' on it,
+# 'maximise' and 'close' on Rune's buttons, 46 units wide at the right end.
+function BarPoint($what) {
+    $c = ClientRect; $s = [W]::GetDpiForWindow($hwnd) / 96
+    $x = switch ($what) {
+        'drag' { $c.Left + ($c.Right - $c.Left) * 0.8 }
+        'search' { $c.Left + ($c.Right - $c.Left) / 2 }
+        'maximise' { $c.Right - 69 * $s }
+        'close' { $c.Right - 23 * $s }
+    }
+    @([int]$x, [int]($c.Top + 20 * $s))
+}
+function Drag($x, $y, $dx, $dy) {
+    [void][W]::SetCursorPos($x, $y)
+    Start-Sleep -Milliseconds 500
+    [W]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero)
+    foreach ($i in 1..5) {
+        [void][W]::SetCursorPos($x + $dx * $i / 5, $y + $dy * $i / 5)
+        [W]::mouse_event(1, 0, 0, 0, [UIntPtr]::Zero)
+        Start-Sleep -Milliseconds 100
+    }
+    [W]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
+    Start-Sleep 2
+}
+# A system menu of the app is on screen.
+function MenuShown { @([W]::Windows($proc.Id) | Where-Object { [W]::IsWindowVisible($_) -and [W]::Class($_) -eq '#32768' }).Count -gt 0 }
+
 # UI Automation, depth and time capped.
 function Walk($element, $depth, $end) {
     if (-not $element -or $depth -gt 30 -or (Get-Date) -gt $end) { return }

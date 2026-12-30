@@ -16,6 +16,7 @@ mod popover_bounds;
 mod small_window;
 #[path = "../support/mod.rs"]
 mod support;
+mod title_bar;
 mod toast_dialog;
 mod wrap_overflow;
 mod zoom;

@@ -200,6 +200,17 @@ fn recent_row(s: &State, t: &Theme, item: JumpItem) -> El {
     )
 }
 
+/// Where no title bar is drawn (sign-in, a blank window): what drags the window off macOS,
+/// which has no system title bar then. It moves nothing.
+pub(super) fn drag_band(os: &str) -> Option<El> {
+    titlebar(os).map(|_| {
+        el().key("drag-band")
+            .pin(Some(0.0), Some(0.0), Some(0.0), None)
+            .h(TITLE_BAR_H)
+            .window_drag()
+    })
+}
+
 /// A spacer of `w` that drags the window, like the rest of the title bar.
 pub(super) fn drag(key: &'static str, w: f32) -> El {
     el().key(key).w(w).h_full().window_drag()

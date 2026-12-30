@@ -1033,3 +1033,6 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 ## Linux and Windows desktops
 
 - The desktop check sets the Windows runner to 1920x1080 after its first launch steps: at its own 1024x768 the window does not fit and nothing can snap to half · alt: run every step at 1024x768.
+- Where window buttons lie over the title bar, every dialog keeps 40 from the top instead of 8, so a tall one is shorter and a centred one sits lower · alt: move only the dialogs that would reach a button.
+- A conversation window keeps as much room left of its name as right of it, so the name stays centred · alt: use the free side and let the name sit off centre.
+- The window buttons keep Rune's look and names, stay lit over a dialog's scrim, and Windows does not drag the window while a dialog is open · alt: none without changing Rune.
