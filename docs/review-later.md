@@ -1029,3 +1029,7 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - The retry button on a side list hovers like a sidebar row · alt: the pane's hover · cost: no text reads on both the sidebar and that hover for some custom greys.
 - The Unreads switch's track moves, or gets an edge, where the sidebar is close to its colour · alt: keep it flat · cost: it fades into some custom sidebars.
 - The find box's focus ring and the Manage button's fill are not fitted to custom sidebars · alt: fit them too · cost: two more tokens.
+
+## Linux and Windows desktops
+
+- The desktop check sets the Windows runner to 1920x1080 after its first launch steps: at its own 1024x768 the window does not fit and nothing can snap to half · alt: run every step at 1024x768.
