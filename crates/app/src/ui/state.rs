@@ -42,6 +42,7 @@ pub struct State {
     pub(super) hold: super::sidebar_hold::Hold,
     /// The drags of the sidebar and its moved section (`arrange_drag.rs`).
     pub(super) arrange: super::arrange_drag::Arrange,
+    pub(super) places: super::places::Places,
     /// The same for the DMs and Activity lists (`views/side_hold.rs`).
     pub(super) side_hold: super::views::SideHold,
     /// What "Find a DM" filters by; it clears when the list closes.
@@ -232,6 +233,7 @@ impl State {
             quit_ask: None,
             hold: Default::default(),
             arrange: Default::default(),
+            places: Default::default(),
             side_hold: Default::default(),
             dm_query: super::search::single_line(),
             side_flip: None,

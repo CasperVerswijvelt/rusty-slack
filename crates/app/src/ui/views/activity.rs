@@ -93,7 +93,10 @@ pub(super) fn body(s: &State, data: &ViewData, t: &Theme) -> (&'static str, El) 
                 }
             },
         );
-    ("list", side::scroll("side-list").child(rows))
+    (
+        "list",
+        crate::ui::places::keep_view(s, side::scroll("side-list").child(rows), "activity-rows"),
+    )
 }
 
 /// No item to draw: the Unreads switch first, else the kinds menu.

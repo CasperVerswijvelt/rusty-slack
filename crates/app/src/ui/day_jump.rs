@@ -77,7 +77,10 @@ impl State {
                 if row {
                     tx.scroll_key_to(ts, day_chip::CLEAR_OF_CHIP + cover);
                 } else {
-                    tx.scroll_key_to(day_chip::key(self.pane(Slot::Channel), &ts), cover);
+                    let day = (self.view.messages.iter()).find(|m| m.ts == ts);
+                    if let Some(day) = day.and_then(|m| m.day) {
+                        tx.scroll_key_to(day_chip::key(self.pane(Slot::Channel), day), cover);
+                    }
                 }
             }
             Some((None, _)) => tx.scroll_to_bottom_instant(LIST_KEY),

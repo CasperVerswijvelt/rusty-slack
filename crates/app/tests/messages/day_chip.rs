@@ -159,9 +159,9 @@ fn days_of(rows: &[std::sync::Arc<slack_core::MessageRow>], today: chrono::Naive
     let mut current = (String::new(), String::new());
     for it in &list_items(rows) {
         match it {
-            ListItem::Day { row, .. } => {
+            ListItem::Day { day, .. } => {
                 current = (
-                    format!("day-{}", rows[*row].ts),
+                    format!("day-{day}"),
                     it.chip_label(today).unwrap_or_default(),
                 )
             }

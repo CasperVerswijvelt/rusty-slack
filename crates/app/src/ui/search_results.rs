@@ -12,7 +12,7 @@ use super::{
     fit, icons, messages,
     modal::{self, Kind},
     motion::Motion,
-    profile, search_controls,
+    places, profile, search_controls,
     switcher::{fade_through, instant},
     tabs,
     theme::*,
@@ -269,6 +269,11 @@ fn body(s: &State, v: &SearchView, t: &Theme) -> (String, El) {
         search_controls::only_mine(v),
         v.query
     );
+    let rows = match v.tab {
+        SearchTab::Messages => "search-rows".to_string(),
+        tab => format!("search-rows-{}", name(tab).to_lowercase()),
+    };
+    let slot = format!("{}{} {id}", places::SEARCH, name(v.tab));
     let list = match v.tab {
         SearchTab::Messages => message_list(v, t),
         SearchTab::Files => virtual_list(
@@ -301,7 +306,7 @@ fn body(s: &State, v: &SearchView, t: &Theme) -> (String, El) {
             t,
         ),
     };
-    (id, list)
+    (id, places::keep(list, slot, rows))
 }
 
 /// A scrolling list that reports its end, so the next page is asked for when it shows.

@@ -37,7 +37,7 @@ pub(super) fn tabs(shown: LaterTab, t: &Theme) -> El {
 }
 
 /// The list and its id: another id fades through.
-pub(super) fn body(data: &ViewData, tab: LaterTab, t: &Theme) -> (&'static str, El) {
+pub(super) fn body(s: &State, data: &ViewData, tab: LaterTab, t: &Theme) -> (&'static str, El) {
     let items = data.later().unwrap_or_default();
     if items.is_empty() {
         let state = not_ready(data);
@@ -77,7 +77,10 @@ pub(super) fn body(data: &ViewData, tab: LaterTab, t: &Theme) -> (&'static str, 
                 None => el(),
             },
         );
-    ("list", side::scroll("side-list").child(rows))
+    (
+        "list",
+        crate::ui::places::keep_view(s, side::scroll("side-list").child(rows), "later-rows"),
+    )
 }
 
 fn item_id(i: &SavedItem) -> String {

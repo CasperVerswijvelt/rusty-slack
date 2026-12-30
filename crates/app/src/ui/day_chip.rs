@@ -85,9 +85,11 @@ fn button(pane: Pane, key: String, day: NaiveDate, label: &str, t: &Theme) -> El
     )
 }
 
-/// The key of the sticky row of the day that message `ts` of `pane` opens.
-pub(super) fn key(pane: Pane, ts: &str) -> String {
-    format!("{}day-{ts}", pane.prefix())
+/// The key of the sticky row of `day` in `pane`. Named by the day, not by the message that
+/// opens it: an older page of the same day would take one chip out of the list and put another
+/// in, and the old one's exit held its height while the rows jumped.
+pub(super) fn key(pane: Pane, day: NaiveDate) -> String {
+    format!("{}day-{day}", pane.prefix())
 }
 
 /// Paint order of a chip row among the list's rows: over every message row and its hover
@@ -136,6 +138,8 @@ pub(super) fn jump_row(
         .w_full()
         .h(ROW_H)
         .sticky_top(STICK_INSET + cover)
+        // An older page moves the chip to the day's new first message: never what holds the view.
+        .no_scroll_anchor()
         .paint_order(CHIP_ORDER)
         .child(pass().h_full())
         .child(

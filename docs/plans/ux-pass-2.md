@@ -16,9 +16,9 @@ Out: a real account, a Rune bump, accessibility of menus, lists, focus and Threa
 - [x] T1 core: a conversation whose history is still loading shows placeholders, never "No messages yet"; the same for the other lists. Test: held history, then the answer; a failed answer ends the wait.
 - [x] T2 core: a failed message never puts an older day divider under a newer one. Test: failed yesterday, newer message today.
 - [x] T3 core: Enter while a file is uploading says what happens to the text. Check first.
-- [ ] T4 app: an older page lands without the 58 pt jump. Test: the row in view holds its place in every frame.
-- [ ] T5 app: "Sending..." does not cover the last line.
-- [ ] T6 app: Back to search results (and other views where the same mechanism does it) keeps the place; a fresh open starts at the top. Test on search results.
+- [x] T4 app: an older page lands without the 58 pt jump. Test: the row in view holds its place in every frame.
+- [x] T5 app: "Sending..." does not cover the last line.
+- [x] T6 app: Back to search results (and other views where the same mechanism does it) keeps the place; a fresh open starts at the top. Test on search results.
 - [ ] T7 walk again: picture viewer, thread in a narrow window, side lists, 200%, light, toolbar at the right edge.
 
 ## Rulings and defaults

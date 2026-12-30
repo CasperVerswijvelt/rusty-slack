@@ -23,6 +23,7 @@ mod message_focus;
 mod message_keys;
 mod message_links;
 mod mount_runs;
+mod paging_hold;
 mod reactions;
 mod reply_in_thread;
 mod row_time;

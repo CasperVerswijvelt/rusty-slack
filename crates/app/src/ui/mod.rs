@@ -93,6 +93,7 @@ mod pending_files;
 mod pick_list;
 mod picture;
 mod pins;
+mod places;
 mod plus_react;
 mod prefs;
 mod profile;

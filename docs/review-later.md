@@ -37,7 +37,7 @@ Defaults taken while you were away, for you to judge: the choice, `alt:` the alt
 - A move or star removes the channel from every section that lists it, and still inserts into a target that already has it · alt: only the shown one; skip the insert.
 - Option+Up/Down walk visible rows (Shift: unread only) from the shown place, without wrapping; from the composer too, not under menus · alt: wrap.
 - Beside a DMs, Activity or Later list, Option+Up/Down walk its conversations once each and open the channel, not the item · alt: open the item as a click does.
-- Back and Forward keep 50 places per workspace (not thread panes) with their side list; views keep no scroll position; the sidebar row is not selected under a view · alt: unbounded, restore scroll.
+- Back and Forward keep 50 places per workspace (not thread panes) with their side list, and the search results, Unreads, Threads, Files, Sent and side lists return to their scroll place (a row and an offset; any other open starts at the top; Drafts, Scheduled and People do not); the sidebar row is not selected under a view or the search results · alt: unbounded, restore on every open.
 - Back and Forward skip conversations you left; Recent lists the same visits as Cmd+K · alt: a full history list.
 - The rail has Later; More opens Unreads, Threads and Browse channels beside its item, and the sidebar's hidden top items (below).
 - DMs, Activity and Later list in the sidebar column with the pick beside it; Unreads, Threads and Files take the pane (the rail then selects nothing) · alt: all in the pane.

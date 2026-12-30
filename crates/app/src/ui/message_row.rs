@@ -369,8 +369,9 @@ fn lead_time(s: &State, m: &MessageRow, list: Option<Pane>, pane: Pane, t: &Them
     col().w(AVATAR).h(0.0).children(line)
 }
 
-/// "Sending…" at the row's lower right, over its padding: it takes no room. It fades in only
-/// once the send takes long. The row's sentence says "sending" at once.
+/// "Sending…" at the right of the row's lower edge, half below it: it takes no room and lies in the
+/// leading between this row's last line and what follows, so a full line stays readable. It fades
+/// in only once the send takes long. The row's sentence says "sending" at once.
 fn sending_mark(pane: Pane, ts: &str, t: &Theme) -> El {
     let fade_in = Motion::fade(Motion::MEDIUM, Motion::SENDING_AFTER);
     let fade_out = Motion::fade(Motion::INSTANT, Duration::ZERO);
@@ -378,7 +379,7 @@ fn sending_mark(pane: Pane, ts: &str, t: &Theme) -> El {
         .key(format!("{}sending-{ts}", pane.prefix()))
         .a11y_hidden()
         .inert()
-        .pin(None, None, Some(GUTTER), Some(0.0))
+        .pin(None, None, Some(GUTTER), Some(-z(6.0)))
         .px(z(4.0))
         .radius(z(3.0))
         .fill(t.pane_bg)

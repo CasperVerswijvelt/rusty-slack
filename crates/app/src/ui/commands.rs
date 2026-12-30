@@ -23,6 +23,7 @@ impl State {
             });
         }
         self.arrange.sent(&cmd);
+        self.places.sent(&cmd);
         self.drafts.sent_command(&cmd);
         if let Some(w) = self.ws() {
             w.core.send_in(&win, cmd.clone());
