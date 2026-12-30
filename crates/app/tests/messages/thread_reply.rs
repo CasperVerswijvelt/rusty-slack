@@ -430,7 +430,7 @@ fn a_box_scrolled_far_out_keeps_its_text_and_takes_no_other_boxs_typing() {
     }
     let sent = format!("{:?}", rt.state.sent_commands());
     assert!(!sent.contains("zzz"), "{sent}");
-    assert!(label(&rt, BOX).contains("Reply in thread"));
+    assert_eq!(label(&rt, BOX), a.reply_line("").label);
     click(&mut rt, BOX);
     press(&mut rt, Key::Enter, Mods::NONE);
     settle(&mut rt);

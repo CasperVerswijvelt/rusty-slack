@@ -128,7 +128,9 @@ fn unarchive_button(bar: &ArchivedBar, pane: Pane, t: &Theme) -> El {
     });
     let key = button_key(pane);
     let kind = modal::Kind::Primary;
-    modal::button_opt(&key, "Unarchive", kind, modal::MEDIUM, t, go).shrink_by(0.0)
+    modal::button_opt(&key, "Unarchive", kind, modal::MEDIUM, t, go)
+        .label(bar.unarchive_label())
+        .shrink_by(0.0)
 }
 
 fn close_button(bar: &ArchivedBar, pane: Pane, t: &Theme) -> El {
@@ -141,7 +143,9 @@ fn close_button(bar: &ArchivedBar, pane: Pane, t: &Theme) -> El {
     });
     let key = close_key(pane);
     let kind = modal::Kind::Outline;
-    modal::button_opt(&key, "Close channel", kind, modal::MEDIUM, t, go).shrink_by(0.0)
+    modal::button_opt(&key, "Close channel", kind, modal::MEDIUM, t, go)
+        .label(bar.close_label())
+        .shrink_by(0.0)
 }
 
 fn frame(key: String, t: &Theme) -> El {
@@ -232,7 +236,7 @@ impl State {
         }
     }
 
-    fn working_button(&self, pane: Pane) -> Option<String> {
+    pub(super) fn working_button(&self, pane: Pane) -> Option<String> {
         match self.composer_bar(pane)? {
             ComposerBar::Join(bar) => (!bar.joining).then(|| button_key(pane)),
             ComposerBar::Archived(bar) => (!bar.unarchiving).then(|| match bar.can_unarchive {

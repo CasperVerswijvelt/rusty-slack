@@ -238,7 +238,7 @@ impl State {
         }
         self.apply_edit_reveal(tx);
         self.flash_poll(tx);
-        self.poll_dialog_focus(tx);
+        let returned = self.poll_dialog_focus(tx);
         self.channel_tab_poll(tx);
         let invited = self.absent_poll(tx);
         self.say_dm_notice(tx);
@@ -259,7 +259,7 @@ impl State {
             tx.announce(text, rune::LiveRegion::Polite);
         }
         let own = taken || clip_moved || ticked;
-        let shared = invited || refit || record_moved && !ticked || opened || day_moved;
+        let shared = invited || refit || record_moved && !ticked || opened || day_moved || returned;
         (own, shared)
     }
 

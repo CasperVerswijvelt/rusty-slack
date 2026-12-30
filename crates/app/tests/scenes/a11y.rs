@@ -15,6 +15,8 @@ mod dialogs;
 mod known;
 #[path = "a11y_reach.rs"]
 mod reach;
+#[path = "a11y_window.rs"]
+mod window;
 
 /// One accepted issue, in whatever scene it turns up.
 struct Known {
@@ -251,6 +253,55 @@ fn opened_on_title_button(rt: &Runtime<State>) -> Option<String> {
     other.then(|| key.to_string())
 }
 
+/// What is wrong with `rt` as set up, one line each. `moving` is what moved as it opened.
+fn checks(name: &str, rt: &mut Runtime<State>, moving: Vec<String>) -> Vec<String> {
+    let found = covered(rt).into_iter().chain(unnamed(rt)).chain(moving);
+    let found = found.chain(loose_radios(rt));
+    let found = found.chain(loose_tabs(rt));
+    let mut failures: Vec<String> = found.map(|c| format!("{name}: {c}")).collect();
+    failures.extend(reach::check(name, rt));
+    if let Some(key) = opened_on_title_button(rt) {
+        failures.push(format!(
+            "{name}: the dialog opened on its title button {key}"
+        ));
+    }
+    let issues = rt.a11y_audit();
+    let mut used = Vec::new();
+    for issue in &issues {
+        let subject = match &issue.key {
+            Some(key) => key.clone(),
+            None => format!("{}: {}", issue.role, issue.detail),
+        };
+        let mut listed = false;
+        for (i, k) in KNOWN.iter().copied().flatten().enumerate() {
+            if k.rule == issue.rule && matches(k.pattern, &subject) {
+                used.push(i);
+                listed = true;
+            }
+        }
+        if !listed {
+            let rule = issue.rule.as_str();
+            failures.push(format!("{name}: {subject}: {rule}: {}", issue.detail));
+        }
+    }
+    // Sizes and what a system has differ elsewhere: the list is measured on macOS.
+    if cfg!(target_os = "macos") {
+        for (i, k) in KNOWN.iter().copied().flatten().enumerate() {
+            if k.seen == name && !used.contains(&i) {
+                let rule = k.rule.as_str();
+                failures.push(format!(
+                    "{name}: {}: {rule}: listed as known and gone, remove the entry",
+                    k.pattern
+                ));
+            }
+        }
+    }
+    // Last: it presses keys and closes what is open.
+    let found = dialogs::dialog(name, rt);
+    failures.extend(found.map(|c| format!("{name}: {c}")));
+    failures
+}
+
 fn audit(wanted: impl Fn(usize, &str) -> bool) {
     let mut failures = Vec::new();
     let scenes = SCENES.iter().enumerate();
@@ -259,50 +310,7 @@ fn audit(wanted: impl Fn(usize, &str) -> bool) {
         eprintln!("scene {name}");
         let mut moving = Vec::new();
         let mut rt = scene_with(name, *setup, false, true, |rt| moving = dialogs::moving(rt));
-        let found = covered(&rt).into_iter().chain(unnamed(&rt)).chain(moving);
-        let found = found.chain(loose_radios(&rt));
-        let found = found.chain(loose_tabs(&rt));
-        failures.extend(found.map(|c| format!("{name}: {c}")));
-        failures.extend(reach::check(name, &rt));
-        if let Some(key) = opened_on_title_button(&rt) {
-            failures.push(format!(
-                "{name}: the dialog opened on its title button {key}"
-            ));
-        }
-        let issues = rt.a11y_audit();
-        let mut used = Vec::new();
-        for issue in &issues {
-            let subject = match &issue.key {
-                Some(key) => key.clone(),
-                None => format!("{}: {}", issue.role, issue.detail),
-            };
-            let mut listed = false;
-            for (i, k) in KNOWN.iter().copied().flatten().enumerate() {
-                if k.rule == issue.rule && matches(k.pattern, &subject) {
-                    used.push(i);
-                    listed = true;
-                }
-            }
-            if !listed {
-                let rule = issue.rule.as_str();
-                failures.push(format!("{name}: {subject}: {rule}: {}", issue.detail));
-            }
-        }
-        // Sizes and what a system has differ elsewhere: the list is measured on macOS.
-        if cfg!(target_os = "macos") {
-            for (i, k) in KNOWN.iter().copied().flatten().enumerate() {
-                if k.seen == *name && !used.contains(&i) {
-                    let rule = k.rule.as_str();
-                    failures.push(format!(
-                        "{name}: {}: {rule}: listed as known and gone, remove the entry",
-                        k.pattern
-                    ));
-                }
-            }
-        }
-        // Last: it presses keys and closes what is open.
-        let found = dialogs::dialog(name, &mut rt);
-        failures.extend(found.map(|c| format!("{name}: {c}")));
+        failures.extend(checks(name, &mut rt, moving));
     }
     assert!(failures.is_empty(), "\n{}\n", failures.join("\n"));
 }

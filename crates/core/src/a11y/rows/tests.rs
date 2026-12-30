@@ -168,7 +168,20 @@ fn a_thread_card_says_where_it_is() {
         broadcast_target: None,
         last_own_ts: None,
     };
-    assert_eq!(item.a11y_label(false), "Thread in #dev, 1 unread reply");
+    assert_eq!(
+        item.a11y_label(false),
+        "Thread in #dev, Ana: Release?, 1 unread reply"
+    );
+    // Two threads of one channel differ by their start, cut.
+    let long = ThreadItem {
+        rows: vec![message("Bo", &"word ".repeat(40))],
+        unread: 0,
+        ..item
+    };
+    assert_eq!(
+        long.a11y_label(false),
+        format!("Thread in #dev, Bo: {}…", "word ".repeat(8).trim_end())
+    );
 }
 
 #[test]

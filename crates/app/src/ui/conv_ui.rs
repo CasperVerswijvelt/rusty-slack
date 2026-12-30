@@ -66,6 +66,8 @@ pub(super) struct ConvUi {
     /// The composer the focus is inside of (its box, any control in it), kept by the box's
     /// focus-within change: a click on one of its controls moves the focus off the text field
     /// for a moment, but not out of the box.
+    /// The card whose box an update took with the focus in it (`thread_reply.rs`).
+    pub(super) box_lost: Option<Pane>,
     pub(super) composer_within: Option<Pane>,
     /// The edit box the focus is inside of, as `composer_within` for the composer.
     pub(super) edit_within: Option<super::format_strip::Field>,
@@ -176,6 +178,7 @@ impl ConvUi {
             hover_msg: None,
             hover_prev: None,
             toolbar_room: Default::default(),
+            box_lost: None,
             composer_within: None,
             edit_within: None,
             dm_told: Default::default(),

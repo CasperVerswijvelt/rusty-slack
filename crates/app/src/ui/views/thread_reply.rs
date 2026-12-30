@@ -83,8 +83,13 @@ impl State {
             items.any(|i| i.channel == channel && i.thread_ts == root && i.can_reply)
         });
         if !can {
-            // A bar stands where the box would: into sight.
-            return self.reveal_card_box(pane, tx);
+            // A bar stands where the box would: into sight, and onto its button.
+            self.reveal_card_box(pane, tx);
+            if let Some(button) = self.working_button(pane) {
+                self.conv_ui_mut(pane).msg_focus = None;
+                tx.focus_when_shown(button, true);
+            }
+            return;
         }
         self.conv_ui_mut(pane).msg_focus = None;
         if !self.has_box(pane) {
@@ -182,9 +187,26 @@ impl State {
                     thread_ts: root,
                 }));
             } else {
+                // With the focus in it, that goes on ([`State::card_box_gone`]).
+                if self.in_card_box() == Some(pane) {
+                    self.open.box_lost = Some(pane);
+                }
                 self.close_card_box(pane);
             }
         }
+    }
+
+    /// An update took the box that had the focus: to the button of the bar in its place, else
+    /// to the card.
+    pub(in crate::ui) fn card_box_gone(&mut self, tx: &mut Tx) {
+        let Some(pane) = self.open.box_lost.take() else {
+            return;
+        };
+        let Some((channel, root)) = self.card_thread(pane) else {
+            return;
+        };
+        let button = self.working_button(pane);
+        tx.focus_when_shown(button.unwrap_or_else(|| card_key(&channel, &root)), true);
     }
 
     /// The box's card left the list's sight with the focus in it: the text stays, and the focus

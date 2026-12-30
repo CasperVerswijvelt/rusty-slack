@@ -7,12 +7,12 @@ The bar for every screen:
 - A focused control shows a ring or an active mark.
 - Contrast is at least 4.5:1 for text and 3:1 for rings, marks and other parts that must be seen.
 - A press target is at least 24 pt.
-- A dialog has a name, keeps Tab inside, closes on Esc and gives the focus back to what opened it or to the message box.
+- A dialog has a name, keeps Tab inside, closes on Esc and gives the focus back to what opened it or to the message box. One that a conversation window opened in the main window goes back to that window as it closes, unless it led elsewhere.
 - What comes by itself takes no focus. When it goes with the focus in it, the focus goes to what it stood for, else to the message box (New message's field while that shows). Where there is none (a view, the search results, the "Files and links" tab) it goes to the first control of what stands there.
 - With Reduce Motion on nothing moves or scales, fades stay (`docs/motion.md`).
 - Sentences for screen readers are made in `slack-core`, with tests.
 
-The tests that hold it, in `crates/app/tests`: `scenes a11y::` runs over every scene (`scenes/a11y.rs`: Rune's audit, roles and names; `scenes/a11y_reach.rs`: keyboard reach and the ring or mark; `scenes/a11y_dialogs.rs`: dialogs and Reduce Motion), `system dialog_returns::` gives the focus back from each kind of dialog, `settings contrast::` checks the colours and `rules motion_rules::` keeps Reduce Motion from being switched off.
+The tests that hold it, in `crates/app/tests`: `scenes a11y::` runs over every scene (`scenes/a11y.rs`: Rune's audit, roles and names; `scenes/a11y_reach.rs`: keyboard reach and the ring or mark; `scenes/a11y_dialogs.rs`: dialogs and Reduce Motion), `scenes a11y::window::` runs them inside a conversation's own window, also at its smallest and at 200%, `system dialog_returns::` gives the focus back from each kind of dialog, `settings contrast::` checks the colours and `rules motion_rules::` keeps Reduce Motion from being switched off.
 
 To add a scene, write a function that sets the state up and add it to `SCENES` in `tests/scenes.rs`. The checks then run on it. For Reduce Motion, end the function right after the thing opens, without settling.
 

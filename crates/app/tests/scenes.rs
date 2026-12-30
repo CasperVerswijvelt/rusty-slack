@@ -94,6 +94,8 @@ mod snippets;
 mod support;
 #[path = "scenes/tables.rs"]
 mod tables;
+#[path = "scenes/threads_cards.rs"]
+mod threads_cards;
 #[path = "scenes/unreads.rs"]
 mod unreads;
 #[cfg(target_os = "macos")]
@@ -288,6 +290,11 @@ const SCENES: &[(&str, Scene)] = &[
     ("keyed-scheduled", |rt| keyed(rt, schedule::view)),
     ("view-threads", view_threads),
     ("view-threads-reply", view_threads_reply),
+    ("view-threads-row", threads_cards::row),
+    ("view-threads-edit", threads_cards::edit),
+    ("view-threads-suggest", threads_cards::suggest),
+    ("view-threads-bars", threads_cards::bars),
+    ("view-threads-twins", threads_cards::twins),
     ("view-loading", view_loading),
     ("view-dms", view_dms),
     ("view-activity", view_activity),
@@ -681,6 +688,11 @@ const WHOLE_WINDOW: &[&str] = &[
     "view-unreads-filter-menu",
     "view-threads",
     "view-threads-reply",
+    "view-threads-row",
+    "view-threads-edit",
+    "view-threads-suggest",
+    "view-threads-bars",
+    "view-threads-twins",
     "view-loading",
     "view-dms",
     "view-activity",

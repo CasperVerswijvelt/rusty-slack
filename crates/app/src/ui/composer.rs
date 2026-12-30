@@ -129,7 +129,13 @@ fn build(
             c.composer_placeholder.clone(),
             format!("Message {}", c.channel_title),
         ),
-        Slot::Thread | Slot::Card(_) => ("Reply...".to_string(), "Reply in thread".to_string()),
+        Slot::Thread => ("Reply...".to_string(), "Reply in thread".to_string()),
+        // Cards have the same box each: it says whose thread it answers.
+        Slot::Card(card) => {
+            let item = s.card_item(v, card);
+            let label = item.map(|i| i.reply_line("").label);
+            ("Reply...".to_string(), label.unwrap_or_default())
+        }
     };
 
     let key = id.clone();

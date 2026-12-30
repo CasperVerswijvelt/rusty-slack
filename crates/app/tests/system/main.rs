@@ -21,6 +21,7 @@ mod steady;
 mod support;
 mod toasts;
 mod tray;
+mod window_a11y;
 mod window_closing;
 mod window_daily;
 mod window_snippets;
