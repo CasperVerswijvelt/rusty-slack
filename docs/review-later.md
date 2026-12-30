@@ -1003,7 +1003,6 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 
 - PDF pages have no text for screen readers, only their number · alt: read out the page's text · cost: text extraction and its sentences.
 - Time zone, contact sharing and discoverability settings are left out: they need undocumented Slack writes · alt: add them for demo only, or record the calls first · cost: probe work per setting.
-- A dialog a conversation window opened goes back there when dismissed; a pick that shows something stays in the main window · alt: always stay there.
-- The search menu a conversation window opens stays in the main window on Esc · alt: go back · cost: it is a popover, so a rule of its own.
+- A dialog opened from a conversation window leaves you in the main window when closed · alt: go back to that window · cost: each way a dialog closes must say whether it led somewhere.
 - A Threads card that goes with the focus in its box hands it to the card below, never the one above · alt: the nearest one.
 

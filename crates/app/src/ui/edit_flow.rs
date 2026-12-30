@@ -453,7 +453,6 @@ impl State {
         if self.shows_signin() || blocked {
             return None;
         }
-        self.dialog_opens();
         self.drop_app_popups();
         self.menu = None;
         self.picker = None;

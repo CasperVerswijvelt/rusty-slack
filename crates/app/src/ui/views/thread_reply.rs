@@ -189,45 +189,23 @@ impl State {
             } else {
                 // With the focus in it, that goes on ([`State::card_box_gone`]).
                 if self.in_card_box() == Some(pane) {
-                    let after = self.card_after(&channel, &root, next);
-                    self.open.box_lost = Some((pane, after));
+                    self.open.box_lost = Some(pane);
                 }
                 self.close_card_box(pane);
             }
         }
     }
 
-    /// The key of the first card below that of thread `root` which `next` still lists.
-    fn card_after(&self, channel: &str, root: &str, next: &ViewState) -> Option<String> {
-        let list = |v: &'_ ViewState| v.view.as_ref()?.threads().map(|l| l.items.clone());
-        let (old, new) = (list(&self.view)?, list(next)?);
-        let same = |i: &ThreadItem, c: &str, r: &str| i.channel == c && i.thread_ts == r;
-        let mut below = old.iter().skip_while(|i| !same(i, channel, root)).skip(1);
-        let found = below.find(|i| new.iter().any(|n| same(n, &i.channel, &i.thread_ts)));
-        found.map(|i| card_key(&i.channel, &i.thread_ts))
-    }
-
-    /// An update took the box that had the focus: to the button of the bar in its place, else
-    /// to the card. A card that left the list hands on to the one after it, else to the list's
-    /// first control.
+    /// An update took the box that had the focus from a card that stays: to the button of the
+    /// bar in its place, else to the card.
     pub(in crate::ui) fn card_box_gone(&mut self, tx: &mut Tx) {
-        let Some((pane, after)) = self.open.box_lost.take() else {
+        let Some(pane) = self.open.box_lost.take() else {
             return;
         };
+        // None for a card that left the list: Rune moves the focus on from it.
         let Some((channel, root)) = self.card_thread(pane) else {
             return;
         };
-        let list = self.view.view.as_ref().and_then(|d| d.threads());
-        let left = list.is_some_and(|l| {
-            let mut items = l.items.iter();
-            !items.any(|i| i.channel == channel && i.thread_ts == root)
-        });
-        if left && self.view.search.is_none() {
-            return match after {
-                Some(key) => tx.focus_when_shown(key, true),
-                None => self.focus_rest(self.pane(Slot::Channel), tx),
-            };
-        }
         let button = self.working_button(pane);
         tx.focus_when_shown(button.unwrap_or_else(|| card_key(&channel, &root)), true);
     }

@@ -22,7 +22,6 @@ impl State {
                 s.close_new_message();
             });
         }
-        self.leave_dialog_for(&cmd);
         self.arrange.sent(&cmd);
         self.drafts.sent_command(&cmd);
         if let Some(w) = self.ws() {

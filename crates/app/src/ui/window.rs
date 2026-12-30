@@ -238,7 +238,7 @@ impl State {
         }
         self.apply_edit_reveal(tx);
         self.flash_poll(tx);
-        let returned = self.poll_dialog_focus(tx);
+        self.poll_dialog_focus(tx);
         self.channel_tab_poll(tx);
         let invited = self.absent_poll(tx);
         self.say_dm_notice(tx);
@@ -264,7 +264,7 @@ impl State {
         // What the menu bar offers follows what every handler changes.
         self.in_turn_of(super::windows::WinId::MAIN, State::update_app_menu);
         let own = taken || clip_moved || ticked;
-        let shared = invited || refit || record_moved && !ticked || opened || day_moved || returned;
+        let shared = invited || refit || record_moved && !ticked || opened || day_moved;
         (own, shared)
     }
 

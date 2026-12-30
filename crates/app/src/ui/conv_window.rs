@@ -288,7 +288,6 @@ impl State {
 
     /// [`State::hand_to_main`] in whichever workspace the main window shows.
     pub(super) fn raise_main(&self, act: impl FnOnce(&mut State, &mut Tx) + Send + 'static) {
-        let from = self.coming_from();
         let Some(app) = &self.app else { return };
         app.update(move |s, tx| {
             if s.closed {
@@ -296,9 +295,7 @@ impl State {
             } else {
                 tx.focus_window("main");
             }
-            s.asked_from(from);
             act(s, tx);
-            s.asked_from(None);
             s.dialog_focus(tx);
         });
     }

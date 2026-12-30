@@ -12,7 +12,6 @@ impl State {
         if !self.in_main() {
             return self.hand_to_main(move |s, tx| s.open_group(id, tx));
         }
-        self.dialog_opens();
         self.list_opened = tx.clock();
         self.command(Command::OpenGroup { id });
     }

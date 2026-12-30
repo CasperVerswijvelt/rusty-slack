@@ -302,8 +302,7 @@ impl State {
                 self.set_form_busy(c.busy);
             }
             None if seen || opened_on != self.view.selected => {
-                // Core closed it: nothing left to tell it, and the new channel is shown.
-                self.dialog_leads_away();
+                // Core closed it: nothing left to tell it.
                 self.creating = None;
                 self.close_form();
             }

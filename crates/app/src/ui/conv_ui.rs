@@ -65,9 +65,8 @@ pub(super) struct ConvUi {
     pub(super) hover_prev: Option<(Pane, String)>,
     /// Where those two rows and the message lists are on screen: what places a compact toolbar.
     pub(super) toolbar_room: message_actions::Room,
-    /// The card whose box an update took with the focus in it, and the key of the card after it
-    /// (`thread_reply.rs`).
-    pub(super) box_lost: Option<(Pane, Option<String>)>,
+    /// The card whose box an update took with the focus in it (`thread_reply.rs`).
+    pub(super) box_lost: Option<Pane>,
     /// The composer the focus is inside of (its box, any control in it), kept by the box's
     /// focus-within change: a click on one of its controls moves the focus off the text field
     /// for a moment, but not out of the box.

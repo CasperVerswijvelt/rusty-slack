@@ -236,10 +236,8 @@ impl State {
     }
 
     /// Core opened something only the main window has, asked for in another: it comes forward.
-    pub(super) fn come_forward(&mut self) {
+    pub(super) fn come_forward(&self) {
         if self.asked_beside() {
-            // The dialog opens at once, before the hand over runs.
-            self.asked_from(self.coming_from());
             self.hand_to_main(|_, _| {});
         }
     }
