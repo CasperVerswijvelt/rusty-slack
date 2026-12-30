@@ -4,7 +4,7 @@
 
 use crate::files_filter::{FilesFilter, FilesPeople};
 use crate::files_recent::{FilesTab, Recent};
-use crate::hidden_files::{HiddenFiles, deletable};
+use crate::hidden_files::{HiddenFiles, deletable, edit_url};
 use crate::model::{Model, Names};
 use crate::mrkdwn::NameLookup;
 use crate::sync::file_record;
@@ -77,6 +77,8 @@ pub struct FileItem {
     pub date_label: String,
     /// The file's page, for Copy link and Share; `None` disables both.
     pub permalink: Option<String>,
+    /// Where a text snippet of yours is edited, in the browser.
+    pub edit_url: Option<String>,
     /// [`crate::FilesCommand::Jump`] has a message to look for.
     pub can_jump: bool,
     /// Kept outside Slack, or a post: opens in the browser and cannot be downloaded.
@@ -304,6 +306,7 @@ pub(crate) fn file_item(
         can_jump,
         external: e.external,
         can_delete: deletable(&e.file, names.me()),
+        edit_url: edit_url(&e.file, names.me()),
         large,
         id: e.file.id.clone(),
         name: row.name,

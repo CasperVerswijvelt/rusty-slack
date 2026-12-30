@@ -175,6 +175,7 @@ pub(crate) fn file_record(f: slack_api::File) -> FileRecord {
         original_w: f.original_w,
         original_h: f.original_h,
         permalink: f.permalink,
+        edit_link: f.edit_link,
         mode: f.mode,
         preview: f.preview.as_deref().map(crate::text_files::cut_preview),
         lines: f.lines,

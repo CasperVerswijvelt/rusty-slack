@@ -1017,3 +1017,4 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - A dialog opened from a conversation window leaves you in the main window when closed · alt: go back to that window · cost: each way a dialog closes must say whether it led somewhere.
 - A Threads card that goes with the focus in its box hands it to the card below, never the one above · alt: the nearest one.
 - A pasted name picks a person only on an exact handle, display name or real name; a group is offered by the start of its handle or name, two at most; Slack is asked only about emails no known profile has · alt: match loosely or search Slack per name · cost: guesses, or one call per name.
+- "Edit in browser" opens a snippet's edit page, else its file page, from the message, Files, search and large view menus · alt: edit in the app · cost: an undocumented Slack write.

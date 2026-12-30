@@ -22,7 +22,6 @@ use snap::{scene, scene_with};
 use states::keyed;
 use support::step;
 use unreads::*;
-
 #[path = "scenes/a11y.rs"]
 mod a11y;
 #[path = "scenes/add_emoji.rs"]
@@ -127,6 +126,7 @@ const SCENES: &[(&str, Scene)] = &[
     ("files-recent", fifth_gaps::files_recent),
     ("unread-sections", fifth_gaps::unread_sections),
     ("add-people-pasted", fifth_gaps::add_people_pasted),
+    ("snippet-edit-menu", fifth_gaps::snippet_edit_menu),
     ("arrange-custom-emoji", arrange::custom_emoji),
     ("arrange-header-sort", arrange::header_sort),
     ("arrange-manage-sort", arrange::manage_sort),

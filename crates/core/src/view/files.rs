@@ -27,6 +27,8 @@ pub struct FileRow {
     pub full: Option<FullImage>,
     /// The file's page in the workspace (Copy link to file).
     pub permalink: Option<String>,
+    /// Where a text snippet of yours is edited, in the browser.
+    pub edit_url: Option<String>,
     /// Set for video and audio, which play in place.
     pub clip: Option<ClipRow>,
     /// Set for a text file or snippet: its first lines, and what can be done with it.
@@ -144,6 +146,7 @@ pub(crate) fn file_row(f: &FileRecord) -> FileRow {
         preview: preview(f).filter(|_| clip.is_none()),
         full: crate::viewer::full(f).filter(|_| clip.is_none()),
         permalink: f.permalink.clone(),
+        edit_url: None,
         clip,
         text: crate::text_files::preview(f),
         pdf: crate::pdf::offered(f),

@@ -47,6 +47,7 @@ pub(crate) fn api_file(f: FileRecord) -> slack_api::File {
         original_w: f.original_w,
         original_h: f.original_h,
         permalink: f.permalink,
+        edit_link: f.edit_link,
         mode: f.mode,
         access: f.access,
         preview: f.preview,

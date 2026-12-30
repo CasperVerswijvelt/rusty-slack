@@ -2,7 +2,8 @@
 
 use super::pending_files;
 use super::shell::sections_ready;
-use super::support::{open_tab, press, settle, wait};
+use super::snippet_dialog;
+use super::support::{hover, open_tab, press, settle, wait};
 use super::unreads::view_unreads;
 use rune::{Key, Mods, Runtime};
 use rusty_slack::ui::State;
@@ -53,6 +54,26 @@ pub fn add_people_pasted(rt: &mut Runtime<State>) {
         s.view_state().add_people_many.is_some()
     });
     rt.update(|s, tx| s.wake_refresh(tx, false));
+    settle(rt);
+}
+
+/// The menu of your own snippet, with "Edit in browser".
+pub fn snippet_edit_menu(rt: &mut Runtime<State>) {
+    snippet_dialog::filled(rt);
+    click(rt, "snippet-create");
+    let own = |s: &State| {
+        let rows = &s.view_state().messages;
+        rows.iter()
+            .rev()
+            .find(|m| m.files.iter().any(|f| f.edit_url.is_some()))
+            .map(|m| m.ts.clone())
+    };
+    wait(rt, "the snippet", |s| own(s).is_some());
+    let ts = own(&rt.state).expect("waited for");
+    rt.update(|s, tx| s.wake_refresh(tx, false));
+    settle(rt);
+    hover(rt, &ts);
+    click(rt, &format!("more-{ts}"));
     settle(rt);
 }
 

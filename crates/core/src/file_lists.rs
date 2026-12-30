@@ -60,4 +60,17 @@ impl ViewState {
             mine.map(|f| f.name.as_str())
         })
     }
+
+    /// [`crate::FileRow::edit_url`] of file `id`, wherever it is shown.
+    pub fn edit_url(&self, id: &str) -> Option<&str> {
+        let thread = self.thread.iter().flat_map(|t| &t.rows);
+        let mut shared = self.messages.iter().chain(thread).flat_map(|m| &m.files);
+        let shared = shared
+            .find(|f| f.id == id)
+            .and_then(|f| f.edit_url.as_deref());
+        shared.or_else(|| {
+            let mut listed = self.file_lists().flatten();
+            listed.find(|f| f.id == id)?.edit_url.as_deref()
+        })
+    }
 }
