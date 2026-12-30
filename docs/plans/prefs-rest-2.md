@@ -6,7 +6,7 @@ the defaults below stand and are noted in `docs/review-later.md`. Deleted by the
 Look: everything uses shared Preferences rows and tokens, judged on demo snaps (no device needed).
 Decide yourself: spacing, exact helper names, where a test sits in its group.
 
-## [ ] 1. Toolbar and an open edit box
+## [x] 1. Toolbar and an open edit box
 Goal: a hover toolbar never covers any control of an open edit box, in the message list, the thread
 pane, Threads cards and conversation windows.
 Files: `app/src/ui/message_actions.rs` (`toolbar_top`, `layout_top`), `core/src/toolbar_place.rs` (`toolbar_rise`).

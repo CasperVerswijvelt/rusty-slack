@@ -388,7 +388,8 @@ pub use theme::{
     palette, parse_theme, ring_on, text_on_ground, theme_in_text, theme_string,
 };
 pub use toolbar_place::{
-    Block, VSpan, bridge, clear_of_chip, may_meet_chip, next_day_chip, toolbar_rise,
+    BesideEdit, Block, VSpan, beside_edit, bridge, clear_of_chip, may_meet_chip, next_day_chip,
+    rise_off_edit, toolbar_rise,
 };
 pub use top_slots::TopSlot;
 pub use tray::{
