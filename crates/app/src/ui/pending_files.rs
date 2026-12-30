@@ -226,6 +226,15 @@ impl State {
         true
     }
 
+    /// The file or GIF after `local_id` in the strip of composer `key`.
+    fn next_pending(&self, key: &str, local_id: u64) -> Option<u64> {
+        let p = self.view.pending_files.get(key)?;
+        let files = p.files.iter().map(|f| f.local_id);
+        let mut ids = files.chain(p.gifs.iter().map(|g| g.local_id));
+        ids.find(|id| *id == local_id)?;
+        ids.next()
+    }
+
     /// What Send may do for composer `id`: `None` without pending files or GIFs (text
     /// decides), else whether they may go.
     pub(super) fn files_gate(&self, id: &str) -> Option<bool> {
@@ -312,7 +321,7 @@ pub(super) fn strip(s: &State, t: &Theme, pane: Pane, id: &str, max_h: f32) -> E
         .filter(|p| !p.is_empty())
         .or(waiting.then_some(&bare))
         .map(|p| {
-            let tiles = composer_room::files(tiles(s, t, pre, id, p), pane);
+            let tiles = composer_room::files(tiles(s, t, pane, id, p), pane);
             // In a low pane the tiles scroll.
             let view = col()
                 .w_full()
@@ -328,7 +337,8 @@ pub(super) fn strip(s: &State, t: &Theme, pane: Pane, id: &str, max_h: f32) -> E
     fade_through_slot(content).w_full()
 }
 
-fn tiles(s: &State, t: &Theme, pre: &str, id: &str, p: &PendingStrip) -> El {
+fn tiles(s: &State, t: &Theme, pane: Pane, id: &str, p: &PendingStrip) -> El {
+    let pre = pane.prefix();
     let mut r = row()
         .w_full()
         .px(STRIP_PAD)
@@ -337,10 +347,10 @@ fn tiles(s: &State, t: &Theme, pre: &str, id: &str, p: &PendingStrip) -> El {
         .flex_wrap()
         .items_center();
     for f in &p.files {
-        r = r.child(tile(s, t, pre, id, f, p.sending));
+        r = r.child(tile(s, t, pane, id, f, p.sending));
     }
     for g in &p.gifs {
-        r = r.child(gif_tile(s, t, pre, id, g));
+        r = r.child(gif_tile(s, t, pane, id, g));
     }
     if p.sending {
         r = r.child(
@@ -354,7 +364,8 @@ fn tiles(s: &State, t: &Theme, pre: &str, id: &str, p: &PendingStrip) -> El {
 }
 
 /// A picked GIF: a square thumbnail, its remove button always there.
-fn gif_tile(s: &State, t: &Theme, pre: &str, id: &str, g: &PendingGif) -> El {
+fn gif_tile(s: &State, t: &Theme, pane: Pane, id: &str, g: &PendingGif) -> El {
+    let pre = pane.prefix();
     let fill = || {
         el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
             .radius(PICTURE_RADIUS)
@@ -371,12 +382,13 @@ fn gif_tile(s: &State, t: &Theme, pre: &str, id: &str, g: &PendingGif) -> El {
         .clip_rounded(PICTURE_RADIUS)
         .child(picture)
         .child(fill().border(1.0, t.composer_border))
-        .child(remove(t, pre, id, (g.local_id, alt), true, true))
+        .child(remove(t, pane, id, (g.local_id, alt), true, true))
 }
 
 /// One file: a square thumbnail for a picture, else a horizontal card. Both are `TILE` tall, with
 /// the progress bar along the bottom edge inside.
-fn tile(s: &State, t: &Theme, pre: &str, id: &str, f: &PendingFileRow, sending: bool) -> El {
+fn tile(s: &State, t: &Theme, pane: Pane, id: &str, f: &PendingFileRow, sending: bool) -> El {
+    let pre = pane.prefix();
     let key = format!("{pre}pending-{}", f.local_id);
     let uploading = f.progress.is_some();
     let failed = f.failed.is_some();
@@ -443,7 +455,7 @@ fn tile(s: &State, t: &Theme, pre: &str, id: &str, f: &PendingFileRow, sending: 
     let named = (f.local_id, f.title.as_str());
     face = face
         .children(f.alt.is_some().then(|| pending_edit::alt_mark(&key)))
-        .child(remove(t, pre, id, named, failed, !f.completing))
+        .child(remove(t, pane, id, named, failed, !f.completing))
         .child(pending_edit::edit_button(t, pre, f));
     let outer = el()
         .key(key)
@@ -565,7 +577,7 @@ pub(super) fn ring_room(t: &Theme) -> f32 {
 /// `always`, at all times: Slack's dark round button with a white X.
 fn remove(
     t: &Theme,
-    pre: &str,
+    pane: Pane,
     id: &str,
     (local_id, name): (u64, &str),
     always: bool,
@@ -576,7 +588,7 @@ fn remove(
     // The tile clips: the ring is drawn on the circle, not on the larger target around it.
     let inset = ring_room(t);
     let target = row()
-        .key(format!("{pre}pending-remove-{local_id}"))
+        .key(format!("{}pending-remove-{local_id}", pane.prefix()))
         .role("button")
         .label(format!("Remove {name}"))
         .help(format!("Remove {name}"))
@@ -607,7 +619,16 @@ fn remove(
         REMOVE / 2.0,
         Color::srgba(0xffffff28),
         // Core refuses while the post completes: the button is disabled then.
-        enabled.then_some(move |s: &mut State| {
+        enabled.then_some(move |s: &mut State, tx: &mut Tx| {
+            // The button goes with its tile: the keyboard moves on to the next one's, a click
+            // and the last one go to the message box.
+            match s
+                .next_pending(&key, local_id)
+                .filter(|_| tx.focus_visible())
+            {
+                Some(next) => tx.focus(format!("{}pending-remove-{next}", pane.prefix()), true),
+                None => s.focus_composer(pane),
+            }
             s.command(Command::RemovePending {
                 key: key.clone(),
                 local_id,
