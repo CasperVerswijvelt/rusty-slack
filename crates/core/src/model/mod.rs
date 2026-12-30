@@ -198,6 +198,8 @@ pub(crate) struct Model {
     pub(crate) filters: crate::sync::FilterChoices,
     /// The DMs and Activity lists' filters.
     pub(crate) side_choices: crate::views::SideChoices,
+    /// The sections Unreads is limited to, as chosen; one may be gone.
+    pub(crate) unread_sections: Vec<String>,
     /// The shown toast (P1).
     pub toast: crate::sync::ToastState,
     /// The open search.

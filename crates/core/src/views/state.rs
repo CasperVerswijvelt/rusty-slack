@@ -73,6 +73,8 @@ pub(super) struct BuildKey {
     pub(super) open: Option<String>,
     /// The DMs and Activity lists' filters.
     pub(super) choices: SideChoices,
+    /// Unreads only: the sidebar sections there are to choose.
+    pub(super) sections: Vec<(String, String)>,
     /// The Drafts tab only: [`crate::model::Model::drafts_key`].
     pub(super) drafts: crate::drafts_view::DraftsKey,
     /// Side lists, Scheduled and "Drafts & sent": the minute, for their time and due labels.

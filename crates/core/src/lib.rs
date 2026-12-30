@@ -427,7 +427,8 @@ pub use viewer::{FullImage, ImageViewer, ViewerKind, pinch_factor, wheel_factor}
 pub use views::{
     ActivityFilter, ActivityKinds, DmList, DmRow, DraftsTab, LaterTab, SideChoice, SideEmpty,
     ThreadItem, ThreadList, TopItem, UnreadEmpty, UnreadFilter, UnreadGroup, UnreadList,
-    UnreadSort, ViewBody, ViewData, ViewKind, ViewStatus, Visible, name_matches,
+    UnreadScope, UnreadSection, UnreadSort, ViewBody, ViewData, ViewKind, ViewStatus, Visible,
+    name_matches,
 };
 pub use window::{DayScroll, HighlightPane};
 pub use window_memory::{SavedWindow, fitted_to_screen, moved_onto_screen};

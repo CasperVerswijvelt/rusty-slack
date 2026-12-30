@@ -7,7 +7,7 @@ use slack_api::{
     UserBoot,
 };
 use slack_core::*;
-use slack_store::{MessageRecord, Store, WorkspaceRecord};
+use slack_store::{MessageRecord, SectionRecord, Store, WorkspaceRecord};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};

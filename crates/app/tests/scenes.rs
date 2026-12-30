@@ -112,7 +112,6 @@ mod viewer_pdf;
 mod viewer_text;
 #[path = "scenes/vip.rs"]
 mod vip;
-
 type Scene = fn(&mut Runtime<State>);
 const SCENES: &[(&str, Scene)] = &[
     ("emoji-add-footer", add_emoji::footer),
@@ -127,6 +126,7 @@ const SCENES: &[(&str, Scene)] = &[
     ("section-find", fifth_gaps::section_find),
     ("alt-reminder", fifth_gaps::alt_reminder),
     ("files-recent", fifth_gaps::files_recent),
+    ("unread-sections", fifth_gaps::unread_sections),
     ("arrange-custom-emoji", arrange::custom_emoji),
     ("arrange-header-sort", arrange::header_sort),
     ("arrange-manage-sort", arrange::manage_sort),

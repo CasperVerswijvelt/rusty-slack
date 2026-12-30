@@ -325,8 +325,12 @@ pub enum Command {
     /// Marks every conversation read at once; Slack hears of them one by one (D11). Shows a
     /// toast with [`Command::UndoMarkAllRead`].
     MarkAllRead,
-    /// [`Command::MarkAllRead`] for what Unreads shows under a filter, every match.
-    MarkShownRead(crate::UnreadFilter),
+    /// [`Command::MarkAllRead`] for what Unreads shows under a filter and sections, every
+    /// match.
+    MarkShownRead(crate::UnreadScope),
+    /// Unreads: limits the view to section `Some` as well, or drops it from the choice;
+    /// `None` shows every section. Kept in this workspace's cache.
+    ChooseUnreadSection(Option<String>),
     /// While its toast shows: puts back the read state [`Command::MarkAllRead`] changed where
     /// nothing moved it since, and sends the old cursors.
     UndoMarkAllRead,

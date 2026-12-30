@@ -249,7 +249,7 @@ async fn unreads_filtered_mark_read_covers_every_match_and_undoes() {
     )));
     r.until(|v| loaded(v) && !group_ids(v).iter().any(|id| id == "D1"))
         .await;
-    r.send(Command::MarkShownRead(UnreadFilter::Channels));
+    r.send(Command::MarkShownRead(UnreadFilter::Channels.into()));
     let v = r.until(|v| empty(v) == Some(UnreadEmpty::Filtered)).await;
     let t = v.toast.as_ref().unwrap();
     assert_eq!(t.text, "Marked channels as read");
@@ -319,4 +319,70 @@ async fn unreads_choices_are_remembered() {
         (UnreadSort::Alphabetical, UnreadFilter::Channels)
     );
     assert_eq!(group_ids(&v), ["C1", "C2"]);
+}
+
+/// Custom sections S1 (#general) and S2 (the DM); #random stays under Channels.
+fn sectioned(store: Store, ids: &[(&str, &str)]) -> Store {
+    let record = |(id, channel): &(&str, &str)| SectionRecord {
+        id: (*id).into(),
+        name: (*id).into(),
+        emoji: String::new(),
+        kind: "standard".into(),
+        next_id: None,
+        channel_ids: vec![(*channel).into()],
+    };
+    let records: Vec<SectionRecord> = ids.iter().map(record).collect();
+    store.replace_sections(&records).unwrap();
+    store
+}
+
+const SECTIONS: [(&str, &str); 2] = [("S1", "C1"), ("S2", "D1")];
+
+#[tokio::test(start_paused = true)]
+async fn unreads_sections_limit_the_list_and_what_is_marked() {
+    let r = start_with(Shared::default(), sectioned(store_at(None), &SECTIONS)).await;
+    r.show(ViewKind::Unreads).await;
+    r.until(loaded).await;
+    r.send(Command::ChooseUnreadSection(Some("S1".into())));
+    let v = r.until(|v| loaded(v) && group_ids(v) == ["C1"]).await;
+    let scope = v.view.as_ref().unwrap().unread_list().unwrap().scope();
+    assert_eq!(scope.sections, ["S1"]);
+    r.send(Command::MarkShownRead(scope));
+    let v = r.until(|v| empty(v) == Some(UnreadEmpty::Filtered)).await;
+    assert!(!row(&v, "C1").unread);
+    assert!(row(&v, "C2").unread && row(&v, "D1").unread);
+    r.settle().await;
+    assert_eq!(*r.s.marks.lock().unwrap(), [("C1".into(), T3.into())]);
+    // A section deleted between the press and the mark: nothing else is taken instead.
+    r.send(Command::MarkShownRead(UnreadScope {
+        filter: UnreadFilter::All,
+        sections: vec!["GONE".into()],
+    }));
+    r.settle().await;
+    assert_eq!(r.s.marks.lock().unwrap().len(), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn unreads_deleted_section_falls_out_of_the_choice() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("cache.sqlite");
+    let r = start_with(
+        Shared::default(),
+        sectioned(store_at(Some(&path)), &SECTIONS),
+    )
+    .await;
+    r.send(Command::ChooseUnreadSection(Some("S1".into())));
+    r.send(Command::ChooseUnreadSection(Some("S2".into())));
+    r.settle().await;
+    drop(r);
+    let open = |left: &[(&str, &str)]| sectioned(Store::open(&path).unwrap(), left);
+    // One of the two is left: it still limits.
+    let r = start_with(Shared::default(), open(&SECTIONS[1..])).await;
+    r.show(ViewKind::Unreads).await;
+    r.until(|v| loaded(v) && group_ids(v) == ["D1"]).await;
+    drop(r);
+    // None left: everything shows.
+    let r = start_with(Shared::default(), open(&[])).await;
+    r.show(ViewKind::Unreads).await;
+    r.until(|v| loaded(v) && groups(v).len() == 3).await;
 }

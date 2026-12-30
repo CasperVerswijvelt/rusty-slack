@@ -227,7 +227,8 @@ pub(super) async fn serve<S: SlackSource + 'static>(
             }
             Command::MarkUnread { channel, ts } => read_marks::mark_unread(&ctx, channel, ts),
             Command::MarkAllRead => read_marks::mark_all_read(&ctx),
-            Command::MarkShownRead(filter) => read_marks::mark_shown_read(&ctx, filter),
+            Command::MarkShownRead(scope) => read_marks::mark_shown_read(&ctx, scope),
+            Command::ChooseUnreadSection(id) => side_choices::choose_section(&ctx, id),
             Command::UndoMarkAllRead => read_marks::undo_mark_all_read(&ctx),
             // Checked here, in order, so a burst of requests fetches one page.
             Command::LoadOlder => {
