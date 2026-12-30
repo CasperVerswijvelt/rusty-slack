@@ -457,6 +457,9 @@ pub const SIDE_TAB_UNDERLINE: f32 = z(2.0);
 /// height, icon tile and glyph, and the "Saved for later" line above a message.
 pub const LATER_ACTION: f32 = LATER_ACTION_GLYPH + 2.0 * ICON_BUTTON_PAD;
 pub const LATER_ACTION_GLYPH: f32 = z(13.0);
+/// A button of a Later item's toolbar: the 24 pt minimum, so the toolbar ends above the middle of
+/// the shortest item and a click there opens it.
+pub const LATER_ROW_ACTION: f32 = 24.0;
 pub const FILE_ROW_H: f32 = z(56.0);
 /// A Scheduled row (slack-ui.md "Scheduled messages list"): at least 72 tall, padding 12, and the
 /// pane's left edge (the view header's) on the sides.
