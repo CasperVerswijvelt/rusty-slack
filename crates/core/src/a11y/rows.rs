@@ -145,6 +145,11 @@ impl SavedItem {
 }
 
 impl UnreadGroup {
+    /// The group's button, which says alone which conversation it reads: "Mark as read, #dev".
+    pub fn mark_read_label(&self) -> String {
+        format!("Mark as read, {}", self.title)
+    }
+
     /// The header of an Unreads group: "#dev, 2 mentions, showing the first 20 unread".
     pub fn a11y_label(&self) -> String {
         sentence([

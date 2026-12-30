@@ -108,7 +108,7 @@ pub(super) fn bar(s: &State, pane: Pane, t: &Theme) -> Option<El> {
                         .color(ink)
                         .truncate(),
                 ),
-            t.hover_accent,
+            t.hover_on_accent,
             Some(move |s: &mut State| s.command(cmd.clone())),
         )
     };

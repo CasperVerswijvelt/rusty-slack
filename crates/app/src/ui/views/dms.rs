@@ -3,7 +3,7 @@
 
 use super::side::{self, Line};
 use super::side_controls;
-use super::side_hold::{DMS, fold_key};
+use super::side_hold::{DM_ROWS, DMS, fold_key};
 use super::{State, count_pill, not_ready};
 use crate::ui::{
     avatar, profile,
@@ -32,7 +32,7 @@ pub(super) fn body(s: &State, data: &ViewData, t: &Theme) -> (&'static str, El) 
         ..GrowthSpec::default()
     };
     let rows = col()
-        .key("dm-rows")
+        .key(DM_ROWS)
         .w_full()
         .pb(LIST_BOTTOM_PAD)
         .growth(growth)
@@ -52,7 +52,7 @@ pub(super) fn body(s: &State, data: &ViewData, t: &Theme) -> (&'static str, El) 
         );
     (
         "list",
-        crate::ui::places::keep_view(s, side::scroll("side-list").child(rows), "dm-rows"),
+        crate::ui::places::keep_view(s, side::scroll("Direct messages").child(rows), DM_ROWS),
     )
 }
 

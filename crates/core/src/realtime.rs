@@ -124,6 +124,7 @@ fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, e: GatewayEvent) -> bool 
                 let mut m = ctx.model.lock().unwrap();
                 m.connected = true;
                 m.link_gen += 1;
+                m.link_fetch = m.next_fetch;
                 m.connecting_banner = false;
                 // A new connection subscribes afresh.
                 m.presence_sub = None;

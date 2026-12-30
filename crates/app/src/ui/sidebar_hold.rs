@@ -1,7 +1,7 @@
 //! The sidebar's hold (D7): a row that goes out of sight through its own state (read, muted, no
-//! longer the open one) stays drawn while the pointer is over the sidebar (its header too) or a
-//! menu opened from it is open, and folds away once neither is so. Changing a section's filter or collapse,
-//! or hide muted, applies at once. A row whose conversation leaves the list (closed, left) stays
+//! longer the open one) stays drawn while the pointer is over the sidebar (its header too), a
+//! menu opened from it is open or the row has the keyboard focus, and folds away once none is so.
+//! Changing a section's filter or collapse, or hide muted, applies at once. A row whose conversation leaves the list (closed, left) stays
 //! until it has folded away, and so does a built-in section that left with it.
 
 use super::{
@@ -134,7 +134,9 @@ impl State {
         let before = self.view.clone();
         let mut rows = HashMap::new();
         if before.team_id == next.team_id && before.hide_muted == next.hide_muted {
-            let keeps = before.status != Status::Loading && self.holds_rows();
+            let loaded = before.status != Status::Loading;
+            let holds = self.holds_rows();
+            let keyed = self.sidebar_window.keyed.as_deref();
             for sec in &next.sections {
                 let id = self.drawn_as(&sec.id);
                 let mut old = before.sections.iter();
@@ -148,7 +150,7 @@ impl State {
                     sight(old),
                     sight(sec),
                     |row| self.hold.rows.get(row).is_some_and(|s| s == id),
-                    |_| keeps,
+                    |row| loaded && (holds || keyed == Some(row)),
                 );
                 rows.extend(held.map(|row| (row.to_string(), id.to_string())));
             }
@@ -259,13 +261,17 @@ impl State {
         }
     }
 
-    /// Folds the held rows away once nothing holds them.
+    /// Folds the held rows away once nothing holds them, all but the keyed one.
     pub(super) fn release_hold(&mut self, tx: &mut Tx) {
         self.tell_held();
-        if self.hold.rows.is_empty() || self.holds_rows() {
+        if self.holds_rows() {
             return;
         }
-        let rows = std::mem::take(&mut self.hold.rows);
+        let mut rows = std::mem::take(&mut self.hold.rows);
+        if let Some(kept) = (self.sidebar_window.keyed.as_ref()).and_then(|k| rows.remove_entry(k))
+        {
+            self.hold.rows.insert(kept.0, kept.1);
+        }
         self.fold_released(rows.into_iter().map(|(row, section)| (section, row)), tx);
     }
 }

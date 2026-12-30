@@ -56,6 +56,13 @@ pub struct ChannelHeader {
     pub unread: bool,
 }
 
+impl ChannelHeader {
+    /// The people button's name: "1 member", "3 members".
+    pub fn members_label(&self) -> String {
+        crate::details::member_count(self.member_count as usize)
+    }
+}
+
 impl Model {
     /// The open conversation's kind, read from its record.
     pub(crate) fn selected_kind(&self) -> Option<ChannelKind> {
@@ -129,7 +136,7 @@ impl ViewState {
     }
 
     /// The sidebar row of conversation `c`.
-    fn open_row(&self, c: &ConvView) -> Option<&ChannelRow> {
+    pub(crate) fn open_row(&self, c: &ConvView) -> Option<&ChannelRow> {
         let id = c.selected.as_deref()?;
         self.sections
             .iter()
@@ -234,13 +241,13 @@ pub fn title_room(row: f32, fixed: f32, name: f32, controls: f32) -> TitleRoom {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::ConvView;
     use crate::view::SidebarSection;
     use crate::view_sidebar::SectionKind;
 
-    fn row(id: &str, name: &str, kind: ChannelKind) -> ChannelRow {
+    pub(crate) fn row(id: &str, name: &str, kind: ChannelKind) -> ChannelRow {
         ChannelRow {
             id: id.into(),
             name: name.into(),
@@ -269,7 +276,7 @@ mod tests {
         }
     }
 
-    fn view(rows: Vec<ChannelRow>, selected: &str) -> ViewState {
+    pub(crate) fn view(rows: Vec<ChannelRow>, selected: &str) -> ViewState {
         ViewState {
             sections: vec![SidebarSection {
                 title: "Channels".into(),
@@ -365,6 +372,17 @@ mod tests {
         assert_eq!(v.header().unwrap().title, "secret");
         v.selected_kind = Some(ChannelKind::Channel);
         assert_eq!(v.header().unwrap().title, "#secret");
+    }
+
+    #[test]
+    fn one_member_is_singular() {
+        let mut h = view(vec![row("C1", "x", ChannelKind::Channel)], "C1")
+            .header()
+            .unwrap();
+        h.member_count = 1;
+        assert_eq!(h.members_label(), "1 member");
+        h.member_count = 2;
+        assert_eq!(h.members_label(), "2 members");
     }
 
     #[test]

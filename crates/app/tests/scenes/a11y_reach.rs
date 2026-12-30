@@ -51,13 +51,20 @@ const SHORTCUTS: Known = &[
     ("snippet-close", "snippet-dialog-sending"),
 ];
 
+/// Actions of a list's rows: Tab has them on the row the arrows are on (the first one here).
+const ROW_ACTIONS: Known = &[
+    ("later-complete-*", "side-later"),
+    ("later-remind-*", "side-later"),
+    ("later-remove-*", "side-later"),
+];
+
 /// Clears a field that keeps the focus: deleting the text does the same.
 const FIELD_CLEARS: Known = &[
     ("sm-clear", "search-hints"),
     ("files-find-clear", "files-no-match"),
 ];
 
-pub(super) const KNOWN: &[Known] = &[CATCHERS, SECOND_WAYS, SHORTCUTS, FIELD_CLEARS];
+pub(super) const KNOWN: &[Known] = &[CATCHERS, SECOND_WAYS, SHORTCUTS, FIELD_CLEARS, ROW_ACTIONS];
 
 /// Every theme's ring colours. That they show at 3:1 is pinned by the contrast table.
 fn ring_colours() -> Vec<Color> {
@@ -197,6 +204,7 @@ pub(super) fn check(name: &str, rt: &Runtime<State>) -> Vec<String> {
             found.push(format!("{name}: {subject} [{}]: {wrong}", n.role()));
         }
     }
+    found.extend(proxied(name, rt));
     // Measured on macOS, as the audit's list is.
     if cfg!(target_os = "macos") {
         for (pattern, seen) in KNOWN.iter().copied().flatten() {
@@ -205,6 +213,33 @@ pub(super) fn check(name: &str, rt: &Runtime<State>) -> Vec<String> {
                     "{name}: {pattern}: listed as known and gone, remove the entry"
                 ));
             }
+        }
+    }
+    found
+}
+
+/// A node a screen reader is put on without the real focus (`a11y_focused`) shows it, by the
+/// message list's bar or a ring.
+fn proxied(name: &str, rt: &Runtime<State>) -> Vec<String> {
+    let nodes = &rt.core().tree.nodes;
+    let mut found = Vec::new();
+    for (i, n) in nodes.iter().enumerate() {
+        let proxy = n.a11y.more.as_deref().map(|more| &more.proxy);
+        // A menu's and a list's highlight is its mark.
+        let highlit = matches!(
+            n.role(),
+            "menuitem" | "menuitemcheckbox" | "option" | "gridcell"
+        );
+        if !proxy.is_some_and(|p| p.focused) || highlit || n.focus.ring.is_some() {
+            continue;
+        }
+        let path = n.path.to_string();
+        let marked = nodes
+            .iter()
+            .any(|m| m.key.as_deref() == Some("focus-bar") && within(m.path.as_str(), &path));
+        if !marked {
+            let subject = named(rt, i);
+            found.push(format!("{name}: {subject}: a reader is on it, unmarked"));
         }
     }
     found

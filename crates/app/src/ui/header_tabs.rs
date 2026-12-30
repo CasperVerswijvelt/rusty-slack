@@ -115,8 +115,9 @@ pub(super) fn tabs_row(s: &State, pane: Pane, t: &Theme) -> El {
         None,
         Some(move |s: &mut State, tx: &mut Tx| s.toggle_pins_popover(pane, tx)),
         t,
-    );
-    let tabs = [
+    )
+    .has_popup(rune::HasPopup::Dialog);
+    let mut tabs = [
         tab(
             TAB_KEYS[0],
             "Messages",
@@ -139,7 +140,17 @@ pub(super) fn tabs_row(s: &State, pane: Pane, t: &Theme) -> El {
             pins
         },
         add_tab(s, pane, t),
-    ];
+    ]
+    .into_iter()
+    .zip(TAB_KEYS)
+    .take(s.tabs_shown(pane))
+    .map(|(e, k)| measured(e, k));
+    // The two that swap what the pane shows are the tab list; Pins and "+" open something over it.
+    let list = row()
+        .key("header-tablist")
+        .role("tablist")
+        .gap(TAB_GAP)
+        .children(tabs.by_ref().take(2));
     // A narrow pane builds only the tabs that fit; Pins and "+" are then in the header menu.
     measured(row(), TABS_ROW_KEY)
         .w_full()
@@ -149,12 +160,8 @@ pub(super) fn tabs_row(s: &State, pane: Pane, t: &Theme) -> El {
         .on_focus_within_change(move |s: &mut State, within, _: &mut Tx| {
             s.focus_left_header(pane, within)
         })
-        .children(
-            tabs.into_iter()
-                .zip(TAB_KEYS)
-                .take(s.tabs_shown(pane))
-                .map(|(e, k)| measured(e, k)),
-        )
+        .child(list)
+        .children(tabs)
 }
 
 /// A tab: glyph and label. `selected` is `None` for one that opens something over the pane;
@@ -176,7 +183,7 @@ fn tab<M>(
     let weight = if active { 700.0 } else { 600.0 };
     let mut tab = row().key(key).role("button").label(label);
     if let Some(on) = selected {
-        tab = tab.role("tab").checked(on);
+        tab = tab.role("tab").a11y_selected(on);
     }
     clickable(
         tab.h(TABS_ROW_H)
@@ -208,7 +215,7 @@ fn underline(key: &str, on: bool, t: &Theme) -> El {
 
 /// The "+" tab: its menu holds what can be added here, a bookmark or a folder.
 fn add_tab(s: &State, pane: Pane, t: &Theme) -> El {
-    clickable(
+    let add = clickable(
         row()
             .key(TAB_ADD_KEY)
             .role("button")
@@ -220,8 +227,10 @@ fn add_tab(s: &State, pane: Pane, t: &Theme) -> El {
             .center()
             .child(icon(&icons::PLUS_14, PLUS_GLYPH).color(t.text_secondary)),
         t.hover_pane,
-        (s.bookmarks_change(pane)).then_some(move |s: &mut State| s.open_tab_add_menu(pane)),
-    )
+        (s.bookmarks_change(pane))
+            .then_some(move |s: &mut State, tx: &mut Tx| s.open_tab_add_menu(pane, tx.by_keys())),
+    );
+    add.press_on_return()
 }
 
 /// What can be added to the bookmarks bar; disabled unless `live`.
@@ -237,15 +246,14 @@ pub(super) fn add_bookmark_items(pane: Pane, live: bool) -> [Item; 2] {
 }
 
 impl State {
-    fn open_tab_add_menu(&mut self, pane: Pane) {
-        self.open_menu(Menu::new(
-            "header-tab-add-menu",
-            Anchor::Element {
-                key: TAB_ADD_KEY.into(),
-                placement: Placement::BottomStart,
-                gap: MENU_GAP,
-            },
-            add_bookmark_items(pane, self.bookmarks_change(pane)).into(),
-        ));
+    fn open_tab_add_menu(&mut self, pane: Pane, by_key: bool) {
+        let anchor = Anchor::Element {
+            key: TAB_ADD_KEY.into(),
+            placement: Placement::BottomStart,
+            gap: MENU_GAP,
+        };
+        let items = add_bookmark_items(pane, self.bookmarks_change(pane)).into();
+        let menu = Menu::new("header-tab-add-menu", anchor, items);
+        self.open_menu(if by_key { menu.keyed() } else { menu });
     }
 }

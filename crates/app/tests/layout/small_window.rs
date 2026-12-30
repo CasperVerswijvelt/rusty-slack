@@ -7,6 +7,7 @@ use rusty_slack::ui::{
     self, State,
     theme::{CHROME_FRAME, RAIL_TILE_H, THREAD_MIN_W, THREAD_W},
 };
+use slack_core::Command;
 use support::{demo_state, settle};
 
 /// A demo runtime of `size` window points at `zoom` percent (steps of Cmd+=: 110, 125, 150).
@@ -681,4 +682,30 @@ fn a_wide_picture_and_a_long_title_fit_the_thread() {
             "at {width}: the title does not wrap"
         );
     }
+}
+
+/// What a narrow header drops is in More, which starts on its first item when opened by a key.
+#[test]
+fn a_narrow_headers_more_holds_what_it_dropped() {
+    let mut rt = at((732.0, 540.0), 200);
+    rt.state.send(Command::OpenChannel("CDEMOENG".into()));
+    support::wait(&mut rt, "the channel", |s| {
+        s.view_state().selected.as_deref() == Some("CDEMOENG")
+    });
+    settle(&mut rt);
+    let shown = |k: &str| {
+        let mut keys = rt.elements().into_iter().filter_map(|e| e.key);
+        keys.any(|key| key.starts_with(k))
+    };
+    assert!(!shown("header-people") && !shown("header-bell"));
+    rt.update(|_, tx| tx.focus("header-kebab", true));
+    support::press(&mut rt, Key::Enter, Mods::NONE);
+    settle(&mut rt);
+    assert!(support::has_key(&rt, "header-menu-details"), "no menu");
+    for k in ["header-menu-members", "header-menu-notifications"] {
+        assert!(support::has_key(&rt, k), "no {k}");
+    }
+    support::press(&mut rt, Key::Enter, Mods::NONE);
+    settle(&mut rt);
+    assert!(!support::has_key(&rt, "header-menu-members"), "it ran");
 }

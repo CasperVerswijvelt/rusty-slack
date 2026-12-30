@@ -303,6 +303,8 @@ pub enum WindowAction {
     Downloads,
     /// As the window's close button; macOS has it in the Window menu.
     CloseWindow,
+    /// The conversation window closed last opens again.
+    ReopenWindow,
     /// macOS has it in the app menu.
     Quit,
     FullScreen,
@@ -333,6 +335,7 @@ impl WindowAction {
                 | W::NewMessages
                 | W::Downloads
                 | W::CloseWindow
+                | W::ReopenWindow
                 | W::Quit
                 | W::FullScreen
                 | W::React

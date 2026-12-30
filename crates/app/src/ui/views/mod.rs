@@ -168,7 +168,17 @@ impl State {
                 .focused()
                 .is_some_and(|k| k.starts_with("section-header-"));
         let own = space || folds || matches!(ev.key, Key::Up | Key::Down | Key::Enter);
-        if own && tx.focus_visible() && (tx.focus_within("sidebar-rows") || tx.focus_within("rail"))
+        // Up and Down are a side list's only on its rows: from its header or tabs they move
+        // the cursor. Enter and Space never leave the column.
+        let side: &[&str] = match ev.key {
+            Key::Up | Key::Down => &side_hold::ROWS,
+            _ => &side_hold::COLUMNS,
+        };
+        if own
+            && tx.focus_visible()
+            && (tx.focus_within("sidebar-rows")
+                || side.iter().any(|k| tx.focus_within(k))
+                || tx.focus_within("rail"))
         {
             return false;
         }

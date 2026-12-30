@@ -168,7 +168,7 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - Ctrl+W on Windows and Linux does what the window's close button does (keep running, or quit).
 - X clears an item in Activity, beside C.
 - Cmd+Shift+H runs the Undo of the notice shown. In Slack it is the huddle key, which this app does not have · alt: another chord · cost: one table row, and it has to move if huddles are built.
-- Not taken from Slack's list: huddles, canvas, reopening a closed window, resizing the sidebar with arrows; Ctrl+Shift+K stays Direct messages, not compose.
+- Not taken from Slack's list: huddles, canvas, resizing the sidebar with arrows; Ctrl+Shift+K stays Direct messages, not compose.
 
 ## Conversation windows
 
@@ -183,8 +183,6 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - The quit question is in the main window, also when only others are open · alt: in the window in front.
 - Closing a window with a form, a forward note or a schedule open drops what is in it, as Cancel does (a snippet's text is kept) · alt: ask first.
 - While a snippet is being sent, the dialog for the same box in another window can be written in but not sent · alt: send several at once.
-- "Reopen last closed window" (Slack: Cmd+Shift+W) is not built.
-- When a newer history request fails, the page of an older one is dropped all the same · alt: use it.
 
 ## Sending files and GIFs
 
@@ -460,7 +458,7 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - F6 from the sidebar, and Shift+F6 from the message box, land on a message, not the header (Tab reaches it after the sidebar) · alt: the header · cost: one line.
 - In the sidebar and the rail a letter on a focused row jumps to the next row starting with it · alt: letters do nothing.
 - A sidebar row or rail item left focused by a click gives Up, Down, Enter and Space to the view beside it, as before; one reached by keyboard keeps them · alt: the clicked row keeps them too.
-- The DMs, Activity, Later and Files lists keep a Tab stop per row: Activity's arrows already belong to its cursor · alt: one Tab stop per list · cost: moving that cursor onto the real focus.
+- The DMs, Activity and Later lists are one Tab stop each, the arrows move in them; Files keeps a Tab stop per row · alt: one stop there too · cost: a focus group on its list.
 - A dialog that opens with nothing to use yet (a group still loading) starts on its title, not on its X · alt: on the X, where Enter closes it.
 - Where a bar stands in the box's place, F6, Shift+Tab, Esc and Down from a message (Tab too on a run of join lines, and Left from a thread whose first message is not loaded) land on its first button (Join, Unarchive, else Close channel), and stay on the message while a join or unarchive runs. What would give the focus back to the box (a closed dialog, thread or search, a deleted message) gives it to that button · alt: Esc and Down stay on the message, so Enter cannot join by surprise.
 
@@ -726,7 +724,7 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 
 ## A low window's rail
 
-- Workspace tiles shrink to the first one and the add tile, then the last tabs fold under More, Home never · alt: keep Home, DMs and Activity and scroll the tiles away · cost: none.
+- Workspace tiles shrink to the first one and the add tile, in a low window to the first alone, then the last tabs fold under More, Home never · alt: keep Home, DMs and Activity and scroll the tiles away · cost: none.
 - At 200% on a 13 inch screen only Home and More stay. With no room for both the rail scrolls as before · alt: smaller items at high zoom · cost: a second rail size.
 
 ## Wording
@@ -972,6 +970,13 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 ## Saved drafts and a damaged cache
 
 - A cache damaged while the core is stalled past the quit keeps only the saved drafts the rebuild can read (the damaged file stays as `.damaged`).
+
+## Window polish
+
+- "Reopen last closed window" goes back through the last 10 closed windows of the workspace in view, and passes over those open again. Signing out starts that list over, so what it closed cannot be reopened after signing in again.
+- "How long ago" in the picture viewer of a conversation window moves only when that window redraws, not with events elsewhere · alt: redraw it each minute.
+- A covered or minimised window keeps the view it has yet to take, so each publish copies the view twice to compare with it · alt: remember that it was already told · cost: more state per window.
+- A mark owed for what showed read goes out as its second ends, not the moment you scroll up or switch, so a quit within that second loses it · alt: send at once · cost: a call in each place that leaves a conversation.
 
 ## Threads view: live threads
 

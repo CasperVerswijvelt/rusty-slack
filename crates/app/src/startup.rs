@@ -124,6 +124,28 @@ const TOOLING_FLAGS: &[&str] = &[
     "-h",
 ];
 
+/// Those of [`TOOLING_FLAGS`] that take a file or folder. Rune takes the next argument as it is,
+/// so `--snap --settle` would write a file called `--settle`.
+const FILE_FLAGS: &[&str] = &[
+    "--snap",
+    "--snap-on-patch",
+    "--hot-control",
+    "--plan",
+    "--clip-out",
+    "--inspect-socket",
+    "--script",
+    "--out",
+    "--video",
+    "--desktop",
+    "--strip",
+    "--tree",
+    "--html",
+    "--html-template",
+    "--trace",
+    "--window-script",
+    "--cpu-boot",
+];
+
 /// Environment variables Rune's tooling reads to open its inspect socket.
 pub(crate) const INSPECT_ENV: &[&str] = &["RUNE_INSPECT_SOCKET", "RUNE_INSPECT_BACKGROUND"];
 
@@ -176,6 +198,14 @@ fn run_mode_for(
         return Err(format!(
             "{flag} needs a build with the `snap` feature: cargo build --release -p rusty-slack --features snap"
         ));
+    }
+    let mut pairs = args.iter().enumerate();
+    let bare = pairs.find(|(i, a)| {
+        let value = args.get(i + 1);
+        FILE_FLAGS.contains(&a.as_str()) && value.is_none_or(|v| v.starts_with("--"))
+    });
+    if let Some((_, flag)) = bare {
+        return Err(format!("{flag} needs a file name after it."));
     }
     Ok(RunMode {
         demo,
@@ -264,6 +294,21 @@ mod tests {
     }
 
     #[test]
+    fn a_file_flag_without_its_file_name_is_refused() {
+        for bare in [
+            &["--snap"][..],
+            &["--snap", "--settle"],
+            &["--tree", "--window"],
+        ] {
+            let a = args(&[&["--demo"], bare].concat());
+            let err = demo_selected(env(None), &a).unwrap_err();
+            assert!(err.contains(bare[0]), "{err}");
+        }
+        let named = args(&["--demo", "--snap", "-a.png", "--settle"]);
+        assert_eq!(demo_selected(env(None), &named), Ok(true));
+    }
+
+    #[test]
     fn inspect_socket_needs_demo() {
         let a = args(&["--inspect-socket", "x.sock"]);
         assert!(
@@ -301,6 +346,13 @@ mod tests {
 
     #[test]
     fn tooling_flags_cover_rune() {
+        // Some file flags are of features this build lacks: known here, and Rune's take a value.
+        for file in FILE_FLAGS {
+            assert!(TOOLING_FLAGS.contains(file), "{file}");
+            let mut rune = rune::tooling::flags().iter();
+            let switch = rune.any(|f| f.name == *file && f.value == rune::tooling::FlagValue::None);
+            assert!(!switch, "{file} takes no value");
+        }
         for f in rune::tooling::flags() {
             assert!(TOOLING_FLAGS.contains(&f.name), "{}", f.name);
             if let Some(short) = f.short {

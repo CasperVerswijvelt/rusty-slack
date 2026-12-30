@@ -69,8 +69,12 @@ fn a_low_window_folds_whole_tabs_under_more() {
         folds.insert(tabs.len());
     }
     assert!(folds.len() > 3, "one tab at a time: {folds:?}");
-    // With no room for Home and More the rail keeps every tab and scrolls.
-    let short = sized(1200.0, 340.0);
+    // The tiles give up their second row for Home and More.
+    let low = sized(1200.0, 340.0);
+    assert_eq!(rail_tabs(&low), ["Home", "More"]);
+    assert_whole(&low, "340");
+    // With no room for them even so the rail keeps every tab and scrolls.
+    let short = sized(1200.0, 290.0);
     assert_eq!(rail_tabs(&short), usual);
     assert!(short.scroll_max_f64("rail-scroll").unwrap().1 > 1.0);
 }

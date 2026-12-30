@@ -50,6 +50,15 @@ pub fn rail_split(s: &Settings, room: f32, item_h: f32) -> (Vec<RailTab>, Vec<Ra
     (kept, under)
 }
 
+/// How many rows of `row_h` the workspace tiles keep at least, in a rail whose tiles and tabs
+/// share `room`: two (a tile and the add tile), or one where only that leaves whole Home and
+/// More in sight.
+pub fn rail_tile_rows(room: f32, row_h: f32, item_h: f32) -> usize {
+    // Half a point of room for rounding, as `rail_split`.
+    let items = |rows: f32| room + 0.5 - rows * row_h >= 2.0 * item_h;
+    if !items(2.0) && items(1.0) { 1 } else { 2 }
+}
+
 pub fn set_tab_shown(s: &mut Settings, tab: RailTab, shown: bool) {
     s.rail_hidden.retain(|t| *t != tab);
     if !shown && tab != RailTab::Home {
@@ -154,6 +163,16 @@ mod tests {
         // Home alone and More fit: nothing to fold.
         s.rail_hidden = vec![Dms, Activity, Later, Files];
         assert_eq!(rail_split(&s, 200.0, 100.0).0, [Home]);
+    }
+
+    #[test]
+    fn the_tiles_give_up_a_row_for_home_and_more() {
+        assert_eq!(rail_tile_rows(400.0, 50.0, 100.0), 2);
+        assert_eq!(rail_tile_rows(299.6, 50.0, 100.0), 2, "rounding");
+        assert_eq!(rail_tile_rows(299.0, 50.0, 100.0), 1);
+        assert_eq!(rail_tile_rows(250.0, 50.0, 100.0), 1);
+        // Nothing helps: the rail scrolls, the tiles as before.
+        assert_eq!(rail_tile_rows(249.0, 50.0, 100.0), 2);
     }
 
     #[test]

@@ -6,7 +6,7 @@
 
 use super::*;
 use rune_kit::shell::PaneState;
-use slack_core::{Win, WindowCommand};
+use slack_core::{Win, WindowCommand, composer_key};
 
 /// One of the app's windows. The numbers are never used again.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -175,7 +175,8 @@ impl State {
         .filter(|(_, w)| w.id != WinId::MAIN)
     }
 
-    /// Another window than the one in turn shows composer `id`, whose text they share.
+    /// Another window than the one in turn shows composer `id`, whose text they share. So does
+    /// the main one's Threads view, whose reply line shows the draft of a listed thread.
     pub(super) fn composer_beside(&self, id: &str) -> bool {
         let here = self.win_id();
         let shows = |win| {
@@ -184,8 +185,17 @@ impl State {
                 pane.is_some_and(|p| p.id == id)
             })
         };
+        let listed = || {
+            let view = self.win_ui(WinId::MAIN).view.view.as_ref();
+            let mut items = view.and_then(|d| d.threads()).into_iter();
+            items.any(|l| {
+                let mut ids = l.items.iter();
+                ids.any(|i| composer_key(&i.channel, Some(&i.thread_ts)) == id)
+            })
+        };
         let extras = self.extras().map(|(_, w)| w.id);
         (extras.chain([WinId::MAIN])).any(|win| win != here && shows(win))
+            || (here != WinId::MAIN && listed())
     }
 
     pub(super) fn has_window(&self, id: WinId) -> bool {
@@ -323,6 +333,7 @@ impl State {
             self.drop_clips(&view.team_id, Some(*id));
         }
         let made = &mut self.windows_made;
+        self.beside_moved |= !gone.is_empty();
         let Some(ws) = self.workspaces.get_mut(self.active) else {
             return;
         };
@@ -330,6 +341,7 @@ impl State {
         for mut w in ws.ui.others.extract_if(.., |w| gone.contains(&w.id)) {
             held.extend(w.frame.toast_hold.release());
             dropped |= !w.native.is_closing();
+            ws.ui.media.window_gone(w.id);
             again.extend(w.channel.clone().filter(|_| w.native.again && !over));
             // Its open edit is kept, as when a conversation is left.
             if let Some((key, e)) = w.take_edit(true) {
@@ -359,7 +371,7 @@ impl State {
             }
         }
         for w in &mut ws.ui.others {
-            w.next = Some(view.clone());
+            self.beside_moved |= w.published(&view);
         }
         for seq in held {
             self.command(Command::ToastOver { seq, over: false });
@@ -369,6 +381,17 @@ impl State {
         }
         if dropped {
             self.keep_a_window();
+        }
+    }
+
+    /// The wake-up of a core, by `take`. It redraws another window only when something that one
+    /// draws moved.
+    pub(super) fn wake_core(&mut self, tx: &mut Tx, take: impl FnOnce(&mut State)) {
+        self.beside_moved = false;
+        self.wake_taking(tx, false, take);
+        let says = self.extras().any(|(_, w)| !w.says.is_empty());
+        if self.in_main() && !self.beside_moved && !says {
+            tx.local_only();
         }
     }
 
@@ -387,6 +410,33 @@ impl State {
         self.wake_taking(tx, false, |s| s.take_view(view));
         self.prefs = prefs;
         true
+    }
+}
+
+impl WinUi {
+    /// Its workspace published `view`. True when this window draws something else from it, which
+    /// it takes in its next turn. Else it just holds what is new.
+    fn published(&mut self, view: &Arc<ViewState>) -> bool {
+        let own = |v: &ViewState| {
+            let conv = v.extra.get(self.channel.as_ref()?)?;
+            Some(v.for_window(ConvView::clone(conv)))
+        };
+        // A composer list that is open draws from more of the view.
+        let lists = !self.ac.is_empty();
+        let Some(mut new) = own(view) else {
+            self.next = Some(view.clone());
+            return true;
+        };
+        let same = match &self.next {
+            Some(next) => own(next).is_some_and(|mut old| old.draws_beside_as(&mut new, lists)),
+            None => Arc::make_mut(&mut self.view).draws_beside_as(&mut new, lists),
+        };
+        if same && self.next.is_none() {
+            self.view = Arc::new(new);
+        } else {
+            self.next = Some(view.clone());
+        }
+        !same
     }
 }
 

@@ -2,6 +2,8 @@
 
 A conversation can open in a native window of its own, with its header, messages, composer and thread. Everything else is the main window's.
 
+Cmd+Shift+W (Ctrl+Shift+W on Windows and Linux) reopens the conversation window closed last, in the workspace of the window it is pressed in (`ViewState::reopen_window`). macOS also has it in the Window menu.
+
 ## Core
 
 - `Model.open: OpenConv` is the conversation in turn, `Model.extra` holds one per other window, keyed by channel. Locking `ctx.model` for a window swaps its conversation into `model.open` (`Model::enter`), and dropping the guard puts it back. `ctx.at(slot)` makes a handler, its answers and its timers work on that window.
@@ -9,12 +11,14 @@ A conversation can open in a native window of its own, with its header, messages
 - `each_conversation` and `each_extra` put each conversation in `model.open` in turn: only from the main window's lock, and the others cannot be seen meanwhile.
 - `windows::acts_in` lists the commands that act in the window they are sent to (`Core::send_in`). All others go to the main window.
 - One history request serves every window that shows the channel: one cache write, a merge per window.
+- A history or thread answer is dropped only once a newer one is in (`may_land`), so a newer request that fails drops nothing.
 - `ViewState` derefs to the main `ConvView`, `ViewState.extra` holds the others.
 
 ## Front and reading
 
 - `Model.front` is the window in front (`Command::WindowFocus`). Only `in_front`, `in_sight` and `front_conv` ask about it: mark timers, `ViewedLatest`, `ThreadSeen`, announcements and notifications.
 - A window that leaves the front sends the mark of what the sidebar already shows read, and drops its other waiting marks.
+- What the sidebar showed read when the app reported it in view is owed to Slack: scrolling up or switching in the second after does not drop its mark, and what comes later stays unread. Slack saying anything about the read state meanwhile does drop it.
 - One read position per channel. The divider and the unread bar are per window.
 
 ## App
@@ -38,8 +42,10 @@ A conversation can open in a native window of its own, with its header, messages
 - A read that names no window gets the window in turn. Code running between turns gets the main one.
 - Core answers a `Close` later: a conversation opened again meanwhile waits for it.
 - Rune draws and polls no covered or minimised window. A poll or handler that moved only what its own window draws says so (`Tx::local_only`), else every other window rebuilds. A key typed in a composer does, unless another window shows that composer (`composer_beside`).
+- A core's wake-up redraws the others only when something one of them draws moved (`ViewState::draws_beside_as`, `State::wake_core`): its conversation, its own sidebar row and typing, and every field not named as the main window's. Also a picture that came in, one that ended without or whose failure core forgot, and a sentence to say. A new `ViewState` field redraws until it is named there, and something a window draws from outside the view has to set `beside_moved`. It rebuilds all of them or none.
 - A window may hear of losing the front after the next one heard of gaining it, so the gain reports for both.
 - A closed window's `Tx` opens nothing: open through `AppHandle`.
+- `--snap --window conversation-1` can come out blank (6 of 10 on 2026-12-30): Rune gives an extra window no `settle_ready`, so the shot does not wait for core to open the conversation. Snap again. A window a person opens is made after its conversation and draws it in its first frame (checked headless).
 
 ## Limits and defaults
 

@@ -139,10 +139,20 @@ fn costs(id: Option<&str>) {
     });
     println!("commits beside while typing: {}", commits(&mut rt) - before);
     for kind in ["elsewhere", "message", "reaction", "edit", "thread reply"] {
+        let before = commits(&mut rt);
+        // Whether the event posted in the conversation beside, which is then right to rebuild.
+        let newest = |rt: &Runtime<State>| {
+            let conv = id.and_then(|id| rt.state.view_state().extra.get(id));
+            conv.and_then(|c| c.messages.last().map(|m| m.ts.clone()))
+        };
+        let last = newest(&rt);
         instructions(&format!("one event, {kind}"), || {
             rt.state.demo_tick();
             all_quiet(&mut rt, &beside);
         });
+        let posted = newest(&rt) != last;
+        let built = commits(&mut rt) - before;
+        println!("commits beside, {kind}: {built}, posted there: {posted}");
     }
 }
 

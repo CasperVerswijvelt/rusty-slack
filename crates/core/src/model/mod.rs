@@ -85,6 +85,7 @@ pub(crate) struct Model {
     /// The conversations open beside it, by channel.
     pub extra: BTreeMap<String, OpenConv>,
     pub parked: Option<Parked>,
+    pub(crate) closed_windows: crate::conversation_window::ClosedWindows,
     /// Numbers what a late answer or the app tells apart in an open conversation.
     pub seqs: Seqs,
     /// The gateway has connected before.
@@ -118,6 +119,10 @@ pub(crate) struct Model {
     /// Refetches in flight, with the messages that arrived meanwhile (D29).
     pub fetches: Vec<Fetch>,
     pub next_fetch: u64,
+    /// `next_fetch` as the link last came back: a page asked up to then may miss some.
+    pub link_fetch: u64,
+    /// The newest history request that failed.
+    pub failed_fetch: u64,
     /// Messages Slack confirmed posting, newest last: (channel, ts). A later echo of one of
     /// them changes nothing (D33).
     pub recent_posts: VecDeque<(String, String)>,

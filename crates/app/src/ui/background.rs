@@ -112,6 +112,9 @@ impl State {
         // A new window gets the zoomed minimum size again (`on_placement`).
         self.frame.min_screen = None;
         self.window_focus(false);
+        for w in &self.workspaces {
+            w.media.window_gone(WinId::MAIN);
+        }
     }
 
     /// The window is back (Dock icon, notification, tray). It counts as unfocused until Rune

@@ -39,6 +39,8 @@ pub(super) fn keep_view(s: &State, list: El, rows: &str) -> El {
 pub(super) fn keep(list: El, slot: String, rows: String) -> El {
     let mounted = slot.clone();
     list.on_mount(move |s: &mut State, tx: &mut Tx| {
+        // Only this window scrolls.
+        tx.local_only();
         if s.places.back
             && let Some(at) = s.places.at.get(&mounted)
         {

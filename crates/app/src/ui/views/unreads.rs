@@ -6,7 +6,7 @@ use super::{
     State, conversation_name, count_pill, empty_state, loading, loading_row, small_button,
 };
 use crate::ui::{
-    channel_browser::chooser, clickable::clickable, compact_row, empty, fit, messages,
+    channel_browser::chooser, clickable::clickable, compact_row, empty, fit, message_row, messages,
     motion::Motion, switcher, theme::*,
 };
 use rune::{Color, El, GrowthSpec, Spring, TextStyle, Tx, col, el, row, text};
@@ -320,6 +320,11 @@ fn error_row(channel: &str, msg: &str, t: &Theme) -> El {
     .px(GUTTER)
 }
 
+/// The key of a group header's button.
+fn head_key(channel: &str) -> String {
+    format!("unread-toggle-{channel}")
+}
+
 /// Chevron, the conversation's glyph and name, its mention count; then Mark as read. A click
 /// folds or opens the group.
 fn header(s: &State, groups: &[UnreadGroup], gi: usize, t: &Theme) -> El {
@@ -351,7 +356,10 @@ fn header(s: &State, groups: &[UnreadGroup], gi: usize, t: &Theme) -> El {
         left = left.child(pill.a11y_hidden());
     }
     let mut left = clickable(
-        left.role("button").label(g.a11y_label()).expanded(!folded),
+        left.key(head_key(&g.channel))
+            .role("button")
+            .label(g.a11y_label())
+            .expanded(!folded),
         if focused {
             Color::TRANSPARENT
         } else {
@@ -359,10 +367,11 @@ fn header(s: &State, groups: &[UnreadGroup], gi: usize, t: &Theme) -> El {
         },
         Some(move |s: &mut State, tx: &mut Tx| s.toggle_group(&id, tx)),
     );
-    if focused && !s.frame.real_focus {
-        left = left.a11y_focused();
+    if focused {
+        left = message_row::keyed(left, !s.frame.real_focus, t.focus_ring);
     }
     let mark = g.channel.clone();
+    let mark_label = g.mark_read_label();
     let mut line = row()
         .w_full()
         .h(VIEW_GROUP_H)
@@ -370,16 +379,20 @@ fn header(s: &State, groups: &[UnreadGroup], gi: usize, t: &Theme) -> El {
         .pr(GUTTER)
         .gap(z(8.0))
         .child(left)
-        .child(small_button(
-            format!("unread-mark-{}", g.channel),
-            "Mark as read",
-            t,
-            move |s, _| {
-                s.command(Command::MarkGroupRead {
-                    channel: mark.clone(),
-                })
-            },
-        ));
+        .child(
+            small_button(
+                format!("unread-mark-{}", g.channel),
+                "Mark as read",
+                t,
+                move |s, tx| {
+                    s.pass_group_focus(&mark, tx);
+                    s.command(Command::MarkGroupRead {
+                        channel: mark.clone(),
+                    })
+                },
+            )
+            .label(mark_label),
+        );
     if focused {
         line = line.fill(t.row_hover);
     }
@@ -403,6 +416,31 @@ impl State {
     fn keep_unreads_focus(&mut self, tx: &mut Tx) {
         if tx.by_keys() {
             tx.focus(FILTER_KEY, true);
+        }
+    }
+
+    /// Pressed by the keys, a group's Mark as read goes with the group: the focus goes to the
+    /// next one's header, else the one before, else the Filter control.
+    fn pass_group_focus(&mut self, channel: &str, tx: &mut Tx) {
+        if !tx.by_keys() {
+            return;
+        }
+        let Some(d) = self.view.view.clone() else {
+            return;
+        };
+        let groups = d.unreads();
+        let Some(at) = groups.iter().position(|g| g.channel == channel) else {
+            return;
+        };
+        let to = (at + 1 < groups.len()).then_some(at + 1);
+        match to.or_else(|| at.checked_sub(1)) {
+            Some(to) => {
+                self.focus_group(groups, to);
+                let id = &groups[to].channel;
+                tx.scroll_into_view(format!("unread-header-{id}"));
+                tx.focus_when_shown(head_key(id), true);
+            }
+            None => self.keep_unreads_focus(tx),
         }
     }
 

@@ -1,5 +1,6 @@
 //! Jump to a message in context: a window of history around it, newer pages after it, and
-//! per-conversation history generations, so an answer to an older request is dropped (#5).
+//! per-conversation history generations, so an answer to an older jump request is dropped (#5).
+//! A latest page or a thread is dropped only once a newer answer is in (`Model::may_land`).
 //!
 //! A jumped window lives in the model only: the cache keeps a suffix of the history (its
 //! latest page and older pages joined to it), so no page of a jump is written there.
@@ -74,6 +75,9 @@ pub(crate) struct Window {
     /// The scroll of the last day jump.
     pub scroll: Option<DayScroll>,
     pub left_off: LeftOff,
+    /// The fetch of the last jump that showed its messages: a latest page asked before it is
+    /// too old for these rows.
+    pub landed: u64,
 }
 
 impl Model {
@@ -308,6 +312,7 @@ async fn window_page<S: SlackSource + 'static>(
     m.open.window.latest_known = !newer;
     m.open.window.loading = false;
     m.open.window.jump = None;
+    m.open.window.landed = fetch;
     m.open.gap = None;
     if !m.connected {
         m.note_gap(true);

@@ -485,6 +485,8 @@ pub fn reactions(rt: &mut Runtime<State>) {
 
 /// The picker from the hover toolbar, with "smi" typed.
 pub fn emoji_picker(rt: &mut Runtime<State>) {
+    // "Add emoji" comes with the first sync: with it, Tab has a second stop beside the search.
+    wait(rt, "the first sync", |s| s.view_state().emoji_add.available);
     let ts = own_last(rt);
     hover_row(rt, &ts);
     rt.click(&format!("react-{ts}"));

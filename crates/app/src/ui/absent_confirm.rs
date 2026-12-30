@@ -188,13 +188,17 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
         .w_full()
         .gap(z(8.0))
         .child(modal::body_line(words.body, t.text_strong));
-    for extra in words.reason.into_iter().chain(failed) {
-        body = body.child(modal::body_line(extra, t.text_secondary));
+    if let Some(reason) = words.reason {
+        body = body.child(modal::body_line(reason, t.text_secondary));
+    }
+    if let Some(why) = failed {
+        body = body.child(modal::body_line(why, t.text_secondary).role("alert"));
     }
     let send = (!inviting).then_some(|s: &mut State, tx: &mut Tx| s.absent_send(tx));
     let send = modal::button_opt("absent-send", "Send anyway", Kind::Outline, MEDIUM, t, send);
     let can = absent.can_invite && !inviting;
-    let dialog = modal::dialog_full(
+    let dialog = modal::dialog_waiting(
+        inviting,
         modal::Dialog {
             prefix: "absent",
             title: words.title,

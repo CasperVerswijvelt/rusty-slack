@@ -3,7 +3,7 @@
 
 use super::{
     notifications::section,
-    rows::{radio_row, switch_row},
+    rows::{radio_group, radio_row, switch_row},
 };
 use crate::ui::{State, clickable::clickable, emoji_picker, theme::*};
 use rune::{El, Tx, row};
@@ -71,15 +71,15 @@ pub(super) fn sections(s: &State, t: &Theme) -> [El; 2] {
             t,
         ));
     if shown {
-        emoji = emoji
-            .child(radio_row(
+        let choices = [
+            radio_row(
                 "prefs-one-click-used",
                 "Most used",
                 !own,
                 |s: &mut State| s.set_choices(|set| set.one_click = OneClick::MostUsed),
                 t,
-            ))
-            .child(radio_row(
+            ),
+            radio_row(
                 "prefs-one-click-own",
                 "Choose three emoji",
                 own,
@@ -90,7 +90,9 @@ pub(super) fn sections(s: &State, t: &Theme) -> [El; 2] {
                     }
                 },
                 t,
-            ));
+            ),
+        ];
+        emoji = emoji.child(radio_group("One-click reactions", choices));
     }
     if own {
         let slots = s.view_state().quick_reactions.iter().enumerate();
@@ -129,6 +131,13 @@ pub(super) fn sections(s: &State, t: &Theme) -> [El; 2] {
                 Some(move |s: &mut State| s.set_choices(|set| set.skin_tone = Some(tone))),
             )
         });
-    let tone = section("Default skin tone", t).child(row().px(8.0).gap(8.0).children(tones));
+    let tone = section("Default skin tone", t).child(
+        row()
+            .role("radiogroup")
+            .label("Default skin tone")
+            .px(8.0)
+            .gap(8.0)
+            .children(tones),
+    );
     [emoji, tone]
 }

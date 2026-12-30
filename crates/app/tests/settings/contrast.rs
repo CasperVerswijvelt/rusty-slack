@@ -120,7 +120,9 @@ type Ground = (&'static str, Color, Vec<(Color, f32)>);
 type Line = (String, f32, f32);
 
 /// Text needs 4.5, shapes and large text 3.
-fn table(t: &Theme) -> Vec<Line> {
+/// `frame`: the sidebar's and rail's lines too, which hold for the presets, not for any colour a
+/// custom theme picks.
+fn table(t: &Theme, frame: bool) -> Vec<Line> {
     let mut out: Vec<Line> = Vec::new();
     let mut add = |name: String, fg: [f32; 3], bg: [f32; 3], min: f32| {
         out.push((name, contrast_of(fg, bg), min));
@@ -158,9 +160,29 @@ fn table(t: &Theme) -> Vec<Line> {
             ("mention", with(t.mention_tint), t.mention_text),
             ("code", with(t.code_fill), t.code_text),
             ("danger text", under.clone(), t.danger),
+            ("secondary text", under.clone(), t.text_secondary),
+            ("timestamp", under.clone(), t.text_tertiary),
+            // A table's header over the row: opaque, so the row's tint stays under it.
+            ("table header words", with(t.table_head), t.text_strong),
+            ("table header link", with(t.table_head), t.link),
+            ("table header danger", with(t.table_head), t.danger),
         ] {
             let (fg, bg) = on(*base, &layers, fg, 1.0);
             add(format!("{name} on {row}"), fg, bg, 4.5);
+        }
+        for (name, fill, fg) in [
+            ("mention", t.mention_tint, t.mention_text),
+            ("code", t.code_fill, t.code_text),
+        ] {
+            let mut layers = with(t.table_head);
+            layers.push((fill, 1.0));
+            let (fg, bg) = on(*base, &layers, fg, 1.0);
+            add(format!("table header {name} on {row}"), fg, bg, 4.5);
+        }
+        // A clip's position bar in a message on this row.
+        for (name, part) in [("played", t.track_played), ("to play", t.track_rest)] {
+            let (fg, bg) = on(*base, under, part, 1.0);
+            add(format!("clip track {name} on {row}"), fg, bg, 3.0);
         }
         // The jump's tint. A hovered row draws its hover under it and another over it.
         let mut tint = with(t.row_flash);
@@ -182,6 +204,49 @@ fn table(t: &Theme) -> Vec<Line> {
             add(format!("{name} flashing on {row}"), fg, bg, 4.5);
         }
     }
+    // What has played is told apart from what has not.
+    let (played, rest) = (encoded(t.track_played), encoded(t.track_rest));
+    add("clip track played on to play".into(), played, rest, 1.4);
+    // The list shown over the messages: its edge on what it covers.
+    for (name, base) in [("pane", t.pane_bg), ("raised", t.pane_bg_raised)] {
+        let (fg, bg) = on(base, &[], t.border_strong, 1.0);
+        add(format!("list-over edge on {name}"), fg, bg, 3.0);
+    }
+    for (name, base, under) in [
+        ("pane", t.pane_bg, vec![]),
+        ("raised", t.pane_bg_raised, vec![]),
+        ("popup", t.popup_bg, vec![]),
+        // A selected row of the channel browser is a hovered one.
+        ("selected row", t.pane_bg, vec![(t.hover_pane, 1.0)]),
+        ("selected popup row", t.popup_bg, vec![(t.hover_pane, 1.0)]),
+    ] {
+        for (what, fg) in [("link", t.link), ("green text", t.success_text)] {
+            // No link stands on a selected row of a popup.
+            if what == "link" && name == "selected popup row" {
+                continue;
+            }
+            let (fg, bg) = on(base, &under, fg, 1.0);
+            add(format!("{what} on {name}"), fg, bg, 4.5);
+        }
+    }
+    for (name, fg, fill) in [
+        ("reaction count", t.text_strong, t.reaction_fill),
+        (
+            "own reaction count",
+            t.reaction_own_text,
+            t.reaction_own_fill,
+        ),
+    ] {
+        let (fg, bg) = on(t.pane_bg, &[(fill, 1.0)], fg, 1.0);
+        add(name.into(), fg, bg, 4.5);
+    }
+    for (name, under) in [("", vec![]), ("hovered ", vec![(t.hover_on_accent, 1.0)])] {
+        let (fg, bg) = on(t.accent_blue, &under, t.on_accent, 1.0);
+        add(format!("{name}unread bar label"), fg, bg, 4.5);
+    }
+    // The bar of an upload over a picture, on its own opaque track.
+    let (fg, bg) = on(t.pane_bg, &[], t.accent_blue, 1.0);
+    add("upload bar on its track".into(), fg, bg, 3.0);
     let (fg, bg) = on(t.highlight_yellow, &[], t.mention_text, 1.0);
     add("own mention".into(), fg, bg, 4.5);
     for (name, base) in [("raised", t.pane_bg_raised), ("popup", t.popup_bg)] {
@@ -216,10 +281,12 @@ fn table(t: &Theme) -> Vec<Line> {
         let (fg, bg) = on(base, &[], t.star_on, 1.0);
         add(format!("star on {name}"), fg, bg, 3.0);
     }
+    if !frame {
+        return out;
+    }
     for (name, c) in [("read", t.sidebar_text), ("unread", t.sidebar_text_unread)] {
         let (fg, bg) = on(t.sidebar_bg, &[], c, t.muted_opacity);
         add(format!("muted {name} row"), fg, bg, 4.5);
-        assert!(t.muted_opacity < 1.0, "muted rows look like the others");
         // Hovered, a muted row takes the normal colour.
         let (fg, bg) = on(t.sidebar_bg, &[(t.hover_sidebar, 1.0)], c, 1.0);
         add(format!("hovered {name} row"), fg, bg, 4.5);
@@ -355,15 +422,26 @@ fn a_custom_theme_dot_reads_on_rail_and_sidebar() {
 #[test]
 fn every_preset_reads_in_every_mode() {
     let mut failed = Vec::new();
-    for id in PRESETS {
-        let p = palette(id, None);
+    let presets = PRESETS.map(|id| (id.name().to_string(), palette(id, None), true));
+    // Custom themes change the frame and the sidebar only: the pane's lines hold in them too.
+    let custom = CUSTOM_SWATCHES.map(|c| {
+        let p = palette(ThemeId::Custom, Some(&CustomTheme::from_sidebar_color(c)));
+        (format!("custom {c:?}"), p, false)
+    });
+    for (_, p, _) in &presets {
+        for (dark, contrast) in [(false, false), (false, true), (true, false), (true, true)] {
+            let t = Theme::themed(dark, contrast, p);
+            assert!(t.muted_opacity < 1.0, "muted rows look like the others");
+        }
+    }
+    for (id, p, frame) in presets.into_iter().chain(custom) {
         for dark in [false, true] {
-            let normal = table(&Theme::themed(dark, false, &p));
-            let raised = table(&Theme::themed(dark, true, &p));
+            let normal = table(&Theme::themed(dark, false, &p), frame);
+            let raised = table(&Theme::themed(dark, true, &p), frame);
             for (contrast, lines) in [(false, &normal), (true, &raised)] {
                 let mode = format!("dark={dark} contrast={contrast}");
                 for ((name, ratio, min), (_, plain, _)) in lines.iter().zip(&normal) {
-                    let what = format!("{}: {name} {mode}", id.name());
+                    let what = format!("{id}: {name} {mode}");
                     if ratio < min {
                         failed.push(format!("{what}: {ratio:.2} < {min}"));
                     }

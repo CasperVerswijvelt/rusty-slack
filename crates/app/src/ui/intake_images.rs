@@ -22,7 +22,8 @@ impl State {
 
     /// The decoded image of `key` when it is already decoded; asks for nothing.
     pub(super) fn image_if_loaded(&self, key: &MediaKey) -> Option<Image> {
-        self.workspaces.get(self.active)?.media.loaded(key)
+        let media = &self.workspaces.get(self.active)?.media;
+        media.drawn_in(self.win_id()).loaded(key)
     }
 
     /// As [`State::image_sized`] for workspace `i`'s images, drawn or not (the rail's icons);
@@ -43,7 +44,7 @@ impl State {
         } else {
             0
         };
-        w.media.image(
+        w.media.drawn_in(self.win_id()).image(
             key,
             px,
             still,

@@ -11,6 +11,7 @@ use crate::ui::{
 use rune::{El, Tx};
 use rune_kit::Placement;
 use slack_core::{RailTab, TopItem, TopSlot, ViewKind};
+use std::mem::discriminant;
 
 /// `e`, a rail control or the rail, with the rail's menu on a right click and the menu key.
 pub(super) fn with_rail_menu(e: El) -> El {
@@ -44,11 +45,20 @@ impl State {
             let items = view.hidden_top_items.iter();
             items.clone().find(|i| TopSlot::of(i.kind) == Some(slot))
         };
+        // The open view is checked, as the current choice.
+        let shown = self.view_kind().or_else(|| self.side_kind());
+        let at = |kind: ViewKind| {
+            let same = |open: ViewKind| discriminant(&open) == discriminant(&kind);
+            // Scheduled is a tab of "Drafts & sent".
+            let drafts = matches!(kind, ViewKind::Drafts(_));
+            shown.is_some_and(|open| same(open) || (drafts && open == ViewKind::Scheduled))
+        };
         let mut items: Vec<Item> = (nav.hidden.iter())
             .map(|&tab| {
                 Item::new(format!("more-{}", tab.id()), tab.label())
                     .icon(glyph(tab).outline)
                     .count(nav.count(tab))
+                    .checked(at(tab.view()))
                     .on(open(tab.view()))
             })
             .collect();
@@ -60,11 +70,13 @@ impl State {
                 Item::new("more-unreads", TopSlot::Unreads.label()).icon(&icons::UNREADS),
                 hidden(TopSlot::Unreads),
             )
+            .checked(at(ViewKind::Unreads))
             .on(open(ViewKind::Unreads)),
             marked(
                 Item::new("more-threads", TopSlot::Threads.label()).icon(&icons::THREADS),
                 hidden(TopSlot::Threads),
             )
+            .checked(at(ViewKind::Threads))
             .on(open(ViewKind::Threads)),
         ]);
         // Later has its own entry above when its rail tab is under More.
@@ -72,15 +84,24 @@ impl State {
         if let Some(item) = later {
             let entry =
                 Item::new("more-top-later", TopSlot::Later.label()).icon(&icons::BOOKMARK_16);
-            items.push(marked(entry, Some(item)).on(open(item.kind)));
+            items.push(
+                marked(entry, Some(item))
+                    .checked(at(item.kind))
+                    .on(open(item.kind)),
+            );
         }
         if let Some(item) = hidden(TopSlot::Drafts) {
             let entry = Item::new("more-drafts", TopSlot::Drafts.label()).icon(&icons::PENCIL_16);
-            items.push(marked(entry, Some(item)).on(open(item.kind)));
+            items.push(
+                marked(entry, Some(item))
+                    .checked(at(item.kind))
+                    .on(open(item.kind)),
+            );
         }
         if let Some(item) = hidden(TopSlot::People) {
             let entry = Item::new("more-people", TopSlot::People.label()).icon(&icons::PEOPLE_16);
-            items.push(marked(entry, Some(item)).on(|s, tx| s.open_people(tx)));
+            let entry = marked(entry, Some(item)).checked(at(ViewKind::People));
+            items.push(entry.on(|s, tx| s.open_people(tx)));
         }
         items.push(
             Item::new("more-browse", "Browse channels")

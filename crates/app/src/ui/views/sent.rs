@@ -2,7 +2,7 @@
 //! click opens the message where it was sent. The next page loads as the end shows.
 
 use super::{State, empty_state, error_line, footer_line, loading};
-use crate::ui::{empty, search_results, theme::*};
+use crate::ui::{empty, message_row, search_results, theme::*};
 use rune::{El, GrowthSpec, Spring, col, el};
 use slack_core::{Command, DraftsCommand, SearchRow, SentList, ViewData, ViewKind, ViewStatus};
 use std::borrow::Cow;
@@ -83,11 +83,17 @@ pub(super) fn body(s: &State, data: &ViewData, t: &Theme) -> (&'static str, El) 
                 };
                 match list.rows.get(i) {
                     Some(r) => {
+                        let keyed_here = focused == Some(i);
+                        let mut result = search_results::message_result(s, r, &t);
+                        if keyed_here {
+                            let reader = !s.frame.real_focus;
+                            result = message_row::keyed(result, reader, t.focus_ring);
+                        }
                         let item = col()
                             .key(format!("sent-row-{}", row_key(r)))
                             .w_full()
-                            .child(search_results::message_result(s, r, &t));
-                        if focused == Some(i) {
+                            .child(result);
+                        if keyed_here {
                             item.fill(t.row_hover)
                         } else {
                             item

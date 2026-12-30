@@ -136,6 +136,8 @@ struct Slots {
 pub(crate) struct MediaCache {
     slots: Mutex<Slots>,
     generation: AtomicU64,
+    /// Counts the times failed keys were forgotten: the UI then draws them again.
+    retries: AtomicU64,
     fetches: Arc<queue::FetchQueue>,
     /// Numbers the asks and the draws of waiting keys: the highest one fetches next.
     asks: AtomicU64,
@@ -155,6 +157,7 @@ impl MediaCache {
         MediaCache {
             slots: Mutex::default(),
             generation: AtomicU64::new(0),
+            retries: AtomicU64::new(0),
             fetches: queue::FetchQueue::new(FETCHES),
             asks: AtomicU64::new(0),
             memory_cap: match &disk {
@@ -189,6 +192,10 @@ impl MediaCache {
 
     pub fn generation(&self) -> u64 {
         self.generation.load(Ordering::SeqCst)
+    }
+
+    pub fn retries(&self) -> u64 {
+        self.retries.load(Ordering::SeqCst)
     }
 
     /// Sign-out: nothing is read from or written to disk any more, so a fetch still in flight
@@ -299,6 +306,7 @@ impl MediaCache {
         }
         drop(s);
         if any {
+            self.retries.fetch_add(1, Ordering::SeqCst);
             self.generation.fetch_add(1, Ordering::SeqCst);
         }
         any

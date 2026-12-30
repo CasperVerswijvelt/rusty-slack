@@ -394,10 +394,21 @@ fn sending_mark(pane: Pane, ts: &str, t: &Theme) -> El {
 
 /// The mark of the keyboard's message: a bar at the row's leading edge, which moves nothing.
 pub(super) fn focus_bar(t: &Theme) -> El {
+    bar(t.focus_ring)
+}
+
+fn bar(color: Color) -> El {
     el().key("focus-bar")
         .pin(Some(0.0), Some(0.0), None, Some(0.0))
         .w(FOCUS_BAR_W)
-        .fill(t.focus_ring)
+        .fill(color)
+}
+
+/// The mark of a list's keyed row: the message list's bar in `color`. With `reader` a screen
+/// reader is on the row too, as no element has the real focus. One place, so they cannot part.
+pub(in crate::ui) fn keyed(row: El, reader: bool, color: Color) -> El {
+    let row = row.child(bar(color));
+    if reader { row.a11y_focused() } else { row }
 }
 
 /// Width of [`focus_bar`].

@@ -23,7 +23,7 @@ use rune::{
 use slack_core::shortcuts::{self, Platform};
 use slack_core::{
     Presence, RailTab, ViewKind, ViewState, count_label, initial, rail_self_label, rail_split,
-    tile_badge,
+    rail_tile_rows, tile_badge,
 };
 use std::time::Duration;
 
@@ -42,8 +42,6 @@ const RAIL_ITEM_GAP: f32 = 4.4;
 const RAIL_ITEM_PAD_B: f32 = 11.8;
 /// The space between the add tile and Home.
 const TILES_GAP: f32 = z(6.0);
-/// The least the workspace tiles shrink to: the first one and the add tile.
-const TILES_MIN_H: f32 = 2.0 * RAIL_TILE_PITCH;
 
 /// What scrolls in a window `window_h` high: the title bar and the tiles pinned at the bottom
 /// take the rest.
@@ -70,10 +68,22 @@ fn item_pad_b(icons_only: bool) -> f32 {
     }
 }
 
-/// The height the tabs and More have, with the workspace tiles at their least. The last item's
-/// bottom padding is empty, so it may be cut.
+/// The height the tiles and the tabs share. The last item's bottom padding is empty, so it may
+/// be cut.
+fn shared_room(window_h: f32, icons_only: bool) -> f32 {
+    scroll_h(window_h) - (RAIL_TILES_TOP - TILE_GAP) + item_pad_b(icons_only)
+}
+
+/// The rows the workspace tiles shrink to: the first one and the add tile, or the first alone.
+fn tile_rows(window_h: f32, icons_only: bool) -> usize {
+    let room = shared_room(window_h, icons_only);
+    rail_tile_rows(room, RAIL_TILE_PITCH, item_pitch(icons_only))
+}
+
+/// The height the tabs and More have, with the workspace tiles at their least.
 fn items_room(window_h: f32, icons_only: bool) -> f32 {
-    scroll_h(window_h) - (RAIL_TILES_TOP - TILE_GAP + TILES_MIN_H) + item_pad_b(icons_only)
+    let tiles = tile_rows(window_h, icons_only) as f32 * RAIL_TILE_PITCH;
+    shared_room(window_h, icons_only) - tiles
 }
 
 /// The height of `tiles` tiles and the add tile where `items` tabs leave no room for all, on a
@@ -83,7 +93,8 @@ fn tiles_max(window_h: f32, tiles: usize, items: usize, icons_only: bool) -> Opt
     let items_h = items as f32 * item_pitch(icons_only);
     let room = scroll_h(window_h) - (RAIL_TILES_TOP - TILE_GAP) - items_h;
     let all = (tiles + 1) as f32 * RAIL_TILE_PITCH + TILES_GAP;
-    let h = (room / RAIL_TILE_PITCH).floor().max(2.0) * RAIL_TILE_PITCH;
+    let least = tile_rows(window_h, icons_only) as f32;
+    let h = (room / RAIL_TILE_PITCH).floor().max(least) * RAIL_TILE_PITCH;
     let gap = (room + item_pad_b(icons_only) - h).clamp(0.0, TILES_GAP);
     (window_h > 0.0 && room < all).then_some((h, gap))
 }
@@ -242,8 +253,8 @@ pub(super) fn view(
     let mut stack = col()
         .key("rail-tiles")
         .w_full()
-        // Never under the first tile and the add tile.
-        .min_h(TILES_MIN_H)
+        // Never under the first tile and, with room, the add tile.
+        .min_h(tile_rows(nav.window_h, nav.icons_only) as f32 * RAIL_TILE_PITCH)
         .shrink()
         .scroll(ScrollSpec::default())
         .pl(RAIL_TILE_X)
@@ -311,7 +322,7 @@ pub(super) fn view(
     let rail = col()
         .key("rail")
         .role("navigation")
-        .label("Workspaces")
+        .label("Workspaces and views")
         // One Tab stop: the arrows move in it.
         .focus_group()
         .focus_group_memory(true)

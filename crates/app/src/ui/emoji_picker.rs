@@ -74,6 +74,10 @@ pub(super) struct Picker {
     pub gif_search: TextEdit,
     /// The GIF query core was last asked for.
     pub gif_asked: String,
+    /// The GIF the arrow keys are on: Enter picks it.
+    pub gif_active: Option<usize>,
+    /// The GIF query last counted aloud and what was said.
+    pub gif_said: Option<(String, String)>,
     /// The emoji under the pointer, for the footer.
     pub hovered: Option<EmojiRef>,
     /// The cell the arrow keys are on: Enter picks it.
@@ -142,6 +146,8 @@ impl Picker {
             search: TextEdit::default(),
             gif_search: TextEdit::default(),
             gif_asked: String::new(),
+            gif_active: None,
+            gif_said: None,
             hovered: None,
             active: None,
             active_last: false,
@@ -400,6 +406,13 @@ pub(super) fn search_box(field: El, t: &Theme) -> El {
 
 /// The Emoji tab: the search, the section tabs, the grid and the footer.
 fn emoji_body(s: &State, p: &Picker, t: &Theme) -> Vec<El> {
+    let searching = !query(&p.search.text).is_empty();
+    let found = searching.then(|| {
+        let q = query(&p.search.text);
+        search_emoji(q, PICKER_LIMIT, &s.view.custom_emoji)
+    });
+    // No grid to point at while nothing matches.
+    let listed = found.as_ref().is_none_or(|f| !f.is_empty());
     let field = text_input(&p.search, TextStyle::new(PICKER_SEARCH_FONT, 400.0))
         .key(SEARCH_KEY)
         .grow(1.0)
@@ -407,6 +420,9 @@ fn emoji_body(s: &State, p: &Picker, t: &Theme) -> Vec<El> {
         .placeholder("Search emoji", t.text_tertiary)
         .no_focus_ring()
         .label("Search emoji")
+        // The grid's owner: a reader follows the arrows from here.
+        .role("combobox")
+        .expanded(listed)
         .on_mount({
             let take = p.focus_on_mount;
             move |_: &mut State, tx: &mut Tx| {
@@ -424,14 +440,13 @@ fn emoji_body(s: &State, p: &Picker, t: &Theme) -> Vec<El> {
         .on_input_change(|s: &mut State, tx: &mut Tx| s.picker_searched(tx))
         .on_key_preview(|s: &mut State, ev: &KeyEvent, tx: &mut Tx| s.picker_key(ev, tx))
         .on_submit(|s: &mut State, _: &mut Tx| s.picker_submit());
+    let field = match listed {
+        true => field.controls(GRID_KEY),
+        false => field,
+    };
     let search = search_box(field, t);
-    let searching = !query(&p.search.text).is_empty();
     let tabs = tab_row(p, searching, t);
     let t = *t;
-    let found = searching.then(|| {
-        let q = query(&p.search.text);
-        search_emoji(q, PICKER_LIMIT, &s.view.custom_emoji)
-    });
     // Among search results it is wherever its name is now.
     let active = p.active.as_ref().and_then(|a| match &found {
         Some(found) => a.found_at(found),
@@ -465,6 +480,8 @@ fn emoji_body(s: &State, p: &Picker, t: &Theme) -> Vec<El> {
             t.hover_pane,
             Some(move |s: &mut State| s.pick_emoji(&picked)),
         )
+        // Not a Tab stop: the arrows move over the cells from the search field.
+        .focusable(false)
         .on_hover_change(move |s: &mut State, on: bool, _: &mut Tx| s.hover_emoji(&hovered, on))
     };
     let grid = if let Some(found) = found {

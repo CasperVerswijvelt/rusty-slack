@@ -6,7 +6,7 @@
 
 use super::side::{self, Line};
 use super::side_controls;
-use super::side_hold::{ACTIVITY, fold_key};
+use super::side_hold::{ACTIVITY, ACTIVITY_ROWS, fold_key};
 use super::{State, footer_line, not_ready};
 use crate::ui::{avatar, icons, reactions, sidebar::opens_on, theme::*};
 use rune::{El, GrowthSpec, Key, KeyEvent, Spring, TextStyle, Tx, col, el, icon, text};
@@ -60,7 +60,7 @@ pub(super) fn body(s: &State, data: &ViewData, t: &Theme) -> (&'static str, El) 
     // The items, then a line while the next page loads or a row that asks for it.
     let n = shown.len() + usize::from(list.loading_more || list.offers_older());
     let rows = col()
-        .key("activity-rows")
+        .key(ACTIVITY_ROWS)
         .w_full()
         .pt(z(4.0))
         .pb(LIST_BOTTOM_PAD)
@@ -95,7 +95,7 @@ pub(super) fn body(s: &State, data: &ViewData, t: &Theme) -> (&'static str, El) 
         );
     (
         "list",
-        crate::ui::places::keep_view(s, side::scroll("side-list").child(rows), "activity-rows"),
+        crate::ui::places::keep_view(s, side::scroll("Activity").child(rows), ACTIVITY_ROWS),
     )
 }
 
@@ -198,6 +198,18 @@ fn line(s: &State, item: &ActivityItem, focused: bool, t: &Theme) -> El {
         },
         t,
     );
+    // A row the focus reaches takes the cursor, so R and C act on it.
+    let key = item.key.clone();
+    let row = row.on_focus_change(move |s: &mut State, focused, tx| {
+        if focused && tx.focus_visible() {
+            s.move_cursor(&key);
+            // The row it left may go, which moves the places.
+            s.release_side_hold(tx);
+            s.focus_activity(&key);
+        } else {
+            tx.live_only();
+        }
+    });
     if open { opens_on(s, row) } else { row }
 }
 
@@ -335,6 +347,8 @@ impl State {
                 self.side_hold.by_keys = true;
                 self.side_ui.focus_id = None;
                 self.side_ui.focus_idx = at;
+                // The row under the real focus goes: the cursor stands for it.
+                tx.blur();
                 self.command(Command::ActivityClear { key });
             }
             _ => return false,

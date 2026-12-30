@@ -113,6 +113,7 @@ impl Model {
 
     /// No automatic mark waits for `channel` any more.
     pub(crate) fn drop_mark(&mut self, channel: &str) {
+        self.reads.owed.remove(channel);
         for c in self.conversations_mut() {
             c.pending_mark.take_if(|p| p.0 == channel);
             c.open_mark.take_if(|o| o.channel == channel);
@@ -178,6 +179,41 @@ impl Model {
             && self.auto_mark_allowed(channel)
             && self.needs_mark(channel, ts))
         .then(|| (channel.clone(), ts.clone()))
+    }
+
+    /// The app reported `ts` of the open `channel` in view. When the sidebar already shows it
+    /// read, Slack is owed the mark, wherever the user is once its second is over.
+    pub(crate) fn owe_mark(&mut self, channel: &str, ts: &str) {
+        let conv = self.convs.iter().find(|c| c.id == channel);
+        if !conv.is_some_and(|c| !c.unread && c.mentions == 0) {
+            return;
+        }
+        // After a lost link some before `ts` may be missed.
+        if self.open.gap.is_none() && self.open.missed.is_none() {
+            self.reads.owed.insert(channel.to_string(), ts.to_string());
+        }
+    }
+
+    /// The second of the report of `ts` is over and its window no longer waits: marks up to it
+    /// when still owed. What came since stays unread. Returns whether the drain must start;
+    /// `None`: nothing to mark.
+    pub(crate) fn pay_mark(&mut self, channel: &str, ts: &str) -> Option<bool> {
+        if self.reads.owed.get(channel)? != ts {
+            return None;
+        }
+        self.reads.owed.remove(channel);
+        let c = self.convs.iter().find(|c| c.id == channel)?;
+        let (unread, mentions) = (c.unread, c.mentions);
+        let cursor = c.last_read.as_deref().map(ts_num);
+        // At `ts` or past it: marked already.
+        if cursor >= Some(ts_num(ts)) || !self.auto_mark_allowed(channel) {
+            return None;
+        }
+        self.auto_marking(channel, ts);
+        self.mark(channel, ts)?;
+        let c = self.convs.iter_mut().find(|c| c.id == channel)?;
+        (c.unread, c.mentions) = (unread, mentions);
+        Some(self.wish(channel, Wish::Read))
     }
 
     /// The window of the open conversation is no longer the one in front: no mark waits out its

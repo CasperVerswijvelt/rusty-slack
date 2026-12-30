@@ -3,6 +3,7 @@
 pub(crate) mod reply_line;
 pub(crate) mod rows;
 
+use crate::GifStatus;
 use crate::mrkdwn::Span;
 use crate::notify_prefs::BellChoice;
 use crate::shortcuts::MessageAction;
@@ -75,6 +76,12 @@ pub fn bell_label(choice: BellChoice, muted_until: Option<&str>) -> String {
         s.push_str(until);
     }
     s
+}
+
+/// The bell of the conversation details: "All new posts, notifications". What it shows comes
+/// first, as a name must start with the visible words.
+pub fn bell_name(choice: BellChoice) -> String {
+    format!("{}, notifications", choice.label())
 }
 
 /// A picture: its alt text, else its file name or title.
@@ -400,6 +407,17 @@ fn count_sentence(n: usize, noun: ListNoun) -> String {
     }
 }
 
+/// What the GIF grid says once it has its answer: "24 results", or why there is no grid;
+/// nothing while loading.
+pub fn gif_count_label(status: GifStatus, tiles: usize) -> Option<String> {
+    match status {
+        GifStatus::Loading => None,
+        GifStatus::Failed => Some("Couldn't load GIFs.".into()),
+        GifStatus::Ready if tiles == 0 => Some("No GIFs to show".into()),
+        GifStatus::Ready => Some(count_sentence(tiles, ListNoun::Results)),
+    }
+}
+
 /// What a list under a field last said, so each settled count is said once.
 #[derive(Debug, Clone, Default)]
 pub struct ListCount {
@@ -489,12 +507,39 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_gif_grid_and_the_bell_say_what_they_show() {
+        use crate::GifStatus::{Failed, Loading, Ready};
+        let said = |status, n| gif_count_label(status, n);
+        assert_eq!(said(Loading, 0), None);
+        assert_eq!(said(Ready, 0).as_deref(), Some("No GIFs to show"));
+        assert_eq!(said(Ready, 24).as_deref(), Some("24 results"));
+        assert_eq!(said(Failed, 0).as_deref(), Some("Couldn't load GIFs."));
+        let bell = bell_name(BellChoice::AllNewPosts);
+        assert_eq!(bell, "All new posts, notifications");
+    }
+
+    #[test]
     fn the_thread_line_ends_its_parent_with_one_stop() {
         assert_eq!(
             thread_line_label(Some("Ship it.")),
             "Replied to a thread: Ship it. Open thread"
         );
         assert_eq!(thread_line_label(None), "Replied to a thread. Open thread");
+    }
+
+    #[test]
+    fn a_groups_mark_as_read_names_it() {
+        let group = crate::UnreadGroup {
+            channel: "C1".into(),
+            title: "#dev".into(),
+            kind: crate::ChannelKind::Channel,
+            avatar: None,
+            mentions: 0,
+            state: crate::ViewStatus::Ready,
+            more: false,
+            rows: Vec::new(),
+        };
+        assert_eq!(group.mark_read_label(), "Mark as read, #dev");
     }
 
     #[test]

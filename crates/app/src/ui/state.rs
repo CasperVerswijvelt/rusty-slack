@@ -15,6 +15,10 @@ pub struct State {
     pub(super) turn: Option<(WinId, usize)>,
     /// How many extra windows there have been.
     pub(super) windows_made: u32,
+    /// The extra windows that closed by themselves, ever.
+    pub(super) windows_closed: u64,
+    /// Something another window draws moved in the core's wake-up under way.
+    pub(super) beside_moved: bool,
     /// What the window in turn measures and holds.
     pub(super) frame: Frame,
     /// Stands in for the active workspace while there is none (the sign-in screen).
@@ -95,9 +99,10 @@ pub struct State {
     /// Where the tray icon goes, whether the shell is up for it, and what it shows now.
     pub(super) tray_sink: Arc<dyn crate::tray::TraySink>,
     pub(super) tray_ready: bool,
-    /// Whether the app menu's "Settings…" is enabled, as `main` installs it.
+    /// Whether the menu's "Settings…" and "Reopen Last Closed Window" are enabled, as `main`
+    /// installs them.
     #[cfg(target_os = "macos")]
-    pub(super) app_menu_enabled: bool,
+    pub(super) app_menu_enabled: (bool, bool),
     pub(super) tray_shown: Option<slack_core::TrayView>,
     /// Draft flushes, for tests.
     #[cfg(feature = "test-support")]
@@ -216,6 +221,8 @@ impl State {
             active: 0,
             turn: None,
             windows_made: 0,
+            windows_closed: 0,
+            beside_moved: false,
             frame: Frame::main(),
             idle: WsUi::new(image_cache.clone()),
             image_cache,
@@ -262,7 +269,7 @@ impl State {
             tray_sink: Arc::new(crate::tray::NoopTray),
             tray_ready: false,
             #[cfg(target_os = "macos")]
-            app_menu_enabled: true,
+            app_menu_enabled: (true, false),
             tray_shown: None,
             #[cfg(feature = "test-support")]
             flushes: std::cell::Cell::new(0),
