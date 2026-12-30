@@ -171,6 +171,15 @@ pub fn clip_still_shown(v: &ViewState, thread_root: Option<&str>, key: &ClipKey)
     in_shown(v, thread_root, key) == Some(true)
 }
 
+/// Whether the card of thread `root` in the Threads view still draws the clip `key`.
+pub fn card_clip_shown(items: &[crate::ThreadItem], root: &str, key: &ClipKey) -> bool {
+    items.iter().any(|i| {
+        i.channel == key.channel
+            && i.thread_ts == root
+            && clip_of(&i.rows, &key.ts, &key.file_id).is_some()
+    })
+}
+
 /// Whether the message or file of the clip `key` is deleted, going by what is shown; false
 /// when its list is merely not shown. For a list not shown, [`crate::ClipLoadState::Gone`]
 /// tells.

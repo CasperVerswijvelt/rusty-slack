@@ -52,7 +52,13 @@ pub(super) fn files(s: &State, m: &MessageRow, t: &Theme, pane: Pane) -> Vec<El>
             FileLook::Clip(c) => out.extend(super::clips::clip(s, m, f, c, t, pane)),
             FileLook::Image(p) => {
                 if let Some(line) = line.as_ref().filter(|l| l.first == i) {
-                    out.push(super::picture::file_title(s, pane, &fold, &line.title, t));
+                    out.push(super::picture::file_title(
+                        s,
+                        pane,
+                        &fold,
+                        (&line.title, &line.title),
+                        t,
+                    ));
                 }
                 // The gap after an image is the next item's extra top margin, so the last image
                 // ends the content.

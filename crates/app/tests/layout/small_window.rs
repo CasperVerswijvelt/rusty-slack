@@ -709,3 +709,32 @@ fn a_narrow_headers_more_holds_what_it_dropped() {
     settle(&mut rt);
     assert!(!support::has_key(&rt, "header-menu-members"), "it ran");
 }
+
+/// Without a bell in the header the notification menu hangs from More.
+#[test]
+fn a_narrow_headers_notification_menu_hangs_from_more() {
+    let mut rt = at((732.0, 540.0), 200);
+    // The app's poll carries out what the command asks for.
+    rt.poll = Some(ui::poll);
+    rt.state.send(Command::OpenChannel("CDEMOENG".into()));
+    support::wait(&mut rt, "the channel", |s| {
+        s.view_state().selected.as_deref() == Some("CDEMOENG")
+    });
+    settle(&mut rt);
+    assert!(!support::has_key(&rt, "header-bell"));
+    assert!(rt.state.composer_focused());
+    support::type_text(&mut rt, "/notifications ");
+    support::press(&mut rt, Key::Enter, Mods::NONE);
+    support::wait(&mut rt, "the command", |s| {
+        s.view_state().slash_open.is_some()
+    });
+    for _ in 0..3 {
+        rt.frame(1.0 / 60.0);
+    }
+    settle(&mut rt);
+    assert!(rt.state.menu_open(), "no menu");
+    let rect = |k: &str| support::info(&rt, k).expect(k).rect;
+    let (more, menu) = (rect("header-kebab"), rect("bell-menu"));
+    let under = menu[1] - (more[1] + more[3]);
+    assert!((0.0..40.0).contains(&under), "{menu:?} by {more:?}");
+}

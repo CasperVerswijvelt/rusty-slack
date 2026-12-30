@@ -335,3 +335,63 @@ async fn demo_later_and_files() {
             .all(|f| !f.sharer.is_empty() && !f.title.is_empty())
     );
 }
+
+#[tokio::test(start_paused = true)]
+async fn demo_threads_take_a_reaction_and_a_reply() {
+    let core = ready(false).await;
+    let items = || {
+        let v = core.view();
+        v.view.as_ref().unwrap().threads().unwrap().items.clone()
+    };
+    let open = async || {
+        core.send(Command::OpenView(ViewKind::Threads));
+        settle().await;
+    };
+    open().await;
+    let before = items().remove(0);
+    // Once read it goes below the unread ones when the list loads again.
+    let listed = || {
+        let mut items = items().into_iter();
+        items.find(|i| i.thread_ts == before.thread_ts).unwrap()
+    };
+    let (channel, root) = (before.channel.clone(), before.thread_ts.clone());
+    core.send(Command::ToggleReaction {
+        channel: channel.clone(),
+        ts: root.clone(),
+        name: "yo-yo".into(),
+    });
+    core.send(Command::Send {
+        channel: channel.clone(),
+        thread_ts: Some(root),
+        text: "On it".into(),
+        broadcast: false,
+    });
+    settle().await;
+    let live = listed();
+    assert_eq!(live.replies().len(), before.replies().len() + 1);
+    assert_eq!((live.unread, live.hidden), (0, before.hidden));
+    assert_eq!(
+        live.root().reactions.len(),
+        before.root().reactions.len() + 1
+    );
+    let mine = live.replies().last().unwrap().ts.clone();
+    // Asked again, the demo says the same.
+    core.send(Command::OpenView(ViewKind::Home));
+    open().await;
+    let again = listed();
+    assert_eq!(again.root(), live.root());
+    assert_eq!(
+        (again.unread, &again.replies().last().unwrap().ts),
+        (0, &mine)
+    );
+    core.send(Command::Delete { channel, ts: mine });
+    settle().await;
+    let live = listed();
+    open().await;
+    let again = listed();
+    assert_eq!(again.root().reply_count, before.root().reply_count);
+    assert_eq!(
+        live.replies().len() as u32 + live.hidden,
+        again.root().reply_count
+    );
+}

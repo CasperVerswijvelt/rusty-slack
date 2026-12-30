@@ -4,6 +4,7 @@ use super::{Reading, picture_name, spoken_emoji};
 use crate::mrkdwn::Span;
 use crate::rows::content::{AttachmentRow, BlockRow, ContextItem};
 use crate::view::{MessageRow, ReactionRow, SendState};
+use std::collections::HashSet;
 
 impl Reading {
     /// Starts another part, ending the one before with a full stop.
@@ -113,22 +114,15 @@ pub fn file_button_label(button: FileButton, file: &str) -> String {
     }
 }
 
-/// Whether message `ts`, a sent row of `old`, was taken out of the list: `new` lacks it and
-/// still has another row of `old`, or it was the only one and nothing is left. A list that shows
-/// another part of the conversation has none of them.
+/// Whether message `ts`, a sent row of `old`, was deleted: `new` lacks it and it is one of
+/// `deleted` ([`crate::ViewState::deleted_messages`]). A list that moved on only lacks it.
 pub fn message_removed<'a>(
     old: impl IntoIterator<Item = &'a MessageRow>,
-    new: impl IntoIterator<Item = &'a MessageRow> + Clone,
+    new: impl IntoIterator<Item = &'a MessageRow>,
     ts: &str,
+    deleted: &HashSet<String>,
 ) -> bool {
-    let held = |ts: &str| new.clone().into_iter().any(|m| m.holds(ts));
-    let old: Vec<&MessageRow> = old.into_iter().collect();
-    let Some(at) = old.iter().position(|m| m.ts == ts) else {
-        return false;
-    };
-    let kept = match old.len() {
-        1 => new.clone().into_iter().next().is_none(),
-        _ => old.iter().any(|m| m.ts != ts && held(&m.ts)),
-    };
-    old[at].send_state == SendState::Sent && !held(ts) && kept
+    deleted.contains(ts)
+        && !new.into_iter().any(|m| m.holds(ts))
+        && (old.into_iter()).any(|m| m.ts == ts && m.send_state == SendState::Sent)
 }

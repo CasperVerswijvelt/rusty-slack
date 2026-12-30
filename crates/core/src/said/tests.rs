@@ -7,6 +7,7 @@ use crate::view::{MessageRow, RowContext, message_rows};
 use crate::{BlockRow, ContextItem};
 use serde_json::{Value, json};
 use std::cell::Cell;
+use std::collections::HashSet;
 
 mod tables;
 
@@ -581,36 +582,27 @@ fn every_kind_of_row_is_read_with_more_than_its_author_and_time() {
 }
 
 #[test]
-fn a_message_is_only_called_removed_while_the_list_around_it_stays() {
+fn a_message_is_only_called_removed_when_it_was_deleted() {
     let at = |ts: &str| {
         let mut m = row(json!({"text": "x"}));
         m.ts = ts.into();
         m
     };
     let old = [at("1"), at("2"), at("3")];
-    let gone = |new: &[MessageRow]| crate::message_removed(&old, new, "2");
-    assert!(gone(&[at("1"), at("3")]));
-    assert!(gone(&[at("3")]));
-    assert!(!gone(&old));
-    // Another part of the conversation, or a list still loading.
-    assert!(!gone(&[at("8"), at("9")]));
-    assert!(!gone(&[]));
+    let none = HashSet::new();
+    let deleted = HashSet::from(["2".to_string()]);
+    let gone = |new: &[MessageRow], d| crate::message_removed(&old, new, "2", d);
+    assert!(gone(&[at("1"), at("3")], &deleted));
+    assert!(gone(&[], &deleted));
+    assert!(!gone(&old, &deleted));
+    // The list moved to another part, which may overlap the one before.
+    assert!(!gone(&[at("3"), at("4")], &none));
+    assert!(!gone(&[at("8"), at("9")], &none));
+    assert!(!gone(&[], &none));
     // A send that failed or waits takes another ts once it is sent.
     let mut waiting = old.clone();
     waiting[1].send_state = crate::view::SendState::Pending;
-    assert!(!crate::message_removed(&waiting, &[at("1")], "2"));
-}
-
-#[test]
-fn the_only_row_and_one_between_two_gone_rows_are_still_called_removed() {
-    let at = |ts: &str| {
-        let mut m = row(json!({"text": "x"}));
-        m.ts = ts.into();
-        m
-    };
-    assert!(crate::message_removed(&[at("1")], &[], "1"));
-    let old = [at("1"), at("2"), at("3"), at("4")];
-    assert!(crate::message_removed(&old, &[at("4")], "2"));
+    assert!(!crate::message_removed(&waiting, &[at("1")], "2", &deleted));
 }
 
 #[test]

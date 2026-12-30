@@ -21,11 +21,18 @@ mod unreads;
 pub(super) use unreads::{FILTER_KEY, MARK_ALL_KEY};
 
 pub(in crate::ui) use drafts::can_send;
+mod thread_cards;
+mod thread_reply;
+pub(super) use thread_reply::line_key;
+
+/// The key of the Threads view's scroll scope and content.
+pub(super) const THREADS_SCOPE: &str = "view-threads";
 pub(super) use files_bar::{FilesUi, picker as files_picker};
 pub(super) use people::PeopleUi;
 pub(super) use scheduled::ScheduledEdit;
 pub(super) use side::column as side_column;
 pub(super) use side_hold::SideHold;
+pub(super) use thread_cards::info_in;
 
 use super::{
     Slot, State, avatar, compact_row, empty, fit, icons, messages, modal, motion::Motion, switcher,
@@ -219,6 +226,9 @@ impl State {
                 self.drafts_view_key(&ev.key, &data, tx)
             }
             (_, ViewKind::Drafts(_)) if space => self.drafts_view_key(&ev.key, &data, tx),
+            (Key::Up | Key::Down | Key::Enter | Key::Escape, ViewKind::Threads) => {
+                self.threads_view_key(&ev.key, &data, tx)
+            }
             (Key::Up | Key::Down, ViewKind::Scheduled) => {
                 self.move_scheduled_focus(ev.key == Key::Down, tx)
             }

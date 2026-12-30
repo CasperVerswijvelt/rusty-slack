@@ -72,6 +72,47 @@ fn a_closed_window_opens_for_a_command() {
     assert!(!rt.state.is_window_closed());
 }
 
+fn state_of(rt: &mut Runtime<State>) -> MenuBarState {
+    let mut state = None;
+    rt.update(|s, _| state = Some(s.menu_bar_state()));
+    state.unwrap()
+}
+
+#[test]
+fn a_command_that_shows_something_brings_the_window_forward() {
+    // A minimized window stays minimized until it is opened again.
+    let mut rt = windows::launch();
+    let before = rt.state.raise_count();
+    pick(&mut rt, "Zoom in");
+    assert_eq!(rt.state.raise_count(), before);
+    for title in ["Threads", "Settings…"] {
+        let before = rt.state.raise_count();
+        pick(&mut rt, title);
+        assert!(rt.state.raise_count() > before, "{title}");
+    }
+}
+
+#[test]
+fn a_dialog_of_a_closed_window_does_not_count() {
+    let mut rt = windows::launch();
+    pick(&mut rt, "Settings…");
+    assert!(state_of(&mut rt).modal);
+    windows::close_main(&mut rt);
+    assert!(!state_of(&mut rt).modal);
+    pick(&mut rt, "Threads");
+    assert!(!has_key(&rt, "prefs"), "the preferences are gone");
+    let kind = rt.state.view_state().view.as_ref().map(|v| v.kind);
+    assert_eq!(kind, Some(ViewKind::Threads));
+}
+
+#[test]
+fn only_a_conversation_on_screen_opens_in_a_window() {
+    let mut rt = windows::launch();
+    assert!(state_of(&mut rt).conversation);
+    pick(&mut rt, "Threads");
+    assert!(!state_of(&mut rt).conversation);
+}
+
 fn right_click(rt: &mut Runtime<State>, key: &str) {
     let r = info(rt, key).expect("shown").rect;
     let (x, y) = (r[0] + r[2] / 2.0, r[1] + r[3] / 2.0);
@@ -109,6 +150,40 @@ fn the_header_and_row_menus_share_their_items() {
         support::press(&mut rt, rune::Key::Escape, Mods::NONE);
         settle(&mut rt);
     }
+}
+
+#[test]
+fn more_without_the_rows_items_draws_one_separator() {
+    let mut rt = windows::launch();
+    click(&mut rt, RANDOM);
+    // The room between Leave and what is above it.
+    let gap = |rt: &mut Runtime<State>| {
+        click(rt, "header-kebab");
+        let top = info(rt, "header-menu-leave").expect("leave").rect[1];
+        let above = (rt.elements().into_iter())
+            .filter(|e| {
+                e.key
+                    .as_deref()
+                    .is_some_and(|k| k.starts_with("header-menu-"))
+            })
+            .map(|e| e.rect[1] + e.rect[3])
+            .filter(|bottom| *bottom <= top)
+            .fold(0.0, f32::max);
+        support::press(rt, rune::Key::Escape, Mods::NONE);
+        settle(rt);
+        top - above
+    };
+    let usual = gap(&mut rt);
+    // As a conversation the sidebar lacks and that has no bell.
+    rt.state.edit_view(|v| {
+        for section in &mut v.sections {
+            section.rows.retain(|r| r.id != RANDOM);
+        }
+        v.bell = None;
+    });
+    rt.invalidate();
+    let bare = gap(&mut rt);
+    assert!((bare - usual).abs() < 0.5, "{bare} and {usual}");
 }
 
 #[test]

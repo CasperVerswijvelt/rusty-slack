@@ -21,6 +21,8 @@ const CATCHERS: Known = &[
     ("draft-actions-*", "drafts-list"),
     ("scheduled-actions-*", "t14-view"),
     ("later-actions-*", "side-later"),
+    // The card moves under the pointer as its box opens: a message's toolbar, built.
+    ("card-actions-*", "view-threads-reply"),
     ("viewer", "text-viewer"),
     ("viewer-panel", "text-viewer"),
     ("viewer-stage", "pdf-viewer"),

@@ -47,7 +47,7 @@ pub fn clips(rt: &mut Runtime<State>) {
     settle(rt);
 }
 
-/// One message holding two voice messages of one name.
+/// One message holding two voice messages of one name, and two videos of one name.
 pub fn clips_one_name(rt: &mut Runtime<State>) {
     clips(rt);
     rt.state.edit_view(|v| {
@@ -59,12 +59,38 @@ pub fn clips_one_name(rt: &mut Runtime<State>) {
         let mut twin = m.files.iter().find(|f| voice(f)).expect("it").clone();
         twin.id = "FTWIN".into();
         m.files.push(twin);
+        let video = |f: &&FileRow| f.id == "FDEMOCLIP1";
+        let video = v.messages.iter().flat_map(|m| m.files.iter()).find(video);
+        let video = video.expect("the video").clone();
+        let m = (v.messages.iter_mut().rev())
+            .find(|m| m.files.iter().any(voice))
+            .expect("the voice message");
+        for id in ["FVIDEO", "FVIDEOTWIN"] {
+            let mut twin = video.clone();
+            twin.id = id.into();
+            Arc::make_mut(m).files.push(twin);
+        }
     });
     // Not `settle`: it takes core's view again, which has one voice message.
     rt.invalidate();
     for _ in 0..3 {
         rt.frame(0.05);
     }
+}
+
+#[test]
+fn two_videos_of_one_name_fold_by_different_names() {
+    let mut rt = support::demo_runtime();
+    clips_one_name(&mut rt);
+    let mut names: Vec<String> = (rt.elements().into_iter())
+        .filter_map(|e| e.label.clone())
+        .filter(|l| l.starts_with("Collapse bench-run.mp4"))
+        .collect();
+    assert!(names.len() >= 2, "{names:?}");
+    let all = names.len();
+    names.sort();
+    names.dedup();
+    assert_eq!(names.len(), all, "{names:?}");
 }
 
 /// The GIF of #links, the last message.

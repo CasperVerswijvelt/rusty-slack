@@ -567,20 +567,24 @@ impl State {
                 },
             ));
         }
-        items.push(Item::separator());
         // The sidebar row's menu's items, in its order.
         let (star, mute, copy) = match shared {
             Some(s) => (Some(s.star), s.mute.map(|m| m.0), Some(s.copy)),
             None => (None, None, None),
         };
-        items.extend(star.into_iter().chain(mute));
+        let mut own: Vec<Item> = star.into_iter().chain(mute).collect();
         if self.conv(pane).bell.is_some() && !shown.iter().any(|k| k == HEADER_BELL) {
-            items.push(
+            own.push(
                 Item::new("header-menu-notifications", "Notifications")
                     .on(move |s: &mut State, tx: &mut Tx| s.open_header_bell(pane, tx.by_keys())),
             );
         }
-        items.extend(copy);
+        own.extend(copy);
+        // Without any of them one separator is enough.
+        if !own.is_empty() {
+            items.push(Item::separator());
+            items.extend(own);
+        }
         if let Some(leave) = leave_item(
             "header-menu-leave",
             &h.id,

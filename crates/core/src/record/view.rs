@@ -217,6 +217,8 @@ pub struct ScreenFlags {
     pub picker: bool,
     /// The thread pane is on its way out: core still has the thread.
     pub thread_closing: bool,
+    /// The thread's box is on a card of the Threads view.
+    pub card_box: bool,
 }
 
 /// The message box of `target` is on screen, going by the active workspace's view `v`. A
@@ -239,7 +241,7 @@ pub fn recorder_shown(v: &ViewState, target: &RecordTarget, flags: ScreenFlags) 
             let here = |t: &crate::ThreadView| {
                 t.channel == channel && t.root_ts == root && t.composer_bar.is_none()
             };
-            !flags.thread_closing && open.is_some_and(here)
+            flags.card_box || !flags.thread_closing && open.is_some_and(here)
         }
         (channel, None) => {
             v.selected.as_deref() == Some(channel)

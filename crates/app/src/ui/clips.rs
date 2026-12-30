@@ -137,7 +137,9 @@ impl Clip<'_> {
     /// The title line with its fold caret, and unless folded the video.
     fn video(&self, c: &ClipRow) -> Vec<El> {
         let fold = fold_key(&self.m.ts, &self.f.id);
-        let title = file_title(self.s, self.pane, &fold, &self.f.name, self.t);
+        let said = slack_core::file_said_name(&self.m.files, self.f);
+        let words = (self.f.name.as_str(), said.as_str());
+        let title = file_title(self.s, self.pane, &fold, words, self.t);
         if self.s.is_folded(&fold, self.pane) {
             return vec![title];
         }

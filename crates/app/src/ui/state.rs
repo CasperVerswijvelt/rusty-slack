@@ -8,6 +8,8 @@ use super::*;
 pub struct State {
     /// Every signed-in workspace, in the rail's order; only `active` is drawn.
     pub(super) workspaces: Vec<Workspace>,
+    /// The threads that have had a card drawn, by channel and root: [`Slot::Card`] is an index.
+    pub(super) cards: std::cell::RefCell<Vec<(String, String)>>,
     pub(super) active: usize,
     /// The extra window whose turn it is, with the main window's `active` (`windows.rs`).
     pub(super) turn: Option<(WinId, usize)>,
@@ -84,6 +86,9 @@ pub struct State {
     /// No view of core is taken, also not at a wake.
     #[cfg(feature = "test-support")]
     pub core_held: bool,
+    /// How often the main window was opened or brought forward.
+    #[cfg(feature = "test-support")]
+    pub(super) raised: u32,
     pub(super) background: super::tray::Background,
     /// Where the app icon badge goes: a no-op until the app installs the real one.
     pub(super) badge_sink: Arc<dyn crate::badge::BadgeSink>,
@@ -92,8 +97,7 @@ pub struct State {
     /// Where the tray icon goes, whether the shell is up for it, and what it shows now.
     pub(super) tray_sink: Arc<dyn crate::tray::TraySink>,
     pub(super) tray_ready: bool,
-    /// Whether the app menu's "Settings…" is enabled, as `main` installs it.
-    #[cfg(target_os = "macos")]
+    /// What the menu bar shows, as `main` installs it or as last set.
     pub(super) app_menu: slack_core::MenuBarState,
     /// The last click on a box's "+": its pane and when.
     pub(super) plus_click: Option<(Pane, f64)>,
@@ -211,6 +215,7 @@ impl State {
         let image_cache = media::SharedCache::default();
         let mut s = State {
             workspaces: Vec::new(),
+            cards: Default::default(),
             active: 0,
             turn: None,
             windows_made: 0,
@@ -253,12 +258,13 @@ impl State {
             no_way_back: false,
             #[cfg(feature = "test-support")]
             core_held: false,
+            #[cfg(feature = "test-support")]
+            raised: 0,
             background: Default::default(),
             badge_sink: Arc::new(crate::badge::NoopBadge),
             badge_shown: None,
             tray_sink: Arc::new(crate::tray::NoopTray),
             tray_ready: false,
-            #[cfg(target_os = "macos")]
             app_menu: slack_core::MenuBarState::START,
             plus_click: None,
             tray_shown: None,

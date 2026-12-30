@@ -41,9 +41,12 @@ impl State {
     /// What the menu bar shows now. Ask in the main window's turn.
     pub fn menu_bar_state(&mut self) -> MenuBarState {
         let beside = self.front_beside();
-        let modal = match beside {
-            Some(id) => self.in_turn_of(id, |s| s.modal_open()),
-            None => self.modal_open(),
+        let dialogs = |s: &mut State| (s.modal_open(), s.shortcut_list.is_some());
+        let (modal, shortcut_list) = match beside {
+            Some(id) => self.in_turn_of(id, dialogs),
+            // A dialog of a closed window does not count.
+            None if self.closed => (false, false),
+            None => dialogs(self),
         };
         let unread =
             (self.view.sections.iter().flat_map(|s| &s.rows)).any(|r| r.unread || r.mentions > 0);
@@ -52,7 +55,8 @@ impl State {
             window_open: beside.is_some() || !self.closed,
             beside: beside.is_some(),
             modal,
-            conversation: self.view.selected.is_some(),
+            shortcut_list,
+            conversation: self.view.selected.is_some() && self.conversation_drawn(),
             can_back: self.view.can_back,
             can_forward: self.view.can_forward,
             unread,
@@ -86,22 +90,21 @@ impl State {
     /// A pick of the menu bar, in the main window's turn: it acts on the window in front.
     fn menu_command(&mut self, command: MenuBarCommand, tx: &mut Tx) {
         use WindowAction as W;
-        let beside = self.front_beside();
-        // Preferences leave an open page alone, wherever they are asked from.
-        if command == MenuBarCommand::Window(W::Preferences) {
-            if beside.is_some() {
-                tx.focus_window("main");
-            }
-        } else if let Some(id) = beside {
+        // Preferences are the main window's, wherever they are asked from.
+        let preferences = command == MenuBarCommand::Window(W::Preferences);
+        if let Some(id) = self.front_beside().filter(|_| !preferences) {
             match command {
                 // Its own `Tx` zooms and closes it: at its next poll.
                 MenuBarCommand::Window(a) if a.in_conversation_window() => {
                     self.win_ui_mut(id).asked.push(a);
                 }
                 MenuBarCommand::Window(W::ToggleSidebar) | MenuBarCommand::OpenInWindow => {}
-                MenuBarCommand::Window(_) => self.in_turn_of(id, |s| {
-                    s.hand_to_main(move |s, tx| s.menu_here(command, tx));
-                }),
+                MenuBarCommand::Window(_) => {
+                    self.open_main();
+                    self.in_turn_of(id, |s| {
+                        s.hand_to_main(move |s, tx| s.menu_here(command, tx));
+                    });
+                }
             }
             return;
         }
@@ -109,7 +112,13 @@ impl State {
             if command == MenuBarCommand::Window(W::CloseWindow) {
                 return;
             }
-            // The app keeps running with its window closed.
+            // Left open, they would take the command. Preferences stay where they were.
+            if !preferences && self.prefs.is_some() {
+                self.close_prefs();
+            }
+        }
+        // The app keeps running with its window closed, and a minimized one shows nothing.
+        if self.closed || shows_something(command) {
             self.open_main();
         }
         self.menu_here(command, tx);
@@ -138,6 +147,7 @@ impl State {
             }
             MenuBarCommand::OpenInWindow => {
                 if let Some(channel) = self.view.selected.clone()
+                    && self.conversation_drawn()
                     && !self.modal_open()
                 {
                     self.open_in_window(&channel, tx);
@@ -145,4 +155,16 @@ impl State {
             }
         }
     }
+}
+
+/// Whether `command` puts something new in the main window.
+fn shows_something(command: MenuBarCommand) -> bool {
+    use WindowAction as W;
+    !matches!(
+        command,
+        MenuBarCommand::OpenInWindow
+            | MenuBarCommand::Window(
+                W::CloseWindow | W::ZoomIn | W::ZoomOut | W::ZoomReset | W::ToggleSidebar
+            )
+    )
 }

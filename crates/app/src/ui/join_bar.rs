@@ -2,19 +2,21 @@
 //! ([`slack_core::ComposerBar`]), and what that means for the focus. Same place, margins and
 //! width as the message box.
 
+use super::views::line_key;
 use super::{Pane, Slot, State, details::Confirm, icons, modal, theme::*};
 use rune::{El, TextStyle, Tx, col, el, icon, row, text};
 use slack_core::{ArchivedBar, ChannelAdminCommand, Command, ComposerBar, JoinBar, ViewState};
 
 /// The key of `pane`'s first button: "Join channel" or "Unarchive".
 fn button_key(pane: Pane) -> String {
-    format!("{}join-button", pane.prefix())
+    format!("{}join-button", bar_prefix(pane))
 }
 
-fn pane_bar(view: &ViewState, pane: Pane) -> Option<&ComposerBar> {
+/// Every unjoined card has a bar, so each has keys of its own.
+fn bar_prefix(pane: Pane) -> String {
     match pane.slot {
-        Slot::Channel => view.composer_bar.as_ref(),
-        Slot::Thread => view.thread.as_ref()?.composer_bar.as_ref(),
+        Slot::Card(id) => format!("{}{id}-", pane.prefix()),
+        Slot::Channel | Slot::Thread => pane.prefix().to_string(),
     }
 }
 
@@ -28,7 +30,7 @@ fn bar_channel(bar: &ComposerBar) -> Option<&str> {
 }
 
 fn close_key(pane: Pane) -> String {
-    format!("{}archived-close", pane.prefix())
+    format!("{}archived-close", bar_prefix(pane))
 }
 
 /// Its button's action runs: the button is disabled.
@@ -217,6 +219,9 @@ impl State {
     /// A key that goes from a message of `pane` to its box. A bar in the box's place takes the
     /// keyboard on its first working button, and with none the message keeps it.
     pub(super) fn leave_for_box(&mut self, pane: Pane, tx: &mut Tx) {
+        if pane.is_card() {
+            return self.leave_card_row(pane, tx);
+        }
         if self.composer_bar(pane).is_none() {
             return self.focus_composer(pane);
         }
@@ -278,6 +283,10 @@ impl State {
             Slot::Channel if self.new_msg.is_some() => None,
             Slot::Channel => self.conv(pane).composer_bar.as_ref(),
             Slot::Thread => self.thread_shown(pane)?.composer_bar.as_ref(),
+            Slot::Card(id) => self
+                .card_item(&self.win_ui(pane.win).view, id)?
+                .composer_bar
+                .as_ref(),
         }
     }
 
@@ -313,15 +322,34 @@ impl State {
         let in_thread = |v: &ViewState| v.thread.as_ref()?.composer_bar.as_ref().map(card_key);
         let channel = (in_channel(before), in_channel(&self.view));
         let thread = (in_thread(before), in_thread(&self.view));
+        // The channel's, the thread pane's and every card's.
+        let cards = 0..self.cards.borrow().len() as u32;
+        let cards = cards.map(|id| self.pane(Slot::Card(id)));
+        let bars: Vec<Pane> = self.panes().into_iter().chain(cards).collect();
+        let bar_of = |v: &ViewState, pane: Pane| match pane.slot {
+            Slot::Channel => v.composer_bar.clone(),
+            Slot::Thread => v.thread.as_ref().and_then(|t| t.composer_bar.clone()),
+            Slot::Card(id) => self.card_item(v, id).and_then(|i| i.composer_bar.clone()),
+        };
+        // A card that is still listed and takes replies now: its line stands where the bar was.
+        let joined: Vec<Pane> = bars
+            .iter()
+            .copied()
+            .filter(|p| p.is_card() && bar_of(before, *p).as_ref().is_some_and(|b| b != &ComposerBar::Pending))
+            .filter(|p| matches!(p.slot, Slot::Card(id) if self.card_item(&self.view, id).is_some_and(|i| i.can_reply)))
+            .collect();
+        let was_waiting = self.open.bar_wait.as_ref().map(|(p, _)| *p);
         let went = |pane: Pane| match pane.slot {
             Slot::Channel => same_channel && matches!(channel, (Some(_), None)),
             Slot::Thread => same_thread && matches!(thread, (Some(_), None)),
+            Slot::Card(_) => joined.contains(&pane),
         };
         let mut held = tx.focused().map(str::to_string);
-        let started = |p: Pane| !bar_busy(pane_bar(before, p)) && bar_busy(self.composer_bar(p));
-        let waits = self
-            .panes()
-            .into_iter()
+        let started =
+            |p: Pane| !bar_busy(bar_of(before, p).as_ref()) && bar_busy(self.composer_bar(p));
+        let waits = bars
+            .iter()
+            .copied()
             .rev()
             .find(|p| started(*p) && held.as_deref() == Some(button_key(*p).as_str()));
         if let Some(pane) = waits {
@@ -343,18 +371,26 @@ impl State {
                 }
             }
         }
-        let to = self
-            .panes()
-            .into_iter()
+        let to = bars
+            .iter()
+            .copied()
             .rev()
             .filter(|p| went(*p))
             .find(|p| match &held {
                 // Without "Unarchive", "Close channel" has the focus when someone else unarchives.
                 Some(k) => *k == button_key(*p) || *k == close_key(*p),
+                // Of the many cards, only the one you joined from.
+                None if p.is_card() => was_waiting == Some(*p),
                 None => self.focused(self.pane(Slot::Channel)).is_none(),
             });
-        if let Some(pane) = to {
-            self.focus_composer(pane);
+        match to {
+            Some(pane) if pane.is_card() => {
+                if let Some((channel, root)) = self.card_thread(pane) {
+                    tx.focus_when_shown(line_key(&channel, &root), tx.focus_visible());
+                }
+            }
+            Some(pane) => self.focus_composer(pane),
+            None => {}
         }
         // "Close channel" goes with its bar when a Join bar takes the place: its button next.
         let replaced = |(a, b): (Option<&str>, Option<&str>)| {
@@ -364,6 +400,7 @@ impl State {
             let here = match p.slot {
                 Slot::Channel => same_channel && replaced(channel),
                 Slot::Thread => same_thread && replaced(thread),
+                Slot::Card(_) => false,
             };
             here && held.as_deref() == Some(close_key(*p).as_str())
         });

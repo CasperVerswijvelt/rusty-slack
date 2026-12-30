@@ -205,7 +205,8 @@ pub fn search_placeholder(workspace: &str) -> String {
 fn count_said(tab: SearchTab, state: &TabState, loaded: usize) -> String {
     // A total may still be unknown, or count what is not loaded yet.
     let total = state.total.unwrap_or(loaded as u32);
-    let so_far = match state.total.is_none() && state.has_more {
+    let part = state.has_more || state.partial;
+    let so_far = match state.total.is_none() && part {
         true => " so far",
         false => "",
     };
@@ -329,6 +330,18 @@ mod tests {
 
     fn said_of(total: Option<u32>, loaded: usize, has_more: bool) -> String {
         count_said(SearchTab::Messages, &done(total, has_more), loaded)
+    }
+
+    #[test]
+    fn a_partly_loaded_list_is_counted_so_far() {
+        let part = TabState {
+            partial: true,
+            ..done(None, false)
+        };
+        assert_eq!(
+            count_said(SearchTab::Channels, &part, 3),
+            "3 results so far"
+        );
     }
 
     #[test]

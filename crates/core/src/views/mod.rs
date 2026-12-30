@@ -6,11 +6,14 @@ mod build;
 mod data;
 mod side_lists;
 mod state;
+mod thread_state;
+mod threads;
 mod unreads;
 
 pub(crate) use build::dm_time_label;
 pub use data::*;
 pub(crate) use side_lists::SideChoices;
 pub use side_lists::{ActivityKinds, DmList, SideChoice, SideEmpty, Visible, name_matches};
-pub(crate) use state::{FetchedFor, Group, UNREAD_GROUPS, UNREAD_MESSAGES, Views, thread_entry};
+pub(crate) use state::{FetchedFor, Group, UNREAD_GROUPS, UNREAD_MESSAGES, Views};
+pub(crate) use threads::thread_entry;
 pub use unreads::{UnreadEmpty, UnreadFilter, UnreadList, UnreadSort};

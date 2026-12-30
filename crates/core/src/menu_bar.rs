@@ -23,6 +23,8 @@ pub struct MenuBarState {
     pub beside: bool,
     /// A dialog is open in the window in front.
     pub modal: bool,
+    /// That dialog is the shortcut list.
+    pub shortcut_list: bool,
     /// The main window shows a conversation.
     pub conversation: bool,
     pub can_back: bool,
@@ -38,6 +40,7 @@ impl MenuBarState {
         window_open: true,
         beside: false,
         modal: false,
+        shortcut_list: false,
         conversation: true,
         can_back: false,
         can_forward: false,
@@ -56,7 +59,8 @@ impl MenuBarState {
         }
         match command {
             MenuBarCommand::Window(W::ZoomIn | W::ZoomOut | W::ZoomReset) => self.window_open,
-            MenuBarCommand::Window(W::Shortcuts) => true,
+            // Under a dialog it only closes its own list.
+            MenuBarCommand::Window(W::Shortcuts) => !self.modal || self.shortcut_list,
             _ if self.modal => false,
             MenuBarCommand::OpenInWindow => !self.beside && self.conversation,
             MenuBarCommand::Window(W::ToggleSidebar) => !self.beside,
@@ -246,13 +250,13 @@ mod tests {
             modal: true,
             ..MenuBarState::START
         });
-        let left = [
-            "Close window",
-            "Actual size",
-            "Zoom in",
-            "Zoom out",
-            "Keyboard shortcuts",
-        ];
+        let left = ["Close window", "Actual size", "Zoom in", "Zoom out"];
         assert_eq!(modal, left);
+        let list = enabled(MenuBarState {
+            modal: true,
+            shortcut_list: true,
+            ..MenuBarState::START
+        });
+        assert!(list.contains(&"Keyboard shortcuts") && !list.contains(&"New message"));
     }
 }

@@ -4,6 +4,7 @@ use super::motion::Motion;
 use super::saved_toggle::{pin_line_moved, saved_line_change, saved_toggled};
 use super::side_pane::right_pane_open;
 use super::theme::BOOKMARKS_BAR_H;
+use super::views::info_in;
 use super::window::status_fades;
 use super::*;
 use slack_core::{AddPhase, ChannelTab};
@@ -133,6 +134,7 @@ impl State {
         self.track_thread(&view);
         self.follow_runs(&view);
         self.drop_stale(&view);
+        self.card_box_view_taken(&view);
         self.flash_view_taken(&view);
         self.day_scroll_taken(&view);
         self.keywords_view_taken(&view);
@@ -184,8 +186,9 @@ impl State {
     /// An edit, menu, picker or confirm whose message left the rows (a delete by someone else)
     /// closes with it, so Esc belongs to the list again.
     pub(super) fn drop_stale(&mut self, next: &ViewState) {
+        let cards = self.cards.borrow().clone();
         let gone = |pane: Pane, ts: &str| {
-            pane_info_in(next, pane.slot).is_none_or(|p| !p.rows.iter().any(|m| m.ts == ts))
+            info_in(&cards, next, pane.slot).is_none_or(|p| !p.rows.iter().any(|m| m.ts == ts))
         };
         let left = self.editing.as_ref().filter(|e| gone(e.pane, &e.ts));
         if let Some((pane, focused)) = left.map(|e| (e.pane, e.edit.focused)) {
@@ -211,7 +214,7 @@ impl State {
         // The box that waits for the broadcast confirm is gone: the confirm goes with it, and
         // the box now in front gets the focus.
         let box_gone = |p: &mut super::broadcast_confirm::PendingSend| {
-            pane_info_in(next, p.pane.slot).is_none_or(|i| i.id != p.composer)
+            info_in(&cards, next, p.pane.slot).is_none_or(|i| i.id != p.composer)
         };
         if self.confirm_broadcast.take_if(box_gone).is_some() {
             let pane = if next.thread.is_some() {
@@ -237,6 +240,7 @@ impl State {
                     old.rows.iter().map(|m| &**m),
                     new.rows.iter().map(|m| &**m),
                     &ts,
+                    &next.deleted_messages,
                 ),
                 _ => false,
             };
@@ -246,7 +250,7 @@ impl State {
         // Whether the control keyed `key` of message `ts` is still as `stamp` says. It left
         // with its message, which can be an ephemeral one, or by an update of it.
         let stands = |pane: Pane, ts: &str, key: &str, stamp| {
-            let rows = pane_info_in(next, pane.slot)
+            let rows = info_in(&cards, next, pane.slot)
                 .into_iter()
                 .flat_map(|p| p.rows);
             let rows = rows.map(|m| &**m);

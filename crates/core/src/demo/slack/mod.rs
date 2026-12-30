@@ -635,7 +635,7 @@ impl SlackSource for DemoSource {
     }
 
     async fn delete_message(&self, channel: &str, ts: &str) -> slack_api::Result<()> {
-        self.write(|s| s.delete_message(channel, ts))
+        self.remove_message(channel, ts)
     }
 
     async fn get_upload_url(

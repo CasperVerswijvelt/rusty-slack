@@ -169,8 +169,11 @@ impl State {
                 let list = keyed(super::thread::list_key(&th.root_ts));
                 held.extend(top_row(elements, list, s.pane(Slot::Thread)));
             }
-            // A view's rows are keyed as the channel's, which it covers.
-            held.extend(top_row(elements, views::is_list, s.pane(Slot::Channel)));
+            // A view's rows are keyed as the channel's, which it covers, a card's as its pane's
+            // (any card names the prefix).
+            for slot in [Slot::Channel, Slot::Card(0)] {
+                held.extend(top_row(elements, views::is_list, s.pane(slot)));
+            }
             s.change_settings(change);
             s.pause_undrawn_clip();
             for path in held {

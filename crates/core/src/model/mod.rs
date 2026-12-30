@@ -228,6 +228,8 @@ pub(crate) struct Model {
     pub texts: crate::text_files::TextFiles,
     pub pdf: crate::sync::Pdfs,
     pub hidden_files: crate::hidden_files::HiddenFiles,
+    /// [`crate::ViewState::deleted_messages`].
+    pub deleted_messages: std::sync::Arc<std::collections::HashSet<String>>,
     /// Why each failed send was refused, by local id; a restart forgets it.
     pub send_errors: std::collections::HashMap<u64, String>,
     /// Text of a form Slack did not take.
@@ -397,7 +399,7 @@ impl Thread {
 /// a plain post with something to edit. Local pending and failed rows are not in `msgs`; system
 /// subtypes (joins, topic changes), tombstones of deleted thread roots and empty bodies are
 /// skipped.
-fn last_own(msgs: &[MessageRecord], me: Option<&str>) -> Option<String> {
+pub(crate) fn last_own(msgs: &[MessageRecord], me: Option<&str>) -> Option<String> {
     let me = me?;
     msgs.iter()
         .rev()

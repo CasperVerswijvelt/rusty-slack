@@ -8,7 +8,9 @@
 use super::announce::say;
 use super::edit_flow::Return;
 use super::pick_list::{self, CHIP_AVATAR, ROW_AVATAR, TEXT_SIZE};
-use super::{Pane, State, attachments, icons, list_counts, modal, switcher::appear_now, theme::*};
+use super::{
+    Pane, Slot, State, attachments, icons, list_counts, modal, switcher::appear_now, theme::*,
+};
 use rune::{
     El, Key, KeyEvent, Mods, TextEdit, TextStyle, Tx, auto_grow, col, edit_access_opt, el, row,
     spacer, text, text_input,
@@ -89,7 +91,11 @@ impl State {
             channel,
             ts: ts.to_string(),
             message: Box::new(message),
-            place: self.conv(pane).channel_title.clone(),
+            place: match pane.slot {
+                Slot::Channel | Slot::Thread => self.conv(pane).channel_title.clone(),
+                Slot::Card(id) => (self.card_item(&self.win_ui(pane.win).view, id))
+                    .map_or_else(String::new, |i| i.title.clone()),
+            },
         };
         self.open_share_dialog(subject, None, tx);
     }

@@ -326,6 +326,8 @@ fn load_more_count(rt: &Runtime<State>) -> usize {
 #[test]
 fn threads_end_scroll_loads_more_once() {
     let mut rt = open_threads();
+    // Tall enough that the end of the three cards shows.
+    rt.set_viewport((1200.0, 4000.0), 1.0);
     settle(&mut rt);
     rt.state.record_commands();
     assert_eq!(load_more_count(&rt), 0, "no page waits in the demo");

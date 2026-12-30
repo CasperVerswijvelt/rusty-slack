@@ -212,7 +212,8 @@ impl Model {
             &self.emoji,
             tone,
         );
-        // Only the boxes on screen send: the open channels' and the open threads'.
+        // Only the boxes on screen send: the open channels', the open threads' and
+        // the one of the Threads view.
         let audiences = std::iter::once(&open)
             .chain(extra.values().map(|c| &**c))
             .flat_map(|c| {
@@ -222,6 +223,7 @@ impl Model {
                 ]
             })
             .flatten()
+            .chain(self.views.card().map(|(channel, _)| channel))
             .filter_map(|id| self.convs.iter().find(|c| c.id == id))
             .filter(|c| c.kind == ConversationKind::Channel)
             .map(|c| {
@@ -299,6 +301,7 @@ impl Model {
             text_view: self.texts.view(),
             pdf_view: self.pdf.view(),
             deleted_files: self.hidden_files.deleted.clone(),
+            deleted_messages: self.deleted_messages.clone(),
             // Set when published, as `can_download`.
             can_view_pdf: false,
             composer_restores: self.uploads.restores.list(),

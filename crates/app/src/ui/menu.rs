@@ -387,6 +387,7 @@ impl Menu {
 impl State {
     /// Opens `menu`, replacing any open one.
     pub(super) fn open_menu(&mut self, menu: Menu) {
+        self.open.menu_return = None;
         self.menu = Some(menu);
     }
 
@@ -436,7 +437,7 @@ impl State {
         let Some(action) = item.action.clone() else {
             return;
         };
-        self.menu = None;
+        self.close_menu_to_row();
         action(self, tx);
     }
 
@@ -504,7 +505,7 @@ impl State {
             }
         };
         match &ev.key {
-            Key::Escape => self.menu = None,
+            Key::Escape => self.close_menu_to_row(),
             Key::Down | Key::Up | Key::Tab => {
                 m.step(ev.key == Key::Down || (tab && ev.mods == Mods::NONE));
                 reveal(m, tx);
@@ -582,7 +583,7 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
     // What a sidebar menu held goes once it is gone, a frame on: by then the list knows
     // whether the pointer is over it.
     let surface = surface
-        .modal(true, |s: &mut State| s.menu = None)
+        .modal(true, |s: &mut State| s.close_menu_to_row())
         // Before Rune's own Tab, which would move the focus and leave the highlight.
         .on_key_preview(|s: &mut State, ev: &KeyEvent, tx: &mut Tx| {
             ev.key == Key::Tab && s.menu_key(ev, tx)

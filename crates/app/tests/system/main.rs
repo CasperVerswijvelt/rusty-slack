@@ -24,5 +24,6 @@ mod support;
 mod toasts;
 mod tray;
 mod window_closing;
+mod window_daily;
 mod window_snippets;
 mod windows;
