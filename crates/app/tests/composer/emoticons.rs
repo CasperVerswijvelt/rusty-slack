@@ -128,7 +128,7 @@ fn a_new_line_converts_in_both_modes_and_the_mention_before_stays() {
     let mut rt = open();
     press(&mut rt, Key::Command(','), CMD);
     settle(&mut rt);
-    rt.click("prefs-nav-messages");
+    rt.click("prefs-nav-advanced");
     settle(&mut rt);
     rt.update(|_, tx| tx.scroll_into_view("prefs-enter-newline"));
     settle(&mut rt);

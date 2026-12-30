@@ -1,23 +1,15 @@
 //! Preferences > Messages: how messages are written.
 
 use super::{
-    Prefs, Section, emoji,
+    FONT, Prefs, Section, advanced, emoji,
     notifications::{note, section},
     page,
     rows::{radio_group, radio_row, switch_row},
 };
-use crate::ui::{State, theme::*};
-use rune::{El, Tx};
+use crate::ui::{State, attachments::words, clickable::clickable, theme::*};
+use rune::{Color, El, TextStyle, Tx, row};
 use slack_core::clip::ClipSpeed;
-use slack_core::shortcuts::{self, Action, BoxAction, Platform};
-use slack_core::{Command, EnterKey, HourClock, MessageLayout, NameForm, Settings, UpArrow};
-use std::sync::LazyLock;
-
-/// The newline choice, naming the send chord as this platform does.
-static NEW_LINE_LABEL: LazyLock<String> = LazyLock::new(|| {
-    let send = shortcuts::label(Platform::here(), Action::Box(BoxAction::Send));
-    format!("Start a new line (use {send} to send)")
-});
+use slack_core::{Command, HourClock, MessageLayout, NameForm, Settings, UpArrow};
 
 pub(super) const SECTION: Section = Section {
     label: "Messages",
@@ -48,10 +40,6 @@ fn pane(s: &State, _: &Prefs, t: &Theme, _: bool) -> El {
     } else {
         HourClock::TwentyFour
     };
-    let enter = |key, label, mode: EnterKey| {
-        let pick = move |s: &mut State| s.change_settings(|set| set.enter = mode);
-        radio_row(key, label, s.settings.enter == mode, pick, t)
-    };
     let media = s.settings.show_media;
     let animations = s.animations_play.get();
     let layout = |key, label, picked: MessageLayout| {
@@ -79,17 +67,6 @@ fn pane(s: &State, _: &Prefs, t: &Theme, _: bool) -> El {
         Some(move |s: &mut State| s.set_display(|set| set.clock = other)),
         None,
         t,
-    ));
-    let keys = section("When writing a message, press Enter to…", t).child(radio_group(
-        "When writing a message, press Enter to",
-        [
-            enter("prefs-enter-send", "Send the message", EnterKey::Sends),
-            enter(
-                "prefs-enter-newline",
-                NEW_LINE_LABEL.as_str(),
-                EnterKey::NewLine,
-            ),
-        ],
     ));
     let up = |key, label, choice: UpArrow| {
         let pick = move |s: &mut State| s.change_settings(|set| set.up_arrow = choice);
@@ -186,10 +163,39 @@ fn pane(s: &State, _: &Prefs, t: &Theme, _: bool) -> El {
         .child(names)
         .child(time)
         .children(emoji::sections(s, t))
-        .child(keys)
+        .child(enter_link(s, t))
         .child(arrow)
         .child(typed)
         .child(spelling)
         .child(pictures)
         .child(clips)
+}
+
+/// Where the Enter choice was: a link to the section that has it now.
+fn enter_link(s: &State, t: &Theme) -> El {
+    let label = "The Enter key setting is in Advanced";
+    let words = words(label, s.underline_links.get().then_some(t.link))
+        .font(TextStyle::new(FONT, 400.0))
+        .color(t.link)
+        .wrap()
+        .min_w(0.0);
+    let link = clickable(
+        row()
+            .key("prefs-advanced-link")
+            .role("link")
+            .label(label)
+            .max_w_full()
+            .min_h(24.0)
+            .px(8.0)
+            .radius(6.0)
+            .center_y()
+            .child(words),
+        Color::TRANSPARENT,
+        Some(|s: &mut State, tx: &mut Tx| {
+            s.show_prefs_section(advanced::SECTION);
+            tx.focus(advanced::SECTION.nav, true);
+            tx.scroll_into_view(advanced::SECTION.nav);
+        }),
+    );
+    row().w_full().child(link)
 }

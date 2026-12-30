@@ -1,15 +1,29 @@
-//! Preferences > General: the tray (menu bar) icon, starting at login and where downloads go.
+//! Preferences > Advanced: what Enter does while writing, the tray (menu bar) icon, starting at
+//! login and where downloads go.
 
-use super::{FONT, Prefs, Section, heading, notifications::note, page, rows::switch_row};
+use super::{
+    FONT, Prefs, Section,
+    notifications::{note, section},
+    page,
+    rows::{radio_group, radio_row, switch_row},
+};
 use crate::ui::{State, modal, theme::*};
-use rune::{El, FileDialogOptions, TextStyle, Tx, el, row, text};
-use slack_core::{Settings, folder_name_ok, tray_setting_label};
+use rune::{El, FileDialogOptions, TextStyle, Tx, row, text};
+use slack_core::shortcuts::{self, Action, BoxAction, Platform};
+use slack_core::{EnterKey, Settings, folder_name_ok, tray_setting_label};
 use std::path::PathBuf;
+use std::sync::LazyLock;
+
+/// The newline choice, naming the send chord as this platform does.
+static NEW_LINE_LABEL: LazyLock<String> = LazyLock::new(|| {
+    let send = shortcuts::label(Platform::here(), Action::Box(BoxAction::Send));
+    format!("Start a new line (use {send} to send)")
+});
 
 pub(super) const SECTION: Section = Section {
-    label: "General",
-    nav: "prefs-nav-general",
-    body: "prefs-general",
+    label: "Advanced",
+    nav: "prefs-nav-advanced",
+    body: "prefs-advanced",
     pane,
 };
 
@@ -59,8 +73,22 @@ impl State {
 
 fn pane(s: &State, p: &Prefs, t: &Theme, _: bool) -> El {
     let on = s.settings.tray_icon;
-    page(12.0)
-        .child(heading(t, "General"))
+    let enter = |key, label, mode: EnterKey| {
+        let pick = move |s: &mut State| s.change_settings(|set| set.enter = mode);
+        radio_row(key, label, s.settings.enter == mode, pick, t)
+    };
+    let keys = section("When writing a message, press Enter to…", t).child(radio_group(
+        "When writing a message, press Enter to",
+        [
+            enter("prefs-enter-send", "Send the message", EnterKey::Sends),
+            enter(
+                "prefs-enter-newline",
+                NEW_LINE_LABEL.as_str(),
+                EnterKey::NewLine,
+            ),
+        ],
+    ));
+    let other = section("Other options", t)
         .child(switch_row(
             "prefs-tray-icon",
             tray_setting_label(cfg!(target_os = "macos")),
@@ -69,10 +97,9 @@ fn pane(s: &State, p: &Prefs, t: &Theme, _: bool) -> El {
             None,
             t,
         ))
-        .children(login(s, t))
-        .child(el().h(8.0))
-        .child(heading(t, "Downloads"))
-        .children(downloads(s, p, t))
+        .children(login(s, t));
+    let location = section("Download location", t).children(downloads(s, p, t));
+    page(22.0).child(keys).child(other).child(location)
 }
 
 /// The "Start at login" switch, and the way to allow it where the system asks.

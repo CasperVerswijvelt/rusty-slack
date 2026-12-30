@@ -492,7 +492,7 @@ const SCENES: &[(&str, Scene)] = &[
     ("search-results-files", failures::search_files),
     ("search-results-channels", failures::search_channels),
     ("search-results-people", failures::search_people),
-    ("prefs-general", failures::prefs_general),
+    ("prefs-advanced", failures::prefs_advanced),
     ("prefs-accessibility", failures::prefs_accessibility),
     ("status-emoji", failures::status_emoji),
 ];
@@ -683,7 +683,7 @@ const WHOLE_WINDOW: &[&str] = &[
     "link-dialog-invalid",
     "gif-picker-empty",
     "gif-picker-failed",
-    "prefs-general",
+    "prefs-advanced",
     "prefs-accessibility",
     "banner-offline",
     "banner-session-ended",

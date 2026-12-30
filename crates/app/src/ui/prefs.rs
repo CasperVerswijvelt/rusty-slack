@@ -13,10 +13,10 @@ use rune::{
 use slack_core::{Command, FormKey, FormText};
 
 mod accessibility;
+mod advanced;
 mod appearance;
 mod custom_theme;
 mod emoji;
-mod general;
 mod mark_read;
 mod messages;
 mod navigation;
@@ -64,7 +64,7 @@ const SECTIONS: &[Section] = &[
     mark_read::SECTION,
     sidebar::SECTION,
     accessibility::SECTION,
-    general::SECTION,
+    advanced::SECTION,
 ];
 
 /// The open Preferences.
@@ -79,7 +79,7 @@ pub(super) struct Prefs {
     vip_query: TextEdit,
     vip_at: usize,
     custom: custom_theme::CustomState,
-    /// General: the folder just picked was not taken.
+    /// Advanced: the folder just picked was not taken.
     download_refused: bool,
     /// Scroll the Notifications pane to the schedule once it is on screen (one shot).
     show_schedule: bool,
@@ -144,9 +144,19 @@ impl State {
         let Some(p) = &self.prefs else {
             return;
         };
-        if p.section.nav == general::SECTION.nav {
-            general::shown(self);
+        if p.section.nav == advanced::SECTION.nav {
+            advanced::shown(self);
         }
+    }
+
+    /// The open Preferences turns to `section`, by the nav or a link on another section.
+    fn show_prefs_section(&mut self, section: Section) {
+        self.prefs_last = Some(section);
+        self.clear_vip_search();
+        if let Some(p) = &mut self.prefs {
+            p.section = section;
+        }
+        self.prefs_pane_shown();
     }
 
     /// The window got the focus back: the system's settings may have changed meanwhile.
@@ -154,7 +164,7 @@ impl State {
         if self
             .prefs
             .as_ref()
-            .is_some_and(|p| p.section.nav == general::SECTION.nav)
+            .is_some_and(|p| p.section.nav == advanced::SECTION.nav)
         {
             self.read_login();
         }
@@ -291,14 +301,7 @@ fn nav_item(section: Section, on: bool, t: &Theme) -> El {
             .center_y()
             .child(label),
         if on { t.accent_blue } else { t.hover_pane },
-        Some(move |s: &mut State| {
-            s.prefs_last = Some(section);
-            s.clear_vip_search();
-            if let Some(p) = &mut s.prefs {
-                p.section = section;
-            }
-            s.prefs_pane_shown();
-        }),
+        Some(move |s: &mut State| s.show_prefs_section(section)),
     );
     // The open section is filled like the ring: the ring stands off it.
     if on { t.off_fill(tab) } else { tab }

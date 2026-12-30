@@ -963,6 +963,11 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - The rail keeps its width, as the workspace tiles fill it; only the captions go and the items stand closer.
 - The rail's menu opens on every rail control and the rail itself, the workspace tiles too.
 
+## Advanced page
+
+- Advanced replaces General, last in the list: the Enter choice, Other options (tray icon, Start at login), Download location · alt: keep General and add Advanced beside it · cost: one more page with two or three rows.
+- Messages keeps one underlined line that leads to Advanced, where the Enter choice was · alt: no line · cost: people miss the moved choice.
+
 ## Spell check and clip speed
 
 - Both are in Preferences > Messages, for all workspaces.

@@ -37,7 +37,7 @@ chosen but stays saved. Applied at start and on change.
 Tests: core: old settings load as Automatic, and which languages apply given saved and installed.
 App: the choice with an injected list, and hidden with an empty one.
 
-## [ ] 4. Advanced page (before 3's and 5's rows are placed)
+## [x] 4. Advanced page (before 3's and 5's rows are placed)
 Slack documents on Advanced: the Enter key, Input options, Search options (left out channels), Other
 options (leave running in the notification area), Download location.
 Default: Advanced replaces General and is the last page: the Enter choice, Search options, then the tray, Start at login and Downloads folder.
@@ -68,3 +68,28 @@ Tests: core sentence and bounding; crates/pdf: text of a fixture page through th
 ## Order
 Worktree A: 1, then 4 with 3, then 5. Worktree B: 2, then 6. B merges into `prefs-rest-2`; one review, one full gate.
 Docs per task: `review-later.md`, `accessibility.md` or `slack-themes.md` where they say otherwise, README features.
+
+## State
+Main is red at b13680f6 (two CI tests, fixed by another agent): do not push to main until the feature session says so.
+
+## Rulings after the plan review
+Task 3
+- Core drops saved tags with no exact match among the installed ones (case and `-`/`_` ignored) before `set_languages`: Rune would fall back to the base language. An empty list means the system's languages.
+- Automatic plus one checkbox per language. The first check leaves Automatic, unchecking the last returns to it. Edits keep saved tags that are not installed.
+- The list is read once, when Messages is first shown, and kept in `State` (tests inject it).
+Task 4
+- Only the Enter choice leaves Messages, not "Up". `ui/prefs.rs` refreshes login and folder by the name "General": move to Advanced. Tests use `prefs-nav-general`.
+- The line on Messages switches the page and puts the focus on Advanced in the side list.
+Task 5
+- Next page asks itself only when the last answer added a visible row, else a "Load more" button. Otherwise every page is fetched.
+- Tab counts stay Slack's totals; the line says "N loaded results hidden". With nothing visible the spoken line is the hidden one, not only the total.
+- The excluded set gets a generation in the row cache keys of messages and files; `paging` resets when it changes.
+- A file keeps all its places (`channels`, `groups`, `ims`, `shares`), not the first. No known place: visible.
+- Settings reach core per workspace through a command of their own, sent at workspace start and on change.
+- Picker: the pattern of `prefs/vip.rs` (field, matches, list), fed by a core function over all joined channels, not `jump_items()`.
+- `in:` counts when not negated and its name matches, case ignored. "Show" lasts while the query text is the same, also through sort, tab and reopening.
+- Files view, "Files and links" and "Drafts & sent" use search underneath and stay unfiltered; so do `match_in` and `file(id)`.
+- Unknown channel: "Unknown channel" with Remove. It is a preference, not a search filter (decisions 2026-12-24).
+Task 6
+- After the pixels: a TEXT message with length and a cut flag, same deadline; the parent refuses a length over the cap (4,000 characters, cut in the child). Control and bidi characters out, newlines stay.
+- Kept on `Rgba`, then `PdfPicture`: only the current page. Never in `Debug` or logs. Numbered from `picture.page`.

@@ -125,8 +125,8 @@ fn prefs_page(rt: &mut Runtime<State>, page: &str) {
     settle(rt);
 }
 
-pub fn prefs_general(rt: &mut Runtime<State>) {
-    prefs_page(rt, "general");
+pub fn prefs_advanced(rt: &mut Runtime<State>) {
+    prefs_page(rt, "advanced");
 }
 
 pub fn prefs_accessibility(rt: &mut Runtime<State>) {
