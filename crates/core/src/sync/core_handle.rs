@@ -179,13 +179,13 @@ impl Core {
         self.shared.pending_loads.load(Ordering::SeqCst)
     }
 
-    /// The bell of any conversation, as the header's, without a publish; `None` without a
-    /// session.
     /// How many navigations were sent: [`ViewState::selected_by`] counts the same ones.
     pub fn navigations(&self) -> u64 {
         self.shared.navigations.load(Ordering::SeqCst)
     }
 
+    /// The bell of any conversation, as the header's, without a publish; `None` without a
+    /// session.
     pub fn bell(&self, channel: &str) -> Option<crate::ChannelBell> {
         self.shared.bells.get()?(channel)
     }

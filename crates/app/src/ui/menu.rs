@@ -193,8 +193,8 @@ pub(super) struct Menu {
     by_key: bool,
     /// The navigations sent to core before it opened.
     asked: u64,
-    /// It outlived a switch, and a click opened it: dismissing it gives the box the focus.
-    outlived: bool,
+    /// It outlived a switch, and a click opened it: closing it gives the box the focus.
+    pub(super) outlived: bool,
     /// What a screen reader calls it.
     name: Option<&'static str>,
     /// Where it scrolls: the height that shows half a row at its end.
@@ -436,14 +436,16 @@ impl State {
         }
     }
 
-    /// Esc or a press outside. A pick does not come here: what it does takes the focus itself.
-    fn dismiss_menu(&mut self) {
-        self.open.box_next = self.menu.as_ref().is_some_and(|m| m.outlived);
-        self.close_menu_to_row();
-    }
-
+    /// A pick may only send a command (Mute, Star): the box takes the focus from the row the
+    /// menu returned it to. Not from what a pick focused (New message), nor from a dialog.
     fn give_box_the_focus(&mut self, tx: &mut Tx) {
-        if std::mem::take(&mut self.open.box_next) && self.menu.is_none() && !self.modal_open() {
+        let view = self.view.clone();
+        let on_row = |f: &str| view.has_conversation(f);
+        if std::mem::take(&mut self.open.box_next)
+            && self.menu.is_none()
+            && !self.modal_open()
+            && tx.focused().is_none_or(on_row)
+        {
             tx.focus("composer-input", false);
         }
     }
@@ -542,7 +544,7 @@ impl State {
             }
         };
         match &ev.key {
-            Key::Escape => self.dismiss_menu(),
+            Key::Escape => self.close_menu_to_row(),
             Key::Down | Key::Up | Key::Tab => {
                 m.step(ev.key == Key::Down || (tab && ev.mods == Mods::NONE));
                 reveal(m, tx);
@@ -620,7 +622,7 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
     // What a sidebar menu held goes once it is gone, a frame on: by then the list knows
     // whether the pointer is over it.
     let surface = surface
-        .modal(true, |s: &mut State| s.dismiss_menu())
+        .modal(true, |s: &mut State| s.close_menu_to_row())
         // Before Rune's own Tab, which would move the focus and leave the highlight.
         .on_key_preview(|s: &mut State, ev: &KeyEvent, tx: &mut Tx| {
             ev.key == Key::Tab && s.menu_key(ev, tx)

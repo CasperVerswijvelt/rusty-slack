@@ -247,6 +247,20 @@ fn an_outlived_menu_leaves_the_focus_to_new_message_and_search() {
 }
 
 #[test]
+fn a_pick_that_moves_no_focus_in_an_outlived_menu_gives_it_to_the_box() {
+    let mut rt = windows::launch();
+    windows::hold_core(&mut rt);
+    click(&mut rt, RANDOM);
+    right_click(&mut rt, DM);
+    rt.state.core_held = false;
+    settle(&mut rt);
+    click(&mut rt, "row-menu-mute");
+    settle(&mut rt);
+    assert!(!has_key(&rt, "row-menu-view"));
+    assert_eq!(support::focused_key(&rt).as_deref(), Some("composer-input"));
+}
+
+#[test]
 fn more_without_the_rows_items_draws_one_separator() {
     let mut rt = windows::launch();
     click(&mut rt, RANDOM);

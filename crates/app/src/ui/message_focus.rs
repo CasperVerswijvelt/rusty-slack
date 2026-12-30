@@ -8,7 +8,7 @@ use slack_core::shortcuts::{Chord, Key};
 impl State {
     /// Closes the menu by a key or a pick: the row a key opened it from has the focus again.
     pub(super) fn close_menu_to_row(&mut self) {
-        self.menu = None;
+        self.open.box_next = self.menu.take().is_some_and(|m| m.outlived);
         if let Some(back) = self.open.menu_return.take() {
             let pane = back.0;
             self.conv_ui_mut(pane).msg_focus = Some(back);

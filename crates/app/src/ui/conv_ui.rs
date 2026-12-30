@@ -51,7 +51,7 @@ pub(super) struct ConvUi {
     pub(super) deleted_unsaid: bool,
     /// The row whose menu a key opened: it has the focus again when a key or a pick closes it.
     pub(super) menu_return: Option<(Pane, String, String)>,
-    /// A menu that outlived a switch was dismissed: the message box takes the focus.
+    /// A menu that outlived a switch was closed by Esc, a press outside or a pick.
     pub(super) box_next: bool,
     /// The conversation and ts of the channel message focused last: where F6 goes back to.
     pub(super) last_message: Option<(String, String)>,
