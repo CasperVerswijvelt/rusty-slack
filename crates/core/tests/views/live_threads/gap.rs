@@ -138,6 +138,8 @@ async fn an_unlisted_unread_thread_keeps_the_row_bold_after_a_gap_reply_is_read(
     assert!(r.core.view().top_items[1].bold);
 }
 
+const NEWS_R4: &str = "1700000701.000000";
+
 /// The answer names an unread thread the list does not hold, with more pages or none: the row
 /// stays bold once the listed one is read, until the unlisted one's reply or thread is gone.
 #[tokio::test(start_paused = true)]
@@ -151,7 +153,7 @@ async fn an_unlisted_unread_thread_of_the_gap_keeps_the_row_bold() {
         assert!(!bold(&r.core.view()));
         r.s.threads_unread.store(true, Ordering::SeqCst);
         missed(&r, R1, reply(NEWS, R1, "U1", "gap"));
-        missed(&r, R4, reply(NEWS, R4, "U1", "new"));
+        missed(&r, R4, reply(NEWS_R4, R4, "U1", "new"));
         reconnect(&r);
         r.until(|v| replies(v, R1).iter().any(|t| t == "gap")).await;
         marked(&r, R1, NEWS);
@@ -167,7 +169,7 @@ async fn an_unlisted_unread_thread_of_the_gap_keeps_the_row_bold() {
             r.settle().await;
         } else {
             // Its unread reply is deleted.
-            deleted(&r, NEWS);
+            deleted(&r, NEWS_R4);
             r.settle().await;
         }
         assert!(!bold(&r.core.view()), "whole list: {whole}");

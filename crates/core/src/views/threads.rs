@@ -210,7 +210,6 @@ impl Threads {
         for l in &mut self.loads {
             l.removed.push((channel.into(), ts.into()));
         }
-        self.unlisted.remove(channel, ts);
         let known = |e: &ThreadEntry| e.channel == channel && e.state.knows(ts);
         let i = (self.slot(channel, ts)).or_else(|| self.items.iter().position(known))?;
         let e = &mut self.items[i];
@@ -443,6 +442,10 @@ impl Views {
     }
 
     pub fn remove_listed(&mut self, channel: &str, ts: &str) -> Option<MessageRecord> {
+        // The Threads row changes with a kept thread too, which no item shows.
+        if self.threads.unlisted.remove(channel, ts) {
+            self.touch();
+        }
         let rec = self.threads.remove(channel, ts)?;
         self.touch();
         rec
