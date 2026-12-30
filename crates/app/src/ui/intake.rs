@@ -592,6 +592,7 @@ impl State {
         if let Some((below, _)) = &pin {
             tx.keep_on_screen(below.clone());
         }
+        self.saved_list_landing(&before_view, tx);
         let seq = self.folds.seq();
         let eased = std::mem::replace(&mut self.folds_eased, seq);
         let folded_all = match self.view.fold_all.clone() {
@@ -648,10 +649,6 @@ impl State {
             || texts_moved
         {
             tx.animated();
-        } else if before_view.saved_arrived != self.view.saved_arrived {
-            // The saved list landing puts its lines on rows already drawn. Left alone, a list
-            // at its end jumps up by their height and eases back.
-            tx.instant();
         }
     }
 

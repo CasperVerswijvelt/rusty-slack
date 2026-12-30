@@ -113,7 +113,7 @@ fn list(s: &State, pane: Pane, root: &str, count: usize, t: &Theme) -> El {
     let bottom_root = root.to_string();
     let (end_pad, clearance) = messages::list_end(s, pane);
     let headers = header_items(&items);
-    col()
+    let list = col()
         .w_full()
         .grow(1.0)
         .key(list_key(root))
@@ -212,7 +212,8 @@ fn list(s: &State, pane: Pane, root: &str, count: usize, t: &Theme) -> El {
                     s.check_clip_away()
                 }),
         )
-        .children(clearance)
+        .children(clearance);
+    s.landing(pane, list)
 }
 
 /// "N replies" and a rule, under the root.

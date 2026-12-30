@@ -236,7 +236,7 @@ fn body_content(s: &State, pane: Pane, t: &Theme) -> (&'static str, El) {
         )
         .children(clearance);
     // The swap re-keys its content with this id: the list keeps its own key.
-    (LIST_KEY, list)
+    (LIST_KEY, s.landing(pane, list))
 }
 
 /// The ts of the messages among the list items `range` of a list of `rows`.
