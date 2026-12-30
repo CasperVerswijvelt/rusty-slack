@@ -1,0 +1,176 @@
+# The steps, run by windows.ps1 in this order.
+$screen = [System.Windows.Forms.SystemInformation]::VirtualScreen
+
+Step 'launch' {
+    Note "screen $($screen.Width)x$($screen.Height), system dpi $([W]::GetDpiForSystem())"
+    Launch 'main'
+    Record-Rects
+}
+Step 'one-title-bar' {
+    Alive
+    $band = (ClientRect).Top - (Rect).Top
+    if ($band -gt 12) { throw "a ${band}px system title bar above the app's own bar" }
+}
+Step 'hit-test' {
+    Alive
+    $c = ClientRect; $w = Rect
+    $rows = @{ 'system title' = $w.Top + 15; 'app top band' = $c.Top + 8 }
+    $caption = $false
+    foreach ($row in $rows.Keys) {
+        $codes = foreach ($x in @(($c.Left + 20), [int]($c.Left + ($c.Right - $c.Left) * 0.25),
+                [int]($c.Left + ($c.Right - $c.Left) * 0.8), ($c.Right - 20))) {
+            $result = [IntPtr]::Zero
+            $at = [IntPtr](($rows[$row] -shl 16) -bor ($x -band 0xffff))
+            [void][W]::SendMessageTimeout($hwnd, 0x84, [IntPtr]::Zero, $at, 2, 5000, [ref]$result)
+            "x$x=$result"
+            if ($row -eq 'app top band' -and $result -eq 2) { $caption = $true }
+        }
+        Note "WM_NCHITTEST $row y=$($rows[$row]): $codes (1 client, 2 caption)"
+    }
+    if (-not $caption) { throw 'no point of the app top band drags the window' }
+}
+Step 'tree' {
+    Alive
+    [void]@(Nodes) # The first query switches the app's accessibility on.
+    Start-Sleep 2
+    $nodes = @(Nodes)
+    $controls = 'Button|CheckBox|ComboBox|Edit|Hyperlink|ListItem|MenuItem|RadioButton|TabItem|Slider'
+    $lines = foreach ($node in $nodes) {
+        $bare = if ($node.Type -match $controls -and -not $node.Name) { ' UNNAMED' } else { '' }
+        $off = if ($node.Offscreen) { ' offscreen' } else { '' }
+        "$('  ' * $node.Depth)$($node.Type) '$($node.Name)' $($node.Box)$off$bare"
+    }
+    $lines | Set-Content "$Out/a11y.txt"
+    Note "tree: $($nodes.Count) nodes, $(@($lines -match 'UNNAMED').Count) unnamed controls"
+    if ($nodes.Count -lt 10) { throw 'the tree is nearly empty' }
+}
+Step 'context-menu' {
+    Alive; Focus
+    $message = Find '.' 'Morning everyone|release|standup'
+    if (-not $message) { throw 'no message found' }
+    Click-Node $message -Right
+    if (-not (Find 'MenuItem' '.')) { throw 'no menu item in the tree' }
+}
+Step 'conversation-window' {
+    Alive; Keys 0x1B
+    $row = Find '.' '^#? ?random($|,)'
+    if (-not $row) { throw "no sidebar row 'random'" }
+    Click-Node $row -Ctrl
+    if (-not (WaitFor 15 { @(AppWindows).Count -eq 2 })) { throw 'no second window' }
+    Start-Sleep 3
+}
+foreach ($other in @(AppWindows)) { if ($other -ne $hwnd) { [void][W]::PostMessage($other, 0x10, 0, 0) } }
+Start-Sleep 2
+Step 'preferences' {
+    Alive; Focus; Keys 0x11, 0xBC
+    if (-not (Find '.' 'Preferences')) { throw 'no Preferences in the accessibility tree' }
+}
+Step 'zoom-in' { Alive; Keys 0x1B; Picture-Changes { Keys 0x11, 0xBB; Keys 0x11, 0xBB }; Record-Rects }
+Step 'zoom-out' { Alive; Picture-Changes { Keys 0x11, 0xBD }; Record-Rects }
+Step 'below-minimum' {
+    Alive; Keys 0x11, 0x30
+    $min = [W]::MinSize($hwnd)
+    [void][W]::MoveWindow($hwnd, 40, 40, 300, 300, $true)
+    Start-Sleep 2
+    $r = Rect
+    Note "minimum $($min.X)x$($min.Y), asked 300x300, got $(Show-Rect $r)"
+    if (($r.Right - $r.Left) -lt $min.X -or ($r.Bottom - $r.Top) -lt $min.Y) {
+        throw "stayed $(Show-Rect $r), below the minimum $($min.X)x$($min.Y)"
+    }
+}
+Step 'snap-left' {
+    Alive
+    [void][W]::MoveWindow($hwnd, 60, 40, 900, 650, $true); Focus
+    Keys 0x5B, 0x25
+    Start-Sleep 2
+    $r = Rect
+    Note "after Win+Left: $(Show-Rect $r)"
+    Keys 0x1B # Closes snap assist.
+    if ($r.Left -gt 10 -or ($r.Right - $r.Left) -gt $screen.Width / 2 + 40) { throw "not on the left half: $(Show-Rect $r)" }
+}
+Step 'snap-up' {
+    Alive; Focus
+    $before = Show-Rect (Rect)
+    Keys 0x5B, 0x26
+    Start-Sleep 2
+    Note "after Win+Up: $(Show-Rect (Rect)), maximised $([W]::IsZoomed($hwnd))"
+    if ((Show-Rect (Rect)) -eq $before) { throw 'Win+Up changed nothing' }
+}
+Step 'maximise-double-click' {
+    Alive
+    [void][W]::ShowWindow($hwnd, 9)
+    [void][W]::MoveWindow($hwnd, 60, 40, 900, 650, $true); Focus
+    $c = ClientRect; $w = Rect
+    # The system title bar while there is one, else the app's own band.
+    $y = if ($c.Top - $w.Top -gt 12) { $w.Top + 15 } else { $c.Top + 8 }
+    $x = $w.Left + 200
+    Click $x $y; Click $x $y
+    Start-Sleep 2
+    Note "double click at $x,${y}: $(Show-Rect (Rect)), maximised $([W]::IsZoomed($hwnd))"
+    if (-not [W]::IsZoomed($hwnd)) { throw 'not maximised' }
+}
+Step 'close-to-tray' {
+    Alive
+    [void][W]::PostMessage($hwnd, 0x10, 0, 0)
+    if (-not (WaitFor 10 { @(AppWindows).Count -eq 0 })) { throw 'the window is still there' }
+    Start-Sleep 3
+    Alive
+}
+Step 'tray-reopen' {
+    Alive
+    $desktop = [W]::Windows((Get-Process explorer)[0].Id) | Where-Object { [W]::Class($_) -eq 'Shell_TrayWnd' }
+    $icon = if ($desktop) { Find 'Button' 'Rusty Slack' $desktop }
+    if ($desktop -and -not $icon) {
+        $chevron = Find 'Button' 'Hidden Icons|Chevron' $desktop
+        if ($chevron) {
+            Click-Node $chevron
+            $root = [System.Windows.Automation.AutomationElement]::RootElement
+            $icon = Walk $root 0 (Get-Date).AddSeconds(40) | Where-Object { $_.Name -match 'Rusty Slack|^Demo' -and
+                $_.Type -eq 'Button' } | Select-Object -First 1
+        }
+    }
+    if (-not $icon) { Note 'recorded only: UI Automation found no tray icon on this runner'; return }
+    Click-Node $icon
+    if (-not (WaitFor 10 { @(AppWindows).Count -eq 1 })) { throw 'a click on the tray icon did not bring the window back' }
+    $script:hwnd = @(AppWindows)[0]
+}
+Stop-App
+Step 'session-end' {
+    Launch 'session-end'
+    $result = [IntPtr]::Zero
+    $tops = @([W]::Windows($proc.Id) | Where-Object { [W]::Class($_) -eq 'RuneSession' -or [W]::IsWindowVisible($_) })
+    Note "sent to: $(($tops | ForEach-Object { [W]::Class($_) }) -join ', ')"
+    foreach ($message in 0x11, 0x16) {
+        foreach ($top in $tops) {
+            [void][W]::SendMessageTimeout($top, $message, 1, [IntPtr]::Zero, 2, 8000, [ref]$result)
+            Note ("message 0x{0:x} to {1}: {2}" -f $message, [W]::Class($top), $result)
+        }
+    }
+    if (-not (WaitFor 10 { $proc.HasExited })) { throw 'still running 10 s after WM_ENDSESSION' }
+    Note "exit $($proc.ExitCode)"
+}
+Stop-App
+Step 'ctrl-q' {
+    Launch 'quit'
+    Keys 0x11, 0x51
+    if (-not (WaitFor 10 { $proc.HasExited })) { throw 'still running after Ctrl+Q' }
+    Note "exit $($proc.ExitCode)"
+    if ($proc.ExitCode -ne 0) { throw "exit $($proc.ExitCode)" }
+}
+Stop-App
+# Last: it changes the display for good.
+Step 'scale-150' {
+    $mode = [W+DEVMODE]::new()
+    $mode.Size = [System.Runtime.InteropServices.Marshal]::SizeOf($mode)
+    [void][W]::EnumDisplaySettings($null, -1, [ref]$mode)
+    $mode.PelsWidth = 1920; $mode.PelsHeight = 1080; $mode.Fields = 0x180000
+    Note "ChangeDisplaySettings 1920x1080: $([W]::ChangeDisplaySettings([ref]$mode, 0)) (0 is done)"
+    Start-Sleep 3
+    $set = [W]::SystemParametersInfo(0x9F, 2, [IntPtr]::Zero, 1)
+    Note "SPI_SETLOGICALDPIOVERRIDE +2 steps: $set, error $([System.Runtime.InteropServices.Marshal]::GetLastWin32Error())"
+    Start-Sleep 5
+    Launch 'scale'
+    Record-Rects
+    $dpi = [W]::GetDpiForWindow($hwnd)
+    if ($dpi -ne 144) { throw "the runner refused: dpi $dpi" }
+}

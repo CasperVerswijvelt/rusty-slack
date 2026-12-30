@@ -1,0 +1,124 @@
+# Drives a demo window on a real Windows desktop: one ok or FAIL line and one picture per step.
+# Exits 1 when any step failed. For a CI runner: it moves the mouse and can change the display.
+# Usage: windows.ps1 -App <rusty-slack.exe> -Out <folder>
+param([Parameter(Mandatory)][string]$App, [Parameter(Mandatory)][string]$Out)
+$ErrorActionPreference = 'Stop'
+$App = (Resolve-Path $App).Path
+$Out = (New-Item -ItemType Directory -Force $Out).FullName
+. "$PSScriptRoot/win32.ps1"
+[void][W]::SetProcessDpiAwarenessContext([IntPtr]-4)
+Add-Type -AssemblyName System.Drawing, System.Windows.Forms, UIAutomationClient, UIAutomationTypes
+
+$env:RUSTY_SLACK_DEMO = '1'
+$env:RUSTY_SLACK_DEMO_LIVE = '0'
+$env:RUSTY_SLACK_DEMO_TRAY = '1'
+$env:RUSTY_SLACK_NO_UPDATE_CHECK = '1'
+$n = 0; $fails = 0; $proc = $null; $hwnd = [IntPtr]::Zero
+
+function Note($text) { $line = "   $text"; Write-Host $line; Add-Content "$Out/results.txt" $line }
+function Shot($name) {
+    $area = [System.Windows.Forms.SystemInformation]::VirtualScreen
+    $bitmap = [System.Drawing.Bitmap]::new($area.Width, $area.Height)
+    $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
+    $graphics.CopyFromScreen($area.Location, [System.Drawing.Point]::Empty, $area.Size)
+    $bitmap.Save("$Out/$name.png")
+    $graphics.Dispose(); $bitmap.Dispose()
+}
+# A step fails by throwing; the reason is the message.
+function Step($name, [scriptblock]$body) {
+    $script:n++
+    try { & $body; $result = "ok $name" }
+    catch { $result = "FAIL ${name}: $($_.Exception.Message)"; $script:fails++ }
+    Write-Host $result; Add-Content "$Out/results.txt" $result
+    try { Shot ('{0:d2}-{1}' -f $n, $name) } catch { Note "no picture: $($_.Exception.Message)" }
+}
+function WaitFor($seconds, [scriptblock]$test) {
+    $end = (Get-Date).AddSeconds($seconds)
+    while ((Get-Date) -lt $end) {
+        if (& $test) { return $true }
+        Start-Sleep -Milliseconds 250
+    }
+    return $false
+}
+# The app's visible main and conversation windows; their titles end in the app's name.
+function AppWindows {
+    [W]::Windows($proc.Id) | Where-Object { [W]::IsWindowVisible($_) -and [W]::Title($_) -match 'Rusty Slack$' }
+}
+function Launch($label) {
+    $script:proc = Start-Process $App -PassThru -RedirectStandardOutput "$Out/app-$label.out.log" `
+        -RedirectStandardError "$Out/app-$label.err.log"
+    $null = $proc.Handle # Without it the exit code is lost.
+    if (-not (WaitFor 60 { $proc.HasExited -or @(AppWindows).Count -gt 0 })) { throw 'no window in 60 s' }
+    if ($proc.HasExited) { throw "the process ended, exit $($proc.ExitCode)" }
+    $script:hwnd = @(AppWindows)[0]
+    Start-Sleep 5
+    Focus
+}
+function Stop-App { if ($proc -and -not $proc.HasExited) { $proc.Kill(); $proc.WaitForExit(5000) | Out-Null } }
+function Alive { if (-not $proc -or $proc.HasExited) { throw 'the process is gone' } }
+function Focus { [void][W]::SetForegroundWindow($hwnd); Start-Sleep -Milliseconds 500 }
+function Rect { $r = [W+RECT]::new(); [void][W]::GetWindowRect($hwnd, [ref]$r); $r }
+function ClientRect {
+    $r = [W+RECT]::new(); [void][W]::GetClientRect($hwnd, [ref]$r)
+    $p = [W+POINT]::new(); [void][W]::ClientToScreen($hwnd, [ref]$p)
+    [W+RECT]@{ Left = $p.X; Top = $p.Y; Right = $p.X + $r.Right; Bottom = $p.Y + $r.Bottom }
+}
+function Show-Rect($r) { "$($r.Right - $r.Left)x$($r.Bottom - $r.Top) at $($r.Left),$($r.Top)" }
+function Record-Rects {
+    $style = [W]::GetWindowLongPtr($hwnd, -16).ToInt64()
+    Note ("window {0}, client {1}, style 0x{2:x8}, dpi {3}" -f (Show-Rect (Rect)),
+        (Show-Rect (ClientRect)), $style, [W]::GetDpiForWindow($hwnd))
+}
+function Keys([byte[]]$codes) {
+    foreach ($c in $codes) { [W]::keybd_event($c, 0, 0, [UIntPtr]::Zero) }
+    [array]::Reverse($codes)
+    foreach ($c in $codes) { [W]::keybd_event($c, 0, 2, [UIntPtr]::Zero) }
+    Start-Sleep 1
+}
+function Click($x, $y, [switch]$Right, [switch]$Ctrl) {
+    [void][W]::SetCursorPos($x, $y)
+    Start-Sleep -Milliseconds 300
+    $down, $up = if ($Right) { 8, 16 } else { 2, 4 }
+    if ($Ctrl) { [W]::keybd_event(0x11, 0, 0, [UIntPtr]::Zero) }
+    [W]::mouse_event($down, 0, 0, 0, [UIntPtr]::Zero)
+    [W]::mouse_event($up, 0, 0, 0, [UIntPtr]::Zero)
+    if ($Ctrl) { Start-Sleep -Milliseconds 100; [W]::keybd_event(0x11, 0, 2, [UIntPtr]::Zero) }
+}
+
+# UI Automation, depth and time capped.
+function Walk($element, $depth, $end) {
+    if (-not $element -or $depth -gt 30 -or (Get-Date) -gt $end) { return }
+    try { $c = $element.Current } catch { return }
+    [pscustomobject]@{ Depth = $depth; Type = $c.ControlType.ProgrammaticName -replace 'ControlType\.'
+        Name = $c.Name; Box = $c.BoundingRectangle; Offscreen = $c.IsOffscreen; Element = $element }
+    $walker = [System.Windows.Automation.TreeWalker]::ControlViewWalker
+    $child = $walker.GetFirstChild($element)
+    while ($child) {
+        Walk $child ($depth + 1) $end
+        $child = $walker.GetNextSibling($child)
+    }
+}
+function Nodes($handle = $hwnd, $seconds = 60) {
+    Walk ([System.Windows.Automation.AutomationElement]::FromHandle($handle)) 0 (Get-Date).AddSeconds($seconds)
+}
+function Find($type, $name, $handle = $hwnd) {
+    Nodes $handle | Where-Object { $_.Type -match $type -and $_.Name -match $name -and -not $_.Offscreen -and
+        $_.Box.Width -gt 0 } | Select-Object -First 1
+}
+function Click-Node($node, [switch]$Right, [switch]$Ctrl) {
+    $x = [int]($node.Box.X + $node.Box.Width / 2); $y = [int]($node.Box.Y + $node.Box.Height / 2)
+    Note "click $x $y # $($node.Type) '$($node.Name)'"
+    Click $x $y -Right:$Right -Ctrl:$Ctrl
+    Start-Sleep 2
+}
+function Picture-Changes([scriptblock]$act) {
+    Shot 'before'; & $act; Shot 'after'
+    $same = (Get-FileHash "$Out/before.png").Hash -eq (Get-FileHash "$Out/after.png").Hash
+    Remove-Item "$Out/before.png", "$Out/after.png"
+    if ($same) { throw 'the picture did not change' }
+}
+
+. "$PSScriptRoot/windows-steps.ps1"
+
+Stop-App
+exit [int]($fails -gt 0)

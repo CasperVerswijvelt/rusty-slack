@@ -1,0 +1,74 @@
+# The real app on real Linux and Windows desktops: scripts/desktop-check drives a demo window and
+# uploads a picture per step and an accessibility tree. A red step is an app fault or a driver one.
+name: desktop-check
+on:
+  workflow_dispatch:
+  # Temporary: goes when the desktop-round plan closes.
+  push:
+    branches: [desktop-round]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-check-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+
+jobs:
+  check:
+    name: check (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Linux packages
+        if: runner.os == 'Linux'
+        # The first lines build the app (as ci.yml), the rest is the desktop that drives it.
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pkg-config \
+            libgtk-3-dev libwebkit2gtk-4.1-dev libsoup-3.0-dev libdbus-1-dev \
+            libxkbcommon-dev libwayland-dev libvulkan1 mesa-vulkan-drivers \
+            libxkbcommon-x11-0 xvfb x11-utils openbox xdotool wmctrl imagemagick weston \
+            dbus dbus-x11 gnome-keyring at-spi2-core python3-gi gir1.2-atspi-2.0 \
+            fonts-dejavu-core fonts-noto-color-emoji
+      - name: Install pinned toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: desktop-check
+          cache-on-failure: true
+      # As ci.yml: on Windows an optimised slack-core costs far more time than it saves.
+      - name: Build slack-core unoptimised
+        if: runner.os == 'Windows'
+        run: |
+          mkdir -p .cargo
+          printf '[profile.dev.package.slack-core]\nopt-level = 0\n' >.cargo/config.toml
+      - name: Build
+        run: cargo build --locked -p rusty-slack --bin rusty-slack
+      - name: Check (Linux)
+        if: runner.os == 'Linux'
+        run: scripts/desktop-check/linux "$PWD/target/debug/rusty-slack" "$RUNNER_TEMP/desktop"
+      - name: Check (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: scripts/desktop-check/windows.ps1 -App "$PWD/target/debug/rusty-slack.exe" -Out "$env:RUNNER_TEMP/desktop"
+      - name: Upload pictures, trees and logs
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: desktop-${{ matrix.os }}
+          path: ${{ runner.temp }}/desktop
+          retention-days: 3
+          if-no-files-found: ignore
