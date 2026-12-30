@@ -85,7 +85,7 @@ pub(super) fn also_send_row(
     // The hover covers the box and the label only, not the row.
     let target = roomy_line(
         row()
-            .key("thread-broadcast")
+            .key(format!("{}broadcast", pane.prefix()))
             .role("checkbox")
             .label(full.clone())
             .checked(checked)

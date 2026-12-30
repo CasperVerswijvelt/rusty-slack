@@ -1,4 +1,4 @@
-//! Actions on the rows of the Threads view (plan daily-gaps E2). Headless, on demo data.
+//! Actions on the rows of the Threads view. Headless, on demo data.
 
 use crate::support;
 use rune::{Key, Mods, Runtime};

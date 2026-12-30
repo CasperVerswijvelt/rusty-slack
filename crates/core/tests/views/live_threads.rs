@@ -258,6 +258,24 @@ async fn a_busy_thread_shows_its_newest_replies() {
     assert_eq!(hidden(&v, R1), Some(8));
 }
 
+/// A reply a full card pushed out while its delete was confirmed.
+#[tokio::test(start_paused = true)]
+async fn a_delete_without_a_loaded_copy_is_sent_and_counts_nothing_off() {
+    let r = loaded_list().await;
+    let ts = |n: u32| format!("17000007{n:02}.000000");
+    for n in 0..25 {
+        arrives(&r, reply(&ts(n), R1, "U1", &format!("n{n}")));
+    }
+    r.until(|v| threads(v)[2].1 == 25).await;
+    delete(&r, &ts(0));
+    r.settle().await;
+    arrives(&r, reply(&ts(25), R1, "U1", "n25"));
+    let v = r.until(|v| threads(v)[2].1 == 26).await;
+    assert_eq!(hidden(&v, R1), Some(9));
+    let sent = r.s.writes.lock().unwrap().clone();
+    assert_eq!(sent, [format!("delete C1 {}", ts(0))]);
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_reply_to_a_listed_thread_is_pending_then_sent_once() {
     let r = loaded_list().await;

@@ -330,3 +330,21 @@ fn a_first_page_older_than_a_delete_keeps_the_hidden_count() {
     s.catch_up(None, Some(3), &[(&ts(4), Kind::Theirs)], |t| t == ts(3));
     assert_eq!((s.hidden(), s.unread(), s.shown), (1, 3, 2));
 }
+
+/// An answer from before a reply existed is no word that it is deleted.
+#[test]
+fn a_reply_an_older_fetch_lacks_comes_back_with_the_next_page() {
+    let page = || {
+        let replies = [1, 2, 3].map(|n| (ts(n), Kind::Theirs)).to_vec();
+        ThreadState::new(3, replies, ts(0))
+    };
+    for count in [None, Some(2)] {
+        let mut s = page();
+        s.fetched(count, |t| t != ts(3));
+        assert_eq!(s.latest(), Some(ts(2).as_str()));
+        let mut next = page();
+        next.catch_up(Some(&s), None, &[], |_| false);
+        assert_eq!(next.latest(), Some(ts(3).as_str()), "{count:?}");
+        assert_eq!((next.hidden(), next.shown), (1, 2), "{count:?}");
+    }
+}

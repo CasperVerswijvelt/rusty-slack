@@ -318,15 +318,19 @@ pub(super) fn edit<S: SlackSource + 'static>(
 }
 
 /// Hides the message at once; deletes it from the store once Slack confirms (D33), puts it
-/// back if not.
+/// back if not. With no copy loaded (a full Threads card pushed it out while you confirmed)
+/// only Slack is asked, and its event does the rest.
 pub(super) fn delete<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: String, ts: String) {
-    let hidden = hide(&mut ctx.model.lock().unwrap(), &channel, &ts);
-    if hidden.is_none() {
-        return;
+    let hidden = {
+        let mut m = ctx.model.lock().unwrap();
+        let loaded = m.find(&channel, &ts).is_some();
+        loaded.then(|| hide(&mut m, &channel, &ts)).flatten()
+    };
+    if hidden.is_some() {
+        // Now, as the row goes now: a refused delete puts the message back, not the clip.
+        crate::media::lose_clip_message(ctx, &channel, &ts);
+        ctx.publish();
     }
-    // Now, as the row goes now: a refused delete puts the message back, not the clip.
-    crate::media::lose_clip_message(ctx, &channel, &ts);
-    ctx.publish();
     let ctx = ctx.clone();
     tokio::spawn(async move { send_delete(&ctx, &channel, &ts, hidden).await });
 }

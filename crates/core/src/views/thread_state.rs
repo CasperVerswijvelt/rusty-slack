@@ -265,12 +265,12 @@ impl ThreadState {
     }
 
     /// An answer with the whole thread has only the replies `has` knows. `count`: that of its
-    /// root, unless the loaded one is newer.
+    /// root, unless the loaded one is newer. One it lacks is dropped, not noted as removed: the
+    /// answer may be from before it.
     pub fn fetched(&mut self, count: Option<u32>, has: impl Fn(&str) -> bool) {
-        let all: Vec<_> = self.replies.iter().map(|r| r.ts.clone()).collect();
-        for ts in all.iter().filter(|ts| !has(ts)) {
-            self.remove(ts);
-        }
+        let shown = &self.replies[self.older()..];
+        self.shown -= shown.iter().filter(|r| !has(&r.ts)).count();
+        self.replies.retain(|r| has(&r.ts));
         if let Some(count) = count {
             for r in &mut self.removed {
                 r.counted = has(&r.reply.ts);

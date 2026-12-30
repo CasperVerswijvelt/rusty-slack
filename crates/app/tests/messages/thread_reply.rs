@@ -1,4 +1,4 @@
-//! The reply box in the Threads view (plan daily-gaps E3). Headless, on demo data.
+//! The reply box in the Threads view. Headless, on demo data.
 
 use crate::support;
 use rune::{Key, Mods, Runtime, Tx};
