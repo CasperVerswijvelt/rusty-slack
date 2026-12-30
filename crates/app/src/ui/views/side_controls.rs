@@ -19,7 +19,7 @@ use rune::{
 use rune_kit::Placement;
 use slack_core::{ActivityKind, Command, SideChoice, ViewData, ViewKind};
 
-const FIELD_KEY: &str = "dm-find";
+pub(super) const FIELD_KEY: &str = "dm-find";
 const KINDS_KEY: &str = "side-kinds";
 const SWITCH: (f32, f32) = (z(26.0), z(15.0));
 
@@ -174,6 +174,17 @@ pub(super) fn filtered(
     more: Option<El>,
     t: &Theme,
 ) -> El {
+    filtered_to(line, button, move |s, _| clear(s), more, t)
+}
+
+/// [`filtered`] whose button says where the focus goes, as it goes with what it did.
+pub(super) fn filtered_to(
+    line: String,
+    button: &str,
+    clear: impl Fn(&mut State, &mut Tx) + 'static,
+    more: Option<El>,
+    t: &Theme,
+) -> El {
     empty::block("side-filtered")
         .px(SIDE_ROW_PAD_X)
         .gap(SEARCH_HEADER_GAP)
@@ -188,7 +199,7 @@ pub(super) fn filtered(
             modal::Kind::Outline,
             modal::SMALL,
             t,
-            move |s: &mut State, _: &mut Tx| clear(s),
+            move |s: &mut State, tx: &mut Tx| clear(s, tx),
         )))
         .children(more)
 }

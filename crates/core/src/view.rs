@@ -41,6 +41,8 @@ impl ChannelKind {
 #[derive(Debug, Clone, PartialEq)]
 pub struct ChannelRow {
     pub id: String,
+    /// The other person of a direct message.
+    pub peer: Option<String>,
     pub name: String,
     pub kind: ChannelKind,
     /// Drawn as unread (bold). Never for a muted conversation: only its mentions show.

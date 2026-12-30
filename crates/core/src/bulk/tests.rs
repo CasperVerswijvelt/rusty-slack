@@ -4,6 +4,7 @@ use crate::view_sidebar::{Show, Sort};
 
 fn row(id: &str, name: &str, starred: bool) -> ChannelRow {
     ChannelRow {
+        peer: None,
         id: id.into(),
         name: name.into(),
         kind: ChannelKind::Channel,

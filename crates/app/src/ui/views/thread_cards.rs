@@ -210,8 +210,13 @@ impl State {
         };
         let on_control = tx.focus_visible() && tx.focused().is_some();
         if let Some(pane) = self.in_card_box() {
-            // Esc from a control of the box; the other keys are the box's.
-            if *key == Key::Escape {
+            // Esc from a control of the box; the other keys are the box's, and so is the Esc
+            // that closes its field's suggestions.
+            let suggests = self.composer_of(pane).is_some_and(|c| c.focused)
+                && self
+                    .pane_info(pane)
+                    .is_some_and(|p| self.ac_showing().is_some_and(|(id, _)| id == p.id));
+            if *key == Key::Escape && !suggests {
                 self.leave_card_box(pane, tx);
                 return true;
             }

@@ -432,7 +432,7 @@ fn every_control_has_a_name() {
     let video_box = format!("preview-{VIDEO}");
     assert_eq!(
         controls(&rt, &video_box),
-        ["Download", "Play bench-run.mp4"]
+        ["Download bench-run.mp4", "Play bench-run.mp4"]
     );
     let video = key(&rt, pane, VIDEO);
     rt.state.toggle_clip(pane, &video);
@@ -441,13 +441,13 @@ fn every_control_has_a_name() {
     assert_eq!(view(&rt, pane, &video).phase, ClipPhase::Loading);
     assert_eq!(
         controls(&rt, &video_box),
-        ["Download", "Stop loading bench-run.mp4"]
+        ["Download bench-run.mp4", "Stop loading bench-run.mp4"]
     );
     wait(&mut rt, "the clip", |s| {
         s.clip_view(pane, &video).phase == ClipPhase::Playing
     });
     let mut playing = [
-        "Download",
+        "Download bench-run.mp4",
         "Open large, bench-run.mp4",
         "Pause bench-run.mp4",
         "Position, 0:00 of 0:10, bench-run.mp4",
@@ -468,13 +468,16 @@ fn every_control_has_a_name() {
     rt.state.toggle_clip(pane, &video);
     run(&mut rt, 0.2);
     redraw(&mut rt);
-    assert_eq!(controls(&rt, &video_box), ["Download", "Open"]);
+    assert_eq!(
+        controls(&rt, &video_box),
+        ["Download bench-run.mp4", "Open downloaded bench-run.mp4"]
+    );
     let voice = format!("file-{VOICE}");
     assert_eq!(
         controls(&rt, &voice),
         [
             "1x speed, audio_message.m4a",
-            "Download",
+            "Download audio_message.m4a",
             "Play audio_message.m4a",
             "Position, 0:00 of 0:09, audio_message.m4a",
         ]

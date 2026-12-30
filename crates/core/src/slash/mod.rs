@@ -455,20 +455,22 @@ impl State {
         format!("{}.{:06}", crate::saved::now_secs(), self.next_id)
     }
 
-    /// Adds an ephemeral message; one with the ts of a held row takes its place.
-    pub fn add(&mut self, conversation: &str, m: Message, feedback: bool) {
+    /// Adds an ephemeral message; one with the ts of a held row takes its place. Whether it
+    /// is a new row, the last one then.
+    pub fn add(&mut self, conversation: &str, m: Message, feedback: bool) -> bool {
         if self.find(conversation, &m.ts).is_some() {
             self.change(conversation, m);
-            return;
+            return false;
         }
         let Some(mut row) = Ephemeral::new(conversation, m, feedback) else {
-            return;
+            return false;
         };
         self.next_id += 1;
         row.id = self.next_id;
         self.rows.push(row);
         let extra = self.rows.len().saturating_sub(MAX_ROWS);
         self.rows.drain(..extra);
+        true
     }
 
     /// An app edited its ephemeral; whether it is still held (not dismissed).

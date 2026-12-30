@@ -125,10 +125,10 @@ impl State {
         self.add_core(core);
     }
 
-    /// What the app menu's two items were last installed as.
+    /// Whether the menu bar, as last set, offers "Reopen last closed window".
     #[cfg(target_os = "macos")]
-    pub fn app_menu_enabled(&self) -> (bool, bool) {
-        self.app_menu_enabled
+    pub fn menu_offers_reopen(&self) -> bool {
+        self.app_menu.can_reopen
     }
 
     /// Demo only: the next simulated event at once (scene snaps).

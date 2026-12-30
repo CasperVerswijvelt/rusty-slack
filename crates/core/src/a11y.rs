@@ -1,7 +1,9 @@
 //! What a screen reader says for a row: the sentence is built here, the app only passes it on.
 
+pub(crate) mod message;
 pub(crate) mod reply_line;
 pub(crate) mod rows;
+pub(crate) mod said;
 
 use crate::GifStatus;
 use crate::mrkdwn::Span;
@@ -179,13 +181,14 @@ impl ChannelRow {
 pub const SEND_FAILED: &str = "Message not sent";
 
 /// An upload tile: "plan.pdf, uploading, 40%", "plan.pdf, sending", "plan.pdf, uploaded",
-/// "plan.pdf, upload failed". `progress` is 0 to 1 while bytes are still to go.
+/// "plan.pdf, upload failed", "photo.png, has a description, uploaded". `progress` is 0 to 1 while bytes are still to go.
 pub fn upload_label(
     name: &str,
     progress: Option<f32>,
     failed: bool,
     completing: bool,
     sending: bool,
+    described: bool,
 ) -> String {
     let state = match progress {
         _ if failed => "upload failed".to_owned(),
@@ -194,7 +197,8 @@ pub fn upload_label(
         None if completing || sending => "sending".to_owned(),
         None => "uploaded".to_owned(),
     };
-    format!("{name}, {state}")
+    let described = if described { ", has a description" } else { "" };
+    format!("{name}{described}, {state}")
 }
 
 /// The name of an upload's progress bar; its number is the progress.
@@ -253,6 +257,15 @@ impl MessageRow {
         let (text, cut) = read_text(&self.spans);
         // A `/me` message is one sentence, "10:42, Ana waves".
         let me = self.me && !text.is_empty();
+        // What stands after a text and is not read with it.
+        let holds = (!text.is_empty())
+            .then(|| message::after_text(self))
+            .flatten();
+        // Blocks, a table or attachments stand where no text does.
+        let (text, cut) = match text.is_empty() {
+            true => message::read_body(self),
+            false => (text, cut),
+        };
         let mut s = match me {
             true => time.to_string(),
             false => format!("{}, {time}", self.author),
@@ -271,6 +284,10 @@ impl MessageRow {
         }
         if cut {
             s.push_str("… message continues");
+        }
+        if let Some(holds) = holds {
+            s.push_str(if s.ends_with(':') { " " } else { ". " });
+            s.push_str(holds);
         }
         let mut part = |p: &str| {
             s.push_str(". ");
@@ -321,31 +338,7 @@ pub fn spans_text(spans: &[Span]) -> String {
 /// [`spans_text`] without its "…", and whether there was more.
 fn read_text<'a>(spans: impl IntoIterator<Item = &'a Span>) -> (String, bool) {
     let mut read = Reading::default();
-    for span in spans {
-        let (mark, text) = match span {
-            Span::QuoteStart => (" quote: ", ""),
-            Span::QuoteEnd => (" ", ""),
-            Span::Text { text, .. } | Span::CodeBlock(text) | Span::Link { text, .. } => {
-                ("", text.as_str())
-            }
-            Span::UserMention { name, .. }
-            | Span::Broadcast { name, .. }
-            | Span::GroupMention { name, .. } => ("@", name.as_str()),
-            Span::ChannelMention { name, .. } => ("#", name.as_str()),
-            Span::Emoji(e) => match &e.unicode {
-                Some(u) => ("", u.as_str()),
-                None => {
-                    if !(read.push(":") && read.push(&e.name) && read.push(":")) {
-                        break;
-                    }
-                    continue;
-                }
-            },
-        };
-        if !(read.push(mark) && read.push(text)) {
-            break;
-        }
-    }
+    read.spans(spans);
     (read.text, read.cut)
 }
 
@@ -360,6 +353,36 @@ struct Reading {
 }
 
 impl Reading {
+    /// Adds what `spans` say; false once the limit is reached.
+    fn spans<'a>(&mut self, spans: impl IntoIterator<Item = &'a Span>) -> bool {
+        for span in spans {
+            let (mark, text) = match span {
+                Span::QuoteStart => (" quote: ", ""),
+                Span::QuoteEnd => (" ", ""),
+                Span::Text { text, .. } | Span::CodeBlock(text) | Span::Link { text, .. } => {
+                    ("", text.as_str())
+                }
+                Span::UserMention { name, .. }
+                | Span::Broadcast { name, .. }
+                | Span::GroupMention { name, .. } => ("@", name.as_str()),
+                Span::ChannelMention { name, .. } => ("#", name.as_str()),
+                Span::Emoji(e) => match &e.unicode {
+                    Some(u) => ("", u.as_str()),
+                    None => {
+                        if !(self.push(":") && self.push(&e.name) && self.push(":")) {
+                            return false;
+                        }
+                        continue;
+                    }
+                },
+            };
+            if !(self.push(mark) && self.push(text)) {
+                return false;
+            }
+        }
+        true
+    }
+
     /// Adds `piece`; false once the limit is reached.
     fn push(&mut self, piece: &str) -> bool {
         for c in piece.chars() {
@@ -503,6 +526,21 @@ pub fn row_actions<'a>(
     .collect()
 }
 
+/// Said when a button moved an item of a list: where it is now. `at` counts from 0.
+pub fn place_said(name: &str, at: usize, of: usize) -> String {
+    format!("{name}, {} of {of}", at + 1)
+}
+
+/// Said when a button changed the zoom.
+pub fn zoom_said(percent: u16) -> String {
+    format!("Zoom {percent}%")
+}
+
+/// Said when a page turned, from "2 of 14".
+pub fn page_said(label: &str) -> String {
+    format!("Page {label}")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -546,7 +584,7 @@ mod tests {
     #[test]
     fn an_upload_says_its_state() {
         let said = |progress, failed, completing, sending| {
-            upload_label("plan.pdf", progress, failed, completing, sending)
+            upload_label("plan.pdf", progress, failed, completing, sending, false)
         };
         assert_eq!(
             said(Some(0.0), false, false, false),
@@ -561,6 +599,10 @@ mod tests {
         assert_eq!(said(None, false, false, true), "plan.pdf, sending");
         assert_eq!(said(None, false, true, false), "plan.pdf, sending");
         assert_eq!(said(None, true, false, false), "plan.pdf, upload failed");
+        assert_eq!(
+            upload_label("cat.png", None, false, false, false, true),
+            "cat.png, has a description, uploaded"
+        );
     }
 
     #[test]
@@ -691,5 +733,12 @@ mod tests {
     fn an_emoji_is_spoken_with_spaces() {
         assert_eq!(spoken_emoji(":sweat_smile:"), "sweat smile");
         assert_eq!(spoken_emoji("+1"), "+1");
+    }
+
+    #[test]
+    fn a_move_a_zoom_and_a_page_are_said() {
+        assert_eq!(place_said("Activity", 1, 5), "Activity, 2 of 5");
+        assert_eq!(zoom_said(110), "Zoom 110%");
+        assert_eq!(page_said("2 of 14"), "Page 2 of 14");
     }
 }

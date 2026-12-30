@@ -7,14 +7,18 @@ use known::KNOWN;
 use rune::a11y::{Action, Node, NodeId, Role};
 use rune::{A11yAuditRule, ElementInfo, Pick, Runtime};
 use rusty_slack::ui::State;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 #[path = "a11y_dialogs.rs"]
 mod dialogs;
 #[path = "a11y_known.rs"]
 mod known;
+#[path = "a11y_presses.rs"]
+mod presses;
 #[path = "a11y_reach.rs"]
 mod reach;
+#[path = "a11y_window.rs"]
+mod window;
 
 /// One accepted issue, in whatever scene it turns up.
 struct Known {
@@ -194,6 +198,30 @@ fn unnamed(rt: &Runtime<State>) -> Vec<String> {
     found
 }
 
+/// Two buttons of one message share no name: a list of buttons would not tell them apart.
+fn shared_names(rt: &Runtime<State>) -> Vec<String> {
+    let nodes: HashMap<NodeId, Node> = rt.accessibility_tree().nodes.into_iter().collect();
+    let mut found = Vec::new();
+    let messages = (nodes.values()).filter(|n| n.role() == Role::Article && !n.is_hidden());
+    for message in messages {
+        let mut open = message.children().to_vec();
+        let mut names = HashSet::new();
+        while let Some(n) = open.pop().and_then(|id| nodes.get(&id)) {
+            if n.is_hidden() {
+                continue;
+            }
+            open.extend_from_slice(n.children());
+            if n.role() == Role::Button && !n.is_disabled() && !names.insert(spoken(&nodes, n)) {
+                found.push(format!(
+                    "two buttons of one message named {:?}",
+                    spoken(&nodes, n)
+                ));
+            }
+        }
+    }
+    found
+}
+
 /// Every tab is in a tab list and says whether it is the selected one.
 fn loose_tabs(rt: &Runtime<State>) -> Vec<String> {
     let update = rt.accessibility_tree();
@@ -213,6 +241,35 @@ fn loose_tabs(rt: &Runtime<State>) -> Vec<String> {
         }
     }
     found
+}
+
+/// "Try again" buttons of failures the app announces itself (`list_counts`, the recorder).
+const SAID_FAILURES: &[&str] = &["gif-note-button", "record-retry"];
+
+/// A shown load failure is an alert or a status: beside every "Try again" there is one, or
+/// around it.
+fn silent_failures(rt: &Runtime<State>) -> Vec<String> {
+    let all = rt.elements();
+    let parent = |p: &str| p.rsplit_once('/').map_or("", |p| p.0).to_string();
+    let said: Vec<&ElementInfo> = (all.iter())
+        .filter(|e| matches!(e.role, "alert" | "status" | "alertdialog") && !e.exiting)
+        .collect();
+    let retries = (all.iter()).filter(|e| {
+        let key = e.key.as_deref().unwrap_or("");
+        e.role == "button"
+            && !e.exiting
+            && e.label.as_deref() == Some("Try again")
+            && !SAID_FAILURES.iter().any(|k| key.ends_with(k))
+    });
+    retries
+        .filter(|b| {
+            let near = parent(&b.path);
+            !said
+                .iter()
+                .any(|s| parent(&s.path) == near || b.path.starts_with(&format!("{}/", s.path)))
+        })
+        .map(|b| format!("a failure nobody is told of: {:?}", b.key))
+        .collect()
 }
 
 /// The buttons of dialog title lines (`modal::glyph_button`).
@@ -251,59 +308,73 @@ fn opened_on_title_button(rt: &Runtime<State>) -> Option<String> {
     other.then(|| key.to_string())
 }
 
+/// What is wrong with `rt` as set up, one line each. `moving` is what moved as it opened.
+fn checks(name: &str, rt: &mut Runtime<State>, moving: Vec<String>) -> Vec<String> {
+    let found = covered(rt).into_iter().chain(unnamed(rt)).chain(moving);
+    let found = found
+        .chain(loose_radios(rt))
+        .chain(shared_names(rt))
+        .chain(loose_tabs(rt))
+        .chain(silent_failures(rt));
+    let mut failures: Vec<String> = found.map(|c| format!("{name}: {c}")).collect();
+    failures.extend(reach::check(name, rt));
+    if let Some(key) = opened_on_title_button(rt) {
+        failures.push(format!(
+            "{name}: the dialog opened on its title button {key}"
+        ));
+    }
+    let issues = rt.a11y_audit();
+    let mut used = Vec::new();
+    for issue in &issues {
+        let subject = match &issue.key {
+            Some(key) => key.clone(),
+            None => format!("{}: {}", issue.role, issue.detail),
+        };
+        let mut listed = false;
+        for (i, k) in KNOWN.iter().copied().flatten().enumerate() {
+            if k.rule == issue.rule && matches(k.pattern, &subject) {
+                used.push(i);
+                listed = true;
+            }
+        }
+        if !listed {
+            let rule = issue.rule.as_str();
+            failures.push(format!("{name}: {subject}: {rule}: {}", issue.detail));
+        }
+    }
+    // Sizes and what a system has differ elsewhere: the list is measured on macOS.
+    if cfg!(target_os = "macos") {
+        for (i, k) in KNOWN.iter().copied().flatten().enumerate() {
+            if k.seen == name && !used.contains(&i) {
+                let rule = k.rule.as_str();
+                failures.push(format!(
+                    "{name}: {}: {rule}: listed as known and gone, remove the entry",
+                    k.pattern
+                ));
+            }
+        }
+    }
+    // Last: it presses keys and closes what is open.
+    let found = dialogs::dialog(name, rt);
+    failures.extend(found.map(|c| format!("{name}: {c}")));
+    failures
+}
+
 fn audit(wanted: impl Fn(usize, &str) -> bool) {
     let mut failures = Vec::new();
+    let mut pressed = presses::Presses::default();
     let scenes = SCENES.iter().enumerate();
     for (_, (name, setup)) in scenes.filter(|(i, (name, _))| wanted(*i, name)) {
         // Shown with a failure: a setup that panics does not name its scene.
         eprintln!("scene {name}");
         let mut moving = Vec::new();
         let mut rt = scene_with(name, *setup, false, true, |rt| moving = dialogs::moving(rt));
-        let found = covered(&rt).into_iter().chain(unnamed(&rt)).chain(moving);
-        let found = found.chain(loose_radios(&rt));
-        let found = found.chain(loose_tabs(&rt));
-        failures.extend(found.map(|c| format!("{name}: {c}")));
-        failures.extend(reach::check(name, &rt));
-        if let Some(key) = opened_on_title_button(&rt) {
-            failures.push(format!(
-                "{name}: the dialog opened on its title button {key}"
-            ));
-        }
-        let issues = rt.a11y_audit();
-        let mut used = Vec::new();
-        for issue in &issues {
-            let subject = match &issue.key {
-                Some(key) => key.clone(),
-                None => format!("{}: {}", issue.role, issue.detail),
-            };
-            let mut listed = false;
-            for (i, k) in KNOWN.iter().copied().flatten().enumerate() {
-                if k.rule == issue.rule && matches(k.pattern, &subject) {
-                    used.push(i);
-                    listed = true;
-                }
-            }
-            if !listed {
-                let rule = issue.rule.as_str();
-                failures.push(format!("{name}: {subject}: {rule}: {}", issue.detail));
-            }
-        }
-        // Sizes and what a system has differ elsewhere: the list is measured on macOS.
-        if cfg!(target_os = "macos") {
-            for (i, k) in KNOWN.iter().copied().flatten().enumerate() {
-                if k.seen == *name && !used.contains(&i) {
-                    let rule = k.rule.as_str();
-                    failures.push(format!(
-                        "{name}: {}: {rule}: listed as known and gone, remove the entry",
-                        k.pattern
-                    ));
-                }
-            }
-        }
-        // Last: it presses keys and closes what is open.
-        let found = dialogs::dialog(name, &mut rt);
-        failures.extend(found.map(|c| format!("{name}: {c}")));
+        let keys = presses::buttons(&rt);
+        let dialog = dialogs::top_dialog(&rt).is_some();
+        failures.extend(checks(name, &mut rt, moving));
+        pressed.scene(name, *setup, keys, (!dialog).then_some(rt));
     }
+    failures.extend(pressed.finish());
     assert!(failures.is_empty(), "\n{}\n", failures.join("\n"));
 }
 
@@ -335,6 +406,7 @@ fn every_known_issue_names_a_scene() {
     let lost: Vec<&str> = audit
         .chain(reach)
         .chain(on_top)
+        .chain(presses::KNOWN.iter().map(|k| k.2))
         .filter(|seen| !SCENES.iter().any(|(name, _)| name == seen))
         .collect();
     // The PDF scenes exist on macOS only.

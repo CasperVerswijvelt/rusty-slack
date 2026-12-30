@@ -34,6 +34,22 @@ impl ArchivedBar {
         let line = crate::join_bar::viewing_sentence(&self.name, self.private);
         format!("{line}, an archived channel")
     }
+
+    /// "Unarchive #dev": the buttons are the same on every card of the Threads view.
+    pub fn unarchive_label(&self) -> String {
+        format!("Unarchive {}", self.named())
+    }
+
+    pub fn close_label(&self) -> String {
+        format!("Close channel {}", self.named())
+    }
+
+    fn named(&self) -> String {
+        match self.private {
+            true => self.name.clone(),
+            false => format!("#{}", self.name),
+        }
+    }
 }
 
 impl ComposerBar {
@@ -143,5 +159,20 @@ mod tests {
             bar.a11y_label(),
             "You are viewing private channel old, an archived channel"
         );
+    }
+
+    #[test]
+    fn the_buttons_of_an_archived_bar_name_their_channel() {
+        let mut bar = ArchivedBar {
+            channel: "C1".into(),
+            name: "dev".into(),
+            private: false,
+            can_unarchive: true,
+            unarchiving: false,
+        };
+        assert_eq!(bar.unarchive_label(), "Unarchive #dev");
+        assert_eq!(bar.close_label(), "Close channel #dev");
+        bar.private = true;
+        assert_eq!(bar.close_label(), "Close channel dev");
     }
 }

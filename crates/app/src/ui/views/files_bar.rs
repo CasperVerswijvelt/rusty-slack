@@ -273,7 +273,10 @@ pub(super) fn controls(s: &State, t: &Theme) -> El {
             toggle: false,
         },
         |s: &mut State| s.open_type_menu(),
-        |s: &mut State, tx: &mut Tx| s.files_set_kind(None, tx),
+        |s: &mut State, tx: &mut Tx| {
+            s.files_set_kind(None, tx);
+            tx.focus(format!("{TYPE_KEY}-open"), tx.focus_visible());
+        },
         t,
     );
     let person = filter_chips::chip(
@@ -285,7 +288,10 @@ pub(super) fn controls(s: &State, t: &Theme) -> El {
             toggle: false,
         },
         |s: &mut State, tx: &mut Tx| s.open_files_people(tx),
-        |s: &mut State, tx: &mut Tx| s.files_set_person(None, tx),
+        |s: &mut State, tx: &mut Tx| {
+            s.files_set_person(None, tx);
+            tx.focus(format!("{PERSON_KEY}-open"), tx.focus_visible());
+        },
         t,
     );
     let mut chips = filter_chips::chip_row("files-chips")
@@ -310,7 +316,10 @@ pub(super) fn controls(s: &State, t: &Theme) -> El {
 pub(super) fn clear_filters(key: &'static str, t: &Theme) -> El {
     filter_chips::clear_button(
         key,
-        |s: &mut State, tx: &mut Tx| s.files_clear_filters(tx),
+        |s: &mut State, tx: &mut Tx| {
+            s.files_clear_filters(tx);
+            tx.focus(FIELD_KEY, tx.focus_visible());
+        },
         t,
     )
 }

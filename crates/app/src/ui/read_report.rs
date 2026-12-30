@@ -35,7 +35,7 @@ impl State {
         }
         self.report_focus();
         #[cfg(target_os = "macos")]
-        self.update_app_menu();
+        self.in_turn_of(WinId::MAIN, State::update_app_menu);
     }
 
     fn report_focus(&mut self) {

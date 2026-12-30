@@ -93,9 +93,9 @@ fn main() {
     };
     let app = if background { app.windowless() } else { app };
     #[cfg(target_os = "macos")]
-    let app = app
-        .menu_item(ui::settings_menu_item(true))
-        .menu_item(ui::reopen_menu_item(false));
+    let app = ui::menu_bar_items(&slack_core::MenuBarState::START)
+        .into_iter()
+        .fold(app, |app, item| app.menu_item(item));
     let handle = Some(app.handle());
     // A status item is made on the main thread once AppKit runs: here, not in `init`.
     let ready = app.handle();

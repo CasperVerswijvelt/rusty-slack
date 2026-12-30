@@ -533,7 +533,10 @@ fn feedback<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, at: &Place, text: Strin
         username: Some(SLACKBOT.into()),
         ..Default::default()
     };
-    m.slash.add(&at.conversation, message, true);
+    let said = m.add_ephemeral(&at.conversation, message, true, ctx.tz());
     drop(m);
+    if let Some(said) = said {
+        ctx.announce(said);
+    }
     ctx.publish();
 }

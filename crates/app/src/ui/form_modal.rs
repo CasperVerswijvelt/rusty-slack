@@ -19,6 +19,7 @@ use rune::{
     rich, row, spacer, text, text_input,
 };
 use slack_core::{Command, FormKey, FormText};
+use slack_core::{chars_left_label, emoji_button_label};
 use std::sync::Arc;
 
 /// The field's inset on both sides: the "#" and the counter sit this far in.
@@ -314,7 +315,7 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
     let count = count
         .map(|((left, _), e)| left(&e.text))
         .filter(|n| *n <= COUNT_FROM)
-        .map(|n| counter(n, t));
+        .map(|n| counter("form-counter", n, t));
     let (button, remove, with_second) = match f.field2 {
         Some(_) => (None, None, (button, remove.or(count))),
         None => (button, remove, (None, None)),
@@ -327,7 +328,7 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
                 .color(t.text_tertiary)
         }))
         .child(field)
-        .children(left.map(|n| counter(n, t)))
+        .children(left.map(|n| counter("form-counter", n, t)))
         .children(remove);
     let thumb = f.spec.file.and_then(|id| pending_edit::thumb(s, t, id));
     let mut body = col()
@@ -414,9 +415,10 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
 }
 
 /// The characters left, red when there are too many.
-fn counter(n: i64, t: &Theme) -> El {
+pub(super) fn counter(key: &'static str, n: i64, t: &Theme) -> El {
     text(n.to_string())
-        .key("form-counter")
+        .key(key)
+        .label(chars_left_label(n))
         .font(TextStyle::new(SECONDARY_FONT + z(1.0), 400.0))
         .color(if n < 0 { t.danger } else { t.text_tertiary })
 }
@@ -430,7 +432,7 @@ fn emoji_button(s: &State, name: &str, t: &Theme) -> El {
         row()
             .key(EMOJI_KEY)
             .role("button")
-            .label("Choose an emoji")
+            .label(emoji_button_label(name))
             .help("Choose an emoji")
             .size(FORM_EMOJI_BUTTON, FORM_EMOJI_BUTTON)
             .radius(TOOLBAR_BUTTON_RADIUS)

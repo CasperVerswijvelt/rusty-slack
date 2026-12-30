@@ -194,7 +194,7 @@ pub(super) const SIGN_OUT_KEY: &str = "sign-out-confirm-signout";
 /// The sign-out confirm and its scrim, while one is asked.
 pub(super) fn sign_out_confirm(s: &State, t: &Theme) -> Option<El> {
     let name = s.sign_out_name()?;
-    Some(dialog(
+    Some(dialog_with(
         Dialog {
             prefix: "sign-out",
             title: format!("Sign out of {name}?"),

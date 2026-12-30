@@ -129,7 +129,13 @@ fn build(
             c.composer_placeholder.clone(),
             format!("Message {}", c.channel_title),
         ),
-        Slot::Thread | Slot::Card(_) => ("Reply...".to_string(), "Reply in thread".to_string()),
+        Slot::Thread => ("Reply...".to_string(), "Reply in thread".to_string()),
+        // Cards have the same box each: it says whose thread it answers.
+        Slot::Card(card) => {
+            let item = s.card_item(v, card);
+            let label = item.map(|i| i.reply_line("").label);
+            ("Reply...".to_string(), label.unwrap_or_default())
+        }
     };
 
     let key = id.clone();
@@ -530,7 +536,11 @@ fn plus_button(pane: Pane, content: El, t: &Theme) -> El {
             .center()
             .child(content),
         t.hover_pane,
-        Some(move |s: &mut State, tx: &mut Tx| s.open_upload_menu(pane, tx.by_keys())),
+        // The first click opens the menu at once.
+        Some(move |s: &mut State, tx: &mut Tx| {
+            s.plus_clicked(pane, tx);
+            s.open_upload_menu(pane, tx.by_keys());
+        }),
     );
     plus.press_on_return()
 }

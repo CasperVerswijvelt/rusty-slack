@@ -424,6 +424,15 @@ impl<S> Ctx<S> {
             .push_send_failure();
     }
 
+    /// Queues the word that a send with `count` files went.
+    pub fn announce_files_sent(&self, count: usize) {
+        self.shared
+            .announcements
+            .lock()
+            .unwrap()
+            .push_files_sent(count);
+    }
+
     /// Wakes the UI without a new view.
     pub fn wake(&self) {
         (self.shared.on_change)();

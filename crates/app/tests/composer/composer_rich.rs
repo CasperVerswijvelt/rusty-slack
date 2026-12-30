@@ -8,12 +8,12 @@ use slack_core::{Command, Doc, DocBlock, Inline, Style};
 use std::sync::Arc;
 use support::{channel, demo_runtime, demo_state, info, launch, press, settle, type_text};
 
-const CMD_SHIFT: Mods = Mods {
+pub(super) const CMD_SHIFT: Mods = Mods {
     shift: true,
     ..Mods::CMD
 };
 
-fn text(t: &str, style: Style) -> Inline {
+pub(super) fn text(t: &str, style: Style) -> Inline {
     Inline::Text {
         text: t.into(),
         style,
@@ -27,7 +27,7 @@ fn bold() -> Style {
     }
 }
 
-fn para(inlines: Vec<Inline>) -> DocBlock {
+pub(super) fn para(inlines: Vec<Inline>) -> DocBlock {
     DocBlock::Paragraph(inlines)
 }
 
@@ -37,7 +37,7 @@ fn paste(rt: &mut Runtime<State>, text: &str) {
     rt.frame(1.0 / 60.0);
 }
 
-fn select_all(rt: &mut Runtime<State>) {
+pub(super) fn select_all(rt: &mut Runtime<State>) {
     press(rt, Key::Command('a'), Mods::CMD);
 }
 
@@ -366,7 +366,7 @@ fn apply_markdown_converts_field() {
     assert_eq!(rt.state.composer_text(), "hi there");
 }
 
-fn link(url: &str, label: Option<&str>) -> Inline {
+pub(super) fn link(url: &str, label: Option<&str>) -> Inline {
     Inline::Link {
         url: url.into(),
         text: label.map(Into::into),
@@ -391,103 +391,6 @@ fn bullets(indent: u8, items: &[&str]) -> DocBlock {
             })
             .collect(),
     }
-}
-
-#[test]
-fn link_dialog_sets_link() {
-    let mut rt = demo_runtime();
-    type_text(&mut rt, "see docs");
-    select_all(&mut rt);
-    press(&mut rt, Key::Command('u'), CMD_SHIFT);
-    settle(&mut rt);
-    assert!(support::has_text(&rt, "Add link"));
-    assert_eq!(support::focused_key(&rt).as_deref(), Some("link-url"));
-    // Save waits for an address.
-    type_text(&mut rt, "not an address");
-    assert_eq!(
-        rt.state.composer_doc().blocks,
-        vec![para(vec![text("see docs", Style::default())])]
-    );
-    press(&mut rt, Key::Enter, Mods::NONE);
-    assert!(
-        support::has_key(&rt, "link-dialog"),
-        "a bad address does not save"
-    );
-    select_all(&mut rt);
-    type_text(&mut rt, "example.com/a");
-    press(&mut rt, Key::Enter, Mods::NONE);
-    settle(&mut rt);
-    assert!(!support::has_key(&rt, "link-dialog"));
-    assert_eq!(
-        rt.state.composer_doc().blocks,
-        vec![para(vec![link("https://example.com/a", Some("see docs"))])]
-    );
-    assert_eq!(support::focused_key(&rt).as_deref(), Some("composer-input"));
-
-    // The strip's link button opens it too; Cancel changes nothing.
-    press(&mut rt, Key::Left, Mods::NONE);
-    rt.click("format-link");
-    settle(&mut rt);
-    assert!(
-        support::has_text(&rt, "Edit link"),
-        "the caret is on the link"
-    );
-    rt.click("link-cancel");
-    settle(&mut rt);
-    assert!(!support::has_key(&rt, "link-dialog"));
-}
-
-#[test]
-fn link_dialog_edits_existing_link() {
-    let mut rt = demo_runtime();
-    rt.state.set_composer_doc(&Doc {
-        blocks: vec![para(vec![
-            text("go ", Style::default()),
-            link("https://old.test", Some("site")),
-            text(" now", Style::default()),
-        ])],
-    });
-    rt.frame(1.0 / 60.0);
-    // Caret inside the link: the link's own text and address open.
-    press(&mut rt, Key::Left, Mods::NONE);
-    for _ in 0..5 {
-        press(&mut rt, Key::Left, Mods::NONE);
-    }
-    press(&mut rt, Key::Command('u'), CMD_SHIFT);
-    settle(&mut rt);
-    assert!(support::has_text(&rt, "Edit link"));
-    select_all(&mut rt);
-    type_text(&mut rt, "https://new.test/x");
-    press(&mut rt, Key::Enter, Mods::NONE);
-    settle(&mut rt);
-    assert_eq!(
-        rt.state.composer_doc().blocks,
-        vec![para(vec![
-            text("go ", Style::default()),
-            link("https://new.test/x", Some("site")),
-            text(" now", Style::default()),
-        ])]
-    );
-
-    // Renaming the text keeps the link on the new text.
-    press(&mut rt, Key::Left, Mods::NONE);
-    press(&mut rt, Key::Left, Mods::NONE);
-    press(&mut rt, Key::Left, Mods::NONE);
-    press(&mut rt, Key::Command('u'), CMD_SHIFT);
-    settle(&mut rt);
-    rt.click("link-text");
-    select_all(&mut rt);
-    type_text(&mut rt, "renamed");
-    press(&mut rt, Key::Enter, Mods::NONE);
-    settle(&mut rt);
-    assert_eq!(
-        rt.state.composer_doc().blocks,
-        vec![para(vec![
-            text("go ", Style::default()),
-            link("https://new.test/x", Some("renamed")),
-            text(" now", Style::default()),
-        ])]
-    );
 }
 
 #[test]

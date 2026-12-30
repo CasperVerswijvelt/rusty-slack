@@ -156,13 +156,19 @@ fn note(s: &State, v: &ImageViewer, t: &Theme) -> El {
         .radius(8.0)
         .fill(t.pane_bg)
         // A press on the card is not one on the scrim.
-        .on_press(|_: &mut State| {});
+        .on_press(|_: &mut State| {})
+        // Not a control: that press only stops the scrim's.
+        .role("group")
+        .focusable(false);
     match shown(s).and_then(|p| Some((p.error.clone()?, p.can_retry))) {
-        Some((why, retry)) => {
-            card.child(words(why))
-                .child(failure_buttons(s, v, retry, "viewer-pdf", t))
-        }
-        None => card.child(words("Loading…".into())),
+        Some((why, retry)) => card.child(words(why).role("alert")).child(failure_buttons(
+            s,
+            v,
+            retry,
+            "viewer-pdf",
+            t,
+        )),
+        None => card.child(words("Loading…".into()).role("status")),
     }
 }
 

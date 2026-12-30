@@ -155,6 +155,7 @@ impl State {
         let menu_was_open = self.menu_closed();
         // Its pill goes with the panes, and would clear the new workspace's.
         self.reaction_tip = None;
+        self.reaction_due = None;
         let list = self.side_list_name();
         self.places.opened();
         self.active = i;
@@ -330,7 +331,7 @@ impl State {
 
     /// Signs out for good, the only way there is: the workspace's recordings go first, then the
     /// core forgets the session and reports `SignedOut { by_user }`, which takes the tile off.
-    pub(super) fn sign_out_confirmed(&mut self) {
+    pub(super) fn sign_out_confirmed(&mut self, tx: &mut Tx) {
         // Only the active workspace is ever asked about (`set_active` closes the confirm).
         let Some(team) = self.confirm_sign_out.clone() else {
             return;
@@ -340,6 +341,10 @@ impl State {
             self.drop_clips(&team, None);
             self.forget_clip_speeds(&team);
             self.command(Command::SignOut);
+            // The last one: its window becomes the sign-in screen.
+            if self.workspaces.len() == 1 {
+                tx.focus_when_shown("sign-in", tx.focus_visible());
+            }
         }
     }
 

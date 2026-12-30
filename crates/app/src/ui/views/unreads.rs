@@ -5,6 +5,7 @@
 use super::{
     State, conversation_name, count_pill, empty_state, loading, loading_row, small_button,
 };
+use crate::ui::announce::say;
 use crate::ui::{
     channel_browser::chooser, clickable::clickable, compact_row, empty, fit, message_row, messages,
     motion::Motion, switcher, theme::*,
@@ -15,6 +16,7 @@ use slack_core::{
     Command, MessageLayout, SideChoice, UnreadEmpty, UnreadFilter, UnreadGroup, UnreadSort,
     ViewData, ViewKind, ViewStatus, has_links,
 };
+use slack_core::{unreads_filter_said, unreads_sort_said};
 use std::borrow::Cow;
 
 const SORT_KEY: &str = "unreads-sort";
@@ -414,6 +416,11 @@ impl State {
         self.view_ui.focus_id = None;
         self.view_ui.focus_idx = 0;
         tx.scroll_to_y("unread-rows", 0.0);
+        match choice {
+            SideChoice::UnreadSort(k) => say(unreads_sort_said(k), tx),
+            SideChoice::UnreadFilter(f) => say(unreads_filter_said(f), tx),
+            _ => {}
+        }
         self.command(Command::SetSideChoice(choice));
     }
 

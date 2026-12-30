@@ -216,7 +216,7 @@ pub static BINDINGS: &[Binding] = &[
     window!(
         SetStatus,
         Basics,
-        "Set your status",
+        "Update your status",
         &[C::cmd(Ch('y')).shift()],
         &[C::win(Ch('y')).shift()]
     ),

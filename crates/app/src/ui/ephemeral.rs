@@ -65,6 +65,8 @@ fn line(s: &State, r: &EphemeralRow, pane: Pane, t: &Theme) -> El {
         t.hover_pane,
         Some(move |s: &mut State, tx: &mut Tx| {
             s.dismiss_ephemeral(id);
+            // The button goes with its row.
+            s.focus_composer(pane);
             tx.instant();
         }),
     );

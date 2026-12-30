@@ -91,6 +91,9 @@ pub struct State {
     /// No view of core is taken, also not at a wake.
     #[cfg(feature = "test-support")]
     pub core_held: bool,
+    /// How often the main window was opened or brought forward.
+    #[cfg(feature = "test-support")]
+    pub(super) raised: u32,
     pub(super) background: super::tray::Background,
     /// Where the app icon badge goes: a no-op until the app installs the real one.
     pub(super) badge_sink: Arc<dyn crate::badge::BadgeSink>,
@@ -99,10 +102,10 @@ pub struct State {
     /// Where the tray icon goes, whether the shell is up for it, and what it shows now.
     pub(super) tray_sink: Arc<dyn crate::tray::TraySink>,
     pub(super) tray_ready: bool,
-    /// Whether the menu's "Settings…" and "Reopen Last Closed Window" are enabled, as `main`
-    /// installs them.
-    #[cfg(target_os = "macos")]
-    pub(super) app_menu_enabled: (bool, bool),
+    /// What the menu bar shows, as `main` installs it or as last set.
+    pub(super) app_menu: slack_core::MenuBarState,
+    /// The last click on a box's "+": its pane and when.
+    pub(super) plus_click: Option<(Pane, f64)>,
     pub(super) tray_shown: Option<slack_core::TrayView>,
     /// Draft flushes, for tests.
     #[cfg(feature = "test-support")]
@@ -263,13 +266,15 @@ impl State {
             no_way_back: false,
             #[cfg(feature = "test-support")]
             core_held: false,
+            #[cfg(feature = "test-support")]
+            raised: 0,
             background: Default::default(),
             badge_sink: Arc::new(crate::badge::NoopBadge),
             badge_shown: None,
             tray_sink: Arc::new(crate::tray::NoopTray),
             tray_ready: false,
-            #[cfg(target_os = "macos")]
-            app_menu_enabled: (true, false),
+            app_menu: slack_core::MenuBarState::START,
+            plus_click: None,
             tray_shown: None,
             #[cfg(feature = "test-support")]
             flushes: std::cell::Cell::new(0),

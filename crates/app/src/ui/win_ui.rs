@@ -19,6 +19,8 @@ pub struct WinUi {
     pub(super) focused_boxes: Vec<String>,
     /// What this window has a screen reader say at its next poll.
     pub(super) says: Vec<String>,
+    /// Picks of the menu bar this window does at its next poll.
+    pub(super) asked: Vec<slack_core::shortcuts::WindowAction>,
     /// The [`State::frame`] of an extra window between its turns, else the main one's.
     pub(super) frame: Frame,
     /// The `/collapse` or `/expand` this window last eased its rows for ([`Folds::seq`]).
@@ -41,6 +43,8 @@ pub struct WinUi {
     pub(super) emoji_add: Option<super::emoji_add::EmojiAddUi>,
     /// The reaction pill under the pointer, for its tooltip.
     pub(super) reaction_tip: Option<super::reaction_tip::Hovered>,
+    /// The pill the keys came onto, and when: its tip waits.
+    pub(super) reaction_due: Option<(super::reaction_tip::Hovered, f64)>,
     /// The open popover menu (a message's More menu, later the row menus).
     pub(super) menu: Option<menu::Menu>,
     /// The open form modal: one text field, an optional toggle.
@@ -113,6 +117,8 @@ pub struct WinUi {
     pub(super) files_ui: views::FilesUi,
     /// Attachments whose long text is expanded: `(message ts, attachment id)`.
     pub(super) shown_more: HashSet<(String, i64)>,
+    /// The file or link row that holds the focus: only its actions are Tab stops.
+    pub(super) row_actions_at: Option<String>,
     /// Presses of "Show N more rows" per table block, by the block's key.
     pub(super) table_presses: HashMap<String, usize>,
     /// The blocks whose table is wider than its box, which the keyboard can scroll.
@@ -185,6 +191,7 @@ impl WinUi {
             next: None,
             focused_boxes: Vec::new(),
             says: Vec::new(),
+            asked: Vec::new(),
             frame: Frame::extra(),
             folds_eased: 0,
             view: Arc::new(ViewState::default()),
@@ -196,6 +203,7 @@ impl WinUi {
             picker: None,
             emoji_add: None,
             reaction_tip: None,
+            reaction_due: None,
             menu: None,
             form: None,
             snippet: Default::default(),
@@ -235,6 +243,7 @@ impl WinUi {
             side_ui: views::ViewUi::default(),
             files_ui: Default::default(),
             shown_more: HashSet::new(),
+            row_actions_at: None,
             table_presses: HashMap::new(),
             wide_tables: HashSet::new(),
             hovered_picture: None,

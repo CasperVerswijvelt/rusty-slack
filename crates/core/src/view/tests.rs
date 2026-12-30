@@ -16,6 +16,7 @@ fn reply_label_pluralises() {
 #[test]
 fn group_dm_tile_label() {
     let mut r = ChannelRow {
+        peer: None,
         id: "G1".into(),
         name: "ada, bo".into(),
         kind: ChannelKind::Mpim,
@@ -49,6 +50,7 @@ fn group_dm_tile_label() {
 #[test]
 fn can_leave_channels_but_not_general_or_dms() {
     let mut r = ChannelRow {
+        peer: None,
         id: "C1".into(),
         name: "random".into(),
         kind: ChannelKind::Channel,

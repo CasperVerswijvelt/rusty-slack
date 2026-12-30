@@ -17,6 +17,9 @@ use crate::view::ChannelKind;
 use crate::views::{DmRow, ThreadItem, UnreadGroup};
 use slack_api::Presence;
 
+/// Characters of its first message that a thread's card is named by.
+const THREAD_START_CHARS: usize = 40;
+
 /// The parts that are not empty, ", " between; a part's own last full stop goes.
 fn sentence<S: AsRef<str>>(parts: impl IntoIterator<Item = S>) -> String {
     let mut out = String::new();
@@ -161,10 +164,23 @@ impl UnreadGroup {
 }
 
 impl ThreadItem {
-    /// "Thread in #dev, 2 unread replies". Its rows say their messages themselves.
+    /// "Thread in #dev, Ana: Release?, 2 unread replies": who started it and how, which tells
+    /// the threads of one channel apart. Its rows say their messages themselves.
     pub fn a11y_label(&self, recording: bool) -> String {
+        let start = self.rows.first().map(|root| {
+            let (text, cut) = read_text(&root.spans);
+            let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+            let short: String = text.chars().take(THREAD_START_CHARS).collect();
+            let cut = cut || short.len() < text.len();
+            match short.trim_end() {
+                "" => root.author.clone(),
+                short if cut => format!("{}: {short}…", root.author),
+                short => format!("{}: {short}", root.author),
+            }
+        });
         sentence([
             format!("Thread in {}", self.title).as_str(),
+            start.as_deref().unwrap_or_default(),
             &counted(self.unread, "unread reply", "unread replies"),
             flag(recording, "unsent recording"),
         ])

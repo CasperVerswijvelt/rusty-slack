@@ -1,6 +1,6 @@
 //! The title line over a message's uploaded images.
 
-use slack_core::{ClipKind, ClipRow, FileRow, ImagePreview, MediaKey, image_fold};
+use slack_core::{ClipKind, ClipRow, FileRow, ImagePreview, MediaKey, file_said_name, image_fold};
 
 fn file(name: &str, image: bool) -> FileRow {
     FileRow {
@@ -76,4 +76,14 @@ fn videos_do_not_count_as_images_in_a_fold() {
     assert!(image_fold(std::slice::from_ref(&video)).is_none());
     let f = image_fold(&[video, file("cat.png", true)]).unwrap();
     assert_eq!((f.title.as_str(), f.first), ("cat.png", 1));
+}
+
+#[test]
+fn files_of_one_name_are_counted_in_their_buttons() {
+    let mut second = file("a.pdf", false);
+    second.id = "F2".into();
+    let files = [file("a.pdf", false), file("b.pdf", false), second];
+    assert_eq!(file_said_name(&files, &files[0]), "a.pdf, 1 of 2");
+    assert_eq!(file_said_name(&files, &files[1]), "b.pdf");
+    assert_eq!(file_said_name(&files, &files[2]), "a.pdf, 2 of 2");
 }
