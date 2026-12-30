@@ -223,7 +223,7 @@ impl Media {
         self.draws.borrow_mut().remove(&win);
     }
 
-    /// The window that draws and its epoch.
+    /// The window that draws and its epoch. Only for a draw: it makes the window's entry.
     fn stamp(&self) -> (WinId, u64) {
         let win = self.win.get();
         (win, self.draws.borrow_mut().entry(win).or_default().0)
@@ -361,7 +361,10 @@ impl Media {
                 let cache = self.cache.borrow();
                 let Some(cache) = &*cache else { return true };
                 self.failed.borrow_mut().remove(key);
-                let (used, stamp) = (self.tick.get(), self.stamp());
+                let used = self.tick.get();
+                // Not a draw: a window that closed stays closed, and the picture unstamped.
+                let win = self.win.get();
+                let stamp = self.draws.borrow().get(&win).map(|d| (win, d.0));
                 let mut images = self.images.borrow_mut();
                 let decode = || self.decode(cache, slot, bytes, px);
                 match images.get_mut(slot) {
@@ -373,7 +376,9 @@ impl Media {
                     None => {
                         let (img, px) = decode();
                         let mut l = Loaded::new(img, used, px);
-                        l.see(stamp);
+                        if let Some(stamp) = stamp {
+                            l.see(stamp);
+                        }
                         images.insert(slot.clone(), l);
                     }
                 }

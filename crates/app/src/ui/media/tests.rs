@@ -326,3 +326,25 @@ fn a_failed_refetch_keeps_the_small_picture() {
     assert_eq!(core.asked.get(), 1);
     assert!(!media.has_failed(&slot.0), "there is a picture to show");
 }
+
+/// A picture that lands after its window closed was never on screen: the budget takes it. One
+/// for a window still there stays until that window draws it.
+#[test]
+fn a_picture_for_a_closed_window_is_evicted() {
+    for closed in [false, true] {
+        let (media, bytes) = media_with(gif_still(64, 64));
+        let key = MediaKey("k".into());
+        media
+            .drawn_in(WinId::FIRST)
+            .image(&key, 44, false, || None, || {});
+        if closed {
+            media.window_gone(WinId::FIRST);
+        }
+        let slot = (key, false);
+        assert!(!media.arrived(&slot, 44, Some(MediaState::Ready(bytes))));
+        let img = media.images.borrow()[&slot].img.clone();
+        img.wait().unwrap();
+        media.set_budget(0);
+        assert_eq!(media.handles(), usize::from(!closed), "closed: {closed}");
+    }
+}

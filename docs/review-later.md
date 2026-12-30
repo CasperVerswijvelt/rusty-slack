@@ -168,7 +168,7 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - Ctrl+W on Windows and Linux does what the window's close button does (keep running, or quit).
 - X clears an item in Activity, beside C.
 - Cmd+Shift+H runs the Undo of the notice shown. In Slack it is the huddle key, which this app does not have · alt: another chord · cost: one table row, and it has to move if huddles are built.
-- Not taken from Slack's list: huddles, canvas, reopening a closed window, resizing the sidebar with arrows; Ctrl+Shift+K stays Direct messages, not compose.
+- Not taken from Slack's list: huddles, canvas, resizing the sidebar with arrows; Ctrl+Shift+K stays Direct messages, not compose.
 
 ## Conversation windows
 
