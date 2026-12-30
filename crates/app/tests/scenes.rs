@@ -47,6 +47,8 @@ mod details;
 mod drafts;
 #[path = "scenes/emoji.rs"]
 mod emoji;
+#[path = "scenes/fifth_gaps.rs"]
+mod fifth_gaps;
 #[path = "scenes/files.rs"]
 mod files;
 #[path = "scenes/forward.rs"]
@@ -116,6 +118,7 @@ const SCENES: &[(&str, Scene)] = &[
     ("arrange-emoji", arrange::emoji),
     ("bulk-checked", bulk_manage::checked),
     ("bulk-menu", bulk_manage::menu),
+    ("section-find", fifth_gaps::section_find),
     ("arrange-custom-emoji", arrange::custom_emoji),
     ("arrange-header-sort", arrange::header_sort),
     ("arrange-manage-sort", arrange::manage_sort),
@@ -491,6 +494,7 @@ fn keyed(rt: &mut Runtime<State>, view: fn(&mut Runtime<State>)) {
 /// Scenes with a layer above the pane (menu, modal) or a change outside it (the sidebar) are shot
 /// as the whole window.
 const WHOLE_WINDOW: &[&str] = &[
+    "section-find",
     "clip-player-voice",
     "clip-player-video",
     "list-over",
@@ -662,6 +666,7 @@ const WHOLE_WINDOW: &[&str] = &[
     "sidebar-manage-menu",
     "bulk-checked",
     "bulk-menu",
+    "section-find",
     "sidebar-unreads",
     "sidebar-mentions",
     "sidebar-quiet",

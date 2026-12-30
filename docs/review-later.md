@@ -21,6 +21,7 @@ Defaults taken while you were away, for you to judge: the choice, `alt:` the alt
 
 ## Sidebar and navigation
 
+- "Find in section" is a small dialog; an empty field lists the whole section, closed direct messages are not in it. The header's magnifier shows under the pointer only and is no stop for the arrows: keys use the section's menu · alt: a popover on the header; a focusable button.
 - If the section list fails or is empty, the built-in Channels and Direct messages show and section writes toast an error · alt: local-only sections.
 - A section's channels past Slack's first page show under Channels · alt: follow the cursor.
 - Sort is "Same as sidebar", Alphabetical or Recent activity (DMs: the last two, starting at Recent); Slack's Priority is left out and `priority`, `recent_dms` read as Recent.

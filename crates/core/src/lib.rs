@@ -43,6 +43,7 @@ mod file_edit;
 mod file_lists;
 mod files;
 mod files_filter;
+mod find_section;
 mod folds;
 mod follows;
 mod gallery;
@@ -233,6 +234,7 @@ pub use failed_edits::FailedEdit;
 pub use file_edit::{DESCRIPTION_MAX, PendingMove, description_left, description_problem};
 pub use files::{FileClass, FileItem, LargeView};
 pub use files_filter::{FileKind, FilesBar, FilesFilter, FilesPeople};
+pub use find_section::find_in_section;
 pub use folds::Folds;
 pub use gallery::{
     BlockPictureIds, Gallery, GalleryButton, GalleryList, GalleryStep, PageState, Toward,

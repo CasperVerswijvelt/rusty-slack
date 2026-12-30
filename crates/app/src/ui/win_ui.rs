@@ -166,6 +166,7 @@ pub struct WinUi {
     /// The Add people picker over the details, while open.
     pub(super) add_people: Option<add_people::AddPeople>,
     pub(super) bulk: Option<bulk_manage::BulkManage>,
+    pub(super) section_find: Option<super::section_find::SectionFind>,
     /// The add-bookmark form waits for core's answer: the `bookmark_add.seq` it was sent after.
     pub(super) bookmark_wait: Option<u64>,
     /// Widths layout reported of the controls that are left out when they do not fit.
@@ -260,6 +261,7 @@ impl WinUi {
             people: Default::default(),
             add_people: None,
             bulk: None,
+            section_find: None,
             bookmark_wait: None,
             fit: fit::Fit::default(),
         }

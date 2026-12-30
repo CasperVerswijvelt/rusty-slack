@@ -53,12 +53,15 @@ impl State {
             }
             self.browser = None;
             self.bulk = None;
+            self.section_find = None;
             self.search_closed_by_sign_in();
             if !view.status.session_ended() {
                 self.new_msg_stash = None;
             }
         }
         self.drop_typed_by_another(&view);
+        // Its section went, with the section or the workspace.
+        (self.section_find).take_if(|f| view.sections.iter().all(|s| s.id != f.section));
         let typed = (self.new_message_taken(&view)).or_else(|| self.new_message_left(&view));
         if view.selected != self.view.selected {
             self.forget_clips(&view.team_id, self.win.id);

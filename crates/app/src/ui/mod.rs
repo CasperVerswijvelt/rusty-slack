@@ -120,6 +120,7 @@ mod search_controls;
 mod search_menu;
 mod search_pickers;
 mod search_results;
+mod section_find;
 mod section_menus;
 mod shortcuts;
 mod side_pane;

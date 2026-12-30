@@ -13,6 +13,7 @@ mod rail;
 mod rail_icons;
 mod rail_low;
 mod row_menu;
+mod section_find;
 mod section_gone_motion;
 mod section_menus;
 mod section_motion;
