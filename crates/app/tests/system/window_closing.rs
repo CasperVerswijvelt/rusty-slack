@@ -1,13 +1,13 @@
 //! The main window and a conversation's: what closing, covering or losing one means for the other.
 
 use crate::support;
-use rune::{QuitReason, QuitResponse, Runtime};
+use rune::{Key, Mods, QuitReason, QuitResponse, Runtime};
 use rusty_slack::ui::{self, State};
 use slack_core::{Command, Status, WindowCommand};
 use std::sync::Arc;
 use std::time::Duration;
 use support::windows::{self, close_main, handed, in_window, is_open, read};
-use support::{has_key, scaled, settle, type_text, wait};
+use support::{has_key, press, scaled, settle, type_text, wait};
 
 const RANDOM: &str = "CDEMORND";
 const DESIGN: &str = "CDEMODSN";
@@ -132,4 +132,42 @@ fn signing_out_closes_it() {
     rt.invalidate();
     settle(&mut rt);
     assert!(!is_open(&rt, &key) && !rt.quitted());
+}
+
+/// Cmd+Shift+W, Ctrl+Shift+W off macOS. Off macOS the Ctrl+W handler must not take it.
+fn reopen(rt: &mut Runtime<State>) {
+    let mods = Mods {
+        shift: true,
+        ..support::primary()
+    };
+    press(rt, Key::Command('w'), mods);
+    settle(rt);
+}
+
+#[test]
+fn the_reopen_shortcut_brings_back_the_windows_closed_last() {
+    let mut rt = windows::launch();
+    let first = windows::open(&mut rt, RANDOM);
+    let second = windows::open(&mut rt, DESIGN);
+    // With nothing closed the menu entry is disabled.
+    assert!(!rt.state.can_reopen_window());
+    for (channel, key) in [(DESIGN, second), (RANDOM, first)] {
+        assert!(rt.request_close_window(&key));
+        wait(&mut rt, "it to go", |s| {
+            !s.view_state().extra.contains_key(channel)
+        });
+    }
+    rt.window_focus(true);
+    settle(&mut rt);
+    assert!(rt.state.can_reopen_window());
+
+    reopen(&mut rt);
+    assert!(!rt.state.is_window_closed(), "the main one stayed");
+    let again = windows::opened(&mut rt, RANDOM);
+    // From that window: the one still open is passed over.
+    in_window(&mut rt, &again, reopen);
+    let other = windows::opened(&mut rt, DESIGN);
+    assert!(is_open(&rt, &again) && is_open(&rt, &other));
+    settle(&mut rt);
+    assert!(!rt.state.can_reopen_window());
 }

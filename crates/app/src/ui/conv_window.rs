@@ -193,6 +193,35 @@ impl State {
         }
     }
 
+    /// The window "Reopen last closed window" speaks of when picked in a menu: the extra one in
+    /// front, else the main one.
+    fn menu_window(&self) -> WinId {
+        let mut all = self.extras().map(|(_, w)| w.id);
+        all.find(|id| Some(*id) == self.front)
+            .unwrap_or(WinId::MAIN)
+    }
+
+    /// There is a closed window to reopen in the workspace of the window in front.
+    pub fn can_reopen_window(&self) -> bool {
+        let win = self.win_ui(self.menu_window());
+        let view = win.next.as_ref().unwrap_or(&win.view);
+        view.reopen_window.is_some()
+    }
+
+    /// Reopens the conversation window closed last in the workspace of the window in turn.
+    pub(super) fn reopen_window(&mut self, tx: &mut Tx) {
+        if let Some(channel) = self.view.reopen_window.clone() {
+            self.open_in_window(&channel, tx);
+        }
+    }
+
+    /// The menu item's pick.
+    #[cfg(target_os = "macos")]
+    pub(super) fn reopen_from_menu(&mut self, tx: &mut Tx) {
+        let id = self.menu_window();
+        self.in_turn_of(id, |s| s.reopen_window(tx));
+    }
+
     /// The window of `channel` of workspace `i`.
     fn channel_window(&self, i: usize, channel: &str) -> Option<WinId> {
         let mut all = self.extras();

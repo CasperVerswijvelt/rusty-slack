@@ -280,6 +280,7 @@ impl Model {
             saved_loaded: self.views.saved.tab(LaterTab::InProgress).loaded,
             saved_arrived: self.views.saved.tab(LaterTab::InProgress).arrived,
             toast: self.toast.current.clone(),
+            reopen_window: self.reopen_window(|c| known.has(c)),
             can_back: self.history.can_step(false, |p| self.reaches(&known, p)),
             can_forward: self.history.can_step(true, |p| self.reaches(&known, p)),
             conversations: Arc::new(known.into_ids()),

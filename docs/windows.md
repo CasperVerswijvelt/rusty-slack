@@ -2,6 +2,8 @@
 
 A conversation can open in a native window of its own, with its header, messages, composer and thread. Everything else is the main window's.
 
+Cmd+Shift+W (Ctrl+Shift+W on Windows and Linux) reopens the conversation window closed last, in the workspace of the window it is pressed in (`ViewState::reopen_window`). macOS also has it in the Window menu.
+
 ## Core
 
 - `Model.open: OpenConv` is the conversation in turn, `Model.extra` holds one per other window, keyed by channel. Locking `ctx.model` for a window swaps its conversation into `model.open` (`Model::enter`), and dropping the guard puts it back. `ctx.at(slot)` makes a handler, its answers and its timers work on that window.

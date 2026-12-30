@@ -307,6 +307,13 @@ pub static BINDINGS: &[Binding] = &[
         &[C::cmd(Ch('w'))],
         &[]
     ),
+    window!(
+        ReopenWindow,
+        Basics,
+        "Reopen last closed window",
+        &[C::cmd(Ch('w')).shift()],
+        &[C::win(Ch('w')).shift()]
+    ),
     window!(Quit, Basics, "Quit", &[], &[C::win(Ch('q'))]),
     toolkit!(Quit, Window, Basics, "Quit", &[C::cmd(Ch('q'))], &[]),
     window!(

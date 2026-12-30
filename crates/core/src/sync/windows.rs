@@ -86,7 +86,14 @@ pub(super) fn target<S>(ctx: &Arc<Ctx<S>>, cmd: Command) -> (Arc<Ctx<S>>, Comman
 pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: WindowCommand) {
     match cmd {
         WindowCommand::Open(channel) => open(ctx, channel),
-        WindowCommand::Close(channel) => close(ctx, &channel),
+        WindowCommand::Close(channel) => {
+            let mut m = ctx.model.lock().unwrap();
+            if m.extra.contains_key(&channel) {
+                m.closed_windows.push(&channel);
+            }
+            drop(m);
+            close(ctx, &channel);
+        }
         WindowCommand::In(..) => {}
     }
 }

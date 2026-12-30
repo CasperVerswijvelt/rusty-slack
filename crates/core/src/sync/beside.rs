@@ -40,11 +40,13 @@ impl ViewState {
             take(&mut self.later_due),
             take(&mut self.top_items),
             take(&mut self.hidden_top_items),
+            take(&mut self.reopen_window),
         )
     }
 
     fn put_unseen(&mut self, unseen: Unseen) {
-        let Unseen(autocomplete, sections, typing, any, activity, later, top, hidden) = unseen;
+        let Unseen(autocomplete, sections, typing, any, activity, later, top, hidden, reopen) =
+            unseen;
         if let Some(autocomplete) = autocomplete {
             self.open.autocomplete = autocomplete;
         }
@@ -55,6 +57,7 @@ impl ViewState {
         self.later_due = later;
         self.top_items = top;
         self.hidden_top_items = hidden;
+        self.reopen_window = reopen;
     }
 }
 
@@ -68,6 +71,7 @@ struct Unseen(
     u32,
     Vec<crate::views::TopItem>,
     Vec<crate::views::TopItem>,
+    Option<String>,
 );
 
 #[cfg(test)]

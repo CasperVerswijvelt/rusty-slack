@@ -85,6 +85,7 @@ pub(crate) struct Model {
     /// The conversations open beside it, by channel.
     pub extra: BTreeMap<String, OpenConv>,
     pub parked: Option<Parked>,
+    pub(crate) closed_windows: crate::conversation_window::ClosedWindows,
     /// Numbers what a late answer or the app tells apart in an open conversation.
     pub seqs: Seqs,
     /// The gateway has connected before.

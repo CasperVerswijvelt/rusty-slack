@@ -571,6 +571,7 @@ fn run(s: &mut State, action: WindowAction, digit: Option<u8>, tx: &mut Tx) -> b
                 }
             })
         }
+        W::ReopenWindow => unless_modal(s, |s| s.reopen_window(tx)),
         W::Quit => unless_modal(s, |_| tx.request_quit()),
         W::FullScreen => unless_modal(s, |_| tx.toggle_full_screen()),
         W::WorkspaceMenu => s.toggle_workspace_menu(tx),

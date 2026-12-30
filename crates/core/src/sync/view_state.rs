@@ -273,6 +273,8 @@ pub struct ViewState {
     pub dnd_badge: bool,
     /// Ids of the conversations that can be opened, in the sidebar or not.
     pub conversations: Arc<HashSet<String>>,
+    /// The conversation "Reopen last closed window" opens; `None`: there is none.
+    pub reopen_window: Option<String>,
 }
 
 /// So `view.messages` is the main window's open conversation.
