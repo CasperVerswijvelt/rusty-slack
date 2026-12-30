@@ -2,17 +2,20 @@
 //! for that turn an extra window's state stands where the main window's does, as `Model::enter`
 //! does in core. So `self.view`, `self.open`, `self.menu` and `self.frame` are always those of the
 //! window in turn, and only what keeps a [`Pane`] over turns has to name its window.
+//! The whole picture: `docs/windows.md`.
 
 use super::*;
 use rune_kit::shell::PaneState;
-use slack_core::Win;
+use slack_core::{Win, WindowCommand};
 
 /// One of the app's windows. The numbers are never used again.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct WinId(u32);
 
 impl WinId {
     pub const MAIN: WinId = WinId(0);
+    /// The first extra window.
+    pub(super) const FIRST: WinId = WinId(1);
     const KEY: &str = "conversation-";
 
     /// The key Rune knows an extra window by (`SharedWindowSpec::new`).
@@ -20,7 +23,7 @@ impl WinId {
         format!("{}{}", WinId::KEY, self.0)
     }
 
-    fn of_key(key: &str) -> Option<WinId> {
+    pub(super) fn of_key(key: &str) -> Option<WinId> {
         key.strip_prefix(WinId::KEY)?.parse().ok().map(WinId)
     }
 }
@@ -56,6 +59,18 @@ pub(super) struct Frame {
     /// The pointer and the focus on the toast.
     pub(super) toast_hold: super::toast::Hold,
     pub(super) toast_said: std::cell::Cell<super::toast::Said>,
+    /// The title last set.
+    pub(super) title: String,
+    /// The zoom and the screen area (None inside: unknown) the minimum size was last set for;
+    /// None until the first time.
+    pub(super) min_zoom: Option<f32>,
+    pub(super) min_screen: Option<Option<(f32, f32)>>,
+    /// The video recordings whose cards are on screen here (`recorder.rs`).
+    pub(super) posters: Vec<String>,
+    /// How this window last drew the clip that plays in it (`clip_player.rs`).
+    pub(super) clip: super::clip_player::Shown,
+    /// The bar of that clip while its message is away.
+    pub(super) bar: super::clip_player::BarState,
 }
 
 impl Frame {
@@ -79,6 +94,12 @@ impl Frame {
             opener: Default::default(),
             toast_hold: Default::default(),
             toast_said: Default::default(),
+            title: String::new(),
+            min_zoom: None,
+            min_screen: None,
+            posters: Vec::new(),
+            clip: Default::default(),
+            bar: Default::default(),
         }
     }
 
@@ -111,7 +132,7 @@ impl WsUi {
                 self.win.focused_boxes.push(id.clone());
             }
         }
-        std::mem::swap(&mut *self.win, &mut self.others[i]);
+        std::mem::swap(&mut self.win, &mut self.others[i]);
         for id in std::mem::take(&mut self.win.focused_boxes) {
             if let Some(c) = self.composers.get_mut(&id) {
                 c.focused = true;
@@ -124,6 +145,53 @@ impl State {
     /// The main window has its turn.
     pub(super) fn in_main(&self) -> bool {
         self.turn.is_none()
+    }
+
+    /// The window in turn.
+    pub(super) fn win_id(&self) -> WinId {
+        self.turn.map_or(WinId::MAIN, |(win, _)| win)
+    }
+
+    /// The workspace the main window shows.
+    pub(super) fn main_active(&self) -> usize {
+        self.turn.map_or(self.active, |(_, active)| active)
+    }
+
+    /// Runs `f` in the turn of window `id`.
+    pub(super) fn in_turn_of<R>(&mut self, id: WinId, f: impl FnOnce(&mut State) -> R) -> R {
+        let turn = self.turn_to(id);
+        let out = f(self);
+        self.turn_to(turn);
+        out
+    }
+
+    /// Every extra window there is, in turn or not, with the index of its workspace.
+    pub(super) fn extras(&self) -> impl Iterator<Item = (usize, &WinUi)> {
+        let all = self.workspaces.iter().enumerate();
+        all.flat_map(|(i, w)| {
+            w.ui.others
+                .iter()
+                .chain([&w.ui.win])
+                .map(move |w| (i, &**w))
+        })
+        .filter(|(_, w)| w.id != WinId::MAIN)
+    }
+
+    /// Another window than the one in turn shows composer `id`, whose text they share.
+    pub(super) fn composer_beside(&self, id: &str) -> bool {
+        let here = self.win_id();
+        let shows = |win| {
+            [Slot::Channel, Slot::Thread].into_iter().any(|slot| {
+                let pane = self.pane_info(Pane { win, slot });
+                pane.is_some_and(|p| p.id == id)
+            })
+        };
+        let extras = self.extras().map(|(_, w)| w.id);
+        (extras.chain([WinId::MAIN])).any(|win| win != here && shows(win))
+    }
+
+    pub(super) fn has_window(&self, id: WinId) -> bool {
+        id == WinId::MAIN || self.extras().any(|(_, w)| w.id == id)
     }
 
     /// Gives window `to` its turn and says whose it was. A window that is gone shows nothing.
@@ -162,12 +230,37 @@ impl State {
         was
     }
 
-    /// Runs `f` in the turn of window `win`, and gives the turn back.
-    pub(super) fn in_window<R>(&mut self, win: WinId, f: impl FnOnce(&mut State) -> R) -> R {
-        let was = self.turn_to(win);
-        let out = f(self);
-        self.turn_to(was);
-        out
+    /// A conversation window of this workspace is in front: what was just asked was asked there.
+    pub(super) fn asked_beside(&self) -> bool {
+        self.in_main() && self.others.iter().any(|w| Some(w.id) == self.front)
+    }
+
+    /// Core opened something only the main window has, asked for in another: it comes forward.
+    pub(super) fn come_forward(&self) {
+        if self.asked_beside() {
+            self.hand_to_main(|_, _| {});
+        }
+    }
+
+    /// The window the news of the active workspace goes to: the one in front, else the main one
+    /// while it shows the workspace (`main`), else any open one. Ask in the main window's turn.
+    pub(super) fn news_window(&self, main: bool) -> WinId {
+        let front = self.others.iter().find(|w| Some(w.id) == self.front);
+        let any = || self.others.iter().find(|w| w.native.is_open());
+        match front.or_else(|| any().filter(|_| !main || self.closed)) {
+            Some(w) => w.id,
+            None => WinId::MAIN,
+        }
+    }
+
+    /// Has a screen reader say `text` from window `win`. Another than the one in turn says it at
+    /// its next poll.
+    pub(super) fn say_in(&mut self, win: WinId, text: String, tx: &mut Tx) {
+        if win == self.win_id() {
+            tx.announce(text, rune::LiveRegion::Polite);
+        } else {
+            self.win_ui_mut(win).says.push(text);
+        }
     }
 
     /// The window in turn, as core names it.
@@ -185,7 +278,9 @@ impl State {
             return &self.win;
         }
         let here = self.ws().into_iter().chain(&self.workspaces);
-        let mut all = here.flat_map(|w| w.ui.others.iter().chain([&*w.ui.win]));
+        let mut all = here
+            .flat_map(|w| w.ui.others.iter().chain([&w.ui.win]))
+            .map(|w| &**w);
         all.find(|w| w.id == id).unwrap_or(&self.idle.win)
     }
 
@@ -213,28 +308,42 @@ impl State {
         if view.extra.is_empty() && self.others.is_empty() {
             return;
         }
-        let gone = |w: &&WinUi| {
-            !w.channel
-                .as_ref()
-                .is_some_and(|c| view.extra.contains_key(c))
-        };
-        let gone: Vec<WinId> = self.others.iter().filter(gone).map(|w| w.id).collect();
+        // Signed out: they close, and stay closed when the session is back.
+        let over = matches!(view.status, Status::SignedOut { .. } | Status::NoSession);
+        if over {
+            for channel in view.extra.keys() {
+                self.command(Command::Window(WindowCommand::Close(channel.clone())));
+            }
+        }
+        let gone =
+            |w: &WinUi| over || !(w.channel.as_ref()).is_some_and(|c| view.extra.contains_key(c));
+        let gone: Vec<WinId> = (self.others.iter().filter(|w| gone(w)))
+            .map(|w| w.id)
+            .collect();
         for id in &gone {
+            self.in_turn_of(*id, State::close_document_viewer);
             self.drop_clips(&view.team_id, Some(*id));
         }
         let made = &mut self.windows_made;
         let Some(ws) = self.workspaces.get_mut(self.active) else {
             return;
         };
-        let mut held = Vec::new();
+        let (mut held, mut again, mut dropped) = (Vec::new(), Vec::new(), false);
         for mut w in ws.ui.others.extract_if(.., |w| gone.contains(&w.id)) {
             held.extend(w.frame.toast_hold.release());
+            dropped |= !w.native.is_closing();
+            again.extend(w.channel.clone().filter(|_| w.native.again && !over));
             // Its open edit is kept, as when a conversation is left.
             if let Some((key, e)) = w.take_edit(true) {
                 ws.ui.parked_edits.insert(key, e);
             }
+            // What is filled in for a snippet waits in the main window, as after leaving.
+            (ws.ui.win.snippet).keep(&mut w.snippet, &view.snippets);
+            if ws.ui.toast_in == w.id {
+                ws.ui.toast_in = WinId::MAIN;
+            }
         }
-        for channel in view.extra.keys() {
+        for channel in view.extra.keys().filter(|_| !over) {
             if !ws
                 .ui
                 .others
@@ -242,7 +351,7 @@ impl State {
                 .any(|w| w.channel.as_ref() == Some(channel))
             {
                 *made += 1;
-                let mut w = WinUi::new(WinId(*made), Some(channel.clone()));
+                let mut w = Box::new(WinUi::new(WinId(*made), Some(channel.clone())));
                 w.view = Arc::new(view.for_window(ConvView::default()));
                 // What came before it opened is not news to it.
                 w.folds_eased = ws.ui.folds.seq();
@@ -256,6 +365,12 @@ impl State {
         }
         for seq in held {
             self.command(Command::ToastOver { seq, over: false });
+        }
+        for channel in again {
+            self.command(Command::Window(WindowCommand::Open(channel)));
+        }
+        if dropped {
+            self.keep_a_window();
         }
     }
 

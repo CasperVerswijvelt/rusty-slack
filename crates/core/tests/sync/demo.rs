@@ -28,8 +28,9 @@ struct Kinds {
 #[test]
 fn second_demo_workspace_has_own_team_and_data() {
     let (main, _) = demo_core(DemoWorkspace::Main);
-    let (second, _) = demo_core(DemoWorkspace::Second);
-    let (m, v) = (main.view(), second.view());
+    let (second, rx) = demo_core(DemoWorkspace::Second);
+    // The saved list, and with it the due reminder, loads after the first view.
+    let (m, v) = (main.view(), wait_for(&second, &rx, |v| v.saved_arrived));
     assert_eq!(v.status, Status::Ready);
     assert_eq!(v.team_id, "TDEMO2");
     assert_eq!(v.workspace_name, "Northwind Labs");
@@ -47,7 +48,7 @@ fn second_demo_workspace_has_own_team_and_data() {
         RailBadge {
             unread: true,
             mentions: 1,
-            reminders: 0,
+            reminders: 1,
         }
     );
     // No icon: the rail draws each workspace's initial.

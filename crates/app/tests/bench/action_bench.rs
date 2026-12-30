@@ -18,16 +18,16 @@ use std::time::{Duration, Instant};
 
 use crate::memory_bench::{footprint, gauges, live};
 
-const DT: f64 = 1.0 / 60.0;
-const FIRE: &str = "CDEMOFIRE";
-const DESIGN: &str = "CDEMODSN";
-const GENERAL: &str = "CDEMOGEN";
-const LINKS: &str = "CDEMOLNK";
+pub(crate) const DT: f64 = 1.0 / 60.0;
+pub(crate) const FIRE: &str = "CDEMOFIRE";
+pub(crate) const DESIGN: &str = "CDEMODSN";
+pub(crate) const GENERAL: &str = "CDEMOGEN";
+pub(crate) const LINKS: &str = "CDEMOLNK";
 
 static VIEWS: AtomicU64 = AtomicU64::new(0);
 
 /// `ui::view`, counted.
-fn view(s: &State, cx: &mut rune::Cx<State>) -> rune::El {
+pub(crate) fn view(s: &State, cx: &mut rune::Cx<State>) -> rune::El {
     VIEWS.fetch_add(1, Ordering::Relaxed);
     ui::view(s, cx)
 }
@@ -85,7 +85,7 @@ fn counts(rt: &Runtime<State>) -> [u64; 4] {
     [s.commits, s.rebuilds, s.relayouts, s.remounts]
 }
 
-struct Meter {
+pub(crate) struct Meter {
     counts: [u64; 4],
     views: u64,
     wall: Instant,
@@ -101,7 +101,7 @@ struct Meter {
 }
 
 impl Meter {
-    fn start(rt: &Runtime<State>) -> Meter {
+    pub(crate) fn start(rt: &Runtime<State>) -> Meter {
         Meter {
             counts: counts(rt),
             views: VIEWS.load(Ordering::Relaxed),
@@ -150,7 +150,7 @@ impl Meter {
         woken || committed
     }
 
-    fn frame(&mut self, rt: &mut Runtime<State>, dt: f64) -> bool {
+    pub(crate) fn frame(&mut self, rt: &mut Runtime<State>, dt: f64) -> bool {
         self.step(rt, dt, |_| {})
     }
 
@@ -217,7 +217,7 @@ fn measure(rt: &mut Runtime<State>, name: &str, input: impl FnOnce(&mut Runtime<
     m.report(rt, name);
 }
 
-fn quiet(rt: &mut Runtime<State>) {
+pub(crate) fn quiet(rt: &mut Runtime<State>) {
     Meter::start(rt).settle(rt, 30);
 }
 
@@ -233,7 +233,7 @@ fn ready(live: bool, size: (f32, f32)) -> Runtime<State> {
     rt
 }
 
-fn open(rt: &mut Runtime<State>, id: &str) {
+pub(crate) fn open(rt: &mut Runtime<State>, id: &str) {
     rt.state.open_channel(id);
     quiet(rt);
     assert_eq!(selected(rt), id);

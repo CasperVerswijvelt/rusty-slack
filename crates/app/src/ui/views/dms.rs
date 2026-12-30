@@ -3,9 +3,13 @@
 
 use super::side::{self, Line};
 use super::side_controls;
-use super::side_hold::{DMS, fold_key};
+use super::side_hold::{DM_ROWS, DMS, fold_key};
 use super::{State, count_pill, not_ready};
-use crate::ui::{avatar, profile, sidebar::opens_on, theme::*};
+use crate::ui::{
+    avatar, profile,
+    sidebar::{conversation_row, opens_on},
+    theme::*,
+};
 use rune::{El, GrowthSpec, Spring, Tx, col, el, text};
 use slack_core::{ChannelKind, Command, DmList, DmRow, SideEmpty, ViewData, ViewKind, initial};
 use std::borrow::Cow;
@@ -28,7 +32,7 @@ pub(super) fn body(s: &State, data: &ViewData, t: &Theme) -> (&'static str, El) 
         ..GrowthSpec::default()
     };
     let rows = col()
-        .key("dm-rows")
+        .key(DM_ROWS)
         .w_full()
         .pb(LIST_BOTTOM_PAD)
         .growth(growth)
@@ -46,10 +50,7 @@ pub(super) fn body(s: &State, data: &ViewData, t: &Theme) -> (&'static str, El) 
                 None => el(),
             },
         );
-    (
-        "list",
-        side::scroll("side-list", "Direct messages").child(rows),
-    )
+    ("list", side::scroll("Direct messages").child(rows))
 }
 
 /// No row to draw: the query first, else the Unreads switch.
@@ -133,10 +134,12 @@ fn line(s: &State, r: &DmRow, t: &Theme) -> El {
             selected,
             open: false,
             reader: false,
-            focused: false,
+            // Its menu is open.
+            focused: s.menu_target() == Some(r.id.as_str()),
         },
         move |s: &mut State| s.command(Command::OpenChannel(id.clone())),
         t,
     );
+    let row = conversation_row(row, &r.id);
     if selected { opens_on(s, row) } else { row }
 }

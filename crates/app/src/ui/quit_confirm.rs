@@ -2,7 +2,7 @@
 //! (logout, shutdown) is never held.
 
 use super::{
-    State,
+    State, WinId,
     edit_flow::Return,
     modal::{self, Kind, MEDIUM, body_line},
     theme::*,
@@ -31,9 +31,13 @@ pub fn on_quit_request(s: &mut State, reason: QuitReason, tx: &mut Tx) -> QuitRe
 }
 
 impl State {
-    /// Whether a quit has to wait for the user: then the question is open, in a window that
-    /// shows. Nothing is flushed unless some text is at risk.
+    /// Whether a quit has to wait for the user: then the question is open in the main window,
+    /// which shows. Nothing is flushed unless some text is at risk.
     pub(super) fn hold_quit(&mut self, tx: &mut Tx) -> bool {
+        self.in_turn_of(WinId::MAIN, |s| s.hold_quit_in_main(tx))
+    }
+
+    fn hold_quit_in_main(&mut self, tx: &mut Tx) -> bool {
         if self.quit_ask.is_none() {
             let count = self.unwritten_texts();
             if count == 0 {
@@ -48,10 +52,7 @@ impl State {
             });
             tx.animated();
         }
-        self.window_reopened();
-        if let Some(app) = &self.app {
-            app.open();
-        }
+        self.open_main();
         true
     }
 

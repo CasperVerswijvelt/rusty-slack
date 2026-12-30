@@ -6,6 +6,7 @@
 //! is not built shows disabled.
 
 use super::side;
+use super::side_hold::LATER_ROWS;
 use super::{State, footer_line, not_ready};
 use crate::ui::empty;
 use crate::ui::{
@@ -54,7 +55,7 @@ pub(super) fn body(data: &ViewData, tab: LaterTab, t: &Theme) -> (&'static str, 
         ..GrowthSpec::default()
     };
     let rows = col()
-        .key("later-rows")
+        .key(LATER_ROWS)
         .w_full()
         .pb(LIST_BOTTOM_PAD)
         .growth(growth)
@@ -77,7 +78,7 @@ pub(super) fn body(data: &ViewData, tab: LaterTab, t: &Theme) -> (&'static str, 
                 None => el(),
             },
         );
-    ("list", side::scroll("side-list", "Later").child(rows))
+    ("list", side::scroll("Later").child(rows))
 }
 
 fn item_id(i: &SavedItem) -> String {

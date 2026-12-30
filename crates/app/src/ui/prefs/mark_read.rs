@@ -34,7 +34,7 @@ impl State {
         self.set_choices(|set| set.on_view = on_view);
         for w in &mut self.workspaces {
             let others = &mut w.ui.others;
-            for win in others.iter_mut().chain([&mut *w.ui.win]) {
+            for win in others.iter_mut().chain([&mut w.ui.win]) {
                 win.open.reported = None;
             }
         }

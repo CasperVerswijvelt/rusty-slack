@@ -6,7 +6,7 @@
 
 use super::side::{self, Line};
 use super::side_controls;
-use super::side_hold::{ACTIVITY, fold_key};
+use super::side_hold::{ACTIVITY, ACTIVITY_ROWS, fold_key};
 use super::{State, footer_line, not_ready};
 use crate::ui::{avatar, icons, reactions, sidebar::opens_on, theme::*};
 use rune::{El, GrowthSpec, Key, KeyEvent, Spring, TextStyle, Tx, col, el, icon, text};
@@ -60,7 +60,7 @@ pub(super) fn body(s: &State, data: &ViewData, t: &Theme) -> (&'static str, El) 
     // The items, then a line while the next page loads or a row that asks for it.
     let n = shown.len() + usize::from(list.loading_more || list.offers_older());
     let rows = col()
-        .key("activity-rows")
+        .key(ACTIVITY_ROWS)
         .w_full()
         .pt(z(4.0))
         .pb(LIST_BOTTOM_PAD)
@@ -93,7 +93,7 @@ pub(super) fn body(s: &State, data: &ViewData, t: &Theme) -> (&'static str, El) 
                 }
             },
         );
-    ("list", side::scroll("side-list", "Activity").child(rows))
+    ("list", side::scroll("Activity").child(rows))
 }
 
 /// No item to draw: the Unreads switch first, else the kinds menu.

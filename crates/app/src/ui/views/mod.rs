@@ -75,6 +75,9 @@ impl State {
     /// Opens view `kind` (`Home`: the channel sidebar and the conversation). Closes the search.
     /// A side list takes the keys: no composer keeps the focus.
     pub(super) fn open_view(&mut self, kind: ViewKind) {
+        if !self.in_main() {
+            return self.hand_to_main(move |s, _| s.open_view(kind));
+        }
         self.search_closed_by_view();
         self.open.msg_focus = None;
         self.view_ui = ViewUi::default();
@@ -158,10 +161,16 @@ impl State {
                 .focused()
                 .is_some_and(|k| k.starts_with("section-header-"));
         let own = space || folds || matches!(ev.key, Key::Up | Key::Down | Key::Enter);
+        // Up and Down are a side list's only on its rows: from its header or tabs they move
+        // the cursor. Enter and Space never leave the column.
+        let side: &[&str] = match ev.key {
+            Key::Up | Key::Down => &side_hold::ROWS,
+            _ => &side_hold::COLUMNS,
+        };
         if own
             && tx.focus_visible()
             && (tx.focus_within("sidebar-rows")
-                || tx.focus_within("side-list")
+                || side.iter().any(|k| tx.focus_within(k))
                 || tx.focus_within("rail"))
         {
             return false;

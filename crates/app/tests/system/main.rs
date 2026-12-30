@@ -3,6 +3,7 @@
 mod a11y;
 mod announced;
 mod background;
+mod conversation_window;
 mod demo_snaps;
 mod dialog_names;
 mod dialog_returns;
@@ -21,4 +22,6 @@ mod steady;
 mod support;
 mod toasts;
 mod tray;
+mod window_closing;
+mod window_snippets;
 mod windows;

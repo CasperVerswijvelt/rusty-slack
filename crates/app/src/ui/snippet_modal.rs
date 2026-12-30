@@ -3,9 +3,11 @@
 //! or the app quits, so closing loses nothing. The box's own text is copied in and leaves the
 //! box only once a snippet that still holds it is sent. The send and its limits are `slack_core`'s.
 
+mod draft;
+
 use super::edit_flow::Return;
 use super::{
-    Pane, State, WinUi, bounds,
+    Pane, State, WinId, bounds,
     clickable::{DISABLED, clickable},
     form_modal, icons, keys,
     long_paste::Pasted,
@@ -16,6 +18,8 @@ use super::{
     switcher::fade_through_slot,
     theme::*,
 };
+pub(super) use draft::SnippetUi;
+use draft::{Draft, Open};
 use rune::{
     Color, El, HasPopup, Key, KeyEvent, Mods, TextEdit, TextStyle, Tx, auto_grow, col,
     edit_access_opt, icon, row, spacer, text, text_input,
@@ -27,7 +31,6 @@ use slack_core::{
     SnippetProblem, SnippetSend, SnippetType, Status, ViewState, snippet_file_name,
     snippet_problem,
 };
-use std::collections::HashMap;
 
 pub(super) const LABEL: &str = "Create a text snippet";
 
@@ -42,99 +45,6 @@ const RING: f32 = z(2.0);
 const CONTENT_LINES: usize = 12;
 const CONTENT_FONT: f32 = z(11.0);
 const CONTENT_LINE_H: f32 = z(16.0);
-
-/// The dialog of one workspace.
-#[derive(Default)]
-pub(super) struct SnippetUi {
-    open: Option<Open>,
-    /// By composer key ([`slack_core::composer_key`]).
-    drafts: HashMap<String, Draft>,
-    /// The `seq` of the last ended send handled, by composer key.
-    handled: HashMap<String, u64>,
-}
-
-struct Open {
-    key: String,
-    from: Pane,
-}
-
-struct Draft {
-    title: TextEdit,
-    kind: &'static SnippetType,
-    content: TextEdit,
-    /// The box's document and text when they were copied in.
-    taken: Option<(Doc, String)>,
-    /// The long paste the content came from, instead of the whole box.
-    pasted: Option<Pasted>,
-    /// Create was pressed and the core has not answered yet.
-    asked: bool,
-    error: Option<String>,
-}
-
-impl Draft {
-    fn new() -> Draft {
-        Draft {
-            title: TextEdit::new(""),
-            kind: &SNIPPET_TYPES[0],
-            content: TextEdit::new(""),
-            taken: None,
-            pasted: None,
-            asked: false,
-            error: None,
-        }
-    }
-
-    /// Puts a long paste in, unless something else was written here.
-    fn take_pasted(&mut self, pasted: Pasted) {
-        let own = &self.content.text;
-        let copied = self.taken.as_ref().is_some_and(|(_, text)| text == own)
-            || self.pasted.as_ref().is_some_and(|p| &p.text == own);
-        if !(copied || own.trim().is_empty()) {
-            return;
-        }
-        self.content = TextEdit::new(pasted.text.clone());
-        self.content.set_caret(self.content.text.len());
-        self.taken = None;
-        self.pasted = Some(pasted);
-    }
-
-    /// Copies the text of `edit`, a message box, in, unless something else was written here.
-    fn take(&mut self, edit: &TextEdit) {
-        let own = &self.content.text;
-        let copied = self.taken.as_ref().is_some_and(|(_, text)| text == own)
-            || self.pasted.as_ref().is_some_and(|p| &p.text == own);
-        if edit.text.trim().is_empty() || !(copied || own.trim().is_empty()) {
-            return;
-        }
-        self.pasted = None;
-        self.taken = Some((doc_from_edit(edit), edit.text.clone()));
-        self.content = TextEdit::new(edit.text.clone());
-        self.content.set_caret(edit.text.len());
-    }
-}
-
-impl SnippetUi {
-    /// What is filled in moves to the workspace that takes over; what was sent did not go.
-    pub(super) fn take_drafts(&mut self, old: &mut SnippetUi) {
-        self.drafts = std::mem::take(&mut old.drafts);
-        for d in self.drafts.values_mut() {
-            d.asked = false;
-        }
-    }
-
-    pub(super) fn is_open(&self) -> bool {
-        self.open.is_some()
-    }
-
-    fn draft(&self) -> Option<(&str, &Draft)> {
-        let key = &self.open.as_ref()?.key;
-        Some((key, self.drafts.get(key)?))
-    }
-
-    fn draft_mut(&mut self) -> Option<&mut Draft> {
-        self.drafts.get_mut(&self.open.as_ref()?.key)
-    }
-}
 
 /// The shortcut in the message box of `pane`, before the box's own keys.
 pub(super) fn shortcut(field: El, pane: Pane) -> El {
@@ -179,9 +89,16 @@ impl State {
             return;
         }
         self.ac.clear();
-        let locked = self.snippet_locked(&key);
+        // Begun in another window, it goes on here.
+        let sends = self.view.snippets.clone();
+        let others = self.others.iter_mut();
+        let begun: Vec<Draft> = others.flat_map(|w| w.snippet.give(&key)).collect();
+        for draft in begun {
+            self.snippet.add(key.clone(), draft, &sends);
+        }
         let drafts = &mut self.snippet.drafts;
         drafts.entry(key.clone()).or_insert_with(Draft::new);
+        let locked = self.snippet_locked(&key);
         match pasted {
             _ if locked => {}
             Some(pasted) => {
@@ -204,21 +121,32 @@ impl State {
         }
     }
 
-    /// A send from `key` runs, or is about to.
+    /// This window's draft for `key` is being sent, or about to be.
     fn snippet_locked(&self, key: &str) -> bool {
-        self.snippet.drafts.get(key).is_some_and(|d| d.asked)
-            || matches!(self.snippet_phase(key), Some(SnippetPhase::Sending { .. }))
+        let own = self.snippet.drafts.get(key);
+        own.is_some_and(|d| d.sending(key, &self.view.snippets))
     }
 
-    fn snippet_phase(&self, key: &str) -> Option<&SnippetPhase> {
-        self.view.snippets.get(key).map(|s| &s.phase)
+    /// Another draft from `key` is being sent: core takes one at a time.
+    fn snippet_busy(&self, key: &str) -> bool {
+        let running = |s: &SnippetSend| matches!(s.phase, SnippetPhase::Sending { .. });
+        let mut wins = self.others.iter().chain([&self.win]);
+        let asked = |s: &SnippetUi| {
+            let aside = s.aside.iter().filter(|(k, _)| k == key).map(|(_, d)| d);
+            s.drafts.get(key).into_iter().chain(aside).any(|d| d.asked)
+        };
+        !self.snippet_locked(key)
+            && (self.view.snippets.get(key).is_some_and(running) || wins.any(|w| asked(&w.snippet)))
     }
 
-    /// The send from `key` can still be stopped.
+    /// The send of this window's draft for `key` can still be stopped.
     fn snippet_can_stop(&self, key: &str) -> bool {
-        match self.snippet_phase(key) {
+        let Some(d) = self.snippet.drafts.get(key) else {
+            return false;
+        };
+        match d.phase(key, &self.view.snippets) {
             Some(SnippetPhase::Sending { can_cancel }) => *can_cancel,
-            _ => self.snippet_locked(key),
+            _ => d.asked,
         }
     }
 
@@ -233,9 +161,9 @@ impl State {
             self.command(Command::Snippet(SnippetCommand::Cancel {
                 key: key.clone(),
             }));
-        }
-        if let Some(d) = self.snippet.drafts.get_mut(&key) {
-            d.asked = false;
+            if let Some(d) = self.snippet.drafts.get_mut(&key) {
+                d.asked = false;
+            }
         }
         self.restore_focus(Return::Composer(from));
     }
@@ -243,7 +171,9 @@ impl State {
     /// What is in the dialog can be sent now.
     fn snippet_ready(&self) -> bool {
         self.snippet.draft().is_some_and(|(key, d)| {
-            !self.snippet_locked(key) && snippet_problem(&d.content.text).is_none()
+            !self.snippet_locked(key)
+                && !self.snippet_busy(key)
+                && snippet_problem(&d.content.text).is_none()
         })
     }
 
@@ -254,21 +184,23 @@ impl State {
         let Some(key) = self.snippet.open.as_ref().map(|o| o.key.clone()) else {
             return;
         };
+        self.snippets_sent += 1;
+        let from = self.snippets_sent;
         let Some(d) = self.snippet.drafts.get_mut(&key) else {
             return;
         };
-        d.asked = true;
+        (d.asked, d.sent) = (true, from);
         d.error = None;
         let draft = SnippetDraft {
             title: d.title.text.trim().to_string(),
             kind: d.kind,
             text: d.content.text.clone(),
         };
-        self.command(Command::Snippet(SnippetCommand::Send { key, draft }));
+        self.command(Command::Snippet(SnippetCommand::Send { key, draft, from }));
     }
 
-    /// A view was taken after `before`: handles each send that ended. The dialog stays with its
-    /// conversation.
+    /// A view was taken after `before`. The dialog stays with its conversation. The main window
+    /// hears of each send that ended, for all windows.
     pub(super) fn snippets_taken(&mut self, before: &ViewState) {
         let gone = matches!(
             self.view.status,
@@ -280,30 +212,48 @@ impl State {
         }
         self.long_paste_left(before);
         let sends = self.view.snippets.clone();
-        for (key, send) in sends.iter() {
-            // Filled in in another window: that one takes the answer.
-            let has = |w: &WinUi| w.snippet.drafts.contains_key(key);
-            if !has(&self.win) && self.others.iter().any(has) {
-                continue;
-            }
-            let handled = self.snippet.handled.get(key).copied().unwrap_or(0);
-            if send.seq > handled {
-                self.snippet_taken(key, send);
+        if self.in_main() {
+            for (key, send) in sends.iter() {
+                let handled = self.snippet.handled.get(key).copied().unwrap_or(0);
+                if send.seq > handled && !matches!(send.phase, SnippetPhase::Sending { .. }) {
+                    self.snippet.handled.insert(key.clone(), send.seq);
+                    self.snippet_ended(key, send);
+                }
             }
         }
+        self.snippet.join_aside(&sends);
+    }
+
+    /// Only the draft that was sent takes the answer, in its window.
+    fn snippet_ended(&mut self, key: &str, send: &SnippetSend) {
+        let mut wins = self.others.iter_mut().map(|w| (w.id, &mut w.snippet));
+        let other = wins.find_map(|(id, s)| s.sent_as(key, send.from).map(|_| id));
+        self.in_turn_of(other.unwrap_or(WinId::MAIN), |s| s.snippet_taken(key, send));
+        // Core takes one at a time from a box: another asked for meanwhile was not taken.
+        let ui: &mut super::workspace::WsUi = self;
+        for s in ui
+            .others
+            .iter_mut()
+            .chain([&mut ui.win])
+            .map(|w| &mut w.snippet)
+        {
+            let aside = s.aside.iter_mut().filter(|(k, _)| k == key);
+            let aside = aside.map(|(_, d)| d);
+            for d in s.drafts.get_mut(key).into_iter().chain(aside) {
+                d.asked = false;
+            }
+        }
+        self.command(Command::Snippet(SnippetCommand::Seen {
+            key: key.to_string(),
+            seq: send.seq,
+        }));
     }
 
     fn snippet_taken(&mut self, key: &str, send: &SnippetSend) {
-        if let Some(d) = self.snippet.drafts.get_mut(key) {
-            d.asked = false;
-        }
-        if matches!(send.phase, SnippetPhase::Sending { .. }) {
-            return;
-        }
-        self.snippet.handled.insert(key.to_string(), send.seq);
-        let shown = self.snippet.open.as_ref().is_some_and(|o| o.key == key);
+        let own = self.snippet.drafts.get(key);
+        let shown = self.snippet.shows(key) && own.is_some_and(|d| d.sent == send.from);
         if send.phase == SnippetPhase::Sent {
-            let sent = self.snippet.drafts.remove(key);
+            let sent = self.snippet.take_sent(key, send.from);
             if let Some(Draft {
                 taken,
                 pasted,
@@ -323,18 +273,14 @@ impl State {
             if shown {
                 self.close_snippet();
             }
-        } else {
-            if let Some(d) = self.snippet.drafts.get_mut(key) {
-                d.error = send.phase.error().map(str::to_string);
-            }
-            if let Some(text) = send.phase.toast().filter(|_| !shown) {
-                self.command(Command::ShowToast { text });
-            }
+            return;
         }
-        self.command(Command::Snippet(SnippetCommand::Seen {
-            key: key.to_string(),
-            seq: send.seq,
-        }));
+        if let Some(d) = self.snippet.sent_as(key, send.from) {
+            d.error = send.phase.error().map(str::to_string);
+        }
+        if let Some(text) = send.phase.toast().filter(|_| !shown) {
+            self.command(Command::ShowToast { text });
+        }
     }
 
     /// Empties composer `key` if it still holds `doc`.
@@ -462,6 +408,13 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
         _ if locked => Some((
             "snippet-sending",
             text("Creating the snippet\u{2026}")
+                .role("status")
+                .font(TextStyle::new(SECONDARY_FONT + z(1.0), 400.0))
+                .color(t.text_secondary),
+        )),
+        _ if s.snippet_busy(key) => Some((
+            "snippet-busy",
+            text("Another snippet from here is being created\u{2026}")
                 .role("status")
                 .font(TextStyle::new(SECONDARY_FONT + z(1.0), 400.0))
                 .color(t.text_secondary),

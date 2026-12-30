@@ -516,7 +516,7 @@ pub enum Command {
         conversation: String,
         people: Vec<String>,
     },
-    /// The question's "Invite and send": [`ViewState::absent_invite`] carries `request` and how
+    /// The question's "Invite and send": [`ConvView::absent_invite`] carries `request` and how
     /// it went.
     InviteAbsent {
         conversation: String,

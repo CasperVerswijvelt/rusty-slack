@@ -199,8 +199,6 @@ pub(crate) struct Details {
     pub open: Option<Open>,
     /// Bumped when a people list changes (the composer lists draw from it).
     pub members_gen: u64,
-    /// The member check's invite.
-    pub invite: crate::AbsentInvite,
     seq: u64,
 }
 

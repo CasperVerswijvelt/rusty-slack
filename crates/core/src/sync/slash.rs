@@ -33,6 +33,8 @@ pub(super) struct Place {
     pub(super) thread: Option<String>,
     /// From the New message pane.
     pub(super) pane: bool,
+    /// The channel of the window it was sent from; `None` for the main one.
+    pub(super) window: Option<String>,
     /// What was on screen: a command that has to wait is cancelled by a switch.
     pub(super) seen: slash_write::Seen,
     /// The command as typed.
@@ -205,6 +207,9 @@ fn run<S: SlackSource + 'static>(
     thread: Option<String>,
     doc: &crate::Doc,
 ) {
+    let window = ctx.model.window().map(String::from);
+    // What it writes and opens is the main window's.
+    let ctx = &ctx.main();
     let Some(mut input) = parse(doc) else {
         return;
     };
@@ -251,6 +256,7 @@ fn run<S: SlackSource + 'static>(
     ctx.publish();
     let place = Place {
         pane: false,
+        window,
         seen: slash_write::seen(&ctx.model.lock().unwrap()),
         draft: (key, generation),
         conversation,
@@ -283,6 +289,7 @@ fn run_pane<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, doc: &crate::Doc) {
         conversation: String::new(),
         thread: None,
         pane: true,
+        window: None,
         seen,
         disp: input.disp,
         draft: (crate::uploads::NEW_MESSAGE_KEY.into(), 0),
@@ -350,7 +357,12 @@ fn execute<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, at: Place, action: Slash
                 let mut m = ctx.model.lock().unwrap();
                 let seq = m.slash.gif_open.as_ref().map_or(0, |o| o.seq) + 1;
                 let key = composer_key(&at.conversation, at.thread.as_deref());
-                m.slash.gif_open = Some(GifOpen { seq, key, query });
+                m.slash.gif_open = Some(GifOpen {
+                    seq,
+                    key,
+                    query,
+                    window: at.window.clone(),
+                });
             }
             at.succeeded(ctx);
         }

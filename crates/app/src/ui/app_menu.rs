@@ -5,10 +5,7 @@ use rune::{MenuItem, Tx};
 
 fn open_settings(s: &mut State, tx: &mut Tx) {
     // The app keeps running with its window closed.
-    s.window_reopened();
-    if let Some(app) = &s.app {
-        app.open();
-    }
+    s.open_main();
     s.open_prefs_from_menu(tx);
 }
 

@@ -13,11 +13,17 @@ use slack_core::{
 };
 
 impl State {
-    /// A hidden workspace's request is not carried out later, when it shows again.
+    /// A hidden workspace's request is not carried out later, when it shows again. Only a window
+    /// of that workspace has its own brought forward.
     pub(super) fn slash_open_hidden(&mut self, view: &ViewState) {
-        if let Some(asked) = view.slash_open.as_ref().filter(|_| self.taking_hidden)
-            && asked.seq != self.slash_seq
-        {
+        let asked = view.slash_open.as_ref();
+        let Some(asked) = asked.filter(|a| a.seq != self.slash_seq && self.in_main()) else {
+            return;
+        };
+        if asked.open == SlashOpen::MainWindow {
+            self.slash_seq = asked.seq;
+            self.hand_to_main(|_, _| {});
+        } else if self.taking_hidden && self.takes_slash(asked.window.as_deref()) {
             self.slash_seq = asked.seq;
             if asked.open.asks() {
                 self.command(Command::SlashAnswer(asked.seq, false));
@@ -67,7 +73,8 @@ impl State {
     pub(super) fn poll_slash_open(&mut self, tx: &mut Tx) -> bool {
         let edit = self.poll_slash_edit(tx);
         let asked = self.view.slash_open.as_ref();
-        let Some(asked) = asked.filter(|a| a.seq != self.slash_seq) else {
+        let asked = asked.filter(|a| a.seq != self.slash_seq);
+        let Some(asked) = asked.filter(|a| self.takes_slash(a.window.as_deref())) else {
             return edit;
         };
         let SlashOpened {
@@ -75,6 +82,7 @@ impl State {
             open,
             conversation,
             thread,
+            ..
         } = asked.clone();
         self.slash_seq = seq;
         let key = composer_key(&conversation, thread.as_deref());
@@ -105,7 +113,23 @@ impl State {
         true
     }
 
+    /// The window in turn is the one a command was sent from: that of channel `sender`, or the
+    /// main one, which also takes what a window that closed since had asked.
+    pub(super) fn takes_slash(&self, sender: Option<&str>) -> bool {
+        let sent = |w: &super::WinUi| sender.is_some() && w.channel.as_deref() == sender;
+        match self.in_main() {
+            true => !self.others.iter().any(|w| sent(w) && w.native.is_open()),
+            false => sent(&self.win),
+        }
+    }
+
     fn open_slash_edit(&mut self, conversation: String, description: bool) {
+        if !self.in_main() {
+            return self.hand_to_main(move |s, _| {
+                s.slash_edit = Some((conversation.clone(), description));
+                s.open_details_for(conversation, DetailsTab::About);
+            });
+        }
         if self.view.selected.as_deref() == Some(&conversation) && !self.modal_open() {
             self.slash_edit = Some((conversation, description));
             self.open_details(DetailsTab::About);
@@ -116,6 +140,17 @@ impl State {
     pub(super) fn open_from_slash(&mut self, open: SlashOpen, pane: Pane, tx: &mut Tx) {
         if self.shows_signin() || self.modal_open() {
             return;
+        }
+        let here = matches!(
+            open,
+            SlashOpen::Snippet
+                | SlashOpen::Notifications
+                | SlashOpen::Theme
+                | SlashOpen::Downloads
+                | SlashOpen::Feedback
+        );
+        if !self.in_main() && !here {
+            return self.hand_to_main(move |s, tx| s.open_from_slash(open, Pane::CHANNEL, tx));
         }
         match open {
             SlashOpen::Channels => self.open_browser(tx),
@@ -149,6 +184,8 @@ impl State {
                 let _ = tx.open_url(FEEDBACK_URL);
             }
             SlashOpen::LeavePane(_) => self.close_new_message(),
+            // `slash_open_hidden` does it.
+            SlashOpen::MainWindow => {}
             // `poll_slash_open` carries these out: they need the question's `seq`.
             SlashOpen::ConfirmArchive { .. }
             | SlashOpen::ConfirmRemove { .. }

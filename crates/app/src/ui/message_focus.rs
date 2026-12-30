@@ -49,6 +49,10 @@ impl State {
                 self.leave_for_box(pane, tx);
                 return true;
             }
+            // The first region of a conversation's own window: the toolkit loops to the last.
+            if !self.in_main() {
+                return false;
+            }
             // Back to the region before the messages: the toolkit would loop to the box.
             let before = match (self.sidebar_shown(), self.side_kind()) {
                 (false, _) => "rail",
@@ -59,8 +63,12 @@ impl State {
             return true;
         }
         let enters = tx.focused_path().is_some_and(|p| {
+            let in_box = p.contains("/main-pane/") && p.contains("/composer-");
             if back {
-                p.contains("/main-pane/") && p.contains("/composer-")
+                in_box
+            } else if !self.in_main() {
+                // From the last region.
+                p.contains("/inspector-pane/") || in_box && self.view.thread.is_none()
             } else {
                 p.contains("/sidebar-pane/") || (!self.sidebar_shown() && p.contains("/rail/"))
             }

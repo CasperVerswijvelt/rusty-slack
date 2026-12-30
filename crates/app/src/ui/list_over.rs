@@ -57,13 +57,14 @@ pub(super) struct ListOver {
 }
 
 impl State {
-    /// The window has no room to dock the list.
+    /// The main window has no room to dock the list. No other has one.
     pub(super) fn list_hidden(&self) -> bool {
-        !slack_core::list_has_room(
-            self.frame.card_w,
-            self.frame.sidebar.width(),
-            self.split_main_min(),
-        )
+        self.in_main()
+            && !slack_core::list_has_room(
+                self.frame.card_w,
+                self.frame.sidebar.width(),
+                self.split_main_min(),
+            )
     }
 
     /// The list is docked and in sight.

@@ -76,8 +76,6 @@ pub struct ViewState {
     pub extra: BTreeMap<String, Arc<ConvView>>,
     /// The open channels and those of the open threads, by id, as a mention of everyone sees them.
     pub audiences: HashMap<String, crate::send_check::Audience>,
-    /// The invite the member check's question started.
-    pub absent_invite: crate::AbsentInvite,
     /// The conversation or thread whose load failed last, by composer key, and a count that
     /// tells a new failure from a seen one.
     pub failed_load: Option<(String, u64)>,

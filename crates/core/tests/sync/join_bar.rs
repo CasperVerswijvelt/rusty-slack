@@ -88,6 +88,7 @@ fn send_snippet(core: &Core, rx: &Receiver<()>) -> SnippetPhase {
             kind: &SNIPPET_TYPES[0],
             text: "x".into(),
         },
+        from: 1,
     }));
     let ended = |v: &ViewState| {
         v.snippets
