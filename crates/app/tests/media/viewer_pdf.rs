@@ -218,6 +218,7 @@ fn the_first_page_and_an_error_fade_in_and_a_page_turned_does_not() {
                 width,
                 height,
                 pixels,
+                text: None,
             });
             (p.loading, p.error) = (false, None);
         }
@@ -293,6 +294,14 @@ fn the_demo_pdf_draws_and_turns() {
     key(&mut rt, Key::Right);
     wait(&mut rt, "page 2", page(1));
     assert!(has_text(&rt, "2 of 14"));
+    let elements = rt.elements();
+    let said = (elements.iter())
+        .find(|e| e.key.as_deref() == Some("viewer-image") && !e.exiting)
+        .and_then(|e| e.description.as_deref());
+    assert!(
+        said.is_some_and(|d| d.starts_with("Page 2 of 14. ")),
+        "{said:?}"
+    );
     key(&mut rt, Key::Escape);
     wait(&mut rt, "closed", |s| s.view_state().pdf_view.is_none());
     assert_eq!(focused_key(&rt), Some(row));

@@ -125,6 +125,7 @@ impl Pdfs {
                     width: rgba.width,
                     height: rgba.height,
                     pixels: rgba.pixels.into(),
+                    text: rgba.text,
                 });
                 view.loading = false;
                 view.error = None;

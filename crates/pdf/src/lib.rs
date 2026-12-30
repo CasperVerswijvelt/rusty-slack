@@ -15,6 +15,8 @@ mod drawer;
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(target_os = "macos")]
+mod text;
+#[cfg(target_os = "macos")]
 mod wire;
 #[cfg(target_os = "macos")]
 pub use {drawer::Drawer, macos::Pdf, wire::CHILD_ARG};
@@ -80,6 +82,24 @@ pub struct Rgba {
     pub width: u32,
     pub height: u32,
     pub pixels: Vec<u8>,
+    /// Only a [`Drawer`] fills it in. `None` when it could not be read.
+    pub text: Option<PageText>,
+}
+
+/// A page's text, without control and bidi characters. At most 4,000 characters.
+#[derive(Clone, PartialEq, Eq)]
+pub struct PageText {
+    /// Empty on a page without any, such as a scan.
+    pub text: std::sync::Arc<str>,
+    /// The page has more.
+    pub cut: bool,
+}
+
+/// Without the text, which is the file's content.
+impl std::fmt::Debug for PageText {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "PageText(cut: {})", self.cut)
+    }
 }
 
 impl std::fmt::Debug for Rgba {

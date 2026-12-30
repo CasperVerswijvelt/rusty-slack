@@ -16,7 +16,7 @@ something in between as well. Compact and clean.
 Test: one app test over the panes: hover the row below an edited one, the toolbar's rect does not
 meet the edit box's rect, and Save takes a press.
 
-## [ ] 2. Contrast in the sidebar, rail and top bar for custom and imported themes
+## [x] 2. Contrast in the sidebar, rail and top bar for custom and imported themes
 Goal: text 4.5:1 and markers 3:1 on the ground they are really drawn on (blended with hover,
 selection and muted opacity). Surfaces the user chose stay; text and markers move.
 Files: `core/src/theme/{mod,custom,tests}.rs`, `app/src/ui/theme.rs`, users in `sidebar.rs`, `rail.rs`, `nav_bar.rs`.
@@ -58,7 +58,7 @@ the setting applies to results on screen. A channel no longer known shows by a p
 States: none left out (empty line), long list, names that are long, 200%, narrow window. Adding and removing are announced and keep the focus sensibly.
 Tests: core: filter, count, `in:`, whole page hidden with more to load, per workspace, old settings. App: one flow, hidden line then Show.
 
-## [ ] 6. PDF page text for screen readers
+## [x] 6. PDF page text for screen readers
 `crates/pdf` uses PDFKit in a child process; `PDFPage.string` gives the text. Send it with the page over the wire,
 bounded (length capped, control characters out), and set it as the description of the page's image in the viewer. Build
 only under about 200 production lines with no new dependency (an objc2 feature flag is fine). Sentences

@@ -4,7 +4,9 @@ use serde::{Deserialize, Serialize};
 
 use super::{
     BLACK, MIN_CONTRAST, Palette, SHAPE_CONTRAST, SharedTheme, WHITE, closest_lightness,
-    from_frame, from_sidebar, opaque, palette,
+    from_frame, from_sidebar,
+    grounds::{PURE_BLACK, fit_sidebar, over},
+    opaque, palette,
 };
 use crate::settings::{Rgb, ThemeId};
 
@@ -14,7 +16,6 @@ pub const APP_PRESENCE: Rgb = Rgb(0x00, 0x7a, 0x5a);
 /// The green dot in dark.
 pub const APP_PRESENCE_DARK: Rgb = Rgb(0x17, 0x7e, 0x56);
 pub const APP_BADGE: Rgb = Rgb(0xe0, 0x1e, 0x5a);
-const PURE_BLACK: Rgb = Rgb(0, 0, 0);
 /// The letter tile on a selected row when a picked colour carries white text.
 const DARK_TILE: u32 = 0x00000040;
 
@@ -112,20 +113,24 @@ pub(super) fn derive(c: &CustomTheme) -> Palette {
         p.count_bg = Some(badge.rgba(255));
         p.count_text = Some(text_on(badge).rgba(255));
     }
-    correct_dots(p, c.presence)
+    finish(p, c.presence)
 }
 
-/// `p` with the presence dots of `picked` (else the app's green). A dot that would not show on
-/// its ground is drawn lighter or darker, the app's green too.
-pub(super) fn correct_dots(mut p: Palette, picked: Option<Rgb>) -> Palette {
-    let on = |default: Rgb, bg: u32| {
-        let shows = |dot: Rgb| dot.contrast(opaque(bg)) >= SHAPE_CONTRAST;
+/// `p` fitted to the grounds it draws, with the presence dots of `picked` (else the app's
+/// green). A dot that would not show on its ground, hovered too, is drawn lighter or darker, the
+/// app's green too.
+pub(super) fn finish(p: Palette, picked: Option<Rgb>) -> Palette {
+    let mut p = fit_sidebar(p);
+    let on = |default: Rgb, bg: u32, hover: u32| {
+        let grounds = [opaque(bg), over(hover, opaque(bg))];
+        let shows = |dot: Rgb| grounds.iter().all(|&g| dot.contrast(g) >= SHAPE_CONTRAST);
         let dot = closest_lightness(picked.unwrap_or(default), shows);
         (picked.is_some() || dot != default).then(|| dot.rgba(255))
     };
-    p.presence = on(APP_PRESENCE, p.sidebar_bg);
-    p.presence_dark = on(APP_PRESENCE_DARK, p.sidebar_bg_dark);
-    p.rail_presence = on(APP_PRESENCE, p.frame);
-    p.rail_presence_dark = on(APP_PRESENCE_DARK, p.frame_dark);
+    p.presence = on(APP_PRESENCE, p.sidebar_bg, p.hover);
+    p.presence_dark = on(APP_PRESENCE_DARK, p.sidebar_bg_dark, p.hover_dark);
+    // The rail's dot is cut out in the frame colour: no hover lies under it.
+    p.rail_presence = on(APP_PRESENCE, p.frame, 0);
+    p.rail_presence_dark = on(APP_PRESENCE_DARK, p.frame_dark, 0);
     p
 }

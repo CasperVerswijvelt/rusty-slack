@@ -77,6 +77,16 @@ fn run(file: &Path) -> Option<()> {
                 out.write_all(&wire::message(wire::PAGE, image.width, image.height))
                     .ok()?;
                 out.write_all(&image.pixels).ok()?;
+                // After the pixels, so that a page whose text fails or hangs is still shown.
+                match pdf.text(page as usize) {
+                    Some(text) => {
+                        let length = u32::try_from(text.text.len()).ok()?;
+                        let header = wire::message(wire::TEXT, length, text.cut.into());
+                        out.write_all(&header).ok()?;
+                        out.write_all(text.text.as_bytes()).ok()?;
+                    }
+                    None => out.write_all(&wire::message(wire::BROKEN, 0, 0)).ok()?,
+                }
             }
             Err(error) => out.write_all(&refused(error)).ok()?,
         }
