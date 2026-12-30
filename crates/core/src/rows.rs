@@ -10,6 +10,7 @@ pub(crate) mod table;
 
 use crate::mrkdwn::{NameLookup, UserMark};
 use crate::view::{MessageRow, RowContext, SendState, build_row, divider_index, ts_num};
+use crate::view_rows::{local_time, settle_local};
 use slack_store::MessageRecord;
 use std::collections::HashMap;
 use std::hash::Hash;
@@ -245,11 +246,11 @@ impl Messages {
         }
         // Few, and they follow the newest message: built every time.
         let mut prev = self.recs.last();
+        let mut newest = prev.map(|m| local_time(&m.ts, tz).date_naive());
         for &(m, id, state) in local {
-            out.push(Arc::new(marked(
-                build_row(m, prev, names, tz, ctx, false, Some((id, state))),
-                keywords,
-            )));
+            let mut row = build_row(m, prev, names, tz, ctx, false, Some((id, state)));
+            settle_local(&mut row, &m.ts, &mut newest, tz);
+            out.push(Arc::new(marked(row, keywords)));
             prev = Some(m);
         }
         out
