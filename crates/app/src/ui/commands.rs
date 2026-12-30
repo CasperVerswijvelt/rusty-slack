@@ -6,7 +6,7 @@ use super::*;
 use slack_core::{Sending, ThemeChoice, VipCommand};
 
 /// How many modals `State::modal_kinds` has a bit for; the details are bit 0, their confirm the last.
-const MODAL_KINDS: usize = 35;
+const MODAL_KINDS: usize = 36;
 
 impl State {
     /// Sends `cmd` to `Core`, from the window in turn.
@@ -256,8 +256,12 @@ impl State {
         if answered.is_none() && self.ask_broadcast(pane, &id, &channel, &doc, how) {
             return;
         }
-        let asked = answered.is_some_and(|a| a.absent);
+        let asked = answered.as_ref().is_some_and(|a| a.absent);
         if !slash && !asked && self.ask_absent(pane, &id, &channel, &doc) {
+            return;
+        }
+        let anyway = answered.is_some_and(|a| a.alt);
+        if !anyway && self.ask_alt(pane, &id, !slash, &doc) {
             return;
         }
         let edit = self.composer_mut(&id);
@@ -481,6 +485,7 @@ impl State {
             self.confirm_use.is_some(),
             self.confirm_broadcast.is_some(),
             self.confirm_absent.is_some(),
+            self.confirm_alt.is_some(),
             self.confirm_mark_all.is_some(),
             main && self.confirm_sign_out.is_some(),
             self.open.bookmark_bar.confirm.is_some(),

@@ -84,6 +84,7 @@ impl State {
             self.confirm_file = None;
             self.confirm_broadcast = None;
             self.confirm_absent = None;
+            self.confirm_alt = None;
             self.confirm_mark_all = None;
             self.open.pins_open = None;
             self.close_profile_from(false);
@@ -230,6 +231,11 @@ impl State {
             }
         }
         self.drop_stale_absent(next);
+        // As those: the question goes with its box.
+        let cards_box_gone = |p: &mut super::alt_confirm::PendingAlt| {
+            info_in(&cards, next, p.pane.slot).is_none_or(|i| i.id != p.composer)
+        };
+        self.confirm_alt.take_if(cards_box_gone);
         // The focused message was deleted: the focus goes back to its composer.
         if let Some((pane, ts)) = self
             .open

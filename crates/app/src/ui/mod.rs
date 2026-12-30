@@ -2,6 +2,7 @@
 
 mod absent_confirm;
 mod add_people;
+mod alt_confirm;
 mod animations;
 mod announce;
 mod app_dialog;

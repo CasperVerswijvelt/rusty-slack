@@ -3,6 +3,7 @@
 mod a11y;
 mod absent;
 mod activity;
+mod alt_reminder;
 mod announce;
 pub mod arrange;
 pub mod autocomplete;
@@ -198,6 +199,7 @@ pub use compose::{
 pub use composer_bar::{ArchivedBar, ComposerBar};
 mod composer_assist;
 mod conversation_window;
+pub use alt_reminder::picture_to_describe;
 pub use composer_assist::{
     LONG_PASTE_OFFER, PLUS_NEW_MESSAGE, PLUS_NONE, PLUS_UNKNOWN, PlusTarget, find_part,
     inserted_range, is_long_paste, plus_card_target, plus_reaction, plus_reaction_said,

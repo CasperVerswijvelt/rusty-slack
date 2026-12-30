@@ -82,6 +82,7 @@ pub struct WinUi {
     pub(super) confirm_use: Option<super::controls::PendingUse>,
     pub(super) confirm_broadcast: Option<super::broadcast_confirm::PendingSend>,
     pub(super) confirm_absent: Option<super::absent_confirm::PendingAbsent>,
+    pub(super) confirm_alt: Option<super::alt_confirm::PendingAlt>,
     /// What a confirm is sending right now, and the questions answered for it.
     pub(super) answered: Option<super::absent_confirm::Answered>,
     /// The mark all read confirm is open: what gets the focus back.
@@ -226,6 +227,7 @@ impl WinUi {
             confirm_use: None,
             confirm_broadcast: None,
             confirm_absent: None,
+            confirm_alt: None,
             answered: None,
             confirm_mark_all: None,
             app_picker: Default::default(),

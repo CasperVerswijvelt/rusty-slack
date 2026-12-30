@@ -1005,6 +1005,7 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - A command's answer or error in a card shows above the reply line while the card's box is open. Closing the box hides it until it opens again.
 - A thread open in a conversation window has no box on its card: the card's box closes (the text is kept), and Reply brings that window forward to its box · alt: two boxes that share the text, as the main window's thread pane and a window have.
 - `markdown` blocks: code has no syntax highlighting, task boxes are the characters ☐ ☑ and line breaks in a paragraph are kept. Previews and copy read them as mrkdwn, so an escaped `*x*` can read as bold there; search results without a `text` show the Markdown as written · alt: highlight by language, and escapes that survive mrkdwn.
+- The description reminder asks on sends from the message box, a thread and a conversation window, not from New message. "Add descriptions" opens the first picture's dialog and you press Send again · alt: ask there too, and walk through every picture, then send.
 
 ## Accessibility
 

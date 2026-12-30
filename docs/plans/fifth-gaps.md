@@ -8,7 +8,7 @@ Out: huddles, canvases, lists, Slack AI, workflow builder, auto-update, slack://
 - [ ] 2 Clean up channels: what Slack offers per its help pages, from read marks we have. Picks, a confirm, then leave or mute, with the private channel warning. Tests: which channels are listed (never one whose last view is unknown without saying so), nothing sent before the confirm, a failed leave keeps the channel and says so.
 - [x] 3 Fifth comparison (scout). Built from it:
 - [x] 4a Find inside one sidebar section, its filtered-out conversations included
-- [ ] 4b Optional reminder to add alt text before pictures are sent
+- [x] 4b Optional reminder to add alt text before pictures are sent
 - [ ] 4c Files opens with what you looked at recently (this computer only)
 - [ ] 4d Unread messages limited to chosen sidebar sections
 - [ ] 4e Add people: paste many names or emails, or pick a user group

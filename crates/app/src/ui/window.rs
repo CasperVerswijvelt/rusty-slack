@@ -563,6 +563,7 @@ fn main_window(
     over.extend(bookmarks::confirm(s, t));
     over.extend(broadcast_confirm::view(s, t));
     over.extend(absent_confirm::view(s, t));
+    over.extend(alt_confirm::view(s, t));
     over.extend(mark_all_confirm::view(s, t));
     over.extend(form_modal::view(s, t));
     over.extend(snippet_modal::view(s, t));

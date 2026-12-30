@@ -57,11 +57,12 @@ impl State {
                 composer: p.composer,
                 doc: p.doc,
                 absent: false,
+                alt: false,
             });
             self.submit(p.pane, tx);
             self.answered = None;
             // The next question may be open now: it keeps the focus.
-            if self.confirm_absent.is_none() {
+            if self.confirm_absent.is_none() && self.confirm_alt.is_none() {
                 self.focus_composer(p.pane);
             }
         }

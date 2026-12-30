@@ -41,7 +41,7 @@ impl State {
     }
 
     /// Opens the dialog of pending file `local_id`; `back` is the button that opened it.
-    fn open_pending_edit(&mut self, local_id: u64, back: String, tx: &mut Tx) {
+    pub(super) fn open_pending_edit(&mut self, local_id: u64, back: String, tx: &mut Tx) {
         let Some((_, f)) = self.pending_file(local_id).filter(|(_, f)| f.can_edit) else {
             return;
         };

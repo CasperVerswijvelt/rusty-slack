@@ -126,6 +126,7 @@ const SCENES: &[(&str, Scene)] = &[
     ("bulk-checked", bulk_manage::checked),
     ("bulk-menu", bulk_manage::menu),
     ("section-find", fifth_gaps::section_find),
+    ("alt-reminder", fifth_gaps::alt_reminder),
     ("arrange-custom-emoji", arrange::custom_emoji),
     ("arrange-header-sort", arrange::header_sort),
     ("arrange-manage-sort", arrange::manage_sort),
