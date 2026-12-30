@@ -9,6 +9,7 @@ A conversation can open in a native window of its own, with its header, messages
 - `each_conversation` and `each_extra` put each conversation in `model.open` in turn: only from the main window's lock, and the others cannot be seen meanwhile.
 - `windows::acts_in` lists the commands that act in the window they are sent to (`Core::send_in`). All others go to the main window.
 - One history request serves every window that shows the channel: one cache write, a merge per window.
+- A history or thread answer is dropped only once a newer one is in (`may_land`), so a newer request that fails drops nothing.
 - `ViewState` derefs to the main `ConvView`, `ViewState.extra` holds the others.
 
 ## Front and reading

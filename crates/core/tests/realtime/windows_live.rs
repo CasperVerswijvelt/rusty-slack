@@ -294,6 +294,73 @@ async fn a_dropped_thread_answer_leaves_the_jump_to_the_newer_one() {
     assert_eq!(v.thread_highlight.as_deref(), Some(B));
 }
 
+/// As for a thread, in either order of the two.
+#[tokio::test(start_paused = true)]
+async fn a_newer_history_request_that_fails_drops_nothing() {
+    for older_first in [true, false] {
+        let (f, gw) = three();
+        let (history, gate) = (f.history.clone(), f.history_gate.clone());
+        let fails = f.history_fails.clone();
+        let r = start(f, gw).await;
+        r.open("C1", 2).await;
+        let answer = page(&[(A, "U1", "one"), (B, "U2", "edited")], true);
+        history.lock().unwrap().insert("C1".into(), answer);
+        let older = hold_next(&gate);
+        r.send(Command::OpenChannel("C1".into()));
+        r.settle().await;
+        let newer = hold_next(&gate);
+        r.send(Command::OpenChannel("C1".into()));
+        r.settle().await;
+        for good in [older_first, !older_first] {
+            if !good {
+                fails.lock().unwrap().insert("C1".into(), refused());
+            }
+            let answer = if good { &older } else { &newer };
+            answer.add_permits(1);
+            r.settle().await;
+        }
+        let v = r.core.view();
+        assert_eq!(
+            texts(&v.messages),
+            ["one", "edited"],
+            "older first: {older_first}"
+        );
+    }
+}
+
+/// A jump that shows the latest messages is a newer answer: a page asked before it is dropped.
+#[tokio::test(start_paused = true)]
+async fn a_history_page_from_before_a_jump_is_dropped() {
+    let (mut f, gw) = three();
+    let (old, next) = ("1700000050.000100", "1700000060.000100");
+    let around = [
+        (
+            next,
+            page(&[(old, "U1", "old"), (next, "U1", "next")], false),
+        ),
+        ("", page(&[], false)),
+    ];
+    for (latest, page) in around {
+        f.older.insert(("C1".into(), latest.into()), page);
+    }
+    let gate = f.history_gate.clone();
+    let r = start(f, gw).await;
+    r.open("C1", 2).await;
+    let older = hold_next(&gate);
+    r.send(Command::OpenChannel("C1".into()));
+    r.settle().await;
+    r.send(Command::JumpToMessage {
+        channel: "C1".into(),
+        ts: next.into(),
+        thread_ts: None,
+    });
+    let jumped = ["old", "next"];
+    r.until(|v| texts(&v.messages) == jumped).await;
+    older.add_permits(1);
+    r.settle().await;
+    assert_eq!(texts(&r.core.view().messages), jumped);
+}
+
 /// Both windows ask, and the older answer comes last.
 #[tokio::test(start_paused = true)]
 async fn the_newer_request_of_either_window_wins() {

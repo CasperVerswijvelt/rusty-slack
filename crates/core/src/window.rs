@@ -72,6 +72,9 @@ pub(crate) struct Window {
     /// The scroll of the last day jump.
     pub scroll: Option<DayScroll>,
     pub left_off: LeftOff,
+    /// The fetch of the last jump that showed its messages: a latest page asked before it is
+    /// too old for these rows.
+    pub landed: u64,
 }
 
 impl Model {
@@ -305,6 +308,7 @@ async fn window_page<S: SlackSource + 'static>(
     m.open.window.latest_known = !newer;
     m.open.window.loading = false;
     m.open.window.jump = None;
+    m.open.window.landed = fetch;
     m.open.gap = None;
     if !m.connected {
         m.note_gap(true);

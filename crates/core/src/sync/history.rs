@@ -94,7 +94,6 @@ fn open_latest<S>(
 /// What a history request does to one window that shows its conversation.
 struct Landing<S> {
     ctx: Arc<Ctx<S>>,
-    req: u64,
     jumped: bool,
     left_off: Option<String>,
     timer: Option<u64>,
@@ -102,27 +101,21 @@ struct Landing<S> {
 
 impl<S> Landing<S> {
     fn begin(ctx: Arc<Ctx<S>>, id: &str) -> Self {
-        let (req, jumped) = {
+        let jumped = {
             let mut m = ctx.model.lock().unwrap();
             let jumped = m.jumped(id) || m.jump_loading(id);
-            let req = match jumped {
-                true => m.history_now(id),
-                false => m.bump_history(id),
-            };
-            (req, jumped)
+            if !jumped {
+                // A jump asked before this is off.
+                m.bump_history(id);
+            }
+            jumped
         };
         Landing {
             ctx,
-            req,
             jumped,
             left_off: None,
             timer: None,
         }
-    }
-
-    /// No newer request of `id` was made for the window.
-    fn current(&self, m: &Model, id: &str) -> bool {
-        m.history_now(id) == self.req
     }
 
     /// Merges page `recs` of request `fetch`. Returns the rows the cache must take.
@@ -135,7 +128,9 @@ impl<S> Landing<S> {
         cached_older: bool,
     ) -> Vec<MessageRecord> {
         let mut m = self.ctx.model.lock().unwrap();
-        if self.jumped || !self.current(&m, id) || !m.shows_latest(id) {
+        // Too late: a newer request's answer is in, or a jump asked since showed its messages.
+        let late = !m.may_land(fetch) || fetch < m.open.window.landed;
+        if self.jumped || late || !m.shows_latest(id) {
             return Vec::new();
         }
         let arrived = m.arrivals(fetch, &recs);
@@ -146,9 +141,11 @@ impl<S> Landing<S> {
         m.cached_all(joined)
     }
 
+    /// Gives up on the page, unless the rows are in or another request may still bring them.
     fn failed(&self, id: &str) {
         let mut m = self.ctx.model.lock().unwrap();
-        if self.current(&m, id) && m.open.selected.as_deref() == Some(id) {
+        let waits = m.open.window.latest_known || m.fetching(id);
+        if !waits && m.open.selected.as_deref() == Some(id) {
             m.left_off_page(false);
             m.open_mark_page(false);
         }
@@ -158,8 +155,8 @@ impl<S> Landing<S> {
 /// Fetches the latest messages and their unknown authors, drops cached
 /// messages Slack no longer has, then publishes. Every window that shows `id` takes the page.
 /// Messages that arrive meanwhile stay (D29).
-/// A newer history request of `id` drops the answer (#5). While `id` shows a jumped window
-/// with newer messages, only the cache takes the page.
+/// Dropped when the answer to a newer request of `id` is in already (#5). While `id` shows a
+/// jumped window with newer messages, only the cache takes the page.
 /// Returns true when the fetch worked but the last full sync did not: the caller should sync
 /// again.
 pub(crate) async fn fetch_history<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: String) -> bool {
@@ -197,22 +194,21 @@ pub(crate) async fn fetch_history_in_pass<S: SlackSource + 'static>(
         // The page covers everything from its oldest message on, or the
         // whole history when there is no more.
         let oldest = recs.first();
-        let current = |w: &Landing<S>| w.current(&w.ctx.model.lock().unwrap(), &id);
-        if !windows.iter().any(current) {
-            return Ok(false);
-        }
-        let arrived = {
-            let m = ctx.model.lock().unwrap();
-            m.cached_all(m.arrivals(fetch, &recs))
-        };
         let cached_older = {
+            let mut m = ctx.model.lock().unwrap();
+            if !m.may_land(fetch) {
+                return Ok(false);
+            }
+            let arrived = m.cached_all(m.arrivals(fetch, &recs));
             let store = ctx.store.lock().unwrap();
             if !page.has_more || oldest.is_some() {
                 let from = oldest.map(|m| m.ts.as_str()).filter(|_| page.has_more);
                 let all: Vec<_> = recs.iter().chain(&arrived).cloned().collect();
                 store.replace_messages(&id, &all, from)?;
             }
-            cached_before(&store, &id, oldest)?
+            let cached_older = cached_before(&store, &id, oldest)?;
+            m.landed(fetch);
+            cached_older
         };
         ctx.know_users(authors(&recs)).await?;
         let page_from = recs.first().map(|m| m.ts.clone());

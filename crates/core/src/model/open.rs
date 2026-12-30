@@ -60,8 +60,8 @@ pub(crate) struct OpenConv {
     pub jump_seq: u64,
     /// The last thread open: a fetch that ends after a newer one leaves the highlight alone.
     pub thread_seq: u64,
-    /// The newest history request by conversation, set on open, refresh and jump: an answer to
-    /// an earlier one is dropped (#5).
+    /// The newest history request by conversation, set on open, refresh and jump: a jump's
+    /// answer is dropped when one was made since.
     pub history_gen: HashMap<String, u64>,
     /// The rows of the pinned list.
     pub pin_rows: EntryRows<(String, String)>,

@@ -51,6 +51,12 @@ impl Model {
         before.iter_mut().filter(same).for_each(|f| f.late = true);
     }
 
+    /// A latest page of `channel` is still asked for.
+    pub fn fetching(&self, channel: &str) -> bool {
+        let of = |f: &Fetch| f.channel == channel && f.thread.is_none();
+        self.fetches.iter().any(of)
+    }
+
     pub fn end_fetch(&mut self, id: u64) {
         self.fetches.retain(|f| f.id != id);
     }

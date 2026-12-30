@@ -238,10 +238,10 @@ impl SlackSource for Fake {
     ) -> slack_api::Result<HistoryPage> {
         self.call(format!("history {channel}"));
         limited(&self.history_limits)?;
+        pass(&self.history_gate).await;
         if let Some(e) = self.history_fails.lock().unwrap().remove(channel) {
             return Err(e);
         }
-        pass(&self.history_gate).await;
         let h = self.history.lock().unwrap();
         Ok(h.get(channel).cloned().unwrap_or_else(empty_page))
     }
