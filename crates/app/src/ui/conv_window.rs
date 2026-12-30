@@ -69,6 +69,7 @@ fn spec(key: String, title: String, size: (f32, f32)) -> SharedWindowSpec<State>
                 text: "Couldn't open the window".into(),
             });
             let_go(s);
+            s.in_turn_of(WinId::MAIN, State::keep_a_window);
         })
 }
 

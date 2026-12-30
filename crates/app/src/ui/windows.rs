@@ -175,6 +175,19 @@ impl State {
         .filter(|(_, w)| w.id != WinId::MAIN)
     }
 
+    /// Another window than the one in turn shows composer `id`, whose text they share.
+    pub(super) fn composer_beside(&self, id: &str) -> bool {
+        let here = self.win_id();
+        let shows = |win| {
+            [Slot::Channel, Slot::Thread].into_iter().any(|slot| {
+                let pane = self.pane_info(Pane { win, slot });
+                pane.is_some_and(|p| p.id == id)
+            })
+        };
+        let extras = self.extras().map(|(_, w)| w.id);
+        (extras.chain([WinId::MAIN])).any(|win| win != here && shows(win))
+    }
+
     pub(super) fn has_window(&self, id: WinId) -> bool {
         id == WinId::MAIN || self.extras().any(|(_, w)| w.id == id)
     }

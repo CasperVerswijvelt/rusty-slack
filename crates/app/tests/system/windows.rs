@@ -5,7 +5,7 @@ use rune::{Key, Mods, Runtime};
 use rusty_slack::ui::State;
 use slack_core::{Command, InviteState, TextLoad, WindowCommand};
 use support::windows::{self, in_window, is_open, read};
-use support::{click, has_key, hover, press, settle, settle_frames, type_text, wait};
+use support::{click, has_key, hover, info, press, settle, settle_frames, type_text, wait};
 
 /// #random, open in a window of its own beside the main one.
 const OTHER: &str = "CDEMORND";
@@ -113,6 +113,66 @@ fn what_is_done_in_one_window_stays_in_it() {
         assert!(has_key(w, "thread-composer-input"));
     });
     assert!(rt.state.view_state().thread.is_none());
+}
+
+#[test]
+fn typing_redraws_another_window_only_when_it_shows_the_same_box() {
+    let (mut rt, key) = two_windows();
+    // From here on only the keys themselves can redraw a window.
+    windows::hold_core(&mut rt);
+    settle(&mut rt);
+    let beside = |rt: &mut Runtime<State>| in_window(rt, &key, |w| w.stats.commits);
+    let still = |rt: &mut Runtime<State>| {
+        in_window(rt, &key, settle_frames);
+        settle_frames(rt);
+        in_window(rt, &key, settle_frames);
+    };
+
+    // In another conversation, from either side. The first letter starts a draft, which may
+    // redraw both.
+    click(&mut rt, "composer-input");
+    type_text(&mut rt, "o");
+    still(&mut rt);
+    let before = beside(&mut rt);
+    type_text(&mut rt, "nly here");
+    press(&mut rt, Key::Backspace, Mods::NONE);
+    settle_frames(&mut rt);
+    in_window(&mut rt, &key, settle_frames);
+    assert_eq!(rt.state.composer_text(), "only her");
+    assert_eq!(beside(&mut rt), before);
+    in_window(&mut rt, &key, |w| {
+        click(w, "composer-input");
+        type_text(w, "o");
+        settle_frames(w);
+    });
+    still(&mut rt);
+    let before = rt.stats.commits;
+    in_window(&mut rt, &key, |w| {
+        type_text(w, "nly there");
+        settle_frames(w);
+    });
+    settle_frames(&mut rt);
+    assert_eq!(rt.stats.commits, before);
+
+    // In the same one: the box beside shows each key.
+    rt.state.core_held = false;
+    rt.state.send(Command::OpenChannel(OTHER.into()));
+    wait(&mut rt, "the same conversation", |s| {
+        s.view_state().selected.as_deref() == Some(OTHER)
+    });
+    windows::hold_core(&mut rt);
+    let shown = |rt: &mut Runtime<State>| {
+        settle_frames(rt);
+        info(rt, "composer-input").and_then(|i| i.text)
+    };
+    assert_eq!(shown(&mut rt).as_deref(), Some("only there"));
+    in_window(&mut rt, &key, |w| type_text(w, "!"));
+    assert_eq!(shown(&mut rt).as_deref(), Some("only there!"));
+    click(&mut rt, "composer-input");
+    press(&mut rt, Key::End, Mods::NONE);
+    type_text(&mut rt, "?");
+    let there = in_window(&mut rt, &key, shown);
+    assert_eq!(there.as_deref(), Some("only there!?"));
 }
 
 #[test]
