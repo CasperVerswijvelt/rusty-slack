@@ -1,6 +1,7 @@
 //! The sidebar's and the thread pane's widths: saved when a resize ends, and drawn as
 //! `slack_core::pane_widths` limits them to the window. One of each for every workspace.
 
+use super::side_pane::right_pane_open;
 use super::{State, theme};
 use slack_core::{Settings, SidePane};
 use std::path::Path;
@@ -76,6 +77,11 @@ impl State {
     /// The sidebar's edge moved by a user resize.
     pub(super) fn sidebar_width_changed(&mut self) {
         self.frame.pane_moved[SIDEBAR] = true;
+        // A step that leaves the split no room beside the thread closes its pane, and the thread
+        // then takes the area here. The pane follows the view again, or the thread would be
+        // missing once there is room.
+        let open = right_pane_open(&self.view);
+        self.open.thread_pane.set_open(open);
         self.save_widths(false);
     }
 

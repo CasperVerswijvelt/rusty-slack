@@ -287,6 +287,27 @@ fn dragging_the_sidebar_across_the_threshold_swaps_at_once() {
     assert!(flips >= 2, "the drag crossed the threshold {flips} times");
 }
 
+/// One sidebar step from beside to covering closes the split's own thread pane. It is back with
+/// the room, also when core has nothing new to publish.
+#[test]
+fn a_thread_is_beside_again_after_a_wide_sidebar_step() {
+    let mut rt = start((1070.0, 800.0), 0);
+    open_thread(&mut rt, "DDEMO1");
+    rt.state.core_held = true;
+    // The narrowest sidebar leaves room beside the thread, the widest does not.
+    for (x, beside) in [(-2000.0, true), (2000.0, false), (-2000.0, true)] {
+        let g = rt.find("sidebar-grip").expect("sidebar grip");
+        rt.pointer_move(g.0, g.1);
+        rt.pointer_down(g.0, g.1);
+        drag_to(&mut rt, g, g.0 + x);
+        rt.pointer_up(g.0 + x, g.1);
+        settle(&mut rt);
+        assert_eq!(side_by_side(&rt), beside, "dragged by {x}");
+    }
+    let pane = info(&rt, "inspector-pane").expect("the thread pane").rect[2];
+    assert!(pane >= THREAD_MIN_W, "{pane}");
+}
+
 /// A thread that covers the channel and closes leaves the channel where it was scrolled to.
 #[test]
 fn the_channel_keeps_its_place_under_a_thread_that_covered_it() {
