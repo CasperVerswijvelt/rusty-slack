@@ -697,6 +697,14 @@ impl State {
         }
     }
 
+    /// Core forgets its failed images, as its retry timer does. For tests.
+    #[cfg(feature = "test-support")]
+    pub fn retry_image_failures(&self) {
+        for w in &self.workspaces {
+            w.core.retry_media_failures();
+        }
+    }
+
     /// Nothing is waiting on core or the decoder, and the first data and saved set are in.
     pub fn images_settled(&self) -> bool {
         (self.workspaces.is_empty() || self.view.status != Status::Loading)

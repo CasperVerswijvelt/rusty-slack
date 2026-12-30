@@ -125,6 +125,12 @@ impl State {
         self.add_core(core);
     }
 
+    /// What the app menu's two items were last installed as.
+    #[cfg(target_os = "macos")]
+    pub fn app_menu_enabled(&self) -> (bool, bool) {
+        self.app_menu_enabled
+    }
+
     /// Demo only: the next simulated event at once (scene snaps).
     pub fn demo_tick(&mut self) {
         self.command(Command::DemoTick);

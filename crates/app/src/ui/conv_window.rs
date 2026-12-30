@@ -16,25 +16,26 @@ pub(super) struct Native {
     handle: Option<WindowHandle>,
     /// Rune opened it with the app (`State::demo_window`).
     hosted: bool,
-    /// It closed, and core has yet to drop its conversation.
-    closing: bool,
+    /// It closed, and core has yet to drop its conversation: its number among those that did,
+    /// else 0.
+    closing: u64,
     /// It was asked for again meanwhile.
     pub(super) again: bool,
 }
 
 impl Native {
     pub(super) fn is_open(&self) -> bool {
-        !self.closing && (self.hosted || self.handle.is_some())
+        !self.is_closing() && (self.hosted || self.handle.is_some())
     }
 
     pub(super) fn is_closing(&self) -> bool {
-        self.closing
+        self.closing != 0
     }
 
     /// It closed by itself.
-    fn closed(&mut self) {
+    fn closed(&mut self, nth: u64) {
         self.handle = None;
-        self.closing = true;
+        self.closing = nth;
     }
 
     pub(super) fn handle(&self) -> Option<WindowHandle> {
@@ -96,7 +97,9 @@ fn let_go(s: &mut State) {
     let Some(channel) = s.channel.clone() else {
         return;
     };
-    s.win.native.closed();
+    s.windows_closed += 1;
+    let nth = s.windows_closed;
+    s.win.native.closed(nth);
     s.command(Command::Window(WindowCommand::Close(channel)));
 }
 
@@ -188,7 +191,9 @@ impl State {
             Some(id) if self.win_ui(id).native.is_open() => tx.focus_window(id.key()),
             // Core's answer to the close is still to come, and would close the new one:
             // `windows_taken` opens it after that.
-            Some(id) if self.win_ui(id).native.closing => self.win_ui_mut(id).native.again = true,
+            Some(id) if self.win_ui(id).native.is_closing() => {
+                self.win_ui_mut(id).native.again = true;
+            }
             _ => self.command(Command::Window(WindowCommand::Open(channel.into()))),
         }
     }
@@ -201,16 +206,29 @@ impl State {
             .unwrap_or(WinId::MAIN)
     }
 
+    /// The conversation to reopen from window `id`: that of the window of its workspace closed
+    /// last that core has yet to drop, else the one core names.
+    fn to_reopen(&self, id: WinId) -> Option<String> {
+        let own = self.extras().find(|(_, w)| w.id == id);
+        let ws = own.map_or(self.main_active(), |(ws, _)| ws);
+        let closing = |w: &WinUi| w.native.is_closing() && !w.native.again;
+        let all = self.extras().filter(|(i, w)| *i == ws && closing(w));
+        if let Some((_, w)) = all.max_by_key(|(_, w)| w.native.closing) {
+            return w.channel.clone();
+        }
+        let win = self.win_ui(id);
+        let view = win.next.as_ref().unwrap_or(&win.view);
+        view.reopen_window.clone()
+    }
+
     /// There is a closed window to reopen in the workspace of the window in front.
     pub fn can_reopen_window(&self) -> bool {
-        let win = self.win_ui(self.menu_window());
-        let view = win.next.as_ref().unwrap_or(&win.view);
-        view.reopen_window.is_some()
+        self.to_reopen(self.menu_window()).is_some()
     }
 
     /// Reopens the conversation window closed last in the workspace of the window in turn.
     pub(super) fn reopen_window(&mut self, tx: &mut Tx) {
-        if let Some(channel) = self.view.reopen_window.clone() {
+        if let Some(channel) = self.to_reopen(self.win_id()) {
             self.open_in_window(&channel, tx);
         }
     }
@@ -219,7 +237,12 @@ impl State {
     #[cfg(target_os = "macos")]
     pub(super) fn reopen_from_menu(&mut self, tx: &mut Tx) {
         let id = self.menu_window();
-        self.in_turn_of(id, |s| s.reopen_window(tx));
+        // As the key: not over an open dialog.
+        self.in_turn_of(id, |s| {
+            if !s.modal_open() {
+                s.reopen_window(tx);
+            }
+        });
     }
 
     /// The window of `channel` of workspace `i`.
@@ -233,7 +256,7 @@ impl State {
     /// conversation ([`State::windows_taken`]), so its native window follows.
     pub(super) fn open_windows(&mut self, tx: &mut Tx) {
         self.ask_demo_window();
-        let wanted = |w: &WinUi| !w.native.closing && !w.native.is_open();
+        let wanted = |w: &WinUi| !w.native.is_closing() && !w.native.is_open();
         let wanted: Vec<WinId> = (self.extras().filter(|(_, w)| wanted(w)))
             .map(|(_, w)| w.id)
             .collect();

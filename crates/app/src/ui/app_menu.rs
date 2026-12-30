@@ -38,9 +38,9 @@ impl State {
             return;
         }
         let items = [settings_menu_item(wanted.0), reopen_menu_item(wanted.1)];
-        if let Some(app) = &self.app
-            && app.set_menu(items).is_ok()
-        {
+        if let Some(app) = &self.app {
+            // It fails only where there is no menu bar (a headless run): asking again is no use.
+            let _ = app.set_menu(items);
             self.app_menu_enabled = wanted;
         }
     }

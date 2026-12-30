@@ -183,8 +183,6 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - The quit question is in the main window, also when only others are open · alt: in the window in front.
 - Closing a window with a form, a forward note or a schedule open drops what is in it, as Cancel does (a snippet's text is kept) · alt: ask first.
 - While a snippet is being sent, the dialog for the same box in another window can be written in but not sent · alt: send several at once.
-- "Reopen last closed window" (Slack: Cmd+Shift+W) is not built.
-- When a newer history request fails, the page of an older one is dropped all the same · alt: use it.
 
 ## Sending files and GIFs
 
@@ -975,7 +973,9 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 
 ## Window polish
 
-- "Reopen last closed window" goes back through the last 10 closed windows of the workspace in view, and passes over those open again. What is closed by signing out can be reopened after signing in again.
+- "Reopen last closed window" goes back through the last 10 closed windows of the workspace in view, and passes over those open again. Signing out starts that list over, so what it closed cannot be reopened after signing in again.
+- "How long ago" in the picture viewer of a conversation window moves only when that window redraws, not with events elsewhere · alt: redraw it each minute.
+- A covered or minimised window keeps the view it has yet to take, so each publish copies the view twice to compare with it · alt: remember that it was already told · cost: more state per window.
 - A mark owed for what showed read goes out as its second ends, not the moment you scroll up or switch, so a quit within that second loses it · alt: send at once · cost: a call in each place that leaves a conversation.
 
 ## Threads view: live threads

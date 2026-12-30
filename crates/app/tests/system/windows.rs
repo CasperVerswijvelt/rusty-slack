@@ -1,9 +1,10 @@
 //! A second window on the same state: what is open or typed in one is not in the other.
 
 use crate::support;
-use rune::{Key, Mods, Runtime};
+use rune::{ImageCache, Key, Mods, Runtime};
 use rusty_slack::ui::State;
-use slack_core::{Command, InviteState, TextLoad, WindowCommand};
+use slack_core::{Command, InviteState, MediaKey, TextLoad, WindowCommand};
+use std::sync::Arc;
 use support::windows::{self, in_window, is_open, read};
 use support::{click, has_key, hover, info, press, settle, settle_frames, type_text, wait};
 
@@ -338,4 +339,64 @@ fn an_event_elsewhere_does_not_rebuild_another_window() {
     round(&mut rt);
     assert_ne!(rt.state.view_state().messages.last().unwrap().ts, shown);
     assert_eq!(builds(&mut rt, &key), before);
+}
+
+fn wake(rt: &mut Runtime<State>) {
+    // As a core's own wake-up.
+    rt.update(|s, tx| s.take_news(tx));
+}
+
+#[test]
+fn a_picture_that_ends_without_arriving_rebuilds_the_other_windows() {
+    let (mut rt, key) = two_windows();
+    rt.state.set_image_cache(ImageCache::new(Arc::new(|| {})));
+    rt.state.image_size(&MediaKey("demo:nope".into()));
+    wait(&mut rt, "its failure and the pictures", |s| {
+        s.image_counts().1 == 1 && s.images_settled()
+    });
+    wake(&mut rt);
+    let before = builds(&mut rt, &key);
+    wake(&mut rt);
+    assert_eq!(builds(&mut rt, &key), before, "nothing new");
+    rt.state.retry_image_failures();
+    wake(&mut rt);
+    assert!(builds(&mut rt, &key) > before, "after a retry");
+
+    // One core drops while the UI waits for it.
+    let _held = rt.state.hold_media_fetches();
+    let dropped = MediaKey("demo:nope-either".into());
+    rt.state.image_size(&dropped);
+    wake(&mut rt);
+    let before = builds(&mut rt, &key);
+    rt.state.forget_encoded(&dropped);
+    wake(&mut rt);
+    assert!(builds(&mut rt, &key) > before, "after a drop");
+}
+
+#[test]
+fn pictures_on_screen_in_another_window_are_not_evicted() {
+    let mut rt = windows::launch();
+    rt.state.set_image_cache(ImageCache::new(Arc::new(|| {})));
+    let loaded = |s: &State| s.all_requested_images_decoded() && s.images_settled();
+    wait(&mut rt, "the main window's pictures", loaded);
+    let keys = |s: &State| {
+        let held = s.held_images().1.into_iter();
+        held.map(|h| h.key).collect::<Vec<_>>()
+    };
+    let main = keys(&rt.state);
+    let key = windows::open(&mut rt, "CDEMODSN");
+    wait(&mut rt, "the other window's pictures", loaded);
+    in_window(&mut rt, &key, settle);
+    let mut beside = keys(&rt.state);
+    beside.retain(|k| !main.contains(k));
+    assert!(!beside.is_empty(), "it draws pictures of its own");
+
+    rt.state.set_image_budget(1);
+    for _ in 0..3 {
+        rt.invalidate();
+        settle(&mut rt);
+        wake(&mut rt);
+    }
+    let held = keys(&rt.state);
+    assert!(beside.iter().all(|k| held.contains(k)), "{beside:?}");
 }
