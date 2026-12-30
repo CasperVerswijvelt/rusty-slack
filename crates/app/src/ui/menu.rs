@@ -436,15 +436,20 @@ impl State {
         }
     }
 
-    /// A pick may only send a command (Mute, Star): the box takes the focus from the row the
-    /// menu returned it to. Not from what a pick focused (New message), nor from a dialog.
+    /// The focus is still on what caused the switch: a conversation's row, or a title bar
+    /// navigation button.
+    fn asked_the_switch(&self, focused: &str) -> bool {
+        matches!(focused, "nav-back" | "nav-forward" | "nav-recent")
+            || self.view.has_conversation(focused)
+    }
+
+    /// A pick may only send a command (Mute, Star): the box takes the focus the menu returned
+    /// to what asked for the switch. Not from what a pick focused (New message), nor from a dialog.
     fn give_box_the_focus(&mut self, tx: &mut Tx) {
-        let view = self.view.clone();
-        let on_row = |f: &str| view.has_conversation(f);
         if std::mem::take(&mut self.open.box_next)
             && self.menu.is_none()
             && !self.modal_open()
-            && tx.focused().is_none_or(on_row)
+            && tx.focused().is_none_or(|f| self.asked_the_switch(f))
         {
             tx.focus("composer-input", false);
         }

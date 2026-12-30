@@ -260,6 +260,34 @@ fn a_pick_that_moves_no_focus_in_an_outlived_menu_gives_it_to_the_box() {
     assert_eq!(support::focused_key(&rt).as_deref(), Some("composer-input"));
 }
 
+/// The button or the list row that asked for the switch is where the menu returns the focus.
+#[test]
+fn a_menu_outliving_a_title_bar_switch_gives_the_box_the_focus() {
+    let recent = format!("nav-recent-{RANDOM}");
+    for by in ["nav-back", recent.as_str()] {
+        let mut rt = windows::launch();
+        click(&mut rt, RANDOM);
+        settle(&mut rt);
+        click(&mut rt, DM);
+        settle(&mut rt);
+        if by != "nav-back" {
+            click(&mut rt, "nav-recent");
+            settle(&mut rt);
+        }
+        windows::hold_core(&mut rt);
+        click(&mut rt, by);
+        right_click(&mut rt, DM);
+        rt.state.core_held = false;
+        settle(&mut rt);
+        assert_eq!(support::channel(&rt), RANDOM, "{by} arrived");
+        assert!(has_key(&rt, "row-menu-view"), "{by}");
+        support::press(&mut rt, rune::Key::Escape, Mods::NONE);
+        settle(&mut rt);
+        let focus = support::focused_key(&rt);
+        assert_eq!(focus.as_deref(), Some("composer-input"), "{by}");
+    }
+}
+
 #[test]
 fn more_without_the_rows_items_draws_one_separator() {
     let mut rt = windows::launch();
