@@ -6,7 +6,7 @@
 use super::side_hold::{ACTIVITY, DMS, LATER};
 use super::{State, activity, dms, later, side_controls};
 use crate::ui::empty;
-use crate::ui::{clickable::clickable, message_row, switcher, theme::*, tooltip};
+use crate::ui::{clickable::clickable, clickable::lit, message_row, switcher, theme::*, tooltip};
 use rune::{Color, El, ScrollSpec, TextStyle, col, el, row, spacer, text};
 use slack_core::{ViewKind, ViewStatus};
 
@@ -111,7 +111,7 @@ pub(super) fn tabs(list: &str, tabs: &[(&str, &str, ViewKind)], shown: ViewKind,
         // The shown tab is the current place: nothing to press, and not dimmed like a disabled
         // control (as the rail's selected item).
         if selected {
-            return tab.focusable(true);
+            return t.on_sidebar(tab.focusable(true));
         }
         let open = move |s: &mut State| s.open_view(kind);
         clickable(t.on_sidebar(tab), t.hover_sidebar, Some(open)).press_on_return()
@@ -228,7 +228,7 @@ pub(super) fn line(l: Line, action: impl Fn(&mut State) + 'static, t: &Theme) ->
             text(l.preview)
                 .font(TextStyle::new(SECONDARY_FONT, 400.0))
                 .color(soft)
-                .opacity(if l.selected { 1.0 } else { 0.85 })
+                .opacity(if l.selected { 1.0 } else { t.preview_opacity })
                 .w(0.0)
                 .grow(1.0)
                 .truncate(),
@@ -267,14 +267,10 @@ pub(super) fn line(l: Line, action: impl Fn(&mut State) + 'static, t: &Theme) ->
         };
         out = message_row::keyed(out, l.reader, color);
     }
-    let hover = if l.selected {
-        out = out.fill(t.sidebar_selected_bg);
-        Color::TRANSPARENT
+    let (out, hover) = if l.selected {
+        (out.fill(t.sidebar_selected_bg), Color::TRANSPARENT)
     } else {
-        if l.focused {
-            out = out.fill(t.hover_sidebar);
-        }
-        t.hover_sidebar
+        lit(out, l.focused, t.hover_sidebar)
     };
     clickable(t.sidebar_row(out, l.selected), hover, Some(action))
         .press_on_return()
@@ -326,6 +322,8 @@ pub(super) fn not_listed(
 
 /// What went wrong, and Try again.
 fn failed(msg: &str, kind: ViewKind, t: &Theme) -> El {
+    // The button is drawn on the sidebar, not on the pane its words are made for.
+    let on_side = t.for_sidebar();
     col()
         .key("side-error")
         .w_full()
@@ -336,7 +334,7 @@ fn failed(msg: &str, kind: ViewKind, t: &Theme) -> El {
         .child(copy(msg, t))
         .child(t.on_sidebar(empty::retry_button(
             "side-retry",
-            t,
+            &on_side,
             Some(move |s: &mut State| s.open_view(kind)),
         )))
 }

@@ -90,6 +90,7 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - One-click reactions start as your most used · alt: three of your own, or none.
 - Skin tone is your account's until picked here; it applies to picker, `:` and one-click inserts · alt: per emoji.
 - In a narrow pane the hover toolbar drops below the stuck day chip, and the next day's chip on its way up · alt: over the chip.
+- Beside an open edit box the row below keeps its toolbar at its own row's top, over its own first line, and the row above keeps it from reaching past the box's top · alt: no toolbar on those rows.
 
 ## Threads
 
@@ -260,6 +261,12 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - No file type filter, "Only my channels" or "Exclude automations": no syntax, and local filtering breaks totals.
 - A retry that finds a filtered person renamed restarts both tabs · alt: keep the loaded tab.
 - Closed: a filter name that meant nobody when asked stays so for that search, also on a tab opened after a rename, until a chip change or the query sent again. Both tabs ask for the same people: looking again on a later tab would make Files and Messages disagree, restarting the loaded tab throws away what is read, and telling a rename from a user loaded later needs new state · alt: pins per tab · cost: state per tab.
+- Channels left out of search are kept on this computer per workspace, not read from or written to the account · alt: `search_exclude_channels` · cost: an unprobed web-only preference.
+- They hide loaded messages and files only, a file only when every known place is left out; tab counts stay Slack's totals · alt: also filter Channels and "Files and links".
+- Files with no known place (all of them in the default order) stay, and the Files tab says some may be from left out channels · alt: ask where each was shared · cost: a request per file.
+- With an `in:` nothing is hidden, as every result comes from the channels it names; "Show" lasts while the query text is the same · alt: always hide; remember it.
+- A page that shows nothing new waits for "Load more" · alt: fetch on until a result shows · cost: every page of a large search.
+- Only joined channels are offered to leave out, at most 8 matches · alt: every channel.
 - Scheduling `+:emoji:` alone schedules it as text · alt: refuse it.
 - After a listed file is deleted, Files search asks the last two or more pages again so no result is skipped, a few extra requests per delete · alt: skip at most one result.
 
@@ -963,9 +970,17 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - The rail keeps its width, as the workspace tiles fill it; only the captions go and the items stand closer.
 - The rail's menu opens on every rail control and the rail itself, the workspace tiles too.
 
+## Advanced page
+
+- Advanced replaces General, last in the list: the Enter choice, Other options (tray icon, Start at login), Download location, Search options · alt: keep General and add Advanced beside it · cost: one more page with two or three rows.
+- Messages keeps one link line that leads to Advanced, where the Enter choice was · alt: no line · cost: people miss the moved choice.
+
 ## Spell check and clip speed
 
 - Both are in Preferences > Messages, for all workspaces.
+- Spell check languages: Automatic and one box per installed dictionary, hidden where the system lists none (macOS) · alt: a drop-down of one language, as Slack on Linux · cost: a long list to scroll past.
+- A saved language that is not installed counts as not chosen and stays saved · alt: fall back to its base language · cost: one setting can check nothing it names.
+- The list of dictionaries is read once a run · alt: read it each time the page shows · cost: a dictionary installed meanwhile waits for a restart.
 - The default speed is for audio in messages, which has the speed button. Videos and your own unsent recording play at 1x: they have no button to change it back with.
 
 ## Saved drafts and a damaged cache
@@ -1013,9 +1028,13 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 
 ## Accessibility
 
-- PDF pages have no text for screen readers, only their number · alt: read out the page's text · cost: text extraction and its sentences.
+- A PDF page's text for screen readers is one description of at most 4,000 characters, in the order PDFKit gives it, with no headings, links or reading by line, and no OCR for scans · alt: a text element per line or OCR · cost: positions per line and their elements, or a Vision pass for each page.
 - Time zone, contact sharing and discoverability settings are left out: they need undocumented Slack writes · alt: add them for demo only, or record the calls first · cost: probe work per setting.
 - A dialog opened from a conversation window leaves you in the main window when closed · alt: go back to that window · cost: each way a dialog closes must say whether it led somewhere.
 - A Threads card that goes with the focus in its box hands it to the card below, never the one above · alt: the nearest one.
 - A pasted name picks a person only on an exact handle, display name or real name; a group is offered by the start of its handle or name, two at most; Slack is asked only about emails no known profile has · alt: match loosely or search Slack per name · cost: guesses, or one call per name.
 - "Edit in browser" opens a snippet's edit page, else its file page, from the message, Files, search and large view menus · alt: edit in the app · cost: an undocumented Slack write.
+- A sidebar hover that text does not read on is weakened, or turned to the other direction, before the text moves; saved themes' hover can change · alt: a text colour per state · cost: more tokens, and names that change under the pointer.
+- The retry button on a side list hovers like a sidebar row · alt: the pane's hover · cost: no text reads on both the sidebar and that hover for some custom greys.
+- The Unreads switch's track moves, or gets an edge, where the sidebar is close to its colour · alt: keep it flat · cost: it fades into some custom sidebars.
+- The find box's focus ring and the Manage button's fill are not fitted to custom sidebars · alt: fit them too · cost: two more tokens.

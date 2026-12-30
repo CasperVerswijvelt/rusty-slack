@@ -359,6 +359,10 @@ pub use search_filters::{
 pub use search_menu::{
     MenuAction, MenuItem, MenuLead, MenuModifier, MenuOpen, MenuRow, SearchMenu, search_menu,
 };
+pub use search_state::left_out::{
+    Hidden, LeftOut, LeftOutChannel, LeftOutCommand, left_out_channels, left_out_matches,
+    left_out_said,
+};
 pub use search_state::{SearchRow, SearchSpan};
 pub use search_tabs::{
     SearchStatus, SearchTab, SearchTabs, SearchView, TabState, TabView, search_placeholder,
@@ -372,7 +376,7 @@ pub use settings::{
 };
 pub use slack_api::SearchSort;
 pub use slack_api::{BookmarkChange, FieldKind, Gif, Presence, ProfileChange};
-pub use slack_pdf::{PdfError, Rgba, child_entry as pdf_child_entry, set_child_program};
+pub use slack_pdf::{PageText, PdfError, Rgba, child_entry as pdf_child_entry, set_child_program};
 pub use slash::{
     DndArg, EphemeralRow, FEEDBACK_URL, PaneCommand, SlashInput, SlashOpen, SlashOpened,
     dnd_minutes, is_slash_command, pane_command, parse as parse_slash, runs_beside_files,
@@ -382,7 +386,7 @@ pub use snippet::{
     SnippetType, snippet_file_name, snippet_problem,
 };
 pub use source::{AppSource, ChannelAdminSource, DemoWorkspace, PeopleSource, SlackSource, Source};
-pub use spelling::spell_skip;
+pub use spelling::{spell_applied, spell_automatic, spell_skip, spell_toggled};
 pub use status::{ClearAfter, SelfStatus, StatusChip};
 pub use status_dialog::{StatusDialog, StatusSuggestion};
 pub use sync::APP_ACTIONS_AVAILABLE;
@@ -400,11 +404,13 @@ pub use sync::{
 pub use text_files::{TextDoc, TextLine, TextLoad, TextPreview, TextView};
 pub use theme::{
     APP_BADGE, APP_PRESENCE, APP_PRESENCE_DARK, CUSTOM_SWATCHES, CustomTheme, HexInput, PRESETS,
-    Palette, SharedTheme, ThemeSlot, ThemeStringError, can_import, effective_theme, hex_input,
-    palette, parse_theme, ring_on, text_on_ground, theme_in_text, theme_string,
+    Palette, RailInks, SharedTheme, ThemeSlot, ThemeStringError, can_import, effective_theme,
+    hex_input, ink_on_ground, palette, parse_theme, ring_on, text_on_ground, theme_in_text,
+    theme_string,
 };
 pub use toolbar_place::{
-    Block, VSpan, bridge, clear_of_chip, may_meet_chip, next_day_chip, toolbar_rise,
+    BesideEdit, Block, VSpan, beside_edit, bridge, clear_of_chip, may_meet_chip, next_day_chip,
+    rise_off_edit, toolbar_rise,
 };
 pub use top_slots::TopSlot;
 pub use tray::{

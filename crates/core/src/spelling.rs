@@ -1,4 +1,4 @@
-//! What a message box's spell check leaves alone.
+//! What a message box's spell check leaves alone, and which dictionaries it checks with.
 
 use crate::autocomplete::emoji_char;
 use crate::richtext::find_url;
@@ -49,9 +49,54 @@ fn typed_names(text: &str) -> Vec<Range<usize>> {
     out
 }
 
+/// Whether two language tags name one dictionary: case, and `-` against `_`, do not count.
+fn same_tag(a: &str, b: &str) -> bool {
+    let fold = |c: char| {
+        if c == '_' {
+            '-'
+        } else {
+            c.to_ascii_lowercase()
+        }
+    };
+    a.chars().map(fold).eq(b.chars().map(fold))
+}
+
+/// The dictionaries the `saved` languages name among the `installed` ones, spelled as the system
+/// does. Only exact ones: a saved tag that is gone does not stand for its base language. None
+/// means Automatic.
+pub fn spell_applied(saved: &[String], installed: &[String]) -> Vec<String> {
+    installed
+        .iter()
+        .filter(|i| saved.iter().any(|s| same_tag(s, i)))
+        .cloned()
+        .collect()
+}
+
+/// The saved languages after the box of the installed `tag` is checked or unchecked.
+pub fn spell_toggled(saved: &[String], tag: &str) -> Vec<String> {
+    let mut next: Vec<String> = saved
+        .iter()
+        .filter(|s| !same_tag(s, tag))
+        .cloned()
+        .collect();
+    if next.len() == saved.len() {
+        next.push(tag.to_string());
+    }
+    next
+}
+
+/// The saved languages after Automatic is picked: the ones that are not installed stay.
+pub fn spell_automatic(saved: &[String], installed: &[String]) -> Vec<String> {
+    saved
+        .iter()
+        .filter(|s| !installed.iter().any(|i| same_tag(s, i)))
+        .cloned()
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
-    use super::spell_skip;
+    use super::{spell_applied, spell_automatic, spell_skip, spell_toggled};
 
     #[test]
     fn code_and_addresses_are_skipped() {
@@ -100,5 +145,28 @@ mod tests {
     #[test]
     fn plain_words_are_checked() {
         assert!(spell_skip("just wrnog words", []).is_empty());
+    }
+
+    fn tags(list: &[&str]) -> Vec<String> {
+        list.iter().map(|t| t.to_string()).collect()
+    }
+
+    #[test]
+    fn only_an_exact_installed_tag_applies() {
+        let installed = tags(&["de_DE", "en_GB", "nl"]);
+        let saved = tags(&["EN-gb", "de-AT", "nl-BE", "fr"]);
+        assert_eq!(spell_applied(&saved, &installed), ["en_GB"]);
+        assert!(spell_applied(&[], &installed).is_empty());
+    }
+
+    #[test]
+    fn checking_and_unchecking_keep_the_tags_that_are_not_installed() {
+        let installed = tags(&["en_US", "nl_NL"]);
+        let saved = spell_toggled(&tags(&["fr-FR"]), "nl_NL");
+        assert_eq!(saved, ["fr-FR", "nl_NL"]);
+        let saved = spell_toggled(&tags(&["fr-FR", "nl-nl"]), "nl_NL");
+        assert_eq!(saved, ["fr-FR"], "unchecked: back to Automatic");
+        let saved = spell_automatic(&tags(&["fr-FR", "en_US", "NL-NL"]), &installed);
+        assert_eq!(saved, ["fr-FR"]);
     }
 }

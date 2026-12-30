@@ -47,6 +47,7 @@ fn unreads_switch(s: &State, data: &ViewData, t: &Theme) -> El {
     let on = s.side_flip.or(shown).unwrap_or(false);
     let dms = data.kind == ViewKind::Dms;
     let fill = if on { t.accent_blue } else { t.checkbox_border };
+    let (fill, edge) = t.switch_on_sidebar(fill);
     let out = row()
         .key("side-unreads")
         .role("switch")
@@ -61,7 +62,7 @@ fn unreads_switch(s: &State, data: &ViewData, t: &Theme) -> El {
                 .font(TextStyle::new(SECONDARY_FONT, 400.0))
                 .color(t.sidebar_text),
         )
-        .child(switch::track("side-unreads", on, SWITCH, fill));
+        .child(switch::track("side-unreads", on, SWITCH, fill).border(1.0, edge));
     let action = shown.map(|_| move |s: &mut State| s.set_side_unreads(dms, !on));
     clickable(t.on_sidebar(out), t.hover_sidebar, action).press_on_return()
 }
@@ -99,6 +100,11 @@ fn kinds_button(data: &ViewData, t: &Theme) -> El {
 
 /// The "Find a DM" field, under the header.
 pub(super) fn find_field(s: &State, t: &Theme) -> El {
+    // The field's ring is drawn on the sidebar; what is inside is on its own pane fill.
+    let ring = Theme {
+        focus_ring: t.for_sidebar().focus_ring,
+        ..*t
+    };
     let field = text_input(&s.dm_query, TextStyle::new(SIDEBAR_FONT, 400.0))
         .key(FIELD_KEY)
         .grow(1.0)
@@ -129,7 +135,7 @@ pub(super) fn find_field(s: &State, t: &Theme) -> El {
     col()
         .w_full()
         .pb(z(6.0))
-        .child(field_box(field, "dm-find-clear", clear, t))
+        .child(field_box(field, "dm-find-clear", clear, &ring))
 }
 
 /// The frame of a list's search field: the magnifier, `field` and, with `clear`, its x.

@@ -14,6 +14,7 @@ impl State {
         self.settings = Settings::load(dir);
         self.settings_dir = Some(dir.to_path_buf());
         self.fit_panes();
+        self.apply_spell_languages();
     }
 
     /// The sidebar's saved width and its limits.

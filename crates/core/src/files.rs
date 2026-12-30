@@ -147,6 +147,8 @@ pub(crate) struct Entry {
     pub created: Option<i64>,
     /// The first channel, group or DM it was shared in.
     pub channel: Option<String>,
+    /// Every channel, group and DM it is known to be shared in.
+    pub places: Vec<String>,
     /// The messages it was shared in, where the answer says.
     pub shares: Vec<FileShare>,
     pub external: bool,
@@ -190,10 +192,15 @@ impl From<FileEntry> for Entry {
     fn from(f: FileEntry) -> Entry {
         let mut file = file_record(f.file);
         file.user = file.user.or_else(|| f.user.clone());
+        let all = f.channels.iter().chain(&f.groups).chain(&f.ims);
+        let channel = all.clone().next().cloned();
+        let shared = f.shares.iter().map(|s| &s.channel);
+        let places = all.chain(shared).cloned().collect();
         Entry {
             external: file.kept_outside(),
             shares: f.shares,
-            channel: f.channels.into_iter().chain(f.groups).chain(f.ims).next(),
+            channel,
+            places,
             file,
             user: f.user,
             created: f.created,

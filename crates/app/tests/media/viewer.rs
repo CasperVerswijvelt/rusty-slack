@@ -169,6 +169,7 @@ fn the_keys_of_a_pdf_pan_it_when_zoomed_and_turn_its_pages_otherwise() {
         width: 1600,
         height: 2400,
         pixels: vec![255; 1600 * 2400 * 4].into(),
+        text: None,
     };
     // As a wake-up of core's brings it: the page shows.
     let mut v = rt.state.view_state().clone();

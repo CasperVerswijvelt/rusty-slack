@@ -1210,6 +1210,17 @@ Casper's check in rusty-slack itself (`scripts/run`), about 5 minutes, without `
 
 Record the answers in docs/reference/search-filters.md and move them out of "Guesses".
 
+## Channels left out of search
+
+The app keeps its own list on this computer. Slack's account preference is probably
+`search_exclude_channels` (the slack-go library's `info.go`); its format is unknown and the app
+never writes it. Read only: after leaving a test channel out in the official client (Preferences,
+Advanced, Search options), the agent runs `users.prefs.get` through `"$live"` if it is on the
+allowlist and notes the value's shape (ids and separator, no other preference) in
+docs/reference/search-filters.md. If it is not on the allowlist, this stays unprobed.
+Also note whether real `search.files` answers carry `channels`, `groups` or `shares`: hiding the
+files of left out channels needs one of them.
+
 ## Keys and input
 
 Casper's check in rusty-slack itself (`scripts/run`), about 3 minutes. Scripted keys cannot show
@@ -1437,7 +1448,7 @@ Only a real machine can confirm these. Use an installed copy.
 1. On each system: switch "Start at login" on, log out and in, and the app starts. On Windows and
    Linux it starts without a window, behind the tray.
 2. Remove or turn off the login item in the system's settings: the switch follows when the window
-   gets focus again with General open.
+   gets focus again with Advanced open.
 3. With a screen reader on and the window focused, a message arriving in the open conversation is spoken.
 4. Choose a download folder on a drive, unplug it and download: the file lands in Downloads and a
    toast says so. Plug it in again: the next download goes to the drive.

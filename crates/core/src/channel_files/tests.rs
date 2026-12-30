@@ -48,6 +48,7 @@ fn file(id: &str, at: i64) -> Entry {
         user: None,
         created: Some(at),
         channel: None,
+        places: Vec::new(),
         shares: Vec::new(),
         external: false,
     }

@@ -208,8 +208,7 @@ pub enum Command {
     },
     /// The Channels tab of the open search lists only the channels you are in, or all.
     SearchOnlyMine(bool),
-    /// The From picker's people for `text`, and the In picker's direct message people, in
-    /// [`crate::SearchView::people_options`].
+    /// The From and In pickers' people for `text`, in [`crate::SearchView::people_options`].
     SearchPeopleOptions {
         text: String,
     },
@@ -296,6 +295,7 @@ pub enum Command {
     SetSort(crate::view_sidebar::Sort),
     /// How labels are written. A core is given it at its start; this changes it.
     SetDisplay(crate::Display),
+    LeftOut(crate::LeftOutCommand),
     /// Changes what viewing a conversation does, also while signed out.
     SetChoices(crate::Choices),
     /// Filters the whole sidebar; kept on this computer.

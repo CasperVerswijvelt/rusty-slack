@@ -406,6 +406,7 @@ pub(super) async fn serve<S: SlackSource + 'static>(
                     ctx.publish();
                 }
             }
+            Command::LeftOut(c) => crate::search_state::left_out_command(&ctx, c),
             Command::ConversationSeen(channel) => {
                 let timer = ctx.model.lock().unwrap().set_seen(channel);
                 on_view::start_timer(&ctx, timer);

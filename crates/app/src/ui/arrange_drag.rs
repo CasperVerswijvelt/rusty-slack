@@ -344,7 +344,7 @@ fn sections(s: &State) -> ListDrag {
             movable.map(|s| s.id.clone()).collect()
         },
         gap: SECTION_HEADER_GAP,
-        color: |t| t.accent_blue,
+        color: Theme::sidebar_mark,
         drop: |s, section, anchor, side| {
             s.command(Command::MoveSection {
                 section,
@@ -464,7 +464,7 @@ fn takes_row(t: &Theme) -> El {
         .grow(1.0)
         .radius(SIDEBAR_ROW_RADIUS)
         .fill(Color::TRANSPARENT)
-        .border(DROP_LINE, t.accent_blue)
+        .border(DROP_LINE, t.sidebar_mark())
         .child(
             col()
                 .w_full()

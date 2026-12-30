@@ -72,8 +72,27 @@ fn block(r: [f32; 4]) -> Block {
 
 /// How far above its row's top the toolbar sits, negative for below it, or `None` for a compact
 /// row that is out of sight. Where it would lie over the stuck day chip, or the next day's on
-/// its way up, it drops below it.
+/// its way up, it drops below it. Beside an edited row it stays off the edit box.
 pub(super) fn toolbar_top(s: &State, m: &MessageRow, pane: Pane) -> Option<f32> {
+    chip_top(s, m, pane).map(|top| off_edit(s, &m.ts, pane, top))
+}
+
+/// `rise` of the toolbar of row `ts`, moved off the edit box of the row above or below it.
+fn off_edit(s: &State, ts: &str, pane: Pane, rise: f32) -> f32 {
+    let edit = s.editing.as_ref().filter(|e| e.pane == pane);
+    let side = edit.zip(s.pane_info(pane)).and_then(|(e, p)| {
+        slack_core::beside_edit(p.rows.iter().map(|r| r.ts.as_str()), ts, &e.ts)
+    });
+    let Some(side) = side else {
+        return rise;
+    };
+    let row = s.conv_ui(pane).toolbar_room.row(pane, ts);
+    let height = row.map(|r| r.y.bottom - r.y.top);
+    slack_core::rise_off_edit(rise, side, height, BAR_HEIGHT, EDIT_BAND_PAD)
+}
+
+/// [`layout_top`], cleared of the day chips.
+fn chip_top(s: &State, m: &MessageRow, pane: Pane) -> Option<f32> {
     let top = layout_top(s, m, pane)?;
     if !s.may_meet_chip(pane) {
         return Some(top);
@@ -355,7 +374,7 @@ pub(super) fn toolbar(s: &State, m: &MessageRow, t: &Theme, pane: Pane) -> Optio
     };
     // An open menu or picker hangs from the toolbar, which then stays with its row.
     let top = match toolbar_top(s, m, pane) {
-        None if open || picking => TOOLBAR_RISE,
+        None if open || picking => off_edit(s, &ts, pane, TOOLBAR_RISE),
         top => top?,
     };
     let mut group = row()

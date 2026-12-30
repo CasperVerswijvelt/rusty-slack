@@ -169,6 +169,7 @@ impl Model {
         let search = self.search.as_mut().map(|s| {
             s.view(&crate::search_state::Parts {
                 hidden_files: &self.hidden_files,
+                excluded: &self.search_excluded,
                 names: &names,
                 convs: &self.convs,
                 users: &self.users,

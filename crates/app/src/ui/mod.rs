@@ -120,6 +120,7 @@ mod saving;
 mod schedule_modal;
 mod search;
 mod search_controls;
+mod search_left_out;
 mod search_menu;
 mod search_pickers;
 mod search_results;

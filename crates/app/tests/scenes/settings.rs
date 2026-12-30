@@ -32,6 +32,19 @@ pub fn prefs_messages_small(rt: &mut Runtime<State>) {
     prefs_messages(rt);
 }
 
+/// A long list of installed dictionaries in the smallest window.
+pub fn prefs_spelling_small(rt: &mut Runtime<State>) {
+    let tags = [
+        "cs_CZ", "da_DK", "de_AT", "de_CH", "de_DE", "en_AU", "en_CA", "en_GB", "en_US", "es_ES",
+        "es_MX", "fr_CA", "fr_FR", "it_IT", "nl_BE", "nl_NL", "pl_PL", "pt_BR", "pt_PT", "sv_SE",
+    ];
+    rt.state
+        .set_spell_installed(tags.map(str::to_string).to_vec());
+    prefs_messages_small(rt);
+    rt.update(|_, tx| tx.scroll_into_view("prefs-spell-auto".to_string()));
+    rt.frame(1.0 / 60.0);
+}
+
 pub fn prefs_mark_read(rt: &mut Runtime<State>) {
     prefs_at(rt, "prefs-nav-mark-read");
 }

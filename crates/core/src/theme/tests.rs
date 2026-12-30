@@ -289,24 +289,36 @@ fn hex_parses_six_digits_only() {
 }
 
 /// The palettes `origin/main` draws for one sidebar colour: the 12 swatches, white, black and
-/// mid grey, each field in the order of `values`.
+/// mid grey, each field in the order of `values`. A hover its text did not read on is weaker or
+/// turned since.
 #[rustfmt::skip]
 const OLD_SIDEBAR: [(&str, [u32; 19]); 15] = [
     ("#4a154b", [0x230a23ff, 0x190719ff, 0x4a154bff, 0xe4dce4ff, 0xffffffff, 0xffffff21, 0x852687ff, 0xffffffff, 0xffffff40, 0xffffff26, 0x231224ff, 0xc1a8c2ff, 0xf4dff414, 0x230a23ff, 0xe9cceaff, 0xb249b4ff, 0xdb9cdcff, 0xffffffff, 0x200221ff]),
-    ("#e01e5a", [0xb31848ff, 0x7d1132ff, 0xe01e5aff, 0xffffffff, 0xffffffff, 0xffffff21, 0xe01f59ff, 0xffffffff, 0xffffff40, 0xffffff26, 0x251318ff, 0xc3a9b1ff, 0xf5e1e714, 0xb31848ff, 0xebced7ff, 0x481d2aff, 0xdea0b3ff, 0xffecf2ff, 0x25020dff]),
-    ("#d96f1c", [0x3b1e08ff, 0x291506ff, 0xd96f1cff, 0x1d1c1dff, 0x1d1c1dff, 0x1d1c1d21, 0x68350dff, 0xffffffff, 0xffffff40, 0xffffff26, 0x1f1710ff, 0xbdada0ff, 0xf2e3d814, 0x3b1e08ff, 0xe6d1c2ff, 0x593b24ff, 0xd5a886ff, 0xffeee2ff, 0x180c01ff]),
+    ("#e01e5a", [0xb31848ff, 0x7d1132ff, 0xe01e5aff, 0xffffffff, 0xffffffff, 0x00000021, 0xe01f59ff, 0xffffffff, 0xffffff40, 0xffffff26, 0x251318ff, 0xc3a9b1ff, 0xf5e1e714, 0xb31848ff, 0xebced7ff, 0x481d2aff, 0xdea0b3ff, 0xffecf2ff, 0x25020dff]),
+    ("#d96f1c", [0x3b1e08ff, 0x291506ff, 0xd96f1cff, 0x1d1c1dff, 0x1d1c1dff, 0x1d1c1d13, 0x68350dff, 0xffffffff, 0xffffff40, 0xffffff26, 0x1f1710ff, 0xbdada0ff, 0xf2e3d814, 0x3b1e08ff, 0xe6d1c2ff, 0x593b24ff, 0xd5a886ff, 0xffeee2ff, 0x180c01ff]),
     ("#f2c744", [0x7b5f09ff, 0x564306ff, 0xf2c744ff, 0x3d3623ff, 0x1d1c1dff, 0x1d1c1d21, 0x8f6d0aff, 0xffffffff, 0xffffff40, 0xffffff26, 0x1b180eff, 0xb7af98ff, 0xeee5cc14, 0x7b5f09ff, 0xe0d5b2ff, 0x645629ff, 0xc8af64ff, 0xfff1c4ff, 0x130e01ff]),
-    ("#2eb67d", [0x0a281bff, 0x071c13ff, 0x2eb67dff, 0x20332bff, 0x1d1c1dff, 0x1d1c1d21, 0x145037ff, 0xffffffff, 0xffffff40, 0xffffff26, 0x0e1b15ff, 0x97b7a9ff, 0xcaeddf14, 0x0a281bff, 0xb1dfccff, 0x265c45ff, 0x58c597ff, 0xbdffe4ff, 0x01120bff]),
-    ("#0f7b6c", [0x094e44ff, 0x063730ff, 0x0f7b6cff, 0xffffffff, 0xffffffff, 0xffffff21, 0x0d796cff, 0xffffffff, 0xffffff40, 0xffffff26, 0x0e1a19ff, 0x96b6b2ff, 0xc9ede814, 0x094e44ff, 0xafded8ff, 0x102824ff, 0x53c3b3ff, 0xb5fff5ff, 0x01120fff]),
+    ("#2eb67d", [0x0a281bff, 0x071c13ff, 0x2eb67dff, 0x20332bff, 0x1d1c1dff, 0x1d1c1d14, 0x145037ff, 0xffffffff, 0xffffff40, 0xffffff26, 0x0e1b15ff, 0x97b7a9ff, 0xcaeddf14, 0x0a281bff, 0xb1dfccff, 0x265c45ff, 0x58c597ff, 0xbdffe4ff, 0x01120bff]),
+    ("#0f7b6c", [0x094e44ff, 0x063730ff, 0x0f7b6cff, 0xffffffff, 0xffffffff, 0xffffff12, 0x0d796cff, 0xffffffff, 0xffffff40, 0xffffff26, 0x0e1a19ff, 0x96b6b2ff, 0xc9ede814, 0x094e44ff, 0xafded8ff, 0x102824ff, 0x53c3b3ff, 0xb5fff5ff, 0x01120fff]),
     ("#36c5f0", [0x08546bff, 0x063b4bff, 0x36c5f0ff, 0x21353dff, 0x1d1c1dff, 0x1d1c1d21, 0x0c7a9bff, 0xffffffff, 0xffffff40, 0xffffff26, 0x0f1a1dff, 0x9db3baff, 0xd3eaf014, 0x08546bff, 0xbcdae4ff, 0x2c5d6cff, 0x78bbcfff, 0xd9f6ffff, 0x011115ff]),
-    ("#1264a3", [0x0d4875ff, 0x093252ff, 0x1264a3ff, 0xdbe8f1ff, 0xffffffff, 0xffffff21, 0x1576bfff, 0xffffffff, 0xffffff40, 0xffffff26, 0x111920ff, 0xa2b2beff, 0xd9e8f214, 0x0d4875ff, 0xc4d8e7ff, 0x0b131aff, 0x8cb6d7ff, 0xe5f3ffff, 0x02101aff]),
+    ("#1264a3", [0x0d4875ff, 0x093252ff, 0x1264a3ff, 0xdbe8f1ff, 0xffffffff, 0x00000021, 0x1576bfff, 0xffffffff, 0xffffff40, 0xffffff26, 0x111920ff, 0xa2b2beff, 0xd9e8f214, 0x0d4875ff, 0xc4d8e7ff, 0x0b131aff, 0x8cb6d7ff, 0xe5f3ffff, 0x02101aff]),
     ("#3f3aa0", [0x302c7bff, 0x221f56ff, 0x3f3aa0ff, 0xe2e1f1ff, 0xffffffff, 0xffffff21, 0x6661c6ff, 0xffffffff, 0xffffff40, 0xffffff26, 0x17162aff, 0xafadc6ff, 0xe5e4f614, 0x302c7bff, 0xd4d3edff, 0x928fd1ff, 0xaeace2ff, 0x000000ff, 0x06043dff]),
-    ("#8b4db8", [0x703c96ff, 0x4e2a69ff, 0x8b4db8ff, 0xffffffff, 0xffffffff, 0xffffff21, 0x9358beff, 0xffffffff, 0xffffff40, 0xffffff26, 0x1e1426ff, 0xb9aac4ff, 0xede2f514, 0x703c96ff, 0xe0cfebff, 0x2a1638ff, 0xc7a4dfff, 0xf8edffff, 0x1a032bff]),
-    ("#616161", [0x484848ff, 0x323232ff, 0x616161ff, 0xe7e7e7ff, 0xffffffff, 0xffffff21, 0x6f6f6fff, 0xffffffff, 0xffffff40, 0xffffff26, 0x181818ff, 0xafafafff, 0xe6e6e614, 0x484848ff, 0xd5d5d5ff, 0x131313ff, 0xb1b1b1ff, 0xf1f1f1ff, 0x0f0f0fff]),
+    ("#8b4db8", [0x703c96ff, 0x4e2a69ff, 0x8b4db8ff, 0xffffffff, 0xffffffff, 0xffffff19, 0x9358beff, 0xffffffff, 0xffffff40, 0xffffff26, 0x1e1426ff, 0xb9aac4ff, 0xede2f514, 0x703c96ff, 0xe0cfebff, 0x2a1638ff, 0xc7a4dfff, 0xf8edffff, 0x1a032bff]),
+    ("#616161", [0x484848ff, 0x323232ff, 0x616161ff, 0xe7e7e7ff, 0xffffffff, 0x00000021, 0x6f6f6fff, 0xffffffff, 0xffffff40, 0xffffff26, 0x181818ff, 0xafafafff, 0xe6e6e614, 0x484848ff, 0xd5d5d5ff, 0x131313ff, 0xb1b1b1ff, 0xf1f1f1ff, 0x0f0f0fff]),
     ("#1a1d21", [0x040404ff, 0x030303ff, 0x1a1d21ff, 0xdddddeff, 0xffffffff, 0xffffff21, 0x3c434cff, 0xffffffff, 0xffffff40, 0xffffff26, 0x181818ff, 0xafafafff, 0xe6e6e614, 0x040404ff, 0xd5d5d5ff, 0x686868ff, 0xb1b1b1ff, 0xf1f1f1ff, 0x0f0f0fff]),
     ("#ffffff", [0x767676ff, 0x535353ff, 0xffffffff, 0x3f3e3fff, 0x1d1c1dff, 0x1d1c1d21, 0x6f6f6fff, 0xffffffff, 0xffffff40, 0xffffff26, 0x181818ff, 0xafafafff, 0xe6e6e614, 0x767676ff, 0xd5d5d5ff, 0x575757ff, 0xb1b1b1ff, 0xf1f1f1ff, 0x0f0f0fff]),
     ("#000000", [0x000000ff, 0x000000ff, 0x000000ff, 0xd9d9d9ff, 0xffffffff, 0xffffff21, 0x262626ff, 0xffffffff, 0xffffff40, 0xffffff26, 0x181818ff, 0xafafafff, 0xe6e6e614, 0x000000ff, 0xd5d5d5ff, 0x5a5a5aff, 0xb1b1b1ff, 0xf1f1f1ff, 0x0f0f0fff]),
-    ("#808080", [0x272727ff, 0x1b1b1bff, 0x808080ff, 0x131313ff, 0x000000ff, 0x00000021, 0x404040ff, 0xffffffff, 0xffffff40, 0xffffff26, 0x181818ff, 0xafafafff, 0xe6e6e614, 0x272727ff, 0xd5d5d5ff, 0x373737ff, 0xb1b1b1ff, 0xf1f1f1ff, 0x0f0f0fff]),
+    ("#808080", [0x272727ff, 0x1b1b1bff, 0x808080ff, 0x131313ff, 0x000000ff, 0xffffff21, 0x404040ff, 0xffffffff, 0xffffff40, 0xffffff26, 0x181818ff, 0xafafafff, 0xe6e6e614, 0x272727ff, 0xd5d5d5ff, 0x373737ff, 0xb1b1b1ff, 0xf1f1f1ff, 0x0f0f0fff]),
+];
+
+/// The letter tile on their selected rows: `origin/main`'s white at 25%, weakened until the
+/// letter reads, or black where none does.
+#[rustfmt::skip]
+const OLD_TILES: [(&str, u32); 15] = [
+    ("#4a154b", 0xffffff24), ("#e01e5a", 0x00000040), ("#d96f1c", 0xffffff20),
+    ("#f2c744", 0x00000040), ("#2eb67d", 0xffffff1f), ("#0f7b6c", 0xffffff15),
+    ("#36c5f0", 0x00000040), ("#1264a3", 0x00000040), ("#3f3aa0", 0xffffff10),
+    ("#8b4db8", 0x00000040), ("#616161", 0x00000040), ("#1a1d21", 0xffffff1d),
+    ("#ffffff", 0x00000040), ("#000000", 0xffffff1e), ("#808080", 0xffffff1e),
 ];
 
 #[test]
@@ -316,7 +328,8 @@ fn old_sidebar_color_draws_the_same() {
         for ((name, got), want) in values(&p).into_iter().zip(want) {
             assert_eq!(got, want, "{hex} {name}");
         }
-        assert_eq!(p.selected_tile, 0xffffff40, "{hex}");
+        let tile = OLD_TILES.iter().find(|t| t.0 == hex).map(|t| t.1);
+        assert_eq!(Some(p.selected_tile), tile, "{hex}");
         assert_eq!((p.count_bg, p.count_text), (None, None));
     }
 }
@@ -430,11 +443,41 @@ fn any_custom_theme_reads() {
                 check("text", p.sidebar_text, light);
                 check("strong text", p.sidebar_text_strong, light);
                 check("dark text", p.sidebar_text_dark, dark);
+                for (ground, hover, inks) in [
+                    (light, p.hover, [p.sidebar_text, p.sidebar_text_strong]),
+                    (dark, p.hover_dark, [p.sidebar_text_dark; 2]),
+                ] {
+                    let hovered = over(hover, ground);
+                    for ink in inks {
+                        check("hovered", ink, hovered);
+                    }
+                }
+                for dot in [
+                    (p.presence, light, p.hover),
+                    (p.presence_dark, dark, p.hover_dark),
+                ] {
+                    let (dot, ground) = (dot.0.map_or(APP_PRESENCE, rgb), over(dot.2, dot.1));
+                    assert!(dot.contrast(ground) >= 3.0, "hovered dot: {c:?}");
+                }
+                for dark in [false, true] {
+                    let (rail, frame) = (p.rail_inks(dark), [p.frame, p.frame_dark]);
+                    let frame = rgb(frame[usize::from(dark)]);
+                    let letter = over(rail.letter_tile, frame);
+                    check("rail letter", 0xffffffff, letter);
+                    let hovered = over(rail.letter_tile, over(rail.letter_hover, frame));
+                    check("hovered rail letter", 0xffffffff, hovered);
+                }
                 check("rail", 0xffffffff, rgb(p.frame));
                 check("dark rail", 0xffffffff, rgb(p.frame_dark));
                 let selected = rgb(p.selected_bg);
                 check("selected", p.selected_text, selected);
                 check("tile", p.selected_text, over(p.selected_tile, selected));
+                let selected_dark = rgb(p.selected_bg_dark);
+                check(
+                    "dark tile",
+                    p.selected_text,
+                    over(p.selected_tile, selected_dark),
+                );
                 check("count", p.count_text.unwrap(), rgb(p.count_bg.unwrap()));
                 check("badge", p.badge_text, rgb(p.badge_bg));
                 check("dark badge", p.badge_text_dark, rgb(p.badge_bg_dark));

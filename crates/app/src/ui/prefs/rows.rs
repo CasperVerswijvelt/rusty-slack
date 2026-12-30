@@ -1,11 +1,12 @@
 //! The rows the sections share: a radio choice, an on and off switch and a text field.
 
 use super::{FIELD_H, FONT, notifications::note};
-use crate::ui::{State, clickable::clickable, switch, theme::*};
+use crate::ui::{State, checkbox::checkbox, clickable::clickable, switch, theme::*};
 use rune::{Color, El, IntoPressHandler, Key, KeyEvent, Mods, TextStyle, Tx, col, el, row, text};
 
 const ROW_H: f32 = 32.0;
 const RADIO: f32 = 18.0;
+const CHECK: f32 = 18.0;
 const SWITCH_W: f32 = 36.0;
 const SWITCH_H: f32 = 20.0;
 
@@ -39,6 +40,19 @@ pub(super) fn radio_row<M>(
     choice(key, "radio", label, checked, mark, Some(action), t).press_on_return()
 }
 
+/// One box of a list: ticked or not, and the label. A press runs `action`, `None` draws it
+/// disabled.
+pub(super) fn check_row<M>(
+    key: &str,
+    label: &str,
+    checked: bool,
+    action: Option<impl IntoPressHandler<M>>,
+    t: &Theme,
+) -> El {
+    let mark = checkbox(checked, CHECK, t);
+    choice(key, "checkbox", label, checked, mark, action, t).press_on_return()
+}
+
 /// The radio rows of the setting `name`, for a screen reader one group.
 pub(super) fn radio_group(name: &str, radios: impl IntoIterator<Item = El>) -> El {
     col()
@@ -68,9 +82,9 @@ pub(super) fn switch_row<M>(
 
 /// A full-width row: the `mark` of its state, then the label.
 fn choice<M>(
-    key: &'static str,
+    key: &str,
     role: &'static str,
-    label: &'static str,
+    label: &str,
     checked: bool,
     mark: El,
     action: Option<impl IntoPressHandler<M>>,
@@ -78,9 +92,9 @@ fn choice<M>(
 ) -> El {
     clickable(
         row()
-            .key(key)
+            .key(key.to_string())
             .role(role)
-            .label(label)
+            .label(label.to_string())
             .checked(checked)
             .w_full()
             .min_h(ROW_H)
@@ -90,7 +104,7 @@ fn choice<M>(
             .radius(6.0)
             .child(mark)
             .child(
-                text(label)
+                text(label.to_string())
                     .font(TextStyle::new(FONT, 400.0))
                     .color(t.text_strong)
                     .wrap()

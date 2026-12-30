@@ -75,6 +75,44 @@ fn pages_are_drawn_and_closing_ends_the_child() {
 }
 
 #[test]
+fn a_page_comes_with_its_text() {
+    let font = "/Resources << /Font << /F1 << /Type /Font /Subtype /Type1 \
+                /BaseFont /Helvetica >> >> >>";
+    let file = TestFile::new(&pdf(&[
+        page(
+            &format!("/MediaBox [0 0 200 100] {font}"),
+            "BT /F1 12 Tf 10 50 Td (An invented page) Tj ET",
+        ),
+        page("/MediaBox [0 0 100 100]", ""),
+    ]));
+    let drawer = open(Path::new(CHILD), &file).unwrap();
+    let text = drawer.render(0, 100).unwrap().text.unwrap();
+    assert_eq!((&*text.text, text.cut), ("An invented page", false));
+    let scan = drawer.render(1, 100).unwrap().text.unwrap();
+    assert_eq!((&*scan.text, scan.cut), ("", false));
+}
+
+#[test]
+fn an_over_long_text_is_refused_and_the_picture_stays() {
+    let (opened, drawn) = (say(2, 1, 0), say(3, 1, 1));
+    let long = say(6, 16_001, 0);
+    let program = fake(&format!(
+        "{opened}{drawn}printf 'rgba'\n{long}exec /bin/sleep 3600"
+    ));
+    let mut drawer = open(program.path(), &normal()).unwrap();
+    drawer.answer_within(NEVER);
+    let process = drawer.process_id().unwrap();
+    let image = drawer.render(0, 100).unwrap();
+    assert_eq!((&*image.pixels, image.text), (&b"rgba"[..], None));
+    assert!(is_gone(process));
+    // The next page starts another child, which is asked for no text.
+    let image = drawer.render(0, 100).unwrap();
+    assert_eq!((&*image.pixels, image.text), (&b"rgba"[..], None));
+    assert_ne!(drawer.process_id(), Some(process));
+    assert!(drawer.process_id().is_some());
+}
+
+#[test]
 fn a_file_that_takes_all_memory_is_broken() {
     let wide = "/Subtype /Widget /FT /Tx /T (name) /V (HHH) /DA (/Helv 100000000 Tf 1 0 0 rg)";
     for bytes in [files::memory_bomb(), files::annotated("", wide, b"null")] {

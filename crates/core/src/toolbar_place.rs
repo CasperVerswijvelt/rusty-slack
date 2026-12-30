@@ -28,6 +28,41 @@ pub fn toolbar_rise(row: VSpan, area: VSpan, height: f32, rise: f32, overlap: f3
     Some(row.top - area.top)
 }
 
+/// Which side of the row with an open edit box another row is on.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum BesideEdit {
+    Above,
+    Below,
+}
+
+/// Where row `ts` is beside row `edited`, `None` unless the two are next to each other. `rows`
+/// are the pane's, by ts, top first.
+pub fn beside_edit<'a>(
+    rows: impl IntoIterator<Item = &'a str>,
+    ts: &str,
+    edited: &str,
+) -> Option<BesideEdit> {
+    let mut before = None;
+    for row in rows {
+        match before {
+            Some(b) if b == edited && row == ts => return Some(BesideEdit::Below),
+            Some(b) if b == ts && row == edited => return Some(BesideEdit::Above),
+            _ => before = Some(row),
+        }
+    }
+    None
+}
+
+/// `rise`, held off the edit box of the row beside. Below the edit the toolbar goes no higher
+/// than its own row's top. Above it, it ends at most `band` under its own row, where the box
+/// starts: a `row` (its height) too short for that has it higher.
+pub fn rise_off_edit(rise: f32, side: BesideEdit, row: Option<f32>, height: f32, band: f32) -> f32 {
+    match side {
+        BesideEdit::Below => rise.min(0.0),
+        BesideEdit::Above => row.map_or(rise, |row| rise.max(height - row - band)),
+    }
+}
+
 /// A rectangle on screen: left and right edge, top and bottom.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Block {
@@ -235,6 +270,22 @@ mod tests {
         // Just under the row, or above it: nothing to join.
         assert_eq!(bridge(-29.0, row, 1.0), None);
         assert_eq!(bridge(39.0, row, 1.0), None);
+    }
+
+    #[test]
+    fn keeps_off_the_edit_box_beside_it() {
+        let side = |ts| beside_edit(["a", "b", "c", "d"], ts, "b");
+        assert_eq!(side("a"), Some(BesideEdit::Above));
+        assert_eq!(side("c"), Some(BesideEdit::Below));
+        assert_eq!((side("b"), side("d")), (None, None));
+
+        let off = |rise, side, row| rise_off_edit(rise, side, row, 40.0, 8.0);
+        assert_eq!(off(39.0, BesideEdit::Below, Some(26.0)), 0.0);
+        assert_eq!(off(-25.0, BesideEdit::Below, Some(26.0)), -25.0);
+        // Pushed below a short row: back up, to end where the box starts.
+        assert_eq!(off(-25.0, BesideEdit::Above, Some(26.0)), 6.0);
+        assert_eq!(off(16.0, BesideEdit::Above, Some(26.0)), 16.0);
+        assert_eq!(off(-25.0, BesideEdit::Above, None), -25.0);
     }
 
     #[test]

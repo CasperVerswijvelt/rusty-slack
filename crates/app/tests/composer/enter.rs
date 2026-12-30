@@ -1,4 +1,4 @@
-//! What Enter does in each message box, in both modes of Preferences > Messages. Headless, on
+//! What Enter does in each message box, in both modes of Preferences > Advanced. Headless, on
 //! demo data, with real key events.
 
 use crate::support;
@@ -94,7 +94,7 @@ fn clear(rt: &mut Runtime<State>) {
 fn set_mode(rt: &mut Runtime<State>, newline: bool) {
     press(rt, Key::Command(','), CMD);
     settle(rt);
-    rt.click("prefs-nav-messages");
+    rt.click("prefs-nav-advanced");
     settle(rt);
     let row = if newline {
         "prefs-enter-newline"

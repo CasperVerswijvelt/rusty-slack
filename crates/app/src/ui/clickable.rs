@@ -155,6 +155,17 @@ pub fn tall_above() -> Grow {
     }
 }
 
+/// The fill and the hover of a row that can hold its hover fill (the arrows are on it, or its
+/// menu is open). Lit, it takes no overlay: two layers would pass the one the colours are
+/// fitted to.
+pub fn lit(e: El, lit: bool, hover: Color) -> (El, Color) {
+    if lit {
+        (e.fill(hover), Color::TRANSPARENT)
+    } else {
+        (e, hover)
+    }
+}
+
 /// A control that waits for its app: it keeps its place in the Tab order and the focus, is read
 /// as unavailable and takes no press. The caller dims it.
 pub fn waiting(e: El) -> El {

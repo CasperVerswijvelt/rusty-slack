@@ -410,6 +410,9 @@ impl State {
             self.search.lost_menu = false;
         }
         self.search_controls_view_taken();
+        if let Some(key) = self.view.search.as_ref().map(|v| v.left_out.key()) {
+            self.search.paging.left_out_taken(key);
+        }
         self.search_page_if_needed();
     }
 

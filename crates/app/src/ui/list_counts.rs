@@ -19,7 +19,7 @@ impl State {
             .or_else(|| self.new_message_listed().map(results))
             .or_else(|| self.add_people_listed().map(results))
             .or_else(|| self.browser_listed().map(results))
-            .or_else(|| self.vip_listed().map(results))
+            .or_else(|| self.pref_pick_listed().map(results))
             .or_else(|| self.people_listed().map(results))
             .or_else(|| self.bulk_listed().map(results))
             .or_else(|| self.section_find_listed().map(results))
