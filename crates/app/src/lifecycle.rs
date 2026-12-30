@@ -31,6 +31,13 @@ pub fn real_shell_allowed(env: impl Fn(&str) -> Option<OsString>, mode: RunMode)
     !mode.demo && real_allowed(env, mode)
 }
 
+/// Whether this run may put the tray icon on screen: [`real_allowed`], and in a demo only with
+/// `RUSTY_SLACK_DEMO_TRAY=1` (`scripts/desktop-check`). The icon alone: it reads nothing.
+pub fn tray_allowed(env: impl Fn(&str) -> Option<OsString>, mode: RunMode) -> bool {
+    (!mode.demo || env("RUSTY_SLACK_DEMO_TRAY").is_some_and(|v| v == "1"))
+        && real_allowed(env, mode)
+}
+
 fn store(flag: &Mutex<bool>, read: impl FnOnce() -> bool) -> bool {
     let mut flag = flag.lock().unwrap_or_else(PoisonError::into_inner);
     *flag = read();
@@ -69,6 +76,40 @@ mod tests {
             RunMode {
                 headless: true,
                 ..run
+            }
+        ));
+    }
+
+    #[test]
+    fn a_demo_gets_a_tray_only_when_asked() {
+        let env = |set: &'static [(&str, &str)]| {
+            move |k: &str| {
+                set.iter()
+                    .find(|(n, _)| *n == k)
+                    .map(|(_, v)| OsString::from(v))
+            }
+        };
+        let demo = RunMode {
+            demo: true,
+            headless: false,
+        };
+        const ASK: (&str, &str) = ("RUSTY_SLACK_DEMO_TRAY", "1");
+        assert!(tray_allowed(env(&[ASK]), demo));
+        assert!(!tray_allowed(env(&[]), demo));
+        assert!(!tray_allowed(env(&[("RUSTY_SLACK_DEMO_TRAY", "0")]), demo));
+        assert!(!tray_allowed(env(&[ASK, ("CLAUDECODE", "1")]), demo));
+        let snap = RunMode {
+            headless: true,
+            ..demo
+        };
+        assert!(!tray_allowed(env(&[ASK]), snap));
+        // It asks for the icon alone, never for the instance lock, the badge or notices.
+        assert!(!real_shell_allowed(env(&[ASK]), demo));
+        assert!(tray_allowed(
+            env(&[]),
+            RunMode {
+                demo: false,
+                ..demo
             }
         ));
     }
