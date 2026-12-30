@@ -399,3 +399,27 @@ fn toggling_a_reply_moves_no_row_in_one_frame() {
         );
     }
 }
+
+/// The saved list arrives after the channel is on screen (at a start, or a slow load): rows gain
+/// their "Saved for later" line, and the newest row of a list at its end does not move.
+#[test]
+fn the_saved_list_arriving_leaves_the_newest_row_in_place() {
+    let (mut rt, _, _) = open_general();
+    rt.state.edit_view(|v| v.saved_arrived = false);
+    rt.invalidate();
+    settle(&mut rt);
+
+    let mut view = rt.state.view_state().clone();
+    let n = view.messages.len();
+    for m in &mut view.messages[n - 4..n - 1] {
+        std::sync::Arc::make_mut(m).saved = true;
+    }
+    view.saved_arrived = true;
+    let newest = view.messages[n - 1].key().to_string();
+    let was = rect(&rt, &newest);
+    rt.update(|s, tx| s.wake_with(view, tx));
+    for frame in 0..20 {
+        step(&mut rt, 1.0 / 60.0);
+        assert_eq!(rect(&rt, &newest), was, "frame {frame}");
+    }
+}
