@@ -19,7 +19,10 @@ Out: a real account, a Rune bump, accessibility of menus, lists, focus and Threa
 - [x] T4 app: an older page lands without the 58 pt jump. Test: the row in view holds its place in every frame.
 - [x] T5 app: "Sending..." does not cover the last line.
 - [x] T6 app: Back to search results (and other views where the same mechanism does it) keeps the place; a fresh open starts at the top. Test on search results.
-- [ ] T7 walk again: picture viewer, thread in a narrow window, side lists, 200%, light, toolbar at the right edge.
+- [x] T7 walk again: picture viewer, thread in a narrow window, side lists, 200%, light, toolbar at the right edge.
+- Review round 1: C, 3 majors (Threads row stays bold after a gap reply is read; dated time in Compact; placeholders after a quiet rate limit), 4 minors.
+- F1 (branch ux-pass-2): the review findings.
+- F2 (branch ux-pass-2-b): the message list jumps 53 px just after start; focus lost after removing a pasted tile; a click in the middle of a short Later row completes it.
 
 ## Rulings and defaults
 - A3 was the scene, not a bug.
