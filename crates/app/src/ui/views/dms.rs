@@ -3,7 +3,7 @@
 
 use super::side::{self, Line};
 use super::side_controls;
-use super::side_hold::{DMS, fold_key};
+use super::side_hold::{DM_ROWS, DMS, fold_key};
 use super::{State, count_pill, not_ready};
 use crate::ui::{avatar, profile, sidebar::opens_on, theme::*};
 use rune::{El, GrowthSpec, Spring, col, el, text};
@@ -28,7 +28,7 @@ pub(super) fn body(s: &State, data: &ViewData, t: &Theme) -> (&'static str, El) 
         ..GrowthSpec::default()
     };
     let rows = col()
-        .key("dm-rows")
+        .key(DM_ROWS)
         .w_full()
         .pb(LIST_BOTTOM_PAD)
         .growth(growth)

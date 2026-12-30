@@ -182,6 +182,19 @@ fn open(rt: &mut Runtime<State>, kind: slack_core::ViewKind) {
 
 /// The keys of the first two rows of the side list.
 fn side_rows(rt: &Runtime<State>) -> [String; 2] {
+    // A Later row's key is not spelled by its data: take the drawn ones, top first.
+    let mut drawn: Vec<(f32, String)> = (rt.elements().into_iter())
+        .filter_map(|e| {
+            let key = e.key.filter(|k| k.starts_with("later-item-"))?;
+            Some((e.rect[1], key))
+        })
+        .collect();
+    if !drawn.is_empty() {
+        drawn.sort_by(|a, b| a.0.total_cmp(&b.0));
+        // An item and its row share the key.
+        drawn.dedup_by(|a, b| a.1 == b.1);
+        return [drawn[0].1.clone(), drawn[1].1.clone()];
+    }
     let side = rt.state.view_state().side.as_ref().expect("a side list");
     let rows: Vec<String> = match side.activity() {
         Some(a) => (a.items.iter())
@@ -196,9 +209,13 @@ fn side_rows(rt: &Runtime<State>) -> [String; 2] {
 
 #[test]
 fn arrows_on_a_side_row_move_the_focus_not_the_cursor_behind_it() {
-    use slack_core::{ActivityFilter, ViewKind};
-    let activity = ViewKind::Activity(ActivityFilter::All);
-    for (view, side) in [(Some(ViewKind::Unreads), ViewKind::Dms), (None, activity)] {
+    use slack_core::{ActivityFilter, LaterTab, ViewKind};
+    let unreads = Some(ViewKind::Unreads);
+    for (view, side) in [
+        (unreads, ViewKind::Dms),
+        (None, ViewKind::Activity(ActivityFilter::All)),
+        (unreads, ViewKind::Later(LaterTab::InProgress)),
+    ] {
         let mut rt = ready();
         // The side list first: opening one closes a pane view.
         open(&mut rt, side);
@@ -234,6 +251,52 @@ fn enter_on_a_side_row_beside_scheduled_opens_the_row() {
     support::wait(&mut rt, "the conversation", |s| {
         s.view_state().selected.as_deref() == Some(id)
     });
+}
+
+#[test]
+fn down_on_the_mentions_tab_moves_the_activity_cursor() {
+    use slack_core::{ActivityFilter, Command, ViewKind};
+    let mut rt = ready();
+    open(&mut rt, ViewKind::Activity(ActivityFilter::All));
+    settle(&mut rt);
+    rt.update(|_, tx| tx.focus("activity-tab-mentions", true));
+    key(&mut rt, Key::Enter);
+    let mentions = ViewKind::Activity(ActivityFilter::Mentions);
+    support::wait(&mut rt, "the tab", |s| {
+        let side = s.view_state().side.as_ref();
+        side.is_some_and(|d| d.kind == mentions && d.state == slack_core::ViewStatus::Ready)
+    });
+    settle(&mut rt);
+    assert_eq!(focused_key(&rt).as_deref(), Some("activity-tab-mentions"));
+    let side = rt.state.view_state().side.as_ref().expect("a side list");
+    let second = side.activity().expect("Activity").items[1].key.clone();
+    // The first Down shows the cursor, the second moves it.
+    key(&mut rt, Key::Down);
+    key(&mut rt, Key::Down);
+    rt.state.record_commands();
+    key(&mut rt, Key::Enter);
+    let opened = Command::OpenActivityItem { key: second };
+    assert!(rt.state.sent_commands().contains(&opened));
+}
+
+#[test]
+fn down_on_a_side_header_control_moves_the_unreads_cursor() {
+    use slack_core::{Command, ViewKind};
+    let mut rt = ready();
+    open(&mut rt, ViewKind::Dms);
+    open(&mut rt, ViewKind::Unreads);
+    settle(&mut rt);
+    let view = rt.state.view_state().view.as_ref().expect("a view");
+    let channel = view.unreads()[1].channel.clone();
+    rt.update(|_, tx| tx.focus("side-unreads", true));
+    settle(&mut rt);
+    key(&mut rt, Key::Down);
+    key(&mut rt, Key::Down);
+    // Esc marks the group under the cursor.
+    rt.state.record_commands();
+    key(&mut rt, Key::Escape);
+    let marked = Command::MarkGroupRead { channel };
+    assert!(rt.state.sent_commands().contains(&marked));
 }
 
 #[test]

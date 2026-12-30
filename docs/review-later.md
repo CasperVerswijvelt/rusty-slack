@@ -436,7 +436,7 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - F6 from the sidebar, and Shift+F6 from the message box, land on a message, not the header (Tab reaches it after the sidebar) · alt: the header · cost: one line.
 - In the sidebar and the rail a letter on a focused row jumps to the next row starting with it · alt: letters do nothing.
 - A sidebar row or rail item left focused by a click gives Up, Down, Enter and Space to the view beside it, as before; one reached by keyboard keeps them · alt: the clicked row keeps them too.
-- The DMs, Activity, Later and Files lists keep a Tab stop per row: Activity's arrows already belong to its cursor · alt: one Tab stop per list · cost: moving that cursor onto the real focus.
+- The DMs, Activity and Later lists are one Tab stop each, the arrows move in them; Files keeps a Tab stop per row · alt: one stop there too · cost: a focus group on its list.
 - A dialog that opens with nothing to use yet (a group still loading) starts on its title, not on its X · alt: on the X, where Enter closes it.
 - Where a bar stands in the box's place, F6, Shift+Tab, Esc and Down from a message (Tab too on a run of join lines, and Left from a thread whose first message is not loaded) land on its first button (Join, Unarchive, else Close channel), and stay on the message while a join or unarchive runs. What would give the focus back to the box (a closed dialog, thread or search, a deleted message) gives it to that button · alt: Esc and Down stay on the message, so Enter cannot join by surprise.
 
