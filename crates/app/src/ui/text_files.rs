@@ -277,6 +277,7 @@ mod tests {
             preview: None,
             full: None,
             permalink: None,
+            edit_url: None,
             clip: None,
             text: Some(TextPreview {
                 lines: vec!["line".to_string(); n],

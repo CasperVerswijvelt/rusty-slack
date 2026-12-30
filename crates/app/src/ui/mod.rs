@@ -2,6 +2,7 @@
 
 mod absent_confirm;
 mod add_people;
+mod alt_confirm;
 mod animations;
 mod announce;
 mod app_dialog;
@@ -122,6 +123,7 @@ mod search_controls;
 mod search_menu;
 mod search_pickers;
 mod search_results;
+mod section_find;
 mod section_menus;
 mod shortcuts;
 mod side_pane;

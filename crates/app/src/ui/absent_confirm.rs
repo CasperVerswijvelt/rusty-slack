@@ -32,6 +32,8 @@ pub(super) struct Answered {
     pub(super) composer: String,
     pub(super) doc: Doc,
     pub(super) absent: bool,
+    /// Sent anyway, without descriptions.
+    pub(super) alt: bool,
 }
 
 impl State {
@@ -128,10 +130,14 @@ impl State {
                 composer: p.composer,
                 doc: p.doc,
                 absent: true,
+                alt: false,
             });
             self.submit(p.pane, tx);
             self.answered = None;
-            self.focus_composer(p.pane);
+            // The next question may be open now: it keeps the focus.
+            if self.confirm_alt.is_none() {
+                self.focus_composer(p.pane);
+            }
         }
     }
 

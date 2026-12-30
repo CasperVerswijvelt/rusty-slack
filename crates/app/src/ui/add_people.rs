@@ -7,11 +7,12 @@ use super::announce::say;
 use super::pick_list::{self, CHIP_AVATAR, ROW_AVATAR, ROW_H, TEXT_SIZE};
 use super::{State, avatar, bounds, icons, list_counts, modal, switcher::appear_now, theme::*};
 use rune::{
-    El, Key, KeyEvent, Mods, TextEdit, TextStyle, Tx, col, edit_access_opt, el, row, spacer, text,
-    text_input,
+    ClipboardContent, El, Key, KeyEvent, Mods, TextEdit, TextStyle, Tx, col, edit_access_opt, el,
+    row, spacer, text, text_input,
 };
 use slack_core::{
-    ADD_PEOPLE_LIMIT, AddPersonRow, Command, FormKey, FormText, MediaKey, PersonRow, initial,
+    ADD_PEOPLE_LIMIT, AddMany, AddPersonRow, Command, FormKey, FormText, ManyFrom, MediaKey,
+    PersonRow, initial, list_paste, list_rest, list_text,
 };
 use slack_core::{person_label, recipient_said};
 
@@ -36,6 +37,16 @@ struct Chip {
     avatar: Option<MediaKey>,
 }
 
+impl Chip {
+    fn of(p: &PersonRow) -> Self {
+        Self {
+            id: p.id.clone(),
+            name: p.name.clone(),
+            avatar: p.avatar.clone(),
+        }
+    }
+}
+
 /// The open picker.
 pub(super) struct AddPeople {
     conversation: String,
@@ -45,6 +56,12 @@ pub(super) struct AddPeople {
     chips: Vec<Chip>,
     /// The highlighted row of the dropdown.
     selected: usize,
+    /// The list or group being looked up: its number and the field's text then.
+    waiting: Option<(u64, String)>,
+    /// More was pasted or entered during that lookup: it is looked up next.
+    again: bool,
+    /// What the last one left out.
+    line: String,
     /// The height the dropdown's room got: less than `DROPDOWN_ROOM` in a low window.
     room: f32,
 }
@@ -66,14 +83,7 @@ impl State {
             return;
         }
         let chips = match self.take_refused(FormKey::People(conversation.clone())) {
-            Some(FormText::People(people)) => people
-                .into_iter()
-                .map(|p| Chip {
-                    id: p.id,
-                    name: p.name,
-                    avatar: p.avatar,
-                })
-                .collect(),
+            Some(FormText::People(people)) => people.into_iter().map(|p| Chip::of(&p)).collect(),
             _ => Vec::new(),
         };
         self.add_people = Some(AddPeople {
@@ -82,6 +92,9 @@ impl State {
             query: TextEdit::default(),
             chips,
             selected: 0,
+            waiting: None,
+            again: false,
+            line: String::new(),
             room: 0.0,
         });
         tx.focus(FIELD_KEY, true);
@@ -89,6 +102,22 @@ impl State {
 
     pub(super) fn close_add_people(&mut self) {
         if self.add_people.take().is_some() {
+            self.command(Command::AddPeopleSearch {
+                conversation: String::new(),
+                query: String::new(),
+                picked: Vec::new(),
+            });
+        }
+    }
+
+    /// Ends the lookup under way and keeps the picker.
+    pub(super) fn stop_add_people_lookup(&mut self) {
+        let Some(a) = &mut self.add_people else {
+            return;
+        };
+        if a.waiting.take().is_some() {
+            a.again = false;
+            a.line.clear();
             self.command(Command::AddPeopleSearch {
                 conversation: String::new(),
                 query: String::new(),
@@ -127,6 +156,86 @@ impl State {
         self.command(cmd);
     }
 
+    /// A paste into the field: a list is looked up, other text goes in as ever.
+    fn add_people_paste(&mut self, pasted: &str, tx: &mut Tx) -> bool {
+        let Some(a) = &mut self.add_people else {
+            return false;
+        };
+        let at = (a.query.anchor, a.query.focus);
+        let Some(text) = list_paste(&a.query.text, at, pasted) else {
+            return false;
+        };
+        put(&mut a.query, text.clone());
+        self.add_people_list(text, tx);
+        true
+    }
+
+    /// Looks `text`, the field's, up; after the lookup under way, if there is one.
+    fn add_people_list(&mut self, text: String, tx: &mut Tx) {
+        match &mut self.add_people {
+            Some(a) if a.waiting.is_some() => {
+                a.again |= a.waiting.as_ref().is_some_and(|w| w.1 != text);
+                self.add_people_search();
+            }
+            _ => self.add_people_many(ManyFrom::List(text), tx),
+        }
+    }
+
+    /// Asks core who a list or group stands for.
+    fn add_people_many(&mut self, from: ManyFrom, tx: &mut Tx) {
+        self.add_people_seq += 1;
+        let seq = self.add_people_seq;
+        let Some(a) = &mut self.add_people else {
+            return;
+        };
+        a.waiting = Some((seq, a.query.text.clone()));
+        a.line = "Looking up\u{2026}".into();
+        say(a.line.clone(), tx);
+        let ask = AddMany {
+            conversation: a.conversation.clone(),
+            from,
+            picked: a.chips.iter().map(|c| c.id.clone()).collect(),
+            seq,
+        };
+        self.command(Command::AddPeopleMany(ask));
+        self.add_people_search();
+    }
+
+    /// Core answered the list or group this picker waits for: its people become pills.
+    pub(super) fn add_people_taken(&mut self, tx: &mut Tx) {
+        let Some(found) = self.view.add_people_many.clone() else {
+            return;
+        };
+        let Some(a) = &mut self.add_people else {
+            return;
+        };
+        let Some((_, sent)) = a.waiting.take_if(|w| w.0 == found.seq) else {
+            return;
+        };
+        for p in &found.added {
+            if !a.chips.iter().any(|c| c.id == p.id) {
+                a.chips.push(Chip::of(p));
+            }
+        }
+        let again = std::mem::take(&mut a.again);
+        if again {
+            let text = list_rest(&sent, &found.rest, &a.query.text);
+            put(&mut a.query, text);
+        } else if a.query.text == sent {
+            // Text changed since stays as it is.
+            put(&mut a.query, found.rest.clone());
+        }
+        let next = (again && !a.query.text.is_empty()).then(|| a.query.text.clone());
+        a.line.clone_from(&found.line);
+        let count = found.added.len();
+        let added = if count == 1 { "person" } else { "people" };
+        say(format!("{count} {added} picked. {}", a.line), tx);
+        match next {
+            Some(text) => self.add_people_many(ManyFrom::List(text), tx),
+            None => self.add_people_search(),
+        }
+    }
+
     fn add_people_move(&mut self, down: bool) -> bool {
         let at = self.add_people.as_ref().map_or(0, |a| a.selected);
         let next = AddPersonRow::step(self.add_people_rows(), at, down);
@@ -145,18 +254,29 @@ impl State {
     }
 
     /// Makes a pill of `person` and empties the field.
-    fn add_people_pick(&mut self, person: &PersonRow, tx: &mut Tx) {
+    fn add_people_pick(&mut self, row: &AddPersonRow, tx: &mut Tx) {
+        let person = &row.person;
+        if row.group {
+            // One lookup at a time: its row is disabled meanwhile.
+            if self
+                .add_people
+                .as_ref()
+                .is_some_and(|a| a.waiting.is_some())
+            {
+                return;
+            }
+            if let Some(a) = &mut self.add_people {
+                a.query.clear();
+            }
+            return self.add_people_many(ManyFrom::Group(person.id.clone()), tx);
+        }
         let Some(a) = &mut self.add_people else {
             return;
         };
         if a.chips.iter().any(|c| c.id == person.id) {
             return;
         }
-        a.chips.push(Chip {
-            id: person.id.clone(),
-            name: person.name.clone(),
-            avatar: person.avatar.clone(),
-        });
+        a.chips.push(Chip::of(person));
         a.query.clear();
         say(recipient_said(&person.name, true), tx);
         self.add_people_search();
@@ -173,6 +293,10 @@ impl State {
 
     /// Enter: picks the highlighted person, else (an empty field) adds the pills.
     fn add_people_enter(&mut self, tx: &mut Tx) {
+        let typed = self.add_people.as_ref().map(|a| a.query.text.clone());
+        if let Some(t) = typed.filter(|t| list_text(t).is_some()) {
+            return self.add_people_list(t, tx);
+        }
         let at = self.add_people.as_ref().map_or(0, |a| a.selected);
         let pick = AddPersonRow::pick_at(self.add_people_rows(), at).cloned();
         match pick {
@@ -190,7 +314,8 @@ impl State {
 
     /// Add: invites the pills and closes. Nothing without a pill.
     fn add_people_submit(&mut self) {
-        let Some(a) = self.add_people.as_ref().filter(|a| !a.chips.is_empty()) else {
+        let ready = |a: &&AddPeople| !a.chips.is_empty() && a.waiting.is_none();
+        let Some(a) = self.add_people.as_ref().filter(ready) else {
             return;
         };
         let cmd = Command::Invite {
@@ -207,6 +332,13 @@ impl State {
         let a = self.add_people.as_ref()?;
         Some(a.chips.iter().map(|c| c.id.clone()).collect())
     }
+}
+
+/// Replaces the field's text; a new editor alone would lose its focus.
+fn put(query: &mut TextEdit, text: String) {
+    let focused = query.focused;
+    *query = TextEdit::new(text);
+    query.focused = focused;
 }
 
 /// The modal and its scrim, while open.
@@ -245,6 +377,9 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
         )
         .no_focus_ring()
         .label("Add people")
+        .on_input_paste(|s: &mut State, c: &ClipboardContent, tx: &mut Tx| {
+            s.add_people_paste(c.text(), tx)
+        })
         .on_edit_opt(edit_access_opt(|s: &mut State| {
             s.add_people.as_mut().map(|a| &mut a.query)
         }))
@@ -281,7 +416,14 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
             }
         })
         .on_submit(|s: &mut State, tx: &mut Tx| s.add_people_enter(tx));
-    let input = list_counts::counted(input, |s, _| s.add_people_search());
+    let input = list_counts::counted(input, |s, _| {
+        if let Some(a) = &mut s.add_people
+            && a.waiting.is_none()
+        {
+            a.line.clear();
+        }
+        s.add_people_search();
+    });
     let field_box = row()
         .key("add-people-box")
         .w_full()
@@ -308,7 +450,18 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
                 None,
             )
         }));
-    let add = (!a.chips.is_empty()).then_some(|s: &mut State, _: &mut Tx| s.add_people_submit());
+    // What a pasted list or a group left out.
+    let note = (!a.line.is_empty()).then(|| {
+        text(a.line.clone())
+            .key("add-people-line")
+            .role("status")
+            .font(TextStyle::new(TEXT_SIZE, 400.0))
+            .color(t.text_secondary)
+            .wrap()
+    });
+    // Not while a lookup is out: its people would be left behind.
+    let ready = !a.chips.is_empty() && a.waiting.is_none();
+    let add = ready.then_some(|s: &mut State, _: &mut Tx| s.add_people_submit());
     let footer = row()
         .w_full()
         .gap(MODAL_BUTTON_GAP)
@@ -351,7 +504,9 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
             shadow: true,
         },
         t,
-        [header, field, room, footer],
+        [Some(header), note, Some(field), Some(room), Some(footer)]
+            .into_iter()
+            .flatten(),
         |s| s.close_add_people(),
     ))
 }
@@ -408,7 +563,7 @@ fn dropdown(s: &State, t: &Theme) -> Option<El> {
                 avatar::tile(
                     s,
                     p.avatar.as_ref(),
-                    initial(&p.name),
+                    initial(p.name.trim_start_matches(if r.group { '@' } else { ' ' })),
                     ROW_AVATAR,
                     4.0,
                     SECONDARY_FONT,
@@ -440,10 +595,11 @@ fn dropdown(s: &State, t: &Theme) -> Option<El> {
             );
         }
         let current = i == selected && !r.already_member;
-        // A member has no action: it renders disabled.
-        let action = (!r.already_member).then(|| {
-            let person = p.clone();
-            move |s: &mut State, tx: &mut Tx| s.add_people_pick(&person, tx)
+        // A member has no action, nor a group during a lookup: they render disabled.
+        let busy = r.group && a.waiting.is_some();
+        let action = (!r.already_member && !busy).then(|| {
+            let row = r.clone();
+            move |s: &mut State, tx: &mut Tx| s.add_people_pick(&row, tx)
         });
         list = list.child(pick_list::option(line, current, a.query.focused, action, t));
     }

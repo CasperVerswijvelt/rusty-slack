@@ -3,6 +3,8 @@
 mod a11y;
 mod absent;
 mod activity;
+mod add_list;
+mod alt_reminder;
 mod announce;
 pub mod arrange;
 pub mod autocomplete;
@@ -44,6 +46,8 @@ mod file_edit;
 mod file_lists;
 mod files;
 mod files_filter;
+mod files_recent;
+mod find_section;
 mod folds;
 mod follows;
 mod gallery;
@@ -203,6 +207,8 @@ pub use composer_bar::{ArchivedBar, ComposerBar};
 pub use sync::CleanupCommand;
 mod composer_assist;
 mod conversation_window;
+pub use add_list::{AddMany, ManyFrom, PeopleMany, list_paste, list_rest, list_text};
+pub use alt_reminder::picture_to_describe;
 pub use composer_assist::{
     LONG_PASTE_OFFER, PLUS_NEW_MESSAGE, PLUS_NONE, PLUS_UNKNOWN, PlusTarget, find_part,
     inserted_range, is_long_paste, plus_card_target, plus_reaction, plus_reaction_said,
@@ -219,6 +225,7 @@ pub use day_chip::{
     list_items, next_midnight, today_in,
 };
 #[cfg(feature = "test-support")]
+pub use demo::LOOKED_FILES as DEMO_LOOKED_FILES;
 pub use demo::dialog_submits as demo_dialog_submits;
 pub use demo::media_dir as demo_media_dir;
 pub use demo::remove_media as remove_demo_media;
@@ -247,6 +254,8 @@ pub use failed_edits::FailedEdit;
 pub use file_edit::{DESCRIPTION_MAX, PendingMove, description_left, description_problem};
 pub use files::{FileClass, FileItem, LargeView};
 pub use files_filter::{FileKind, FilesBar, FilesFilter, FilesPeople};
+pub use files_recent::FilesTab;
+pub use find_section::find_in_section;
 pub use folds::Folds;
 pub use gallery::{
     BlockPictureIds, Gallery, GalleryButton, GalleryList, GalleryStep, PageState, Toward,
@@ -426,7 +435,8 @@ pub use viewer::{FullImage, ImageViewer, ViewerKind, pinch_factor, wheel_factor}
 pub use views::{
     ActivityFilter, ActivityKinds, DmList, DmRow, DraftsTab, LaterTab, SideChoice, SideEmpty,
     ThreadItem, ThreadList, TopItem, UnreadEmpty, UnreadFilter, UnreadGroup, UnreadList,
-    UnreadSort, ViewBody, ViewData, ViewKind, ViewStatus, Visible, name_matches,
+    UnreadScope, UnreadSection, UnreadSort, ViewBody, ViewData, ViewKind, ViewStatus, Visible,
+    name_matches,
 };
 pub use window::{DayScroll, HighlightPane};
 pub use window_memory::{SavedWindow, fitted_to_screen, moved_onto_screen};

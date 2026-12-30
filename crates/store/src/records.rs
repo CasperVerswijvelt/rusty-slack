@@ -197,6 +197,9 @@ pub struct FileRecord {
     /// The file's page in the workspace (Copy link to file).
     #[serde(default)]
     pub permalink: Option<String>,
+    /// Where Slack edits a post or snippet.
+    #[serde(default)]
+    pub edit_link: Option<String>,
     /// What playing it needs; empty for other files.
     #[serde(default)]
     pub clip: ClipRecord,

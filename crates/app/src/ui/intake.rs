@@ -54,12 +54,15 @@ impl State {
             self.browser = None;
             self.bulk = None;
             self.cleanup = None;
+            self.section_find = None;
             self.search_closed_by_sign_in();
             if !view.status.session_ended() {
                 self.new_msg_stash = None;
             }
         }
         self.drop_typed_by_another(&view);
+        // Its section went, with the section or the workspace.
+        (self.section_find).take_if(|f| view.sections.iter().all(|s| s.id != f.section));
         let typed = (self.new_message_taken(&view)).or_else(|| self.new_message_left(&view));
         if view.selected != self.view.selected {
             self.forget_clips(&view.team_id, self.win.id);
@@ -82,6 +85,7 @@ impl State {
             self.confirm_file = None;
             self.confirm_broadcast = None;
             self.confirm_absent = None;
+            self.confirm_alt = None;
             self.confirm_mark_all = None;
             self.open.pins_open = None;
             self.close_profile_from(false);
@@ -228,6 +232,13 @@ impl State {
             }
         }
         self.drop_stale_absent(next);
+        // As those: the question goes with its box.
+        let new_message = self.new_msg.is_some();
+        let cards_box_gone = |p: &mut super::alt_confirm::PendingAlt| match &*p.composer {
+            slack_core::NEW_MESSAGE_KEY => !new_message,
+            id => info_in(&cards, next, p.pane.slot).is_none_or(|i| i.id != id),
+        };
+        self.confirm_alt.take_if(cards_box_gone);
         // The focused message was deleted: the focus goes back to its composer.
         if let Some((pane, ts)) = self
             .open
@@ -522,6 +533,7 @@ impl State {
         if self.in_main() {
             self.open_windows(tx);
         }
+        self.add_people_taken(tx);
         self.recheck_top(self.pane(Slot::Channel), tx);
         self.announce_emoji_picture(&before_view, tx);
         self.answer_rows_asked(tx);

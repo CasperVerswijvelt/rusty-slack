@@ -130,6 +130,7 @@ impl State {
             self.free_clip_of(self.viewer_pane, &file);
         }
         self.close_menu_keyed(MENU_KEY);
+        self.looked_at(&v.file_id);
         self.viewer = Some(v);
         if let Some(steps) = self.steps.as_mut() {
             steps.stepped = true;

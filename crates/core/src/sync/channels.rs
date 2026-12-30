@@ -59,6 +59,10 @@ pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) 
             m.channels.people = found;
             m.channels.people_for.clone_from(&query);
         }),
+        // No conversation: the picker closed.
+        Command::AddPeopleSearch { conversation, .. } if conversation.is_empty() => {
+            super::add_list::stop(ctx)
+        }
         Command::AddPeopleSearch {
             conversation,
             query,
@@ -71,10 +75,11 @@ pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) 
                 .get(&conversation)
                 .and_then(|f| f.members.as_deref())
                 .unwrap_or(&[]);
+            m.channels.add_groups = crate::add_list::match_groups(&m.groups, &query);
             m.channels.add_people = found
                 .into_iter()
                 .filter(|u| !picked.contains(&u.id))
-                .take(ADD_PEOPLE_LIMIT)
+                .take(ADD_PEOPLE_LIMIT - m.channels.add_groups.len())
                 .map(|u| {
                     let member = members.contains(&u.id);
                     (u, member)

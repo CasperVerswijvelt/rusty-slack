@@ -199,6 +199,10 @@ fn snap(
         || name.starts_with("search-controls-")
         || name.starts_with("snippet-dialog-")
         || name == "pending-edit"
+        || name == "files-recent"
+        || name == "unread-sections"
+        || name == "add-people-pasted"
+        || name == "snippet-edit-menu"
         || name.starts_with("arrange-")
         || name.starts_with("channel-admin-")
     {

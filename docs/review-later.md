@@ -21,6 +21,7 @@ Defaults taken while you were away, for you to judge: the choice, `alt:` the alt
 
 ## Sidebar and navigation
 
+- "Find in section" is a small dialog; an empty field lists the whole section, closed direct messages are not in it. The header's magnifier shows under the pointer only and is no stop for the arrows: keys use the section's menu · alt: a popover on the header; a focusable button.
 - If the section list fails or is empty, the built-in Channels and Direct messages show and section writes toast an error · alt: local-only sections.
 - A section's channels past Slack's first page show under Channels · alt: follow the cursor.
 - Sort is "Same as sidebar", Alphabetical or Recent activity (DMs: the last two, starting at Recent); Slack's Priority is left out and `priority`, `recent_dms` read as Recent.
@@ -662,7 +663,7 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 ## Unreads sort and filter
 
 - The filter is by kind (Slack filters by sidebar section). Mentions takes conversations with a mention count.
-- "Mark ... Read" under a filter marks what the filter takes, past the 25 too. Muted conversations without a mention stay.
+- "Mark ... Read" under a filter marks what the filter takes, past the 25 too; limited to sections it marks only the conversations shown. Muted conversations without a mention stay.
 - Newest and oldest go by the conversation's latest message, unknown ones last.
 - Changing sort or filter keeps loaded messages and fetches only new or moved conversations.
 - With unread conversations past the loaded ones the view says "More unread messages" with "Show them".
@@ -1005,6 +1006,10 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - A thread open in a conversation window has no box on its card: the card's box closes (the text is kept), and Reply brings that window forward to its box · alt: two boxes that share the text, as the main window's thread pane and a window have.
 - `markdown` blocks: code has no syntax highlighting, task boxes are the characters ☐ ☑ and line breaks in a paragraph are kept. Previews and copy read them as mrkdwn, so an escaped `*x*` can read as bold there; search results without a `text` show the Markdown as written · alt: highlight by language, and escapes that survive mrkdwn.
 - Clean up channels goes by the newest message read and the visits this app remembers (the last 5,000 conversations; a window of its own counts only through what you read there), and starts at 3 months. It has no find field and no bulk archive (that hits every member). Rows say "Unread messages", not how many: no count is kept. Switching workspace stops a run, and the one switched to says how far it got · alt: let it finish in the background.
+- The description reminder asks on sends from the message box, a thread, a conversation window and New message. "Add descriptions" opens the first picture's dialog and you press Send again · alt: walk through every picture, then send.
+- Unread messages limited to sections: a third chooser, kept per workspace on this computer. A deleted section falls out, and with none left all show. Shift+Esc still marks everything · alt: Shift+Esc follows the choice in that view.
+- Files opens on "Recently viewed" once a file was looked at here: the large view (stepping included), a download, an open or its page in the browser count. A picture of a link preview is no file, and a clip played inside its message does not count. 50 per workspace. The list is not reordered while you look at it, only at the next opening · alt: move a row at once · cost: rows jump under the pointer.
+- A recently viewed file's record is asked with `files.info` (15 rows at a time, 3 calls at once) unless a list already holds it, so the tab is empty with an error offline after a restart, and a file from a conversation you left drops out of sight until Slack allows it · alt: keep the records in the cache · cost: a table that must follow renames and deletes.
 
 ## Accessibility
 
@@ -1012,3 +1017,5 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - Time zone, contact sharing and discoverability settings are left out: they need undocumented Slack writes · alt: add them for demo only, or record the calls first · cost: probe work per setting.
 - A dialog opened from a conversation window leaves you in the main window when closed · alt: go back to that window · cost: each way a dialog closes must say whether it led somewhere.
 - A Threads card that goes with the focus in its box hands it to the card below, never the one above · alt: the nearest one.
+- A pasted name picks a person only on an exact handle, display name or real name; a group is offered by the start of its handle or name, two at most; Slack is asked only about emails no known profile has · alt: match loosely or search Slack per name · cost: guesses, or one call per name.
+- "Edit in browser" opens a snippet's edit page, else its file page, from the message, Files, search and large view menus · alt: edit in the app · cost: an undocumented Slack write.

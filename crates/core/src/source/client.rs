@@ -20,6 +20,9 @@ impl PeopleSource for Client {
     ) -> impl Future<Output = Result<FullProfile>> + Send {
         Client::profile_set(self, change)
     }
+    fn lookup_by_email(&self, email: &str) -> impl Future<Output = Result<slack_api::User>> + Send {
+        Client::lookup_by_email(self, email)
+    }
     fn usergroup_users(&self, id: &str) -> impl Future<Output = Result<Vec<String>>> + Send {
         Client::usergroup_users(self, id)
     }

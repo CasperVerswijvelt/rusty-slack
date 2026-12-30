@@ -4,8 +4,9 @@
 use serde_json::Value;
 
 use crate::client::Client;
+use crate::decode::Read;
 use crate::error::Result;
-use crate::types::{FullProfile, ProfileChange, TeamProfile, strs_at};
+use crate::types::{FullProfile, ProfileChange, TeamProfile, User, need_obj, strs_at};
 
 impl Client {
     /// `users.profile.get`. Without `include_labels`, which is heavily rate limited.
@@ -29,6 +30,13 @@ impl Client {
         let params = [("profile", profile.as_str())];
         let read = |v: &Value| part(v, "profile").map(FullProfile::from_value);
         self.call_for("users.profile.set", &params, "profile", read)
+            .await
+    }
+
+    /// `users.lookupByEmail`: the person with that address, or `users_not_found`.
+    pub async fn lookup_by_email(&self, email: &str) -> Result<User> {
+        let read = |v: &Value| need_obj(v, "user").and_then(User::read);
+        self.call_for("users.lookupByEmail", &[("email", email)], "user", read)
             .await
     }
 

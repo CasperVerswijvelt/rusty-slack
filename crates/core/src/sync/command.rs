@@ -322,22 +322,22 @@ pub enum Command {
         channel: String,
         ts: String,
     },
-    /// Marks every conversation read at once; Slack hears of them one by one (D11). Shows a
-    /// toast with [`Command::UndoMarkAllRead`].
+    /// Marks all read at once, Slack one by one (D11); its toast has [`Command::UndoMarkAllRead`].
     MarkAllRead,
-    /// [`Command::MarkAllRead`] for what Unreads shows under a filter, every match.
-    MarkShownRead(crate::UnreadFilter),
-    /// While its toast shows: puts back the read state [`Command::MarkAllRead`] changed where
-    /// nothing moved it since, and sends the old cursors.
+    /// [`Command::MarkAllRead`] for every match of the Unreads view.
+    MarkShownRead(crate::UnreadScope),
+    /// Unreads: adds or drops section `Some`; `None` shows all. Kept in the cache.
+    ChooseUnreadSection(Option<String>),
+    /// While its toast shows: puts back what [`Command::MarkAllRead`] changed and nothing
+    /// moved since, and sends the old cursors.
     UndoMarkAllRead,
     /// Opens the previous place in the history (D15); recorded opens are not changed.
     Back,
     /// Opens the next place in the history.
     Forward,
-    /// Shows view `kind` in place of the conversation, recorded in the history (D15), and
-    /// loads it. `Home` shows the selected conversation again. Closes the search. While a view
-    /// shows, no conversation counts as open: nothing auto-marks and notifications come as
-    /// for a conversation that is not open.
+    /// Shows view `kind` in place of the conversation, recorded in the history (D15), loads it
+    /// and closes the search; `Home` shows the selected conversation again. While a view shows,
+    /// no conversation counts as open: nothing auto-marks and notifications come as usual.
     OpenView(crate::views::ViewKind),
     /// Unreads view: marks `channel` read (as [`Command::MarkRead`]) and drops its group.
     MarkGroupRead {
@@ -583,19 +583,19 @@ pub enum Command {
     },
     /// The create modal closed: forgets its error.
     CloseCreateChannel,
-    /// The new message picker's people for `query` (D13), in [`ViewState::people`]; a blank
-    /// query lists nobody.
+    /// The new message picker's people for `query` (D13); a blank query lists nobody.
     PeopleSearch {
         query: String,
     },
-    /// The add people picker's matches for `query` in [`ViewState::add_people`]: people already
-    /// in `conversation` are marked, `picked` ones left out, at most
-    /// [`crate::ADD_PEOPLE_LIMIT`]. A blank query lists nobody.
+    /// The add people picker's matches for `query`: members of `conversation` are marked,
+    /// `picked` ones left out, at most [`crate::ADD_PEOPLE_LIMIT`]. A blank query lists nobody.
     AddPeopleSearch {
         conversation: String,
         query: String,
         picked: Vec<String>,
     },
+    /// A pasted list or a user group for that picker: [`ViewState::add_people_many`].
+    AddPeopleMany(crate::AddMany),
     /// Forwarding a message, or a file or link.
     Share(ShareCommand),
     /// Shows `text` as a toast with no action (the app's local notices, such as "Link copied").

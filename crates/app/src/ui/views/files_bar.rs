@@ -7,11 +7,14 @@ use crate::ui::{
     filter_chips::{self, Chip},
     list_counts,
     menu::{Anchor, Item, Menu},
+    tabs,
     theme::*,
 };
-use rune::{El, Key, KeyEvent, Mods, TextEdit, TextStyle, Tx, col, edit_access_opt, text_input};
+use rune::{
+    El, Key, KeyEvent, Mods, TextEdit, TextStyle, Tx, col, edit_access_opt, row, text, text_input,
+};
 use rune_kit::Placement;
-use slack_core::{Command, FileKind, FilesCommand, FilesFilter, PersonOption, ViewKind};
+use slack_core::{Command, FileKind, FilesCommand, FilesFilter, FilesTab, PersonOption, ViewKind};
 use std::sync::Arc;
 
 pub(in crate::ui) const FIELD_KEY: &str = "files-find";
@@ -103,6 +106,13 @@ impl State {
         self.files_ui.field.clear();
         self.files_typed(tx);
         true
+    }
+
+    /// Shows the other list, from its top.
+    fn show_files_tab(&mut self, tab: FilesTab, tx: &mut Tx) {
+        self.files_ui.view_changed();
+        tx.scroll_to_y("view-list", 0.0);
+        self.command(Command::Files(FilesCommand::Tab(tab)));
     }
 
     pub(super) fn files_clear_filters(&mut self, tx: &mut Tx) {
@@ -230,7 +240,12 @@ impl State {
             return;
         }
         let rows = self.view.view.as_ref().and_then(|d| d.files());
-        if self.files_ui.seen_end + NEAR_END >= rows.map_or(0, |r| r.len()) {
+        // A recently viewed file may cost a call: the next are asked at the end only.
+        let near = match bar.tab {
+            FilesTab::Recent => 1,
+            FilesTab::All => NEAR_END,
+        };
+        if self.files_ui.seen_end + near >= rows.map_or(0, |r| r.len()) {
             self.command(Command::Files(FilesCommand::LoadMore));
         }
     }
@@ -240,9 +255,51 @@ fn option_key(id: &str) -> String {
     format!("files-opt-{id}")
 }
 
-/// The search field and the chips under the header.
+/// "Recently viewed" and "All files".
+fn list_tabs(shown: FilesTab, t: &Theme) -> El {
+    let cells = [
+        ("files-tab-recent", "Recently viewed", FilesTab::Recent),
+        ("files-tab-all", "All files", FilesTab::All),
+    ]
+    .map(|(key, name, tab)| {
+        let on = tab == shown;
+        let ink = if on { t.text_strong } else { t.text_secondary };
+        let font = TextStyle::new(SEARCH_TAB_FONT, if on { 700.0 } else { 600.0 });
+        let label = row()
+            .px(SEARCH_TAB_PAD)
+            .grow(1.0)
+            .center_y()
+            .child(text(name).font(font).color(ink));
+        tabs::tab(
+            key.to_string(),
+            name,
+            on,
+            SEARCH_TABS_H,
+            label.a11y_hidden(),
+            move |s: &mut State, tx: &mut Tx| s.show_files_tab(tab, tx),
+            t,
+        )
+    });
+    row()
+        .key("files-tabs")
+        .role("tablist")
+        .w_full()
+        .flex_wrap()
+        .px(SEARCH_TABS_PAD_X)
+        .gap(SEARCH_TABS_GAP)
+        .children(cells)
+}
+
+/// The tabs under the header and, over all files, the search field and the chips.
 pub(super) fn controls(s: &State, t: &Theme) -> El {
     let bar = &s.view_state().files_bar;
+    let head = col()
+        .key("files-controls")
+        .w_full()
+        .child(list_tabs(bar.tab, t));
+    if bar.tab == FilesTab::Recent {
+        return head;
+    }
     let field = text_input(&s.files_ui.field, TextStyle::new(SIDEBAR_FONT, 400.0))
         .key(FIELD_KEY)
         .grow(1.0)
@@ -300,17 +357,14 @@ pub(super) fn controls(s: &State, t: &Theme) -> El {
     if bar.active {
         chips = chips.child(clear_filters("files-clear", t));
     }
-    col()
-        .key("files-controls")
-        .w_full()
-        .child(
-            col()
-                .w_full()
-                .px(CHANNEL_TITLE_INSET)
-                .pt(SEARCH_CONTROLS_PAD_Y)
-                .child(field_box(field, "files-find-clear", clear, t)),
-        )
-        .child(chips)
+    head.child(
+        col()
+            .w_full()
+            .px(CHANNEL_TITLE_INSET)
+            .pt(SEARCH_CONTROLS_PAD_Y)
+            .child(field_box(field, "files-find-clear", clear, t)),
+    )
+    .child(chips)
 }
 
 pub(super) fn clear_filters(key: &'static str, t: &Theme) -> El {

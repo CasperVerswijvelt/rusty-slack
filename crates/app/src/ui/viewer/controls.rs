@@ -4,6 +4,7 @@
 use super::super::{
     State, avatar,
     clickable::{clickable, waiting},
+    file_actions::edit_item,
     file_delete::{self, AskedAt},
     files::{download_parts, download_waits, open_command},
     icons,
@@ -384,6 +385,13 @@ fn more_menu(s: &State, v: &ImageViewer, placement: Placement) -> Menu {
             Item::new("viewer-menu-copy-image", "Copy image")
                 .on(move |s: &mut State, tx: &mut Tx| s.copy_image(image.clone(), tx)),
         );
+    }
+    if let Some(url) = s.view_state().edit_url(&v.file_id) {
+        items.push(edit_item(
+            "viewer-menu-edit",
+            "Edit in browser",
+            url.to_string(),
+        ));
     }
     if let Some(name) = s.view_state().own_file_name(&v.file_id) {
         items.push(Item::separator());

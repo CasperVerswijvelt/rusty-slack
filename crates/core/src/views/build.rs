@@ -227,6 +227,11 @@ impl Model {
                 .then(|| self.open.selected.clone())
                 .flatten(),
             choices: self.side_choices,
+            sections: if kind == ViewKind::Unreads {
+                self.section_names()
+            } else {
+                Vec::new()
+            },
             drafts: if kind == ViewKind::Drafts(DraftsTab::Drafts) {
                 self.drafts_key()
             } else {
@@ -306,6 +311,7 @@ impl Model {
                     empty: self.unread_empty(&shown),
                     sort: self.side_choices.unread_sort,
                     filter: self.side_choices.unread_filter,
+                    sections: self.unread_section_choices(),
                     groups,
                 };
                 (ViewStatus::Ready, ViewBody::Unreads(list))
@@ -323,10 +329,7 @@ impl Model {
                 self.views.saved.tab(tab).state.clone(),
                 ViewBody::Later(self.later_rows(tab, now, tz)),
             ),
-            ViewKind::Files => (
-                self.views.files.state.clone(),
-                ViewBody::Files(self.file_rows(tz)),
-            ),
+            ViewKind::Files => (self.files_state(), ViewBody::Files(self.file_rows(tz))),
             ViewKind::Scheduled => {
                 let v = self.scheduled_view(now, tz);
                 (v.status.clone(), ViewBody::Scheduled(v))

@@ -138,6 +138,7 @@ fn settings_roundtrip() {
         reduce_motion: true,
         announce_messages: false,
         send_sound: true,
+        alt_reminder: true,
         layout: MessageLayout::Compact,
         on_view: OnView::NewestUnread,
         confirm_mark_all: true,

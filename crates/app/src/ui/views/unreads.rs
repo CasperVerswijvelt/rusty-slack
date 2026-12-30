@@ -5,19 +5,26 @@
 use super::{State, conversation_name, count_pill, empty_state, loading_row, small_button};
 use crate::ui::announce::say;
 use crate::ui::{
-    channel_browser::chooser, clickable::clickable, compact_row, empty, fit, message_row, messages,
-    motion::Motion, switcher, theme::*,
+    channel_browser::chooser,
+    clickable::clickable,
+    compact_row, empty, fit,
+    menu::{Anchor, Item, Menu},
+    message_row, messages,
+    motion::Motion,
+    switcher,
+    theme::*,
 };
 use rune::{Color, El, GrowthSpec, Spring, TextStyle, Tx, col, el, row, text};
 use rune_kit::Placement;
 use slack_core::{
-    Command, MessageLayout, SideChoice, UnreadEmpty, UnreadFilter, UnreadGroup, UnreadSort,
-    ViewData, ViewKind, ViewStatus, has_links,
+    Command, MessageLayout, SideChoice, UnreadEmpty, UnreadFilter, UnreadGroup, UnreadSection,
+    UnreadSort, ViewData, ViewKind, ViewStatus, has_links,
 };
 use slack_core::{unreads_filter_said, unreads_sort_said};
 use std::borrow::Cow;
 
 const SORT_KEY: &str = "unreads-sort";
+const SECTIONS_KEY: &str = "unreads-sections";
 pub(in crate::ui) const FILTER_KEY: &str = "unreads-filter";
 pub(in crate::ui) const MARK_ALL_KEY: &str = "unreads-mark-all";
 
@@ -99,14 +106,14 @@ fn key(groups: &[UnreadGroup], e: Entry) -> String {
     }
 }
 
-/// The header's button: marks read what the filter shows; the toast offers Undo. Not shown
+/// The header's button: marks read what the filter and sections show; the toast offers Undo. Not shown
 /// with nothing to mark.
 pub(super) fn header_action(data: &ViewData, t: &Theme) -> Option<El> {
     let list = data.unread_list()?;
-    let filter = list.filter;
+    let scope = list.scope();
     matches!(list.empty, None | Some(UnreadEmpty::More)).then(|| {
-        small_button(MARK_ALL_KEY.into(), filter.mark_label(), t, move |s, tx| {
-            s.ask_mark(filter);
+        small_button(MARK_ALL_KEY.into(), scope.mark_label(), t, move |s, tx| {
+            s.ask_mark(scope.clone());
             // Without the dialog, which hands the focus on itself.
             if s.confirm_mark_all.is_none() {
                 s.keep_unreads_focus(tx);
@@ -115,7 +122,7 @@ pub(super) fn header_action(data: &ViewData, t: &Theme) -> Option<El> {
     })
 }
 
-/// The Sort and Filter choosers, under the title.
+/// The Sort, Filter and Sections choosers, under the title.
 pub(super) fn controls(data: &ViewData, t: &Theme) -> Option<El> {
     let list = data.unread_list()?;
     let (sort, filter) = (list.sort, list.filter);
@@ -141,21 +148,27 @@ pub(super) fn controls(data: &ViewData, t: &Theme) -> Option<El> {
             s.open_unreads_menu(FILTER_KEY, items, tx.by_keys());
         },
     );
+    let choices = list.sections.clone();
+    let sections = chooser(SECTIONS_KEY, list.sections_label(), t, move |s, tx| {
+        s.open_sections_menu(choices.clone(), tx.by_keys());
+    });
     Some(
         row()
             .key("unreads-controls")
+            .flex_wrap()
             .w_full()
             .px(CHANNEL_TITLE_INSET)
             .py(z(4.0))
             .gap(z(8.0))
             .center_y()
             .child(sorter)
-            .child(filterer),
+            .child(filterer)
+            .child(sections),
     )
 }
 
 /// The view with no group: caught up, or why not.
-fn nothing(empty: UnreadEmpty, filter: UnreadFilter, t: &Theme) -> (&'static str, El) {
+fn nothing(empty: UnreadEmpty, heading: &'static str, t: &Theme) -> (&'static str, El) {
     let (id, heading, line) = match empty {
         // Slack's copy.
         UnreadEmpty::CaughtUp => (
@@ -165,7 +178,7 @@ fn nothing(empty: UnreadEmpty, filter: UnreadFilter, t: &Theme) -> (&'static str
         ),
         UnreadEmpty::Filtered => (
             "filtered",
-            filter.empty_heading(),
+            heading,
             "Other conversations have unread messages.",
         ),
         UnreadEmpty::More => ("more", "More unread messages", "There is more to read."),
@@ -179,6 +192,7 @@ fn nothing(empty: UnreadEmpty, filter: UnreadFilter, t: &Theme) -> (&'static str
                 "Show all",
                 t,
                 |s, tx| {
+                    s.command(Command::ChooseUnreadSection(None));
                     s.choose_unreads(SideChoice::UnreadFilter(UnreadFilter::All), tx);
                     s.keep_unreads_focus(tx);
                 },
@@ -205,7 +219,7 @@ pub(super) fn body(s: &State, data: &ViewData, t: &Theme) -> (&'static str, El) 
     if let Some(list) = data.unread_list()
         && let Some(empty) = list.empty
     {
-        return nothing(empty, list.filter, t);
+        return nothing(empty, list.empty_heading(), t);
     }
     let t = *t;
     let growth = GrowthSpec {
@@ -400,11 +414,16 @@ fn header(s: &State, groups: &[UnreadGroup], gi: usize, t: &Theme) -> El {
 }
 
 impl State {
-    /// Sends a new sort or filter: the list starts over at the top.
-    fn choose_unreads(&mut self, choice: SideChoice, tx: &mut Tx) {
+    /// Another choice lists other groups: from the first one.
+    fn back_to_top(&mut self, tx: &mut Tx) {
         self.view_ui.focus_id = None;
         self.view_ui.focus_idx = 0;
         tx.scroll_to_y("unread-rows", 0.0);
+    }
+
+    /// Sends a new sort or filter: the list starts over at the top.
+    fn choose_unreads(&mut self, choice: SideChoice, tx: &mut Tx) {
+        self.back_to_top(tx);
         match choice {
             SideChoice::UnreadSort(k) => say(unreads_sort_said(k), tx),
             SideChoice::UnreadFilter(f) => say(unreads_filter_said(f), tx),
@@ -459,6 +478,34 @@ impl State {
             }
         };
         self.open_chooser_menu(button, Placement::BottomStart, choices, by_key, pick);
+    }
+
+    /// The sections the view can be limited to; a pick adds or drops one.
+    fn open_sections_menu(&mut self, choices: Vec<UnreadSection>, by_key: bool) {
+        let pick = |id: Option<String>| {
+            move |s: &mut State, tx: &mut Tx| {
+                s.back_to_top(tx);
+                s.command(Command::ChooseUnreadSection(id.clone()));
+                if tx.by_keys() {
+                    tx.focus(SECTIONS_KEY, true);
+                }
+            }
+        };
+        let none = !choices.iter().any(|c| c.on);
+        let all = Item::new("unreads-sections-all", "All sections").checked(none);
+        let mut items = vec![all.on(pick(None)), Item::separator()];
+        items.extend(choices.into_iter().enumerate().map(|(i, c)| {
+            Item::new(format!("unreads-sections-{i}"), c.title)
+                .checked(c.on)
+                .on(pick(Some(c.id)))
+        }));
+        let anchor = Anchor::Element {
+            key: SECTIONS_KEY.into(),
+            placement: Placement::BottomStart,
+            gap: MENU_GAP,
+        };
+        let menu = Menu::new("unreads-sections-menu", anchor, items).target(SECTIONS_KEY);
+        self.open_menu(if by_key { menu.keyed() } else { menu });
     }
 
     /// The focused group: its conversation while it is there, else the one now at its index.

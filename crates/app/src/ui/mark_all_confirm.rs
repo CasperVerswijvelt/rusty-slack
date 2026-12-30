@@ -8,7 +8,7 @@ use super::{
     views,
 };
 use rune::{El, Tx};
-use slack_core::{Command, UnreadFilter};
+use slack_core::{Command, UnreadFilter, UnreadScope};
 
 /// Key of the confirm button: focused on open, so Enter confirms.
 const OK_KEY: &str = "mark-all-confirm-ok";
@@ -17,31 +17,31 @@ impl State {
     /// Marks every conversation read, after the confirm when that is on. Nothing unread: there
     /// is nothing to ask about.
     pub(super) fn ask_mark_all(&mut self) {
-        self.ask_mark(UnreadFilter::All);
+        self.ask_mark(UnreadFilter::All.into());
     }
 
-    /// [`State::ask_mark_all`] for what the Unreads view shows under `filter`.
-    pub(super) fn ask_mark(&mut self, filter: UnreadFilter) {
+    /// [`State::ask_mark_all`] for what the Unreads view shows under `scope`.
+    pub(super) fn ask_mark(&mut self, scope: UnreadScope) {
         if !(self.settings.confirm_mark_all && self.view.any_unread) {
-            self.mark_read_under(filter);
+            self.mark_read_under(scope);
             return;
         }
         if let Some(back) = self.begin_modal() {
-            self.confirm_mark_all = Some((back, filter));
+            self.confirm_mark_all = Some((back, scope));
         }
     }
 
-    fn mark_read_under(&mut self, filter: UnreadFilter) {
-        self.command(match filter {
-            UnreadFilter::All => Command::MarkAllRead,
-            filter => Command::MarkShownRead(filter),
+    fn mark_read_under(&mut self, scope: UnreadScope) {
+        self.command(match scope.is_everything() {
+            true => Command::MarkAllRead,
+            false => Command::MarkShownRead(scope),
         });
     }
 
     /// Once: a second press finds nothing.
     fn mark_all_confirmed(&mut self, _: &mut Tx) {
-        if let Some((back, filter)) = self.confirm_mark_all.take() {
-            self.mark_read_under(filter);
+        if let Some((back, scope)) = self.confirm_mark_all.take() {
+            self.mark_read_under(scope);
             self.restore_focus(back);
             self.dialog_takes(views::MARK_ALL_KEY, views::FILTER_KEY);
         }
@@ -55,8 +55,8 @@ impl State {
 }
 
 pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
-    let (_, filter) = s.confirm_mark_all.as_ref()?;
-    let (title, body) = filter.mark_question();
+    let (_, scope) = s.confirm_mark_all.as_ref()?;
+    let (title, body) = scope.mark_question();
     let dialog = modal::dialog_with(
         modal::Dialog {
             prefix: "mark-all",

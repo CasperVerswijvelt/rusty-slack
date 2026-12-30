@@ -445,7 +445,7 @@ fn unreads_filter_scopes_the_list_and_the_button() {
     rt.click("unreads-mark-all");
     assert_eq!(
         rt.state.sent_commands().last(),
-        Some(&Command::MarkShownRead(UnreadFilter::DirectMessages))
+        Some(&Command::MarkShownRead(UnreadFilter::DirectMessages.into()))
     );
     wait(&mut rt, "nothing left under the filter", |s| {
         let d = s.view_state().view.as_ref();

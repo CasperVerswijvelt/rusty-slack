@@ -11,7 +11,6 @@
 //!   A scene whose setup does not open there what it opens in its own window is set up in that
 //!   window and then shrunk (`resized-<variant>.txt`). One where neither does is shot anyway
 //!   and listed in `unsure-<variant>.txt`; one that cannot be shot is in `failed-<variant>.txt`.
-
 use messaging::*;
 use rune::{ImageCache, Key, KeyEvent, Mods, Runtime};
 use rusty_slack::ui::{self, State};
@@ -23,7 +22,6 @@ use snap::{scene, scene_with};
 use states::keyed;
 use support::step;
 use unreads::*;
-
 #[path = "scenes/a11y.rs"]
 mod a11y;
 #[path = "scenes/add_emoji.rs"]
@@ -52,6 +50,8 @@ mod drafts;
 mod emoji;
 #[path = "scenes/failures.rs"]
 mod failures;
+#[path = "scenes/fifth_gaps.rs"]
+mod fifth_gaps;
 #[path = "scenes/files.rs"]
 mod files;
 #[path = "scenes/forward.rs"]
@@ -112,9 +112,7 @@ mod viewer_pdf;
 mod viewer_text;
 #[path = "scenes/vip.rs"]
 mod vip;
-
 type Scene = fn(&mut Runtime<State>);
-
 const SCENES: &[(&str, Scene)] = &[
     ("emoji-add-footer", add_emoji::footer),
     ("emoji-add-empty", add_emoji::empty),
@@ -127,6 +125,12 @@ const SCENES: &[(&str, Scene)] = &[
     ("bulk-menu", bulk_manage::menu),
     ("cleanup", cleanup::checked),
     ("cleanup-confirm", cleanup::confirm),
+    ("section-find", fifth_gaps::section_find),
+    ("alt-reminder", fifth_gaps::alt_reminder),
+    ("files-recent", fifth_gaps::files_recent),
+    ("unread-sections", fifth_gaps::unread_sections),
+    ("add-people-pasted", fifth_gaps::add_people_pasted),
+    ("snippet-edit-menu", fifth_gaps::snippet_edit_menu),
     ("arrange-custom-emoji", arrange::custom_emoji),
     ("arrange-header-sort", arrange::header_sort),
     ("arrange-manage-sort", arrange::manage_sort),
@@ -699,6 +703,7 @@ const WHOLE_WINDOW: &[&str] = &[
     "bulk-menu",
     "cleanup",
     "cleanup-confirm",
+    "section-find",
     "sidebar-unreads",
     "sidebar-mentions",
     "sidebar-quiet",

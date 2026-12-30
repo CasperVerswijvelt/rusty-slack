@@ -138,7 +138,13 @@ fn focus_beside(row: Option<String>, tx: &mut Tx) {
             let mut all = elements.iter();
             all.any(|e| !e.exiting && e.key.as_deref() == Some(*key))
         };
-        let heads = [files_bar::FIELD_KEY, "search-tab-Files", "header-tab-files"];
+        // "Recently viewed" draws no filter field.
+        let heads = [
+            files_bar::FIELD_KEY,
+            "files-tab-recent",
+            "search-tab-Files",
+            "header-tab-files",
+        ];
         let to = row.as_deref().into_iter().chain(heads).find(there);
         if let Some(to) = to {
             tx.focus(to.to_string(), ring);

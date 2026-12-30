@@ -193,6 +193,8 @@ pub struct Settings {
     pub rail_icons_only: bool,
     /// Items hidden from the sidebar's top group, for all workspaces.
     pub hidden_top: Vec<TopSlot>,
+    /// Sending a picture without a description asks first.
+    pub alt_reminder: bool,
     /// What notifies on this computer, what it shows and how it sounds.
     pub notifications: NotifyChoices,
 }
@@ -248,6 +250,7 @@ impl Default for Settings {
             spell_check: true,
             clip_speed: ClipSpeed::default(),
             rail_icons_only: false,
+            alt_reminder: false,
             hidden_top: Vec::new(),
             notifications: NotifyChoices::default(),
         }
@@ -376,6 +379,9 @@ impl Settings {
             clip_speed: field("clip_speed")
                 .and_then(|v| serde_json::from_value(v).ok())
                 .unwrap_or(d.clip_speed),
+            alt_reminder: field("alt_reminder")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(d.alt_reminder),
             rail_icons_only: field("rail_icons_only")
                 .and_then(|v| v.as_bool())
                 .unwrap_or(d.rail_icons_only),

@@ -27,6 +27,13 @@ pub(crate) fn deletable(f: &FileRecord, me: Option<&str>) -> bool {
     me.is_some() && f.user.as_deref() == me
 }
 
+/// The page "Edit in browser" opens: only for a text snippet of yours that names one.
+pub(crate) fn edit_url(f: &FileRecord, me: Option<&str>) -> Option<String> {
+    let own = deletable(f, me) && f.mode.as_deref() == Some("snippet");
+    let link = own.then(|| f.edit_link.as_ref().or(f.permalink.as_ref()));
+    link.flatten().cloned()
+}
+
 impl Model {
     /// Hides your file `id` while Slack is asked to delete it. False when a loaded copy says it
     /// is not yours, or it is hidden already.
@@ -93,5 +100,35 @@ impl Model {
         for c in self.conversations_mut() {
             c.channel_files.touch();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_your_own_snippet_with_a_link_is_edited_in_the_browser() {
+        let mine = FileRecord {
+            user: Some("U1".into()),
+            mode: Some("snippet".into()),
+            permalink: Some("https://x.test/page".into()),
+            edit_link: Some("https://x.test/edit".into()),
+            ..FileRecord::default()
+        };
+        let link = |f: &FileRecord| edit_url(f, Some("U1"));
+        assert_eq!(link(&mine).as_deref(), Some("https://x.test/edit"));
+        let mut f = mine.clone();
+        f.edit_link = None;
+        assert_eq!(link(&f).as_deref(), Some("https://x.test/page"));
+        f.permalink = None;
+        assert_eq!(link(&f), None);
+        assert_eq!(edit_url(&mine, Some("U2")), None);
+        assert_eq!(edit_url(&mine, None), None);
+        let hosted = FileRecord {
+            mode: Some("hosted".into()),
+            ..mine
+        };
+        assert_eq!(link(&hosted), None);
     }
 }

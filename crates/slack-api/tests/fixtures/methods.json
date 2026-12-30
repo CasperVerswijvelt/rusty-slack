@@ -25,6 +25,7 @@
   "permissions.info": {"ok": true, "allowed": ["RENAME_CHANNEL", "ARCHIVE_CHANNEL"]},
   "stars.list": {"ok": true, "items": [{"type": "channel", "channel": "C0GENERAL", "date_create": 1700000000}, {"type": "im", "channel": "D0BOB", "date_create": 1700000001}, {"type": "message", "channel": "C0GENERAL", "message": {"ts": "1700000100.000100"}}], "paging": {"per_page": 100, "spill": 0, "page": 1, "total": 3, "pages": 2}},
   "team.profile.get": {"ok": true, "profile": {"fields": [{"id": "Xf0ONE", "ordering": 1, "label": "Team", "hint": "Your team", "type": "options_list", "possible_values": ["Ovens", "Shop"], "options": {"is_scim": true, "is_protected": true}, "is_hidden": false, "section_id": "S0ONE"}, {"id": "Xf0TWO", "ordering": 2, "label": "Site", "hint": "", "type": "link", "possible_values": null, "options": null, "is_hidden": true, "section_id": "S0ONE"}], "sections": [{"id": "S0ONE", "label": "About", "order": 1, "is_hidden": false, "section_type": "custom"}]}},
+  "users.lookupByEmail": {"ok": true, "user": {"id": "U0ALICE", "name": "alice"}},
   "usergroups.users.list": {"ok": true, "users": ["U0ALICE", "U0BOB"]},
   "users.channelSections.create": {"ok": true, "channel_section_id": "L0NEW"},
   "users.getPresence": {"ok": true, "presence": "away", "online": false, "auto_away": false, "manual_away": true, "connection_count": 1, "last_activity": 1700000000},

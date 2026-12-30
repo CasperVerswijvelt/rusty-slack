@@ -145,6 +145,7 @@ impl State {
         }
         // As on leaving the channel: nothing waits to be sent on the way back.
         self.confirm_absent = None;
+        self.confirm_alt = None;
         self.drafts.switched();
         self.close_document_viewer();
         // Menus and pickers are the old workspace's: they do not wait for the way back.
@@ -189,6 +190,9 @@ impl State {
         // What is dragged belongs to the old one.
         if i != self.active && tx.is_app_dragging() {
             tx.cancel_pointer();
+        }
+        if i != self.active {
+            self.stop_add_people_lookup();
         }
         if self.set_active(i) {
             tx.blur();

@@ -1,6 +1,7 @@
 //! The message box: typing, keys, autocomplete, attachments, commands, sending and scheduling.
 
 mod absent;
+mod alt_reminder;
 mod assist;
 mod autocomplete;
 mod broadcast;

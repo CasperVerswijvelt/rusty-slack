@@ -614,9 +614,10 @@ fn text_file_fields_parse_and_odd_ones_read_as_missing() {
     let f: File = serde_json::from_value(json!({
         "id": "F1", "mode": "snippet", "preview": "a\nb", "lines": 9,
         "preview_is_truncated": true, "is_external": false, "alt_txt": "A login form",
-        "user": "U1"
+        "user": "U1", "edit_link": "https://x.invalid/edit"
     }))
     .unwrap();
+    assert_eq!(f.edit_link.as_deref(), Some("https://x.invalid/edit"));
     assert_eq!(f.alt_txt.as_deref(), Some("A login form"));
     assert_eq!(f.user.as_deref(), Some("U1"));
     assert_eq!(f.mode.as_deref(), Some("snippet"));

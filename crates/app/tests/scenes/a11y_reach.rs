@@ -43,6 +43,8 @@ const SECOND_WAYS: Known = &[
     ("clip-frame-*", "clips"),
     // The file's name in the card's head opens the same viewer.
     ("*snippet-box-*", "snippet-expanded"),
+    // A section header's magnifier: "Find in section" in the header's menu does the same.
+    ("section-find-L*", "navigation-rail"),
     // The rail button's caption.
     ("*/rail-scroll/rail-*/#1", "compact-pictures"),
 ];

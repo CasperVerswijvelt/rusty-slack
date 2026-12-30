@@ -81,7 +81,7 @@ fn number(id: &str) -> usize {
 
 impl DemoSource {
     /// The cached record of `id`, else the one the people search gives.
-    fn person(&self, id: &str) -> slack_api::Result<slack_api::User> {
+    pub(super) fn person(&self, id: &str) -> slack_api::Result<slack_api::User> {
         let cached = self.read(|s| s.users(&[id.to_string()]))?.pop();
         cached
             .map(super::slack::api_user)
