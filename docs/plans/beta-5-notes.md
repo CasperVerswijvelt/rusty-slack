@@ -204,6 +204,9 @@ Fifth beta of 0.2.0, with voice messages, a much larger Preferences, custom them
 - Workspaces with thousands of channels scroll and update much faster.
 - Channels full of pictures use about a third less memory, and the pictures you look at load first.
 - Time menus open at the chosen time.
+- Back and Forward return to the same place in search results and lists.
+- The Threads list catches up after a lost connection.
+- Drafts keep underlined text.
 - Channels can be left out of search results (Preferences, Advanced).
 - Text stays readable with any custom theme.
 - Screen readers can read the text of PDF pages in the preview.
