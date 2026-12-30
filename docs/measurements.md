@@ -392,7 +392,7 @@ The window beside rebuilds only for an event that changes what it shows: here th
 
 With one window, against the branch before the windows could open (`f239fdfd`, interleaved): switching, typing, start and idle are within 1% (median of 5). Incoming events took 1.3% and scrolling 5.4% more (11 runs), both from what main brought in between: against main (`b3fde9f1`) the two are within 0.1%.
 
-The cause of those two is not found. On 2026-12-30, on a busy machine, the instructions of the message list scroll alone (7 interleaved runs each) were 6,613 M at `f239fdfd` (5,803 to 8,158) and 7,338 M at `8a863d4c` with the event fix (5,560 to 8,077): the spread hides a 5% step. Switching off one at a time the list's unmount clone, the off screen clip check, the mini player and the clip and flash polls gave medians of 6,774 to 7,893 M, so none stands out. A retry needs a quiet machine or a count of the UI thread alone.
+A steadier count shows no scroll cost step. On 2026-12-30, the UI thread alone (`thread_selfcounts`), 464 frames of four flicks in #firehose after one such pass, 7 interleaved runs each, a temporary probe: 8.394 M instructions a frame both at `f239fdfd` and at `6ca6963a` (runs within 0.5%), 99.9 and 100.2 allocations a frame. The first pass was 9.364 and 9.365 M. So the 5.4% above, a count of the whole process, is not in the UI thread's work, and was not split by commit. The incoming events' 1.3% was not measured again.
 
 ```sh
 cargo nextest run --release -p rusty-slack --test bench window_bench:: --run-ignored only --no-capture -j1
