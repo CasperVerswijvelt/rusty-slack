@@ -366,7 +366,7 @@ pub use snippet::{
     SnippetType, snippet_file_name, snippet_problem,
 };
 pub use source::{AppSource, ChannelAdminSource, DemoWorkspace, PeopleSource, SlackSource, Source};
-pub use spelling::spell_skip;
+pub use spelling::{spell_applied, spell_automatic, spell_skip, spell_toggled};
 pub use status::{ClearAfter, SelfStatus, StatusChip};
 pub use status_dialog::{StatusDialog, StatusSuggestion};
 pub use sync::APP_ACTIONS_AVAILABLE;

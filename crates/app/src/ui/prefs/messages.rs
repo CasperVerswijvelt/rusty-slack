@@ -4,12 +4,15 @@ use super::{
     FONT, Prefs, Section, advanced, emoji,
     notifications::{note, section},
     page,
-    rows::{radio_group, radio_row, switch_row},
+    rows::{check_row, radio_group, radio_row, switch_row},
 };
 use crate::ui::{State, attachments::words, clickable::clickable, theme::*};
 use rune::{Color, El, TextStyle, Tx, row};
 use slack_core::clip::ClipSpeed;
-use slack_core::{Command, HourClock, MessageLayout, NameForm, Settings, UpArrow};
+use slack_core::{
+    Command, HourClock, MessageLayout, NameForm, Settings, UpArrow, spell_applied, spell_automatic,
+    spell_toggled,
+};
 
 pub(super) const SECTION: Section = Section {
     label: "Messages",
@@ -167,8 +170,48 @@ fn pane(s: &State, _: &Prefs, t: &Theme, _: bool) -> El {
         .child(arrow)
         .child(typed)
         .child(spelling)
+        .children(spell_languages(s, t))
         .child(pictures)
         .child(clips)
+}
+
+/// Automatic or a pick of the installed dictionaries, where the system lists any.
+fn spell_languages(s: &State, t: &Theme) -> Option<El> {
+    let installed = s.spell_installed.as_deref().filter(|l| !l.is_empty())?;
+    let applied = spell_applied(&s.settings.spell_languages, installed);
+    let on = s.settings.spell_check;
+    let automatic = check_row(
+        "prefs-spell-auto",
+        "Automatic",
+        applied.is_empty(),
+        on.then_some(|s: &mut State| {
+            let installed = s.spell_installed.as_deref().unwrap_or_default();
+            let next = spell_automatic(&s.settings.spell_languages, installed);
+            s.set_spell_languages(next);
+        }),
+        t,
+    );
+    let rows = installed.iter().map(|tag| {
+        let picked = tag.clone();
+        check_row(
+            &format!("prefs-spell-{tag}"),
+            &rune::spell::language_name(tag),
+            applied.contains(tag),
+            on.then_some(move |s: &mut State| {
+                let next = spell_toggled(&s.settings.spell_languages, &picked);
+                s.set_spell_languages(next);
+            }),
+            t,
+        )
+    });
+    let title = "Spell check languages";
+    Some(
+        section(title, t)
+            .role("group")
+            .label(title)
+            .child(automatic)
+            .children(rows),
+    )
 }
 
 /// Where the Enter choice was: a link to the section that has it now.

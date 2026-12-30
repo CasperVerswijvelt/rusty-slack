@@ -156,6 +156,7 @@ fn settings_roundtrip() {
         rail_hidden: vec![RailTab::Later],
         workspace_order: vec!["T2".into(), "T1".into()],
         spell_check: false,
+        spell_languages: vec!["nl_NL".into()],
         clip_speed: ClipSpeed::Faster,
         rail_icons_only: true,
         hidden_top: vec![TopSlot::Threads],
@@ -570,6 +571,12 @@ fn hidden_top_items_roundtrip_and_unknown_names_are_ignored() {
 fn spell_check_and_clip_speed_default_and_reset_alone() {
     let (_tmp, d) = scratch();
     let got = |s: Settings| (s.spell_check, s.clip_speed);
+    // A file from before the languages loads as Automatic, and a bad entry drops alone.
+    std::fs::write(d.join(FILE), r#"{"spell_check":true}"#).unwrap();
+    assert!(Settings::load(&d).spell_languages.is_empty());
+    std::fs::write(d.join(FILE), r#"{"spell_languages":[3,"fr-FR"]}"#).unwrap();
+    assert_eq!(Settings::load(&d).spell_languages, ["fr-FR"]);
+    std::fs::remove_file(d.join(FILE)).unwrap();
     assert_eq!(got(Settings::load(&d)), (true, ClipSpeed::Normal));
     let file = r#"{"spell_check":"no","clip_speed":"2"}"#;
     std::fs::write(d.join(FILE), file).unwrap();

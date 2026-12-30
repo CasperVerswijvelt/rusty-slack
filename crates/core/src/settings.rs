@@ -187,6 +187,9 @@ pub struct Settings {
     pub workspace_order: Vec<String>,
     /// Text fields mark misspelled words.
     pub spell_check: bool,
+    /// The dictionaries spell check was told to use, as the system names them; empty is
+    /// Automatic.
+    pub spell_languages: Vec<String>,
     /// The speed audio plays at until a clip's own button changes it.
     pub clip_speed: ClipSpeed,
     /// The rail's items are icons without captions, for all workspaces.
@@ -246,6 +249,7 @@ impl Default for Settings {
             rail_hidden: Vec::new(),
             workspace_order: Vec::new(),
             spell_check: true,
+            spell_languages: Vec::new(),
             clip_speed: ClipSpeed::default(),
             rail_icons_only: false,
             hidden_top: Vec::new(),
@@ -373,6 +377,7 @@ impl Settings {
             spell_check: field("spell_check")
                 .and_then(|v| v.as_bool())
                 .unwrap_or(d.spell_check),
+            spell_languages: entries(field("spell_languages")),
             clip_speed: field("clip_speed")
                 .and_then(|v| serde_json::from_value(v).ok())
                 .unwrap_or(d.clip_speed),

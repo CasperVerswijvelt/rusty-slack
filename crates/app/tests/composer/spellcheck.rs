@@ -5,7 +5,8 @@ use crate::support;
 use rune::runtime::paint::build::snapshot::types::PaintCommand;
 use rune::{Key, Mods, Runtime};
 use rusty_slack::ui::State;
-use support::{demo_runtime, info, press, settle, type_text};
+use slack_core::Settings;
+use support::{demo_runtime, demo_runtime_keys, has_key, info, press, settle, type_text};
 
 fn every_zzz(text: &str) -> Vec<(usize, usize)> {
     text.match_indices("zzz")
@@ -102,4 +103,32 @@ fn switched_off_no_box_marks_words() {
     type_text(&mut rt, " zzz ");
     settle(&mut rt);
     assert_eq!(marks(&mut rt, "edit-input"), 0, "the edit box");
+}
+
+#[test]
+fn a_picked_language_is_saved_and_no_installed_list_hides_the_choice() {
+    let (_tmp, dir) = support::scratch();
+    let mut rt = demo_runtime_keys();
+    rt.state.set_settings_dir(dir.clone());
+    let open = |rt: &mut Runtime<State>| {
+        press(rt, Key::Command(','), Mods::CMD);
+        settle(rt);
+        rt.click("prefs-nav-messages");
+        settle(rt);
+    };
+    rt.state.set_spell_installed(Vec::new());
+    open(&mut rt);
+    assert!(has_key(&rt, "prefs-spell-check"));
+    assert!(!has_key(&rt, "prefs-spell-auto"));
+    press(&mut rt, Key::Escape, Mods::NONE);
+    settle(&mut rt);
+
+    rt.state
+        .set_spell_installed(vec!["en_US".into(), "nl_NL".into()]);
+    open(&mut rt);
+    rt.update(|_, tx| tx.scroll_into_view("prefs-spell-nl_NL".to_string()));
+    settle(&mut rt);
+    rt.click("prefs-spell-nl_NL");
+    settle(&mut rt);
+    assert_eq!(Settings::load(&dir).spell_languages, ["nl_NL"]);
 }

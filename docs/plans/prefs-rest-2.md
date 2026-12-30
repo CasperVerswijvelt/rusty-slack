@@ -27,7 +27,7 @@ A muted row must stay visibly weaker than a plain one wherever the 4.5 leaves ro
 Test: first the failing one, over a spread of themes (greys, saturated, near black, near white, published imports).
 The built in presets and Aubergine draw as before.
 
-## [ ] 3. Spell check language
+## [x] 3. Spell check language
 Slack (help 215058658): macOS follows the system's own spelling settings; Windows takes several
 languages; Linux picks from a drop-down; detection is automatic by default.
 Files: `core/src/settings.rs` (`spell_languages: Vec<String>`, empty = Automatic), `app/src/ui/prefs/messages.rs`, `spelling.rs`; `rune::spell::{available_languages,set_languages,language_name}`.

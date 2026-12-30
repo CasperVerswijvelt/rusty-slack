@@ -971,6 +971,9 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 ## Spell check and clip speed
 
 - Both are in Preferences > Messages, for all workspaces.
+- Spell check languages: Automatic and one box per installed dictionary, hidden where the system lists none (macOS) · alt: a drop-down of one language, as Slack on Linux · cost: a long list to scroll past.
+- A saved language that is not installed counts as not chosen and stays saved · alt: fall back to its base language · cost: one setting can check nothing it names.
+- The list of dictionaries is read once a run · alt: read it each time the page shows · cost: a dictionary installed meanwhile waits for a restart.
 - The default speed is for audio in messages, which has the speed button. Videos and your own unsent recording play at 1x: they have no button to change it back with.
 
 ## Saved drafts and a damaged cache

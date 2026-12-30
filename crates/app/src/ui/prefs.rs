@@ -146,6 +146,8 @@ impl State {
         };
         if p.section.nav == advanced::SECTION.nav {
             advanced::shown(self);
+        } else if p.section.nav == messages::SECTION.nav {
+            self.read_spell_installed();
         }
     }
 
