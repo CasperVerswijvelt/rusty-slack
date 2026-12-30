@@ -66,26 +66,42 @@ fn nothing_is_picked_and_only_a_confirm_leaves() {
     });
 }
 
+/// Tabs until the focused key starts with `prefix`.
+fn tab_to(rt: &mut Runtime<State>, prefix: &str) {
+    for _ in 0..30 {
+        if focused_key(rt).is_some_and(|k| k.starts_with(prefix)) {
+            return;
+        }
+        press(rt, Key::Tab, Mods::NONE);
+    }
+    panic!("Tab never reached {prefix}");
+}
+
+fn key(rt: &mut Runtime<State>, key: Key) {
+    press(rt, key, Mods::NONE);
+    settle(rt);
+}
+
 #[test]
-fn keys_reach_a_row_and_escape_backs_out() {
+fn keys_reach_every_control_and_escape_backs_out() {
     let mut rt = open();
     assert_eq!(focused_key(&rt).as_deref(), Some("cleanup-age"));
-    for _ in 0..4 {
-        if focused_key(&rt).is_some_and(|k| k.starts_with("cleanup-row-")) {
-            break;
-        }
-        press(&mut rt, Key::Tab, Mods::NONE);
-    }
-    press(&mut rt, Key::Text(" ".into()), Mods::NONE);
-    settle(&mut rt);
+    key(&mut rt, Key::Enter);
+    assert!(has_key(&rt, "cleanup-age-0"), "the picker opens");
+    key(&mut rt, Key::Escape);
+    assert_eq!(focused_key(&rt).as_deref(), Some("cleanup-age"));
+    tab_to(&mut rt, "cleanup-row-");
+    key(&mut rt, Key::Text(" ".into()));
     assert!(has_text(&rt, "1 selected"));
-    click(&mut rt, "cleanup-mute");
+    tab_to(&mut rt, "cleanup-leave");
+    tab_to(&mut rt, "cleanup-mute");
+    key(&mut rt, Key::Enter);
     assert_eq!(focused_key(&rt).as_deref(), Some("cleanup-ok"));
-    press(&mut rt, Key::Escape, Mods::NONE);
-    settle(&mut rt);
+    tab_to(&mut rt, "cleanup-confirm-cancel");
+    key(&mut rt, Key::Escape);
     assert_eq!(focused_key(&rt).as_deref(), Some("cleanup-mute"));
-    press(&mut rt, Key::Escape, Mods::NONE);
-    settle(&mut rt);
+    assert!(has_text(&rt, "1 selected"), "the picks are kept");
+    key(&mut rt, Key::Escape);
     assert!(!has_key(&rt, "cleanup"));
     assert_eq!(applied(&rt), []);
 }
