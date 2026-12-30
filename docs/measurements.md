@@ -380,13 +380,13 @@ Instructions of the whole process, median of 5 (`window_bench::costs_alone`, `co
 | | One window | With #general beside |
 |---|---|---|
 | Typing 60 keys in #firehose | 1,686 M | 1,725 M |
-| Event elsewhere | 46 M | 73 M |
-| Message | 58 M | 77 M |
-| Reaction | 83 M | 114 M |
-| Edit | 58 M | 77 M |
-| Thread reply (varies 48 to 103) | 82 M | 103 M |
+| Event elsewhere | 46 M | 74 M |
+| Message | 58 M | 65 M |
+| Reaction | 83 M | 90 M |
+| Edit | 58 M | 64 M |
+| Thread reply (varies 48 to 104) | 82 M | 90 M |
 
-Typing measured 2026-12-30. The window beside rebuilds twice for the 60 keys. When every key rebuilt it (61 commits), typing took 2,458 M.
+The window beside rebuilds only for an event that changes what it shows: here the event elsewhere, which posts in #general. The other four leave it alone, and cost 6 to 8 M more than with one window (before 2026-12-30, when every publish rebuilt it: 77, 114, 77 and 103 M). It rebuilds twice for the 60 keys. When every key rebuilt it (61 commits), typing took 2,458 M.
 
 With one window, against the branch before the windows could open (`f239fdfd`, interleaved): switching, typing, start and idle are within 1% (median of 5). Incoming events took 1.3% and scrolling 5.4% more (11 runs), both from what main brought in between: against main (`b3fde9f1`) the two are within 0.1%.
 

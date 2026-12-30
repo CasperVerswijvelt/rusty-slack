@@ -289,7 +289,7 @@ impl State {
             tz,
             self.downloads.clone(),
             self.settings.prefs(),
-            self.wake(),
+            self.core_wake(),
         );
         let i = self.add_or_replace_core(core, team);
         // A session Slack ended took its core's record of what is delivered with it.
