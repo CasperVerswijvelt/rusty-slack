@@ -224,8 +224,8 @@ pub use day_chip::{
     JumpPoint, JumpTarget, ListItem, day_chip_label, day_in, ends_day, header_items, jump_point,
     list_items, next_midnight, today_in,
 };
-#[cfg(feature = "test-support")]
 pub use demo::LOOKED_FILES as DEMO_LOOKED_FILES;
+#[cfg(feature = "test-support")]
 pub use demo::dialog_submits as demo_dialog_submits;
 pub use demo::media_dir as demo_media_dir;
 pub use demo::remove_media as remove_demo_media;
