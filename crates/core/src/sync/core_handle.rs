@@ -1,6 +1,7 @@
 //! [`Core`], the handle the app holds, and what it shares with the sync thread.
 
-use super::windows::Win;
+use super::link_open;
+use super::windows::{Win, WindowCommand};
 use super::{Command, FLUSH_WAIT, FlushTicket, ViewState, recording, sidebar_filter};
 use crate::drafts::{Unsaved, composer_key};
 use crate::drafts_view::DraftsCommand;
@@ -50,6 +51,8 @@ pub(super) struct Shared {
     /// Loads the shell draws from that have not ended (see [`Core::pending_loads`]). Not part
     /// of the view: counting one publishes nothing.
     pub(super) pending_loads: AtomicU32,
+    /// The commands sent that the main window's `nav_seq` counts.
+    navigations: AtomicU64,
     /// [`ViewState::recordings_sent`]. Here, not in the model: a core with no session or
     /// signed out answers too. A leaf lock.
     pub(super) recordings_sent: Mutex<SeqList<RecordingOutcome>>,
@@ -161,6 +164,7 @@ impl Core {
             unsaved: Unsaved::default(),
             signed_out: AtomicBool::new(false),
             pending_loads: AtomicU32::new(0),
+            navigations: AtomicU64::new(0),
             recordings_sent: Mutex::default(),
             bells: OnceLock::new(),
         });
@@ -177,6 +181,11 @@ impl Core {
 
     /// The bell of any conversation, as the header's, without a publish; `None` without a
     /// session.
+    /// How many navigations were sent: [`ViewState::selected_by`] counts the same ones.
+    pub fn navigations(&self) -> u64 {
+        self.shared.navigations.load(Ordering::SeqCst)
+    }
+
     pub fn bell(&self, channel: &str) -> Option<crate::ChannelBell> {
         self.shared.bells.get()?(channel)
     }
@@ -387,7 +396,12 @@ impl Core {
         #[cfg(feature = "test-support")]
         self.shared.sent.fetch_add(1, Ordering::SeqCst);
         // Fails only once the sync thread is gone: only a recording still wants an answer.
-        if let Err(unsent) = self.tx.send(win.address(cmd)) {
+        let cmd = win.address(cmd);
+        let beside = matches!(cmd, Command::Window(WindowCommand::In(..)));
+        if !beside && link_open::navigates(&cmd) {
+            self.shared.navigations.fetch_add(1, Ordering::SeqCst);
+        }
+        if let Err(unsent) = self.tx.send(cmd) {
             recording::refuse_signed_out(&self.shared, unsent.0);
         }
     }

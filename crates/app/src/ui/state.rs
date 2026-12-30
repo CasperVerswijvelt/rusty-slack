@@ -32,8 +32,6 @@ pub struct State {
     pub(super) login: super::login::Login,
     /// The rail menu that is open: the active tile's or your avatar's.
     pub(super) rail_menu: Option<WhichMenu>,
-    /// The open sidebar menu outlived a switch of conversations ([`State::menu_under_switch`]).
-    pub(super) menu_outlived: bool,
     /// The list of shortcuts, while open.
     pub(super) shortcut_list: Option<shortcuts::ShortcutsUi>,
     /// The title bar's Recent list is open.
@@ -71,8 +69,8 @@ pub struct State {
     /// The `LoadMedia` keys sent, in order, when a test asked for the record (the view builds
     /// from `&State`, so these cannot go through `command`).
     pub(super) media_sent: RefCell<Option<Vec<MediaKey>>>,
-    /// The channel [`State::open_channel`] asked core for last, until core shows it: a core
-    /// that has not read the command yet has not counted its loads.
+    /// The channel [`State::open_channel`] asked core for last. A test is not settled before it
+    /// shows: a core that has not read the command yet has not counted its loads.
     pub(super) open_requested: RefCell<Option<String>>,
     /// The read-position reports (`ViewedLatest`, `ScrolledAway`), kept apart so a test of
     /// something else is not bothered by the list's own reports.
@@ -237,7 +235,6 @@ impl State {
             }),
             login: Default::default(),
             rail_menu: None,
-            menu_outlived: false,
             shortcut_list: None,
             recent_open: false,
             late_toasts: Vec::new(),

@@ -322,7 +322,8 @@ impl State {
             placement: Placement::BottomStart,
             gap: z(2.0),
         };
-        self.open_menu(Menu::new("add-channels-menu", anchor, items).target(ADD_CHANNELS_KEY));
+        let menu = Menu::new("add-channels-menu", anchor, items).target(ADD_CHANNELS_KEY);
+        self.open_menu(menu.of_sidebar());
     }
 }
 

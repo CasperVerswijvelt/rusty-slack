@@ -13,7 +13,6 @@ use super::{
     clickable::{DISABLED, clickable},
     icons,
     rail::count_pill,
-    sidebar,
     switcher::appear_now,
     theme::*,
 };
@@ -195,9 +194,13 @@ pub(super) struct Menu {
     max_h: Option<f32>,
     /// A letter moves to the next item that starts with it.
     letters: bool,
+    /// Of the sidebar or the rail: about none of the conversations.
+    of_sidebar: bool,
     by_key: bool,
-    /// The conversation picked before it opened, not shown yet.
-    awaits: Option<String>,
+    /// The navigations sent to core before it opened.
+    asked: u64,
+    /// It outlived a switch, and a click opened it: dismissing it gives the box the focus.
+    outlived: bool,
     /// What a screen reader calls it.
     name: Option<&'static str>,
     /// Where it scrolls: the height that shows half a row at its end.
@@ -228,8 +231,10 @@ impl Menu {
             width: None,
             max_h: None,
             letters: false,
+            of_sidebar: false,
             by_key: false,
-            awaits: None,
+            asked: 0,
+            outlived: false,
             name: None,
             peek: Peek::default(),
         }
@@ -279,6 +284,11 @@ impl Menu {
         self
     }
 
+    pub(super) fn of_sidebar(mut self) -> Menu {
+        self.of_sidebar = true;
+        self
+    }
+
     pub(super) fn target(mut self, id: &str) -> Menu {
         self.target = Some(id.to_string());
         self
@@ -296,21 +306,6 @@ impl Menu {
 
     pub(super) fn stamp(&self) -> Option<slack_core::interact::Stamp> {
         self.stamp
-    }
-
-    /// A menu of the sidebar or the rail, which is about none of the conversations.
-    fn is_sidebars(&self) -> bool {
-        const KEYS: [&str; 8] = [
-            "row-menu",
-            "section-menu",
-            "top-menu",
-            sidebar::MANAGE_MENU,
-            "add-channels-menu",
-            "rail-menu",
-            "rail-more-menu",
-            "rail-create-menu",
-        ];
-        KEYS.contains(&self.key.as_str())
     }
 
     /// An overflow menu of an app message.
@@ -409,9 +404,9 @@ impl Menu {
 impl State {
     /// Opens `menu`, replacing any open one.
     pub(super) fn open_menu(&mut self, mut menu: Menu) {
-        menu.awaits = self.open_requested.borrow().clone();
+        menu.asked = self.ws().map_or(0, |w| w.core.navigations());
         self.open.menu_return = None;
-        self.menu_outlived = false;
+        self.open.box_next = false;
         self.menu = Some(menu);
     }
 
@@ -435,18 +430,26 @@ impl State {
         }
     }
 
-    /// `selected` arrived under the open menu, which closes. But the switch a click asked for
-    /// can arrive after the next right click opened a sidebar menu: that one stays. One a click
-    /// opened hands the focus to the message box when it closes, as the switch would have:
-    /// else it goes back to the row the click before it was on.
-    pub(super) fn menu_under_switch(&mut self, selected: Option<&str>) {
-        self.menu
-            .take_if(|m| !m.is_sidebars() || m.awaits.as_deref() != selected);
-        self.menu_outlived = self.menu.as_ref().is_some_and(|m| !m.by_key);
+    /// The navigation `by` selected another conversation under the open menu, which closes. A
+    /// sidebar menu stays when `by` was asked for before it opened: core answered late. One
+    /// nobody asked for has no newer `by` than the view before.
+    pub(super) fn menu_under_switch(&mut self, by: u64) {
+        let before = self.view.selected_by;
+        (self.menu).take_if(|m| !(m.of_sidebar && before < by && by <= m.asked));
+        if let Some(m) = &mut self.menu {
+            // Else the focus goes back to the row a click before it was on.
+            m.outlived = !m.by_key;
+        }
+    }
+
+    /// Esc or a press outside. A pick does not come here: what it does takes the focus itself.
+    fn dismiss_menu(&mut self) {
+        self.open.box_next = self.menu.as_ref().is_some_and(|m| m.outlived);
+        self.close_menu_to_row();
     }
 
     fn give_box_the_focus(&mut self, tx: &mut Tx) {
-        if self.menu.is_none() && std::mem::take(&mut self.menu_outlived) && !self.modal_open() {
+        if std::mem::take(&mut self.open.box_next) && self.menu.is_none() && !self.modal_open() {
             tx.focus("composer-input", false);
         }
     }
@@ -545,7 +548,7 @@ impl State {
             }
         };
         match &ev.key {
-            Key::Escape => self.close_menu_to_row(),
+            Key::Escape => self.dismiss_menu(),
             Key::Down | Key::Up | Key::Tab => {
                 m.step(ev.key == Key::Down || (tab && ev.mods == Mods::NONE));
                 reveal(m, tx);
@@ -623,7 +626,7 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
     // What a sidebar menu held goes once it is gone, a frame on: by then the list knows
     // whether the pointer is over it.
     let surface = surface
-        .modal(true, |s: &mut State| s.close_menu_to_row())
+        .modal(true, |s: &mut State| s.dismiss_menu())
         // Before Rune's own Tab, which would move the focus and leave the highlight.
         .on_key_preview(|s: &mut State, ev: &KeyEvent, tx: &mut Tx| {
             ev.key == Key::Tab && s.menu_key(ev, tx)

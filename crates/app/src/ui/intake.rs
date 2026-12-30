@@ -60,8 +60,6 @@ impl State {
         }
         self.drop_typed_by_another(&view);
         let typed = (self.new_message_taken(&view)).or_else(|| self.new_message_left(&view));
-        // Shown: not awaited any more.
-        (self.open_requested.get_mut()).take_if(|id| view.selected.as_deref() == Some(id.as_str()));
         if view.selected != self.view.selected {
             self.forget_clips(&view.team_id, self.win.id);
             // The first conversation a start shows leaves a restored pane alone.
@@ -74,7 +72,7 @@ impl State {
             self.park_edit(true);
             self.open.edit_glide = None;
             self.drop_app_popups();
-            self.menu_under_switch(view.selected.as_deref());
+            self.menu_under_switch(view.selected_by);
             self.picker = None;
             self.close_day_calendar(self.pane(Slot::Channel));
             self.day_scroll_dropped();
