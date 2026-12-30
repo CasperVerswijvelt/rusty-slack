@@ -18,6 +18,9 @@ Fifth beta of 0.2.0, with voice messages, a much larger Preferences, custom them
 - Record in the message box, play it back and send it as a video file. In the demo the camera is a made-up one.
 - On real accounts the video button stays off until recording has been checked on a real camera.
 
+**Conversations in their own window**
+- Choose "Open in new window" in a conversation's menu, or Cmd-click it (Ctrl-click on Windows and Linux).
+
 **Messages**
 - A bar shows how many unread messages are above and since when. Click it to go there and mark the conversation as read.
 - Right-click a message for its menu.
