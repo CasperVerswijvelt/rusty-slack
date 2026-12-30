@@ -40,6 +40,7 @@ A conversation can open in a native window of its own, with its header, messages
 - A read that names no window gets the window in turn. Code running between turns gets the main one.
 - Core answers a `Close` later: a conversation opened again meanwhile waits for it.
 - Rune draws and polls no covered or minimised window. A poll or handler that moved only what its own window draws says so (`Tx::local_only`), else every other window rebuilds. A key typed in a composer does, unless another window shows that composer (`composer_beside`).
+- A core's wake-up redraws the others only when something one of them draws moved (`ViewState::draws_beside_as`, `State::wake_core`): its conversation, its own sidebar row and typing, and every field not named as the main window's. Also a picture that came in and a sentence to say. A new `ViewState` field redraws until it is named there, and something a window draws from outside the view has to set `beside_moved`. It rebuilds all of them or none.
 - A window may hear of losing the front after the next one heard of gaining it, so the gain reports for both.
 - A closed window's `Tx` opens nothing: open through `AppHandle`.
 

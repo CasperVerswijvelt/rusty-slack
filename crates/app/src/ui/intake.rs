@@ -435,6 +435,16 @@ impl State {
         self.waker(false)
     }
 
+    /// [`State::wake`] for a core, which says what its publish means for the other windows.
+    pub(super) fn core_wake(&self) -> impl Fn() + Clone + Send + Sync + 'static {
+        let app = self.app.clone();
+        move || {
+            if let Some(app) = &app {
+                app.update(|s, tx| s.wake_core(tx, State::refresh));
+            }
+        }
+    }
+
     /// [`State::wake`] for a change that is a swap by itself (the update notice appearing): it
     /// fades through, unless it lands while the window is still appearing.
     fn wake_animated(&self) -> impl Fn() + Clone + Send + Sync + 'static {
@@ -645,7 +655,8 @@ impl State {
             let view = self.workspaces[i].core.view();
             self.take_view_at(i, view);
             let w = &self.workspaces[i];
-            w.media.refresh(&w.core);
+            // A picture that came in may be one another window draws.
+            self.beside_moved |= w.media.refresh(&w.core);
         }
         self.sync_pdf();
         self.apply_rail_policy();

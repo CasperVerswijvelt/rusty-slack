@@ -323,6 +323,7 @@ impl State {
             self.drop_clips(&view.team_id, Some(*id));
         }
         let made = &mut self.windows_made;
+        self.beside_moved |= !gone.is_empty();
         let Some(ws) = self.workspaces.get_mut(self.active) else {
             return;
         };
@@ -359,7 +360,7 @@ impl State {
             }
         }
         for w in &mut ws.ui.others {
-            w.next = Some(view.clone());
+            self.beside_moved |= w.published(&view);
         }
         for seq in held {
             self.command(Command::ToastOver { seq, over: false });
@@ -369,6 +370,17 @@ impl State {
         }
         if dropped {
             self.keep_a_window();
+        }
+    }
+
+    /// The wake-up of a core, by `take`. It redraws another window only when something that one
+    /// draws moved.
+    pub(super) fn wake_core(&mut self, tx: &mut Tx, take: impl FnOnce(&mut State)) {
+        self.beside_moved = false;
+        self.wake_taking(tx, false, take);
+        let says = self.extras().any(|(_, w)| !w.says.is_empty());
+        if self.in_main() && !self.beside_moved && !says {
+            tx.local_only();
         }
     }
 
@@ -387,6 +399,33 @@ impl State {
         self.wake_taking(tx, false, |s| s.take_view(view));
         self.prefs = prefs;
         true
+    }
+}
+
+impl WinUi {
+    /// Its workspace published `view`. True when this window draws something else from it, which
+    /// it takes in its next turn. Else it just holds what is new.
+    fn published(&mut self, view: &Arc<ViewState>) -> bool {
+        let own = |v: &ViewState| {
+            let conv = v.extra.get(self.channel.as_ref()?)?;
+            Some(v.for_window(ConvView::clone(conv)))
+        };
+        // A composer list that is open draws from more of the view.
+        let lists = !self.ac.is_empty();
+        let Some(mut new) = own(view) else {
+            self.next = Some(view.clone());
+            return true;
+        };
+        let same = match &self.next {
+            Some(next) => own(next).is_some_and(|mut old| old.draws_beside_as(&mut new, lists)),
+            None => Arc::make_mut(&mut self.view).draws_beside_as(&mut new, lists),
+        };
+        if same && self.next.is_none() {
+            self.view = Arc::new(new);
+        } else {
+            self.next = Some(view.clone());
+        }
+        !same
     }
 }
 

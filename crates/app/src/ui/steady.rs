@@ -26,6 +26,6 @@ impl State {
 
     /// The wake-up of the window, but for the views a test changed.
     pub fn take_news(&mut self, tx: &mut Tx) {
-        self.wake_taking(tx, false, |s| s.refresh_where(|w| !w.faked));
+        self.wake_core(tx, |s| s.refresh_where(|w| !w.faked));
     }
 }

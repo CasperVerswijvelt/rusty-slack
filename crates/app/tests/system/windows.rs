@@ -283,3 +283,59 @@ fn an_invite_waits_for_its_own_answer_in_each_window() {
     // With the number of the first, its answer would send the second message at once.
     assert_eq!(asked, [1, 2]);
 }
+
+/// How often the window keyed `key` was built, after it and the main one had their frames.
+fn builds(rt: &mut Runtime<State>, key: &str) -> u64 {
+    settle(rt);
+    in_window(rt, key, |w| {
+        settle_frames(w);
+        w.stats.commits
+    })
+}
+
+#[test]
+fn a_change_in_the_conversation_of_another_window_reaches_it() {
+    let (mut rt, key) = two_windows();
+    let before = builds(&mut rt, &key);
+    assert_ne!(rt.state.view_state().selected.as_deref(), Some(OTHER));
+    rt.state.send(Command::Send {
+        channel: OTHER.into(),
+        thread_ts: None,
+        text: "for the other window".into(),
+        broadcast: false,
+    });
+    wait(&mut rt, "the message beside", |s| {
+        let last = s.view_state().extra[OTHER].messages.last().unwrap();
+        last.local_id.is_none()
+    });
+    assert!(builds(&mut rt, &key) > before);
+    let ts = in_window(&mut rt, &key, |w| {
+        let last = read(w, newest_key);
+        assert!(has_key(w, &last), "the new row is not drawn");
+        last
+    });
+    assert!(rt.state.view_state().messages.iter().all(|m| m.ts != ts));
+}
+
+fn newest_key(s: &State) -> String {
+    s.view_state().messages.last().unwrap().key().to_string()
+}
+
+#[test]
+fn an_event_elsewhere_does_not_rebuild_another_window() {
+    // #design: the demo's events of these two rounds (a fixed sequence) do not post there.
+    let (mut rt, key) = beside("CDEMODSN");
+    // Once round the demo's events first: their pictures arrive, which may redraw both.
+    let round = |rt: &mut Runtime<State>| {
+        for _ in 0..5 {
+            rt.state.demo_tick();
+            settle(rt);
+        }
+    };
+    round(&mut rt);
+    let before = builds(&mut rt, &key);
+    let shown = rt.state.view_state().messages.last().unwrap().ts.clone();
+    round(&mut rt);
+    assert_ne!(rt.state.view_state().messages.last().unwrap().ts, shown);
+    assert_eq!(builds(&mut rt, &key), before);
+}

@@ -17,7 +17,7 @@ impl State {
         s.set_recording_supported(cfg!(target_os = "macos"));
         s.downloads = DownloadFolder::new(downloads);
         let prefs = s.settings.prefs();
-        let cores = Core::demo_workspaces(live, tz, s.downloads.clone(), prefs, s.wake());
+        let cores = Core::demo_workspaces(live, tz, s.downloads.clone(), prefs, s.core_wake());
         s.add_cores(cores, None, true);
         s
     }
@@ -50,7 +50,7 @@ impl State {
         {
             s.launched_no_window = prefs.no_window;
         }
-        let cores = Core::launch_all(data_dir, sessions, tz, downloads, prefs, s.wake());
+        let cores = Core::launch_all(data_dir, sessions, tz, downloads, prefs, s.core_wake());
         let active = s.settings.active_team.clone();
         s.add_cores(cores, active.as_deref(), !background);
         s
@@ -83,7 +83,7 @@ impl State {
         self.stop_clip();
         let prefs = self.settings.prefs();
         let downloads = self.downloads.clone();
-        let core = Core::start(dir, source, tz, downloads, prefs, self.wake());
+        let core = Core::start(dir, source, tz, downloads, prefs, self.core_wake());
         let team = core.view().team_id.clone();
         self.active = self.add_or_replace_core(core, &team);
         self.sync_focus();
