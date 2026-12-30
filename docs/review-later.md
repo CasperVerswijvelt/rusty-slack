@@ -1012,6 +1012,7 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 
 ## Accessibility
 
+- The unread summary counts conversations and mentions as the badges do (a muted one only when it mentions you) and leaves out due reminders, Activity and threads. It is said with "Announce incoming messages" off too · alt: name the conversations · cost: a long sentence to sit through.
 - PDF pages have no text for screen readers, only their number · alt: read out the page's text · cost: text extraction and its sentences.
 - Time zone, contact sharing and discoverability settings are left out: they need undocumented Slack writes · alt: add them for demo only, or record the calls first · cost: probe work per setting.
 - A dialog opened from a conversation window leaves you in the main window when closed · alt: go back to that window · cost: each way a dialog closes must say whether it led somewhere.

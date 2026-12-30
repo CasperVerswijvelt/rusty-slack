@@ -483,6 +483,13 @@ pub static BINDINGS: &[Binding] = &[
         &[C::bare(Key::Esc)]
     ),
     window!(
+        UnreadSummary,
+        Conversations,
+        "Hear a summary of unread messages",
+        &[C::cmd(Ch('s')).alt()],
+        &[C::win(Ch('s')).alt()]
+    ),
+    window!(
         MarkAllRead,
         Conversations,
         "Mark all conversations as read",

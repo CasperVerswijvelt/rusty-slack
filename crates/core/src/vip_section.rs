@@ -173,7 +173,7 @@ impl Vips {
     }
 }
 
-fn section(rows: Vec<ChannelRow>) -> SidebarSection {
+pub(crate) fn section(rows: Vec<ChannelRow>) -> SidebarSection {
     SidebarSection {
         title: "VIP unreads".into(),
         rows,

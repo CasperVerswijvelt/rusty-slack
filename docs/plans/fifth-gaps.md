@@ -13,7 +13,7 @@ Out: huddles, canvases, lists, Slack AI, workflow builder, auto-update, slack://
 - [x] 4d Unread messages limited to chosen sidebar sections
 - [x] 4e Add people: paste many names or emails, or pick a user group
 - [x] 4f Edit your own snippet: opens Slack in the browser
-- [ ] 4g A key that reads the unread summary to a screen reader
+- [x] 4g A key that reads the unread summary to a screen reader
 - [ ] 4h A thread in a window of its own
 
 ## Rulings and defaults

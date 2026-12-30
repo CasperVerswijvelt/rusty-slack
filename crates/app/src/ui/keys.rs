@@ -1,5 +1,6 @@
 //! Keyboard routing: the focused-message keys, the global keys and `on_key`.
 
+use super::announce::say;
 use super::edit_flow::Return;
 use super::menu::Anchor;
 use super::theme::MENU_GAP;
@@ -514,6 +515,11 @@ pub(super) fn run(s: &mut State, action: WindowAction, digit: Option<u8>, tx: &m
         s.close_list_for_key();
     }
     match action {
+        W::UnreadSummary => {
+            let views = s.workspaces.iter().map(|w| &*w.view);
+            say(slack_core::unread_summary(views), tx);
+            true
+        }
         W::NextWorkspace => !s.modal_open() && s.rail_key(RailKey::Next, tx),
         W::PreviousWorkspace => !s.modal_open() && s.rail_key(RailKey::Prev, tx),
         W::Workspace => match digit {

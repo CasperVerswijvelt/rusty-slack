@@ -177,6 +177,7 @@ pub use absent::{
     Absent, AbsentInvite, AbsentPerson, AbsentWords, InviteState, Roster, mentioned_people,
 };
 pub use activity::{ActivityItem, ActivityKind, ActivityList, Headline};
+pub use announce::unread_summary;
 pub use background::{CloseAction, DockBadge, close_action, dock_badge};
 pub use bookmarks::{
     BOOKMARK_ORDER_AVAILABLE, BookmarkAdd, BookmarkIcon, BookmarkKind, BookmarkRow,
