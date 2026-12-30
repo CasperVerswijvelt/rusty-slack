@@ -428,7 +428,9 @@ pub(crate) fn toggle(reactions: &mut Vec<ReactionRecord>, name: &str, me: &str, 
 }
 
 /// Marks `channel` read at `ts` after [`VIEWED_DELAY`], unless another mark replaced this one
-/// or the conversation closed meanwhile. `choice`: `choices_gen` as the wait began.
+/// or the conversation closed meanwhile; then only what is owed goes out
+/// ([`Model::pay_mark`](crate::model::Model::pay_mark)). `choice`: `choices_gen` as the wait
+/// began.
 pub(super) async fn mark_after_delay<S: SlackSource + 'static>(
     ctx: Arc<Ctx<S>>,
     channel: String,
@@ -436,19 +438,34 @@ pub(super) async fn mark_after_delay<S: SlackSource + 'static>(
     choice: u64,
 ) {
     tokio::time::sleep(VIEWED_DELAY).await;
-    {
+    let start = {
         let mut m = ctx.model.lock().unwrap();
         let key = (channel.clone(), ts.clone());
-        if m.open.pending_mark.as_ref() != Some(&key) || m.choices_gen != choice {
-            return;
+        let waits = m.open.pending_mark.as_ref() == Some(&key) && m.choices_gen == choice;
+        if waits {
+            m.open.pending_mark = None;
         }
-        m.open.pending_mark = None;
-        if !m.auto_mark_allowed(&channel) || !m.in_sight(&channel) || !m.needs_mark(&channel, &ts) {
-            return;
+        if waits
+            && m.auto_mark_allowed(&channel)
+            && m.in_sight(&channel)
+            && m.needs_mark(&channel, &ts)
+        {
+            m.auto_marking(&channel, &ts);
+            None
+        } else {
+            let Some(start) = m.pay_mark(&channel, &ts) else {
+                return;
+            };
+            Some(start)
         }
-        m.auto_marking(&channel, &ts);
+    };
+    match start {
+        None => mark(&ctx, channel, ts),
+        Some(start) => {
+            ctx.publish();
+            super::read_marks::send_wishes(&ctx, start);
+        }
     }
-    mark(&ctx, channel, ts);
 }
 
 /// Marks `channel` read up to `ts` at once, then sends it.

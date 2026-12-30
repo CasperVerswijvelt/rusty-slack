@@ -35,6 +35,9 @@ pub(crate) struct ReadMarks {
     /// Conversations marked unread: seeing their newest message does not mark them read until
     /// they are opened again (or Esc).
     pub held: HashSet<String>,
+    /// By conversation, a mark for what its sidebar row showed read when the app reported it in
+    /// view: (ts, the cursor then). It outlives scrolling away and leaving.
+    pub owed: HashMap<String, (String, Option<String>)>,
     /// The cursor the user last asked for, by conversation, until Slack took it.
     pub wishes: HashMap<String, String>,
     /// Conversations with a wish, in the order to send them.

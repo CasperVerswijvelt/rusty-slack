@@ -316,3 +316,60 @@ async fn what_counted_as_read_is_marked_as_its_window_leaves() {
     assert_eq!(calls.marks().await.len(), 3);
     assert!(row(&r.core.view(), "C1").unread);
 }
+
+/// C1 and C2 read; `E` came to C1 while its end was in view, so the second still runs.
+async fn watched() -> (Run, UnboundedSender<GatewayEvent>, Calls) {
+    let (f, gw) = three();
+    *f.counts.lock().unwrap() = counts(&[("C1", false, 0, B, B), ("C2", false, 0, D, D)]);
+    let calls = Calls(f.calls.clone());
+    let r = start_with(f, gw.clone(), &[]).await;
+    front(&r, Some(Win::Main));
+    r.send(viewed("C1"));
+    r.settle().await;
+    r.event(new_message("C1", msg(E, "U1", "watched")));
+    r.settle().await;
+    r.send(viewed("C1"));
+    (r, gw, calls)
+}
+
+fn scrolled_away(channel: &str) -> Command {
+    let channel = channel.into();
+    Command::ScrolledAway { channel }
+}
+
+#[tokio::test(start_paused = true)]
+async fn what_counted_as_read_is_marked_after_scrolling_up() {
+    let (r, _gw, calls) = watched().await;
+    r.send(scrolled_away("C1"));
+    r.settle().await;
+    r.event(new_message("C1", msg(F, "U1", "<@U0> not seen")));
+    assert_eq!(calls.marks().await, [format!("mark C1 {E}")]);
+    let v = r.core.view();
+    assert_eq!((row(&v, "C1").unread, row(&v, "C1").mentions), (true, 1));
+}
+
+#[tokio::test(start_paused = true)]
+async fn what_counted_as_read_is_marked_after_switching() {
+    for leave in [
+        Command::OpenChannel("C2".into()),
+        Command::OpenView(ViewKind::Unreads),
+    ] {
+        let (r, _gw, calls) = watched().await;
+        r.send(leave);
+        r.settle().await;
+        r.event(new_message("C1", msg(F, "U1", "not seen")));
+        assert_eq!(calls.marks().await, [format!("mark C1 {E}")]);
+        assert!(row(&r.core.view(), "C1").unread);
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn marked_unread_and_left_stays_unread() {
+    let (r, _gw, calls) = watched().await;
+    let (channel, ts) = ("C1".into(), E.into());
+    r.send(Command::MarkUnread { channel, ts });
+    r.send(Command::OpenChannel("C2".into()));
+    r.send(Command::OpenChannel("C1".into()));
+    assert_eq!(calls.marks().await.len(), 1);
+    assert!(row(&r.core.view(), "C1").unread);
+}

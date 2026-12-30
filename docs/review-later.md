@@ -964,3 +964,7 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 ## Saved drafts and a damaged cache
 
 - A cache damaged while the core is stalled past the quit keeps only the saved drafts the rebuild can read (the damaged file stays as `.damaged`).
+
+## Window polish
+
+- A mark owed for what showed read goes out as its second ends, not the moment you scroll up or switch, so a quit within that second loses it · alt: send at once · cost: a call in each place that leaves a conversation.
