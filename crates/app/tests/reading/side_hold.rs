@@ -221,6 +221,28 @@ fn an_item_read_under_the_keyboard_cursor_stays_until_the_cursor_leaves() {
     assert_folds_away(&mut rt, &fold, &row);
 }
 
+/// Home and End are the list's own, so the focus moves without the view's keys.
+#[test]
+fn an_item_read_under_a_focused_row_stays_until_the_focus_leaves() {
+    let mut rt = activity();
+    let unread = unread_items(&rt);
+    let (first, key) = (&unread[0], &unread[1]);
+    let (row, fold) = (
+        format!("activity-item-{key}"),
+        format!("fold-row-side-activity-{key}"),
+    );
+    let target = row.clone();
+    rt.update(move |_, tx| tx.focus(target, true));
+    step(&mut rt, FRAME);
+    press(&mut rt, Key::Text("r".into()), Mods::NONE);
+    taken_as_read(&mut rt, key);
+    assert!(has_key(&rt, &row), "held under the focus");
+    press(&mut rt, Key::Home, Mods::NONE);
+    let first = format!("activity-item-{first}");
+    assert_eq!(support::focused_key(&rt), Some(first), "the focus moved on");
+    assert_folds_away(&mut rt, &fold, &row);
+}
+
 #[test]
 fn a_changed_choice_applies_at_once() {
     let mut rt = activity();

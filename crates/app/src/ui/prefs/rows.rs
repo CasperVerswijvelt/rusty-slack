@@ -39,6 +39,16 @@ pub(super) fn radio_row<M>(
     choice(key, "radio", label, checked, mark, Some(action), t).press_on_return()
 }
 
+/// The radio rows of the setting `name`, for a screen reader one group.
+pub(super) fn radio_group(name: &str, radios: impl IntoIterator<Item = El>) -> El {
+    col()
+        .w_full()
+        .gap(8.0)
+        .role("radiogroup")
+        .label(name.to_string())
+        .children(radios)
+}
+
 /// A labelled on and off switch; a press runs `action`, `None` draws it disabled. `words` go
 /// under it.
 pub(super) fn switch_row<M>(

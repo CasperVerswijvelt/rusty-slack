@@ -4,7 +4,7 @@ use super::{
     Prefs, Section, emoji,
     notifications::{note, section},
     page,
-    rows::{radio_row, switch_row},
+    rows::{radio_group, radio_row, switch_row},
 };
 use crate::ui::{State, theme::*};
 use rune::{El, Tx};
@@ -58,20 +58,20 @@ fn pane(s: &State, _: &Prefs, t: &Theme, _: bool) -> El {
         let pick = move |s: &mut State, tx: &mut Tx| s.set_layout(picked, tx);
         radio_row(key, label, s.settings.layout == picked, pick, t)
     };
-    let messages = section("Messages", t)
-        .child(layout("prefs-layout-clean", "Clean", MessageLayout::Clean))
-        .child(layout(
-            "prefs-layout-compact",
-            "Compact",
-            MessageLayout::Compact,
-        ));
-    let names = section("Names", t)
-        .child(name("prefs-names-full", "Full names", NameForm::Full))
-        .child(name(
-            "prefs-names-display",
-            "Display names",
-            NameForm::Display,
-        ));
+    let messages = section("Messages", t).child(radio_group(
+        "Messages",
+        [
+            layout("prefs-layout-clean", "Clean", MessageLayout::Clean),
+            layout("prefs-layout-compact", "Compact", MessageLayout::Compact),
+        ],
+    ));
+    let names = section("Names", t).child(radio_group(
+        "Names",
+        [
+            name("prefs-names-full", "Full names", NameForm::Full),
+            name("prefs-names-display", "Display names", NameForm::Display),
+        ],
+    ));
     let time = section("Time", t).child(switch_row(
         "prefs-clock",
         "Show times with a 24-hour clock",
@@ -80,32 +80,32 @@ fn pane(s: &State, _: &Prefs, t: &Theme, _: bool) -> El {
         None,
         t,
     ));
-    let keys = section("When writing a message, press Enter to…", t)
-        .child(enter(
-            "prefs-enter-send",
-            "Send the message",
-            EnterKey::Sends,
-        ))
-        .child(enter(
-            "prefs-enter-newline",
-            NEW_LINE_LABEL.as_str(),
-            EnterKey::NewLine,
-        ));
+    let keys = section("When writing a message, press Enter to…", t).child(radio_group(
+        "When writing a message, press Enter to",
+        [
+            enter("prefs-enter-send", "Send the message", EnterKey::Sends),
+            enter(
+                "prefs-enter-newline",
+                NEW_LINE_LABEL.as_str(),
+                EnterKey::NewLine,
+            ),
+        ],
+    ));
     let up = |key, label, choice: UpArrow| {
         let pick = move |s: &mut State| s.change_settings(|set| set.up_arrow = choice);
         radio_row(key, label, s.settings.up_arrow == choice, pick, t)
     };
-    let arrow = section("In an empty message box, press Up to…", t)
-        .child(up(
-            "prefs-up-edit",
-            "Edit your last message",
-            UpArrow::EditLast,
-        ))
-        .child(up(
-            "prefs-up-list",
-            "Move to the message list",
-            UpArrow::MessageList,
-        ));
+    let arrow = section("In an empty message box, press Up to…", t).child(radio_group(
+        "In an empty message box, press Up to",
+        [
+            up("prefs-up-edit", "Edit your last message", UpArrow::EditLast),
+            up(
+                "prefs-up-list",
+                "Move to the message list",
+                UpArrow::MessageList,
+            ),
+        ],
+    ));
     let emoticons = s.settings.emoticons;
     let typed = switch_row(
         "prefs-emoticons",
@@ -134,7 +134,10 @@ fn pane(s: &State, _: &Prefs, t: &Theme, _: bool) -> El {
         radio_row(key, label, s.settings.clip_speed == choice, pick, t)
     };
     let clips = section("Play audio clips at", t)
-        .children(ClipSpeed::ALL.map(speed))
+        .child(radio_group(
+            "Play audio clips at",
+            ClipSpeed::ALL.map(speed),
+        ))
         .child(note("A clip whose speed you change keeps its own.", t));
     let (links, files) = (s.settings.link_previews, s.settings.file_previews);
     let pictures = section("Pictures and previews", t)

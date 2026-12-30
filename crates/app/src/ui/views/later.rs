@@ -6,6 +6,7 @@
 //! is not built shows disabled.
 
 use super::side;
+use super::side_hold::LATER_ROWS;
 use super::{State, footer_line, not_ready};
 use crate::ui::empty;
 use crate::ui::{
@@ -54,7 +55,7 @@ pub(super) fn body(data: &ViewData, tab: LaterTab, t: &Theme) -> (&'static str, 
         ..GrowthSpec::default()
     };
     let rows = col()
-        .key("later-rows")
+        .key(LATER_ROWS)
         .w_full()
         .pb(LIST_BOTTOM_PAD)
         .growth(growth)
@@ -77,7 +78,7 @@ pub(super) fn body(data: &ViewData, tab: LaterTab, t: &Theme) -> (&'static str, 
                 None => el(),
             },
         );
-    ("list", side::scroll("side-list").child(rows))
+    ("list", side::scroll("Later").child(rows))
 }
 
 fn item_id(i: &SavedItem) -> String {
@@ -201,6 +202,17 @@ fn actions(i: &SavedItem, tab: LaterTab, t: &Theme) -> Vec<El> {
     out
 }
 
+/// The row the list's cursor is on: the one focused last, else the first.
+fn is_current(s: &State, i: &SavedItem) -> bool {
+    let items = s.view_state().side.as_ref().and_then(|d| d.later());
+    let Some(items) = items else {
+        return false;
+    };
+    let at = s.side_ui.focus_id.as_deref();
+    let at = at.and_then(|k| items.iter().position(|x| item_key(x) == k));
+    items.get(at.unwrap_or(0)).map(item_key) == Some(item_key(i))
+}
+
 fn item(s: &State, i: &SavedItem, tab: LaterTab, t: &Theme) -> El {
     let id = item_id(i);
     let mut lines = col().w_full().min_w(0.0).gap(z(3.0)).child(
@@ -273,6 +285,19 @@ fn item(s: &State, i: &SavedItem, tab: LaterTab, t: &Theme) -> El {
         true => opens_on(s, content),
         false => content,
     };
+    // The list is one Tab stop: only the row the arrows are on offers its actions to Tab.
+    let current = is_current(s, i);
+    let key = item_key(i);
+    let content = content.on_focus_change(move |s: &mut State, focused, tx| {
+        if focused && tx.focus_visible() {
+            s.side_ui.focus_id = Some(key.clone());
+        } else {
+            tx.live_only();
+        }
+    });
+    let actions_of_row = self::actions(i, tab, t)
+        .into_iter()
+        .map(|a| a.focus_group_item(false).focusable(current));
     let fade = Motion::fade(Motion::SHORT, Duration::ZERO);
     let mut actions = row()
         .key(format!("later-actions-{id}"))
@@ -286,7 +311,7 @@ fn item(s: &State, i: &SavedItem, tab: LaterTab, t: &Theme) -> El {
         .role("group")
         .group_opacity(0.0, 1.0)
         .group_motion(Motion::fade(Motion::INSTANT, Duration::ZERO), fade)
-        .children(self::actions(i, tab, t));
+        .children(actions_of_row);
     // Kept while its Remind me menu is open.
     if s.menu_target() == Some(id.as_str()) {
         actions = actions.group_opacity(1.0, 1.0);

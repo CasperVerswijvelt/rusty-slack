@@ -37,7 +37,8 @@ fn active(rt: &Runtime<State>) -> String {
 fn on_field(rt: &Runtime<State>) -> bool {
     matches!(
         reader(rt).role(),
-        Role::TextInput | Role::MultilineTextInput
+        // A picker's search owns its grid, so it is a combo box.
+        Role::TextInput | Role::MultilineTextInput | Role::EditableComboBox
     )
 }
 

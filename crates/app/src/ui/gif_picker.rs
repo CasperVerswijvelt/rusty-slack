@@ -6,17 +6,20 @@ use super::{
     Pane, State, bounds,
     clickable::clickable,
     emoji_picker::{Picker, Tab, Target, search_box},
-    empty,
+    empty, list_counts,
     motion::Motion,
+    pick_list,
     switcher::fade_through,
     theme::*,
     views::info_in,
 };
 use rune::{
-    El, GrowthSpec, Spring, SurfaceFit, TextEdit, TextStyle, Tx, col, edit_access_opt, el, row,
-    text, text_input,
+    El, GrowthSpec, Key, KeyEvent, Mods, Spring, SurfaceFit, TextEdit, TextStyle, Tx, col,
+    edit_access_opt, el, row, text, text_input,
 };
-use slack_core::{Command, GifResults, GifStatus, GifTile, ViewState};
+use slack_core::{
+    Command, GifResults, GifStatus, GifTile, GridAt, GridKey, ViewState, gif_count_label, grid_step,
+};
 use std::borrow::Cow;
 use std::sync::Arc;
 use std::time::Duration;
@@ -82,6 +85,7 @@ impl State {
         if let Some(p) = self.picker.as_mut() {
             let query = p.gif_search.text.trim().to_string();
             p.gif_asked = query.clone();
+            p.gif_active = None;
             self.command(Command::SearchGifs { query });
         }
     }
@@ -108,13 +112,74 @@ impl State {
         Some(content_id(shown(p, &self.view)))
     }
 
-    /// Enter in the search field: the first GIF of what it found, none without a query.
+    /// Enter in the search field: the GIF the arrows are on, else the first of what it found,
+    /// none without a query.
     fn pick_first_gif(&mut self) {
-        let searched = |p: &&Picker| !p.gif_search.text.trim().is_empty();
-        let p = self.picker.as_ref().filter(searched);
-        let results = p.and_then(|p| shown(p, &self.view));
-        if let Some(first) = results.and_then(|r| r.tiles.first()).cloned() {
-            self.pick_gif(&first);
+        let Some(p) = self.picker.as_ref() else {
+            return;
+        };
+        let searched = !p.gif_search.text.trim().is_empty();
+        let at = p.gif_active.or(searched.then_some(0));
+        let results = shown(p, &self.view);
+        let tile = results.zip(at).and_then(|(r, i)| r.tiles.get(i)).cloned();
+        if let Some(tile) = tile {
+            self.pick_gif(&tile);
+        }
+    }
+
+    /// An arrow in the search field, as in the emoji grid: Up and Down always move between the
+    /// GIFs, Left and Right only once one is active, else they move the caret.
+    fn gif_key(&mut self, ev: &KeyEvent, tx: &mut Tx) -> bool {
+        let key = match ev.key {
+            Key::Up => GridKey::Up,
+            Key::Down => GridKey::Down,
+            Key::Left => GridKey::Left,
+            Key::Right => GridKey::Right,
+            _ => return false,
+        };
+        let results = self.picker.as_ref().and_then(|p| shown(p, &self.view));
+        let len = results.map_or(0, |r| r.tiles.len());
+        let Some(p) = self.picker.as_mut() else {
+            return false;
+        };
+        let sideways = matches!(key, GridKey::Left | GridKey::Right);
+        if ev.mods != Mods::NONE || len == 0 || (sideways && p.gif_active.is_none()) {
+            return false;
+        }
+        let row_len = |row: usize| len.saturating_sub(row * COLUMNS).min(COLUMNS);
+        let next = match p.gif_active {
+            None => 0,
+            Some(i) => {
+                let at = GridAt {
+                    row: i / COLUMNS,
+                    col: i % COLUMNS,
+                };
+                let to = grid_step(len.div_ceil(COLUMNS), row_len, at, key);
+                to.map_or(i, |to| to.row * COLUMNS + to.in_row(row_len(to.row)))
+            }
+        };
+        p.gif_active = Some(next);
+        tx.scroll_into_view(format!("gif-row-{}", next / COLUMNS));
+        true
+    }
+
+    /// Says what the GIF tab shows once it has its answer: the count, none or the failure.
+    pub(super) fn say_gifs(&mut self, tx: &mut Tx) {
+        let open = self.picker.as_ref().filter(|p| p.tab == Tab::Gifs);
+        let said = open.and_then(|p| {
+            let r = shown(p, &self.view)?;
+            let words = gif_count_label(r.status, r.tiles.len())?;
+            Some((r.query.clone(), words))
+        });
+        let Some(p) = self.picker.as_mut() else {
+            return;
+        };
+        if p.gif_said == said {
+            return;
+        }
+        p.gif_said.clone_from(&said);
+        if let Some((_, words)) = said {
+            self.say_words(words, tx);
         }
     }
 
@@ -161,21 +226,30 @@ pub(super) fn body(s: &State, p: &Picker, t: &Theme) -> Vec<El> {
         .placeholder(PLACEHOLDER, t.text_tertiary)
         .no_focus_ring()
         .label(PLACEHOLDER)
+        // The grid's owner: a reader follows the arrows from here.
+        .role("combobox")
         .on_edit_opt(edit_access_opt(|s: &mut State| {
             s.picker.as_mut().map(|p| &mut p.gif_search)
         }))
-        .on_input_change(|s: &mut State, tx: &mut Tx| {
-            // Typing lands at once unless asked: the results fade to the empty tiles.
-            tx.animated();
-            s.gif_query_changed();
-        })
+        .on_key_preview(|s: &mut State, ev: &KeyEvent, tx: &mut Tx| s.gif_key(ev, tx))
         .on_submit(|s: &mut State, _: &mut Tx| s.pick_first_gif());
+    let field = list_counts::counted(field, |s, tx| {
+        // Typing lands at once unless asked: the results fade to the empty tiles.
+        tx.animated();
+        s.gif_query_changed();
+    });
+    let results = shown(p, &s.view);
+    let listed = results.is_some_and(|r| r.status == GifStatus::Ready && !r.tiles.is_empty());
+    let field = field.expanded(listed);
+    let field = match listed {
+        true => field.controls(content_id(results)),
+        false => field,
+    };
     let header = col()
         .w_full()
         .px(GIF_PICKER_PAD)
         .py(GIF_PICKER_PAD)
         .child(search_box(field, t));
-    let results = shown(p, &s.view);
     let content = match results.map(|r| (r.status, r)) {
         Some((GifStatus::Ready, r)) if r.tiles.is_empty() => note(
             "No GIFs to show",
@@ -236,21 +310,25 @@ fn grid(r: &Arc<GifResults>, t: &Theme) -> El {
         spring: Spring::NONE,
         ..GrowthSpec::default()
     };
-    bounds::scrolling(col().w_full().grow(1.0).px(GIF_PICKER_PAD)).child(
-        col().key("gif-rows").w_full().growth(growth).virtual_rows(
-            r.tiles.len().div_ceil(COLUMNS),
-            GIF_TILE_H + GIF_TILE_GAP,
-            |_: &State, i| Cow::Owned(format!("gif-row-{i}")),
-            move |s: &State, i| {
-                let at = i * COLUMNS;
-                let tiles = (at..at + COLUMNS).map(|i| match r.tiles.get(i) {
-                    Some(g) => tile(s, i, g, &t),
-                    None => tile_box(),
-                });
-                tile_row().children(tiles)
-            },
-        ),
-    )
+    let frame = col()
+        .role("listbox")
+        .label("GIFs")
+        .w_full()
+        .grow(1.0)
+        .px(GIF_PICKER_PAD);
+    bounds::scrolling(frame).child(col().key("gif-rows").w_full().growth(growth).virtual_rows(
+        r.tiles.len().div_ceil(COLUMNS),
+        GIF_TILE_H + GIF_TILE_GAP,
+        |_: &State, i| Cow::Owned(format!("gif-row-{i}")),
+        move |s: &State, i| {
+            let at = i * COLUMNS;
+            let tiles = (at..at + COLUMNS).map(|i| match r.tiles.get(i) {
+                Some(g) => tile(s, i, g, &t),
+                None => tile_box(),
+            });
+            tile_row().children(tiles)
+        },
+    ))
 }
 
 fn tile(s: &State, i: usize, g: &GifTile, t: &Theme) -> El {
@@ -261,21 +339,31 @@ fn tile(s: &State, i: usize, g: &GifTile, t: &Theme) -> El {
     };
     let fade = Motion::fade(Motion::SHORT, Duration::ZERO);
     let picked = g.clone();
+    let (active, focused) = s.picker.as_ref().map_or((false, false), |p| {
+        (p.gif_active == Some(i), p.gif_search.focused)
+    });
+    let mut frame = s
+        .plays_on_hover(tile_box(), &g.picture)
+        .key(format!("gif-tile-{i}"))
+        .role("option")
+        .label(g.gif.alt.clone())
+        .hover_group()
+        .child(
+            picture
+                .group_opacity(1.0, GIF_TILE_HOVER_OPACITY)
+                .group_motion(fade, fade),
+        )
+        .child(fill().radius(GIF_TILE_RADIUS).border(1.0, t.preview_edge));
+    if active {
+        frame = frame.child(fill().radius(GIF_TILE_RADIUS).border(2.0, t.focus_ring));
+    }
     clickable(
-        s.plays_on_hover(tile_box(), &g.picture)
-            .key(format!("gif-tile-{i}"))
-            .role("button")
-            .label(g.gif.alt.clone())
-            .hover_group()
-            .child(
-                picture
-                    .group_opacity(1.0, GIF_TILE_HOVER_OPACITY)
-                    .group_motion(fade, fade),
-            )
-            .child(fill().radius(GIF_TILE_RADIUS).border(1.0, t.preview_edge)),
+        pick_list::active_option(frame, active, focused),
         t.hover_pane,
         Some(move |s: &mut State| s.pick_gif(&picked)),
     )
+    // Not a Tab stop: the arrows move over the GIFs from the search field.
+    .focusable(false)
 }
 
 /// Why there is no grid, and the button that may bring one.

@@ -10,6 +10,7 @@ use crate::ui::{
     folds::row_fold,
     icons,
     menu::{Anchor, Item, Menu},
+    message_row,
     motion::Motion,
     switcher, tabs,
     theme::*,
@@ -180,8 +181,8 @@ fn item(s: &State, r: &DraftRow, rule: bool, focused: bool, t: &Theme) -> El {
             s.open_draft_menu(&r, Some((p.x, p.y)));
         }
     });
-    let line = if focused && !s.frame.real_focus {
-        line.a11y_focused()
+    let line = if focused {
+        message_row::keyed(line, !s.frame.real_focus, t.focus_ring)
     } else {
         line
     };

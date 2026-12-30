@@ -208,6 +208,8 @@ pub(super) fn modal(s: &State, t: &Theme, dark: bool) -> Option<El> {
             Some(|s: &mut State| s.close_prefs()),
         ));
     let nav = col()
+        .role("tablist")
+        .label("Preferences sections")
         .w(NAV_W)
         .h_full()
         .fill(t.pane_bg_raised)

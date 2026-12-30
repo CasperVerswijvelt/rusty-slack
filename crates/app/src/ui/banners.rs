@@ -165,7 +165,7 @@ fn update_banner(n: UpdateNotice, t: &Theme) -> El {
                     .font(TextStyle::new(SECONDARY_FONT, 600.0))
                     .color(ink),
             ),
-        t.hover_accent,
+        t.hover_on_accent,
         Some(move |_: &mut State, tx: &mut Tx| {
             let _ = tx.open_url(&url);
         }),
@@ -181,7 +181,7 @@ fn update_banner(n: UpdateNotice, t: &Theme) -> El {
             .radius(z(4.0))
             .center()
             .child(icon(&icons::CLOSE_14, z(10.0)).color(ink)),
-        t.hover_accent,
+        t.hover_on_accent,
         Some(move |s: &mut State| {
             if let Some(u) = &s.updates {
                 u.dismiss(&version);

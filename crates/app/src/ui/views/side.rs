@@ -3,19 +3,20 @@
 //! A swap between the channel sidebar and a list is instant, as opening a conversation is
 //! (docs/motion.md); loading to content fades through.
 
+use super::side_hold::{ACTIVITY, DMS, LATER};
 use super::{State, activity, dms, later, side_controls};
 use crate::ui::empty;
-use crate::ui::{clickable::clickable, switcher, theme::*, tooltip};
+use crate::ui::{clickable::clickable, message_row, switcher, theme::*, tooltip};
 use rune::{Color, El, ScrollSpec, TextStyle, col, el, row, spacer, text};
 use slack_core::{ViewKind, ViewStatus};
 
 /// The side list's column; `None` while the channel sidebar shows (or for a list not drawn yet).
 pub(in crate::ui) fn column(s: &State, t: &Theme) -> Option<El> {
     let data = s.view.side.as_ref()?;
-    let (slug, title, (id, body)) = match data.kind {
-        ViewKind::Dms => ("dms", "Direct messages", dms::body(s, data, t)),
-        ViewKind::Activity(_) => ("activity", "Activity", activity::body(s, data, t)),
-        ViewKind::Later(tab) => ("later", "Later", later::body(data, tab, t)),
+    let (key, title, (id, body)) = match data.kind {
+        ViewKind::Dms => (DMS, "Direct messages", dms::body(s, data, t)),
+        ViewKind::Activity(_) => (ACTIVITY, "Activity", activity::body(s, data, t)),
+        ViewKind::Later(tab) => (LATER, "Later", later::body(data, tab, t)),
         _ => return None,
     };
     // Under the header: the DMs search field, or the tabs of Activity and Later.
@@ -71,11 +72,7 @@ pub(in crate::ui) fn column(s: &State, t: &Theme) -> Option<El> {
                 .grow(1.0)
                 .min_h(0.0),
         );
-    Some(
-        switcher::instant(format!("side-{slug}"), content)
-            .w_full()
-            .h_full(),
-    )
+    Some(switcher::instant(key, content).w_full().h_full())
 }
 
 /// The tabs `(slug, label, view)` of list `list` under its header, compact to fit the card: the
@@ -124,6 +121,7 @@ pub(super) fn tabs(list: &str, tabs: &[(&str, &str, ViewKind)], shown: ViewKind,
         .child(
             row()
                 .key(format!("{list}-tabs"))
+                .role("tablist")
                 .w_full()
                 // Tabs that do not fit go to the next line.
                 .flex_wrap()
@@ -261,8 +259,13 @@ pub(super) fn line(l: Line, action: impl Fn(&mut State) + 'static, t: &Theme) ->
                 .children(middle)
                 .child(bottom),
         );
-    if l.reader {
-        out = out.a11y_focused();
+    if l.focused {
+        let color = if l.selected {
+            t.selected_ring
+        } else {
+            t.sidebar_ring
+        };
+        out = message_row::keyed(out, l.reader, color);
     }
     let hover = if l.selected {
         out = out.fill(t.sidebar_selected_bg);
@@ -273,15 +276,21 @@ pub(super) fn line(l: Line, action: impl Fn(&mut State) + 'static, t: &Theme) ->
         }
         t.hover_sidebar
     };
-    clickable(t.sidebar_row(out, l.selected), hover, Some(action)).w_full()
+    clickable(t.sidebar_row(out, l.selected), hover, Some(action))
+        .press_on_return()
+        .w_full()
 }
 
-/// The scroll container of a side list: reports its end for the next page.
-pub(super) fn scroll(key: &'static str) -> El {
+/// The scroll container of the side list `name`: one Tab stop, Up and Down move among its rows.
+/// Reports its end for the next page.
+pub(super) fn scroll(name: &'static str) -> El {
     col()
         .w_full()
         .grow(1.0)
-        .key(key)
+        .role("list")
+        .label(name)
+        .focus_group()
+        .focus_group_memory(true)
         .scroll(ScrollSpec::default())
         // Reports on a change only, and never rebuilds the view.
         .on_at_bottom_if(|s: &mut State, at| {

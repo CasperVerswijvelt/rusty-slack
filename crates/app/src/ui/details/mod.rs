@@ -15,7 +15,7 @@ pub(super) use confirm::{Alone, Confirm, confirm};
 pub(super) use members::person as person_row;
 
 use super::{State, avatar, clickable::clickable, empty, icons, modal, switcher, theme::*};
-use rune::{Color, El, ScrollSpec, TextStyle, col, el, icon, row, spacer, text};
+use rune::{Color, El, FocusGroupAxis, ScrollSpec, TextStyle, col, el, icon, row, spacer, text};
 use slack_core::{BellChoice, Command, DetailsTab, DetailsView, initial};
 
 /// Pixels at 100% (slack-ui.md "Conversation details modal"): measured in real points, so not
@@ -331,6 +331,7 @@ fn pills(s: &State, d: &DetailsView, t: &Theme) -> El {
         None,
         t,
     )
+    .label(slack_core::bell_name(d.notify.choice()))
     .has_popup(rune::HasPopup::Menu);
     row().w_full().gap(8.0).children(star).child(bell)
 }
@@ -429,7 +430,15 @@ fn tabs(d: &DetailsView, t: &Theme) -> El {
     if !d.is_dm {
         all.push((DetailsTab::Settings, "Settings".to_string()));
     }
+    // One Tab stop: Left and Right move between the tabs.
+    let checked = format!("details-tab-{}", tab_key(d.tab));
     row()
+        .role("tablist")
+        .label("Details")
+        .focus_group()
+        .focus_group_axis(FocusGroupAxis::Horizontal)
+        .no_focus_follows()
+        .focus_group_active(checked)
         .w_full()
         .h(TAB_H + 8.0)
         .px(INSET)
@@ -489,5 +498,5 @@ fn load_error(d: &DetailsView, error: &str, t: &Theme) -> El {
 pub(super) fn link(label: &str, t: &Theme) -> El {
     text(label.to_string())
         .font(TextStyle::new(SMALL_FONT, 700.0).lh(SMALL_LINE))
-        .color(t.accent_blue)
+        .color(t.link)
 }

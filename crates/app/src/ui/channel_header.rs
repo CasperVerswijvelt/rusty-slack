@@ -128,20 +128,37 @@ fn title_row(s: &State, pane: Pane, h: &ChannelHeader, t: &Theme) -> El {
 /// does nothing, goes before any of them, and before the name is cut; the topic before it.
 fn controls(s: &State, pane: Pane, h: &ChannelHeader, t: &Theme) -> (TitleRoom, El) {
     let mut all: Vec<(String, El)> = Vec::new();
-    // The people button's width follows its faces and the digits of its count, and a width is
-    // kept while the button is left out: a key per shape, so another channel's is not borrowed.
-    let people = format!(
-        "header-people-{}-{}",
-        h.faces.len(),
-        h.member_count.to_string().len()
-    );
-    all.extend(people_button(s, h, t).map(|e| (people, e)));
+    all.extend(people_button(s, h, t).map(|e| (people_key(h), e)));
     all.push(("header-huddle".into(), huddle_button(t)));
     all.extend(bell_button(s.conv(pane), pane, t).map(|e| (HEADER_BELL.into(), e)));
     all.push(("header-search".into(), search_button(t)));
     all.push((KEBAB_KEY.into(), kebab_button(pane, t)));
+    let (room, shown) = shown_controls(s, pane, h);
+    let bar = row().h(BUTTON).gap(BUTTON_GAP).center_y().children(
+        all.into_iter()
+            .filter(|c| shown.contains(&c.0))
+            .map(|(k, e)| measured(e, k)),
+    );
+    (room, bar)
+}
+
+/// The people button's width follows its faces and the digits of its count, and a width is
+/// kept while the button is left out: a key per shape, so another channel's is not borrowed.
+fn people_key(h: &ChannelHeader) -> String {
+    let digits = h.member_count.to_string().len();
+    format!("header-people-{}-{digits}", h.faces.len())
+}
+
+/// The keys of the controls that have room, in reading order.
+fn shown_controls(s: &State, pane: Pane, h: &ChannelHeader) -> (TitleRoom, Vec<String>) {
+    let mut all: Vec<String> = Vec::new();
+    all.extend((h.member_count > 0).then(|| people_key(h)));
+    all.push("header-huddle".into());
+    all.extend(s.conv(pane).bell.as_ref().map(|_| HEADER_BELL.into()));
+    all.push("header-search".into());
+    all.push(KEBAB_KEY.into());
     let row_w = s.fit.get(TITLE_ROW_KEY);
-    let widths = all.iter().map(|c| s.fit.get(&c.0) + BUTTON_GAP);
+    let widths = all.iter().map(|c| s.fit.get(c) + BUTTON_GAP);
     let whole = widths.sum::<f32>() - BUTTON_GAP;
     // The button that shows the list takes its room before the name.
     let fixed = TITLE_FIXED
@@ -152,7 +169,7 @@ fn controls(s: &State, pane: Pane, h: &ChannelHeader, t: &Theme) -> (TitleRoom, 
         };
     let room = slack_core::title_room(row_w, fixed, name_room(s, h), whole);
     if !room.huddle {
-        all.retain(|c| c.0 != "header-huddle");
+        all.retain(|c| c != "header-huddle");
     }
     let name = match s.fit.get(NAME_KEY) {
         w if w > 0.0 => w.min(NAME_MIN_W),
@@ -163,15 +180,10 @@ fn controls(s: &State, pane: Pane, h: &ChannelHeader, t: &Theme) -> (TitleRoom, 
     } else {
         0.0
     };
-    let from_end: Vec<&str> = all.iter().rev().map(|c| c.0.as_str()).collect();
+    let from_end: Vec<&str> = all.iter().rev().map(String::as_str).collect();
     let shown = s.fit.leading(&from_end, BUTTON_GAP, avail).max(1);
     let skip = all.len() - shown.min(all.len());
-    let bar = row()
-        .h(BUTTON)
-        .gap(BUTTON_GAP)
-        .center_y()
-        .children(all.into_iter().skip(skip).map(|(k, e)| measured(e, k)));
-    (room, bar)
+    (room, all.split_off(skip))
 }
 
 /// The width the name button needs to show the whole title, 0 before it is measured.
@@ -399,7 +411,7 @@ fn people_button(s: &State, h: &ChannelHeader, t: &Theme) -> Option<El> {
         row()
             .key("header-people")
             .role("button")
-            .label(format!("{} members", h.member_count))
+            .label(h.members_label())
             .h(BUTTON)
             .px(6.0)
             .gap(COUNT_GAP)
@@ -457,7 +469,7 @@ fn bell_button(c: &ConvView, pane: Pane, t: &Theme) -> Option<El> {
     let bell = clickable(
         el,
         t.hover_pane,
-        Some(move |s: &mut State| s.open_header_bell(pane)),
+        Some(move |s: &mut State, tx: &mut Tx| s.open_header_bell(pane, tx.by_keys())),
     );
     Some(bell.press_on_return())
 }
@@ -476,7 +488,7 @@ fn search_button(t: &Theme) -> El {
 }
 
 fn kebab_button(pane: Pane, t: &Theme) -> El {
-    clickable(
+    let more = clickable(
         row()
             .key(KEBAB_KEY)
             .role("button")
@@ -488,11 +500,28 @@ fn kebab_button(pane: Pane, t: &Theme) -> El {
             .center()
             .child(icon(&icons::KEBAB, GLYPH).color(t.toolbar_glyph)),
         t.hover_pane,
-        Some(move |s: &mut State| s.open_channel_menu(pane)),
-    )
+        Some(move |s: &mut State, tx: &mut Tx| s.open_channel_menu(pane, tx.by_keys())),
+    );
+    more.press_on_return()
 }
 
 impl State {
+    /// Where the header's bell menu hangs: the bell, or More when the pane is too narrow for it.
+    pub(super) fn bell_anchor(&self, pane: Pane) -> &'static str {
+        let header = self.view.header_of(self.conv(pane));
+        let shows = |h| {
+            shown_controls(self, pane, &h)
+                .1
+                .iter()
+                .any(|k| k == HEADER_BELL)
+        };
+        if header.is_some_and(shows) {
+            HEADER_BELL
+        } else {
+            KEBAB_KEY
+        }
+    }
+
     /// How wide the Pins popover can be: `wanted`, or the pane less the header's right padding
     /// (it hangs from the menu button at the pane's right edge when the tab is left out).
     pub(super) fn within_pane(&self, wanted: f32) -> f32 {
@@ -503,7 +532,7 @@ impl State {
     }
 
     /// The kebab: details, mark as read, leave.
-    fn open_channel_menu(&mut self, pane: Pane) {
+    fn open_channel_menu(&mut self, pane: Pane, by_key: bool) {
         let Some(h) = self.view.header_of(self.conv(pane)) else {
             return;
         };
@@ -516,6 +545,20 @@ impl State {
             items.push(window_item("header-menu-window", &h.id));
         }
         items.extend(self.hidden_tab_items(pane));
+        // A narrow pane drops these from the header: the menu has them then.
+        let (_, shown) = shown_controls(self, pane, &h);
+        if h.member_count > 0 && !shown.contains(&people_key(&h)) {
+            items.push(
+                Item::new("header-menu-members", h.members_label())
+                    .on(|s: &mut State, _: &mut Tx| s.open_details(DetailsTab::Members)),
+            );
+        }
+        if self.conv(pane).bell.is_some() && !shown.iter().any(|k| k == HEADER_BELL) {
+            items.push(
+                Item::new("header-menu-notifications", "Notifications")
+                    .on(move |s: &mut State, tx: &mut Tx| s.open_header_bell(pane, tx.by_keys())),
+            );
+        }
         if h.unread {
             let channel = h.id.clone();
             items.push(Item::new("header-menu-read", "Mark as read").on(
@@ -536,14 +579,12 @@ impl State {
             items.push(Item::separator());
             items.push(leave);
         }
-        self.open_menu(Menu::new(
-            "header-menu",
-            Anchor::Element {
-                key: KEBAB_KEY.into(),
-                placement: Placement::BottomEnd,
-                gap: MENU_GAP,
-            },
-            items,
-        ));
+        let anchor = Anchor::Element {
+            key: KEBAB_KEY.into(),
+            placement: Placement::BottomEnd,
+            gap: MENU_GAP,
+        };
+        let menu = Menu::new("header-menu", anchor, items);
+        self.open_menu(if by_key { menu.keyed() } else { menu });
     }
 }

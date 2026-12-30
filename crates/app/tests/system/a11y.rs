@@ -65,7 +65,7 @@ fn f6_cycles_landmarks_in_order() {
     let title = rt.state.view_state().channel_title.clone();
     let order = [
         "search: Search".to_string(),
-        "navigation: Workspaces".to_string(),
+        "navigation: Workspaces and views".to_string(),
         "region: Channels and direct messages".to_string(),
         format!("main: {title}"),
         "form: Message composer".to_string(),

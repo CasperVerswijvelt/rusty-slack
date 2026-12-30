@@ -61,6 +61,7 @@ fn header(s: &State, t: &Theme) -> El {
         .key("workspace-header")
         .role("button")
         .label(v.workspace_name.clone())
+        .has_popup(rune::HasPopup::Menu)
         .h(WORKSPACE_HEADER_H)
         .center_y()
         .px(WORKSPACE_NAME_INSET - SIDEBAR_MARGIN)
@@ -306,6 +307,7 @@ fn top_item(s: &State, item: &TopItem, selected: bool, t: &Theme) -> El {
     let mut line = row()
         .key(format!("top-{slug}"))
         .role("button")
+        .a11y_selected(selected)
         .label(slack_core::top_item_label(
             &item.title,
             item.count,
@@ -363,7 +365,9 @@ fn top_item(s: &State, item: &TopItem, selected: bool, t: &Theme) -> El {
         }),
     )
     .press_on_return()
-    .on_secondary_press(move |s: &mut State, p, _: &mut Tx| s.open_top_menu(kind, (p.x, p.y)));
+    .on_secondary_press(move |s: &mut State, p, tx: &mut Tx| {
+        s.open_top_menu(kind, (p.x, p.y), tx.by_keys())
+    });
     // F6 and Tab enter the sidebar on the selected row.
     if selected {
         opens_on(s, item.landmark_entry().focus_selected(true))
@@ -571,8 +575,8 @@ pub(super) fn section_header(s: &State, sec: &SidebarSection, t: &Theme) -> El {
     .on_press_with(Mods::ALT, move |s: &mut State| {
         s.set_all_collapsed(!collapsed)
     })
-    .on_secondary_press(move |s: &mut State, p, _: &mut Tx| {
-        s.open_header_menu(&menu_id, (p.x, p.y))
+    .on_secondary_press(move |s: &mut State, p, tx: &mut Tx| {
+        s.open_header_menu(&menu_id, (p.x, p.y), tx.by_keys())
     })
     // Left folds and Right unfolds, as in a tree.
     .on_key(move |s: &mut State, ev: &KeyEvent, _: &mut Tx| {
@@ -755,5 +759,7 @@ pub(super) fn conversation_row(line: El, id: &str) -> El {
         super::keys::NEW_WINDOW_CLICK,
         move |s: &mut State, tx: &mut Tx| s.open_in_window(&window_id, tx),
     )
-    .on_secondary_press(move |s: &mut State, p, _: &mut Tx| s.open_row_menu(&menu_id, (p.x, p.y)))
+    .on_secondary_press(move |s: &mut State, p, tx: &mut Tx| {
+        s.open_row_menu(&menu_id, (p.x, p.y), tx.by_keys())
+    })
 }

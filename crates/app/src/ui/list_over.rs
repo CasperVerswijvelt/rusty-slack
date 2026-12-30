@@ -14,7 +14,16 @@ use std::mem::{Discriminant, discriminant};
 
 pub(super) const BUTTON_KEY: &str = "list-show";
 const PANEL_KEY: &str = "list-over";
-const PANEL_NAME: &str = "Channels and direct messages";
+
+/// The name of the side column's list, docked or over the messages: what it holds.
+pub(super) fn panel_name(side: Option<ViewKind>) -> &'static str {
+    match side {
+        Some(ViewKind::Dms) => "Direct messages",
+        Some(ViewKind::Activity(_)) => "Activity",
+        Some(ViewKind::Later(_)) => "Later",
+        _ => "Channels and direct messages",
+    }
+}
 
 /// What shows in the window: a change of it is a choice made in the list.
 struct Shown {
@@ -181,11 +190,11 @@ pub(super) fn view(s: &State, t: &Theme, window_w: f32) -> Option<El> {
     let panel = col()
         .key(PANEL_KEY)
         .role("dialog")
-        .label(PANEL_NAME)
+        .label(panel_name(s.side_kind()))
         .pin(Some(RAIL_W), Some(TITLE_BAR_H), None, Some(s.bar_room()))
         .w(w)
         .fill(t.sidebar_bg)
-        .border(CHROME_BORDER, t.divider)
+        .border(CHROME_BORDER, t.border_strong)
         .shadow(8.0, 24.0, t.modal_shadow)
         .child(sidebar::view(s, t))
         // A virtual row out of sight mounts, and takes the focus, once scrolled to.

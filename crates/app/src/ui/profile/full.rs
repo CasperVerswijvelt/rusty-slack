@@ -453,9 +453,9 @@ fn field(s: &State, f: &FieldView, t: &Theme) -> El {
                     .label(f.text.clone())
                     .max_w_full(),
                 row().max_w_full().min_w(0.0).child(
-                    words(&f.text, s.underline_links.get().then_some(t.accent_blue))
+                    words(&f.text, s.underline_links.get().then_some(t.link))
                         .font(TextStyle::new(TEXT_FONT, 400.0))
-                        .color(t.accent_blue)
+                        .color(t.link)
                         .wrap_anywhere()
                         .min_w(0.0),
                 ),

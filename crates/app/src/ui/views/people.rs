@@ -4,8 +4,8 @@
 
 use super::{State, error_line, loading, message_line};
 use crate::ui::{
-    avatar, clickable::clickable, fit, icons, list_counts, pick_list, profile, search::single_line,
-    tabs, theme::*,
+    avatar, clickable::clickable, fit, icons, list_counts, message_row, profile,
+    search::single_line, tabs, theme::*,
 };
 use rune::{
     Color, El, GrowthSpec, Key, KeyEvent, Mods, ScrollSpec, Spring, TextEdit, TextStyle, Tx, col,
@@ -351,7 +351,10 @@ fn frame(
         .child(tile.a11y_hidden())
         .child(lines.a11y_hidden())
         .on_pointer_move(move |s: &mut State, _| s.people.at = Some(hovered.clone()));
-    line = pick_list::active_option(line, on, field_focused);
+    line = line.a11y_selected(on);
+    if on && field_focused {
+        line = message_row::keyed(line, true, t.focus_ring);
+    }
     if on {
         line = line.fill(t.hover_pane);
     }

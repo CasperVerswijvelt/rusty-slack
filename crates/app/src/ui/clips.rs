@@ -369,7 +369,7 @@ impl Clip<'_> {
                     row()
                         .gap(z(8.0))
                         .center_y()
-                        .child(self.track(t.divider, t.accent_blue))
+                        .child(self.track(t.track_rest, t.track_played))
                         .children(time),
                 ),
         };

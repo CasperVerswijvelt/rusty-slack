@@ -135,6 +135,27 @@ fn covered(rt: &Runtime<State>) -> Vec<String> {
     found
 }
 
+/// A radio belongs to the group of its setting, which names it.
+fn loose_radios(rt: &Runtime<State>) -> Vec<String> {
+    let nodes = &rt.core().tree.nodes;
+    let grouped = |mut i: usize| {
+        while let Some(up) = nodes[i].parent() {
+            if nodes[up].role() == "radiogroup" {
+                return true;
+            }
+            i = up;
+        }
+        false
+    };
+    (0..nodes.len())
+        .filter(|&i| nodes[i].role() == "radio" && !grouped(i))
+        .map(|i| {
+            let key = nodes[i].key.as_deref().unwrap_or("no key");
+            format!("a radio outside a radiogroup: {key}")
+        })
+        .collect()
+}
+
 /// What a reader says of a node: its label or value, else what its children say.
 fn spoken(nodes: &HashMap<NodeId, Node>, n: &Node) -> String {
     if let Some(label) = n.label().or(n.value()) {
@@ -168,6 +189,27 @@ fn unnamed(rt: &Runtime<State>) -> Vec<String> {
         if name.trim().is_empty() || n.role() == Role::GenericContainer {
             let key = n.author_id().unwrap_or("no key");
             found.push(format!("no role or name: {key} {:?} {name:?}", n.role()));
+        }
+    }
+    found
+}
+
+/// Every tab is in a tab list and says whether it is the selected one.
+fn loose_tabs(rt: &Runtime<State>) -> Vec<String> {
+    let update = rt.accessibility_tree();
+    let nodes: HashMap<NodeId, Node> = update.nodes.into_iter().collect();
+    let parents: HashMap<NodeId, NodeId> = (nodes.iter())
+        .flat_map(|(id, n)| n.children().iter().map(move |c| (*c, *id)))
+        .collect();
+    let mut found = Vec::new();
+    for (id, n) in nodes.iter().filter(|(_, n)| n.role() == Role::Tab) {
+        let key = n.author_id().unwrap_or("no key");
+        let mut up = std::iter::successors(parents.get(id), |i| parents.get(*i));
+        if !up.any(|i| nodes[i].role() == Role::TabList) {
+            found.push(format!("a tab outside a tab list: {key}"));
+        }
+        if n.is_selected().is_none() {
+            found.push(format!("a tab that does not say if it is selected: {key}"));
         }
     }
     found
@@ -218,6 +260,8 @@ fn audit(wanted: impl Fn(usize, &str) -> bool) {
         let mut moving = Vec::new();
         let mut rt = scene_with(name, *setup, false, true, |rt| moving = dialogs::moving(rt));
         let found = covered(&rt).into_iter().chain(unnamed(&rt)).chain(moving);
+        let found = found.chain(loose_radios(&rt));
+        let found = found.chain(loose_tabs(&rt));
         failures.extend(found.map(|c| format!("{name}: {c}")));
         failures.extend(reach::check(name, &rt));
         if let Some(key) = opened_on_title_button(&rt) {

@@ -19,6 +19,7 @@ use super::{
     form_modal::{self, Spec},
     icons, list_counts,
     menu::{Anchor, Item, Menu},
+    message_row,
     modal::{self, Kind},
     motion::Motion,
     pick_list,
@@ -156,6 +157,18 @@ impl State {
         if let Some(b) = &mut self.browser {
             b.selected = i;
         }
+    }
+
+    /// The pointer moved over row `i`. The focused button of another row is about to fade out,
+    /// and Rune would give its focus to the dialog's first stop: the search field takes it.
+    fn browser_pointed(&mut self, i: usize, tx: &mut Tx) {
+        let button = |k: &str| k.starts_with("browse-join-") || k.starts_with("browse-leave-");
+        if self.browser.as_ref().is_some_and(|b| b.selected != i)
+            && tx.focused().is_some_and(button)
+        {
+            tx.focus(INPUT_KEY, tx.focus_visible());
+        }
+        self.browser_hover(i);
     }
 
     /// What the list shows: another id fades through. Loading until the first answer.
@@ -533,8 +546,8 @@ pub(super) fn channel_info(r: &BrowserRow, t: &Theme) -> El {
                     .key(format!("browse-joined-{}", r.id))
                     .gap(z(3.0))
                     .center_y()
-                    .child(icon(&icons::CHECK, 11.0).color(t.primary_bg))
-                    .child(text("Joined").font(meta_font).color(t.primary_bg)),
+                    .child(icon(&icons::CHECK, 11.0).color(t.success_text))
+                    .child(text("Joined").font(meta_font).color(t.success_text)),
             )
             .children(
                 (!meta.is_empty()).then(|| text("\u{b7}").font(meta_font).color(t.text_secondary)),
@@ -631,18 +644,30 @@ fn channel_row(i: usize, r: &BrowserRow, (selected, field_focused): (bool, bool)
             .label(r.action_label("Join")),
         )
     };
-    // One highlighted row, by keyboard or pointer: only it shows its button. The others keep
-    // the slot (the text wraps the same on every row) and fade it in when they get the row.
+    // One highlighted row, by keyboard or pointer: only it shows its button. Tab onto a row or
+    // its button takes the highlight along, so Enter never presses what is not seen. The others
+    // keep the slot (the text wraps the same on every row) and fade it in when they get the row.
     let button = button.map(|b| {
         row()
             .opacity(if selected { 1.0 } else { 0.0 })
             .opacity_motion(Motion::fade(Motion::SHORT, Duration::ZERO))
-            .child(b)
+            .child(
+                b.on_focus_change(move |s: &mut State, on: bool, _: &mut Tx| {
+                    if on {
+                        s.browser_hover(i);
+                    }
+                }),
+            )
     });
     let mut line = row()
         .key(format!("browse-{}", r.id))
         .role("button")
         .label(r.a11y_label())
+        .on_focus_change(move |s: &mut State, on: bool, _: &mut Tx| {
+            if on {
+                s.browser_hover(i);
+            }
+        })
         .w_full()
         .h(ROW_H)
         .px(ROW_INSET)
@@ -652,10 +677,14 @@ fn channel_row(i: usize, r: &BrowserRow, (selected, field_focused): (bool, bool)
         .child(info.a11y_hidden())
         .children(button)
         // Only a moving pointer chooses a row: a still one under changing rows does not.
-        .on_pointer_move(move |s: &mut State, _| s.browser_hover(i));
+        .on_pointer_move_local(move |s: &mut State, _, tx: &mut Tx| s.browser_pointed(i, tx));
     line = pick_list::active_option(line, selected, field_focused);
     if selected {
         line = line.fill(t.hover_pane);
+    }
+    // A reader is on the row while the field keeps the keys: the bar shows it.
+    if selected && field_focused {
+        line = message_row::keyed(line, false, t.focus_ring);
     }
     // The hover tint is the selection's fill: the pointer moves the selection.
     clickable(
