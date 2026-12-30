@@ -192,6 +192,7 @@ async fn sync_inner<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) -> Result<(), S
             .collect();
         convs.extend(reopened);
         m.convs = convs;
+        m.reads.owed.clear();
         m.general = boot
             .channels
             .iter()

@@ -120,9 +120,15 @@ impl State {
             chrono_tz::Tz::UTC,
             None,
             self.settings.prefs(),
-            self.wake(),
+            self.core_wake(),
         );
         self.add_core(core);
+    }
+
+    /// Whether the menu bar, as last set, offers "Reopen last closed window".
+    #[cfg(target_os = "macos")]
+    pub fn menu_offers_reopen(&self) -> bool {
+        self.app_menu.can_reopen
     }
 
     /// Demo only: the next simulated event at once (scene snaps).

@@ -48,6 +48,8 @@ impl Model {
         unread_count: Option<u32>,
         mention_count: Option<u32>,
     ) -> Option<ConversationRecord> {
+        // Read that far there, or marked unread: either way nothing is owed.
+        self.reads.owed.remove(channel);
         let covers = |(c, p): &mut (String, String)| c == channel && ts_num(p) <= ts_num(ts);
         for conv in self.conversations_mut() {
             conv.pending_mark.take_if(covers);
@@ -84,6 +86,8 @@ impl Model {
         let by_id: HashMap<&str, &ConversationCounts> =
             counts.all().map(|c| (c.id.as_str(), c)).collect();
         self.views.set_thread_counts(counts.threads);
+        // As in `marked`: after Slack's word, an owed mark could cover a mark unread.
+        self.reads.owed.clear();
         let raised: HashSet<&str> = by_id
             .values()
             .filter_map(|n| Some((n.id.as_str(), n.last_read.as_deref()?)))

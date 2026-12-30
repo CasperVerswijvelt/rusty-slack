@@ -175,7 +175,11 @@ impl State {
             .as_ref()
             .is_some_and(|t| t.channel == channel && t.root_ts == root);
         let beside = next.extra.get(&channel).and_then(|c| c.thread.as_ref());
-        let in_window = beside.is_some_and(|t| t.root_ts == root);
+        // Core answers a window's close later, and until then its views still hold the thread.
+        let mut windows = self.others.iter();
+        let closing =
+            windows.any(|w| w.channel.as_ref() == Some(&channel) && w.native.is_closing());
+        let in_window = !closing && beside.is_some_and(|t| t.root_ts == root);
         if !held || in_pane || in_window || next.search.is_some() {
             let pane = self.card_pane(&channel, &root);
             if in_pane {

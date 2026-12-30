@@ -3,7 +3,7 @@
 //! holds the lock, its conversation is swapped in there ([`crate::sync::ModelHandle`]).
 
 use super::{Model, OpenConv};
-use crate::sync::Win;
+use crate::sync::{Status, Win};
 use slack_store::ConversationRecord;
 
 /// The window the user looks at, if any: only what it shows counts as seen.
@@ -69,6 +69,17 @@ impl Model {
             return true;
         }
         self.extra.remove(channel).is_some()
+    }
+
+    /// [`crate::ViewState::reopen_window`]. `exists`: the conversation can still be opened.
+    /// Signed out, nothing is offered.
+    pub(crate) fn reopen_window(&self, exists: impl Fn(&str) -> bool) -> Option<String> {
+        if matches!(self.status, Status::SignedOut { .. } | Status::NoSession) {
+            return None;
+        }
+        let open = |c: &str| self.extra.contains_key(c);
+        let last = self.closed_windows.last(open, exists);
+        last.map(str::to_string)
     }
 
     /// Puts the conversation of `slot` in place of the main one until [`Model::leave`]; an empty

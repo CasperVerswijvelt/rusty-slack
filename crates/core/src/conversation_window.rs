@@ -35,9 +35,53 @@ pub fn conversation_window_corner(
     moved_onto_screen(at, wide(size), (area.0, wide(area.1))).unwrap_or(at)
 }
 
+/// Most closed windows "Reopen last closed window" can go back through.
+const KEPT: usize = 10;
+
+/// The conversations whose window was closed this run, the last one last.
+#[derive(Debug, Default)]
+pub(crate) struct ClosedWindows(Vec<String>);
+
+impl ClosedWindows {
+    pub(crate) fn push(&mut self, channel: &str) {
+        self.0.retain(|c| c != channel);
+        self.0.push(channel.into());
+        if self.0.len() > KEPT {
+            self.0.remove(0);
+        }
+    }
+
+    /// The one to reopen: closed last, of those that still exist and have no window now.
+    pub(crate) fn last(
+        &self,
+        open: impl Fn(&str) -> bool,
+        exists: impl Fn(&str) -> bool,
+    ) -> Option<&str> {
+        let mut newest = self.0.iter().rev().map(String::as_str);
+        newest.find(|c| !open(c) && exists(c))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_window_to_reopen_is_the_last_closed_that_exists_and_is_not_open() {
+        let mut closed = ClosedWindows::default();
+        for c in ["C1", "C2", "C1", "C3"] {
+            closed.push(c);
+        }
+        let last = |open: &[&str], gone: &[&str]| {
+            let last = closed.last(|c| open.contains(&c), |c| !gone.contains(&c));
+            last.map(str::to_string)
+        };
+        assert_eq!(last(&[], &[]).as_deref(), Some("C3"));
+        // Closed again, C1 is newer than C2.
+        assert_eq!(last(&["C3"], &[]).as_deref(), Some("C1"));
+        assert_eq!(last(&["C3"], &["C1"]).as_deref(), Some("C2"));
+        assert_eq!(last(&["C1", "C2", "C3"], &[]), None);
+    }
 
     #[test]
     fn it_opens_beside_the_main_window_and_on_the_screen() {

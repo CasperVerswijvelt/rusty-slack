@@ -375,20 +375,24 @@ The pressure relief probe is not kept. To repeat it, call the function after `re
 
 About 6 MB of footprint (4 to 8) and 6 MB of live heap a window. After closing, 5 MB of heap stays, and two more rounds of opening and closing add 0.4 MB. The footprint of one run started at 97 MB and fell to 67 MB after closing.
 
+The heap that stays is what visiting those channels keeps anyway (2026-12-30, one run each, a temporary probe, main window on #random): opening and closing windows of #general, #design and #links left 5.3 MB more live heap (20.0 to 25.3 MB, 25.6 after a second round), while the main window visiting the three and coming back left 6.7 MB (26.7, then 27.1). It is in few blocks (about 500 more), so large buffers, not rows. Nothing is released.
+
 Instructions of the whole process, median of 5 (`window_bench::costs_alone`, `costs_beside`):
 
 | | One window | With #general beside |
 |---|---|---|
 | Typing 60 keys in #firehose | 1,686 M | 1,725 M |
-| Event elsewhere | 46 M | 73 M |
-| Message | 58 M | 77 M |
-| Reaction | 83 M | 114 M |
-| Edit | 58 M | 77 M |
-| Thread reply (varies 48 to 103) | 82 M | 103 M |
+| Event elsewhere | 46 M | 74 M |
+| Message | 58 M | 65 M |
+| Reaction | 83 M | 90 M |
+| Edit | 58 M | 64 M |
+| Thread reply (varies 48 to 104) | 82 M | 90 M |
 
-Typing measured 2026-12-30. The window beside rebuilds twice for the 60 keys. When every key rebuilt it (61 commits), typing took 2,458 M.
+The window beside rebuilds only for an event that changes what it shows: here the event elsewhere, which posts in #general. The other four leave it alone, and cost 6 to 8 M more than with one window (before 2026-12-30, when every publish rebuilt it: 77, 114, 77 and 103 M). It rebuilds twice for the 60 keys. When every key rebuilt it (61 commits), typing took 2,458 M.
 
 With one window, against the branch before the windows could open (`f239fdfd`, interleaved): switching, typing, start and idle are within 1% (median of 5). Incoming events took 1.3% and scrolling 5.4% more (11 runs), both from what main brought in between: against main (`b3fde9f1`) the two are within 0.1%.
+
+A steadier count shows no scroll cost step. On 2026-12-30, the UI thread alone (`thread_selfcounts`), 464 frames of four flicks in #firehose after one such pass, 7 interleaved runs each, a temporary probe: 8.394 M instructions a frame both at `f239fdfd` and at `6ca6963a` (runs within 0.5%), 99.9 and 100.2 allocations a frame. The first pass was 9.364 and 9.365 M. So the 5.4% above, a count of the whole process, is not in the UI thread's work, and was not split by commit. The incoming events' 1.3% was not measured again.
 
 ```sh
 cargo nextest run --release -p rusty-slack --test bench window_bench:: --run-ignored only --no-capture -j1

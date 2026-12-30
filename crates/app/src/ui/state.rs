@@ -15,6 +15,10 @@ pub struct State {
     pub(super) turn: Option<(WinId, usize)>,
     /// How many extra windows there have been.
     pub(super) windows_made: u32,
+    /// The extra windows that closed by themselves, ever.
+    pub(super) windows_closed: u64,
+    /// Something another window draws moved in the core's wake-up under way.
+    pub(super) beside_moved: bool,
     /// What the window in turn measures and holds.
     pub(super) frame: Frame,
     /// Stands in for the active workspace while there is none (the sign-in screen).
@@ -219,6 +223,8 @@ impl State {
             active: 0,
             turn: None,
             windows_made: 0,
+            windows_closed: 0,
+            beside_moved: false,
             frame: Frame::main(),
             idle: WsUi::new(image_cache.clone()),
             image_cache,

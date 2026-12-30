@@ -6,6 +6,7 @@ mod activity;
 mod attach;
 mod availability;
 mod back;
+mod beside;
 mod bookmark_command;
 mod bookmarks;
 mod channel_admin;

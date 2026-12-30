@@ -59,6 +59,7 @@ impl State {
             conversation: self.view.selected.is_some() && self.conversation_drawn(),
             can_back: self.view.can_back,
             can_forward: self.view.can_forward,
+            can_reopen: self.can_reopen_window(),
             unread,
             sidebar_shown: self.sidebar_shown(),
         }
@@ -80,9 +81,9 @@ impl State {
         if wanted == self.app_menu {
             return;
         }
-        if let Some(app) = &self.app
-            && app.set_menu(menu_bar_items(&wanted)).is_ok()
-        {
+        if let Some(app) = &self.app {
+            // It fails only where there is no menu bar (a headless run): asking again is no use.
+            let _ = app.set_menu(menu_bar_items(&wanted));
             self.app_menu = wanted;
         }
     }
@@ -90,6 +91,10 @@ impl State {
     /// A pick of the menu bar, in the main window's turn: it acts on the window in front.
     fn menu_command(&mut self, command: MenuBarCommand, tx: &mut Tx) {
         use WindowAction as W;
+        // It picks its window itself, and opens none that is closed.
+        if command == MenuBarCommand::Window(W::ReopenWindow) {
+            return self.reopen_from_menu(tx);
+        }
         // Preferences are the main window's, wherever they are asked from.
         let preferences = command == MenuBarCommand::Window(W::Preferences);
         if let Some(id) = self.front_beside().filter(|_| !preferences) {

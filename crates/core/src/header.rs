@@ -136,7 +136,7 @@ impl ViewState {
     }
 
     /// The sidebar row of conversation `c`.
-    fn open_row(&self, c: &ConvView) -> Option<&ChannelRow> {
+    pub(crate) fn open_row(&self, c: &ConvView) -> Option<&ChannelRow> {
         let id = c.selected.as_deref()?;
         self.sections
             .iter()
@@ -241,13 +241,13 @@ pub fn title_room(row: f32, fixed: f32, name: f32, controls: f32) -> TitleRoom {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::ConvView;
     use crate::view::SidebarSection;
     use crate::view_sidebar::SectionKind;
 
-    fn row(id: &str, name: &str, kind: ChannelKind) -> ChannelRow {
+    pub(crate) fn row(id: &str, name: &str, kind: ChannelKind) -> ChannelRow {
         ChannelRow {
             id: id.into(),
             peer: None,
@@ -277,7 +277,7 @@ mod tests {
         }
     }
 
-    fn view(rows: Vec<ChannelRow>, selected: &str) -> ViewState {
+    pub(crate) fn view(rows: Vec<ChannelRow>, selected: &str) -> ViewState {
         ViewState {
             sections: vec![SidebarSection {
                 title: "Channels".into(),

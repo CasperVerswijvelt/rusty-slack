@@ -35,6 +35,10 @@ pub(crate) struct ReadMarks {
     /// Conversations marked unread: seeing their newest message does not mark them read until
     /// they are opened again (or Esc).
     pub held: HashSet<String>,
+    /// By conversation, a mark for what its sidebar row showed read when the app reported it in
+    /// view: its ts. It outlives scrolling away and leaving, until its second is over or Slack
+    /// says anything about the read state.
+    pub owed: HashMap<String, String>,
     /// The cursor the user last asked for, by conversation, until Slack took it.
     pub wishes: HashMap<String, String>,
     /// Conversations with a wish, in the order to send them.
@@ -383,6 +387,7 @@ impl Model {
             (c.unread, c.mentions, c.last_read) = before;
             self.reads.touch(&channel);
             self.reads.moved_back(&channel, after.as_deref());
+            self.reads.owed.remove(&channel);
             if c.last_read.is_some() {
                 start |= self.wish(&channel, Wish::Undo);
             } else {

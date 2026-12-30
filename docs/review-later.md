@@ -168,7 +168,7 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - Ctrl+W on Windows and Linux does what the window's close button does (keep running, or quit).
 - X clears an item in Activity, beside C.
 - Cmd+Shift+H runs the Undo of the notice shown. In Slack it is the huddle key, which this app does not have · alt: another chord · cost: one table row, and it has to move if huddles are built.
-- Not taken from Slack's list: huddles, canvas, reopening a closed window, resizing the sidebar with arrows; Ctrl+Shift+K stays Direct messages, not compose.
+- Not taken from Slack's list: huddles, canvas, resizing the sidebar with arrows; Ctrl+Shift+K stays Direct messages, not compose.
 
 ## Conversation windows
 
@@ -183,8 +183,6 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - The quit question is in the main window, also when only others are open · alt: in the window in front.
 - Closing a window with a form, a forward note or a schedule open drops what is in it, as Cancel does (a snippet's text is kept) · alt: ask first.
 - While a snippet is being sent, the dialog for the same box in another window can be written in but not sent · alt: send several at once.
-- "Reopen last closed window" (Slack: Cmd+Shift+W) is not built.
-- When a newer history request fails, the page of an older one is dropped all the same · alt: use it.
 
 ## Sending files and GIFs
 
@@ -980,6 +978,13 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - The header's More has Star, Mute and Copy of the row menu, not Move to, and Notifications only where the header has no bell · alt: the whole row menu · cost: two ways to the same in one header.
 - A conversation the sidebar lacks has no Star, Mute or Copy under More · alt: build them from the header · cost: a second source for the items.
 - A second click on "+" closes its menu and opens the file chooser · alt: one click only, as before · cost: none.
+
+## Window polish
+
+- "Reopen last closed window" goes back through the last 10 closed windows of the workspace in view, and passes over those open again. Signing out starts that list over, so what it closed cannot be reopened after signing in again.
+- "How long ago" in the picture viewer of a conversation window moves only when that window redraws, not with events elsewhere · alt: redraw it each minute.
+- A covered or minimised window keeps the view it has yet to take, so each publish copies the view twice to compare with it · alt: remember that it was already told · cost: more state per window.
+- A mark owed for what showed read goes out as its second ends, not the moment you scroll up or switch, so a quit within that second loses it · alt: send at once · cost: a call in each place that leaves a conversation.
 
 ## Threads view: live threads
 

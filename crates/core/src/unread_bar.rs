@@ -324,15 +324,21 @@ impl Model {
     /// unless a stretch that began among those rows still shows. A page that does not reach
     /// them replaces the rows, and the stretch starts where they ended. In the window in front
     /// only what a lost link kept away counts, and the app first says which rows are on screen
-    /// ([`Model::rows_shown`]).
-    pub(crate) fn caught_up(&mut self, channel: &str, page: &[MessageRecord], has_more: bool) {
+    /// ([`Model::rows_shown`]). An `old` page, asked before the link came back, ends no gap.
+    pub(crate) fn caught_up(
+        &mut self,
+        channel: &str,
+        page: &[MessageRecord],
+        has_more: bool,
+        old: bool,
+    ) {
         if !self.shows_latest(channel) {
             return;
         }
         let gap = self.open.gap.as_ref().filter(|g| g.channel == channel);
         let gap = gap.cloned();
-        // Down again: the page may be older than the gap.
-        if self.connected {
+        // Down again, or an old page: it may be older than the gap.
+        if self.connected && !old {
             self.open.gap = None;
         }
         let newest = self.open.messages.last().map(|m| m.ts.clone());

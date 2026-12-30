@@ -29,6 +29,8 @@ pub struct MenuBarState {
     pub conversation: bool,
     pub can_back: bool,
     pub can_forward: bool,
+    /// There is a closed conversation window to reopen.
+    pub can_reopen: bool,
     pub unread: bool,
     pub sidebar_shown: bool,
 }
@@ -44,6 +46,7 @@ impl MenuBarState {
         conversation: true,
         can_back: false,
         can_forward: false,
+        can_reopen: false,
         unread: true,
         sidebar_shown: true,
     };
@@ -66,6 +69,7 @@ impl MenuBarState {
             MenuBarCommand::Window(W::ToggleSidebar) => !self.beside,
             MenuBarCommand::Window(W::Back) => self.can_back,
             MenuBarCommand::Window(W::Forward) => self.can_forward,
+            MenuBarCommand::Window(W::ReopenWindow) => self.can_reopen,
             MenuBarCommand::Window(W::PreviousUnread | W::NextUnread) => self.unread,
             MenuBarCommand::Window(_) => true,
         }
@@ -147,7 +151,7 @@ pub fn menu_bar(state: &MenuBarState) -> Vec<MenuBarItem> {
         "Show sidebar"
     };
     let sep = None;
-    let menus: [Menu; 5] = [
+    let menus: [Menu; 6] = [
         (None, vec![Some(("Settings…", Window(W::Preferences)))]),
         (
             Some("File"),
@@ -188,6 +192,10 @@ pub fn menu_bar(state: &MenuBarState) -> Vec<MenuBarItem> {
                 Some(("Previous unread", Window(W::PreviousUnread))),
                 Some(("Next unread", Window(W::NextUnread))),
             ],
+        ),
+        (
+            Some("Window"),
+            vec![Some(("Reopen last closed window", Window(W::ReopenWindow)))],
         ),
         (
             Some("Help"),
@@ -231,6 +239,12 @@ mod tests {
         assert_eq!(of("Unread messages"), Some("shift+cmd+a"));
         assert_eq!(of("Next unread"), Some("alt+shift+down"));
         assert_eq!(of("Later"), Some("ctrl+4"));
+        assert_eq!(of("Reopen last closed window"), Some("shift+cmd+w"));
+        let mut chords: Vec<_> = keys.iter().filter_map(|k| k.1.as_ref()).collect();
+        let all = chords.len();
+        chords.sort();
+        chords.dedup();
+        assert_eq!(chords.len(), all, "a chord stands twice");
     }
 
     #[test]
@@ -246,6 +260,12 @@ mod tests {
         });
         assert!(!beside.contains(&"Open in new window") && !beside.contains(&"Hide sidebar"));
         assert!(beside.contains(&"New message") && !beside.contains(&"Back"));
+        assert!(!beside.contains(&"Reopen last closed window"));
+        let closed = enabled(MenuBarState {
+            can_reopen: true,
+            ..MenuBarState::START
+        });
+        assert!(closed.contains(&"Reopen last closed window"));
         let modal = enabled(MenuBarState {
             modal: true,
             ..MenuBarState::START

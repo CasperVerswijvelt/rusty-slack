@@ -150,6 +150,7 @@ fn old_window(p: Platform, m: M, key: Key) -> Option<WindowAction> {
     }
     Some(match (c, m.shift) {
         ('j', true) => Downloads,
+        ('w', true) => ReopenWindow,
         ('t', false) if !mac => SearchMenu,
         ('w', false) if !mac => CloseWindow,
         ('q', false) if !mac => Quit,

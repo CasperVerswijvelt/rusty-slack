@@ -443,6 +443,9 @@ pub(super) async fn serve<S: SlackSource + 'static>(
                     let latest = own.or_else(|| m.latest(&channel));
                     m.open.viewed = latest.clone().map(|ts| (channel.clone(), ts));
                     let ts = latest.filter(|ts| m.needs_mark(&channel, ts));
+                    if let Some(ts) = &ts {
+                        m.owe_mark(&channel, ts);
+                    }
                     let key = ts.map(|ts| (channel, ts));
                     // Once per new latest: a mark already waiting for it is not restarted.
                     if key.is_none() || m.open.pending_mark == key {
