@@ -6,7 +6,7 @@ use rusty_slack::ui::State;
 use slack_core::{Command, ViewBody, Win};
 use std::sync::Arc;
 use support::windows::{self, in_window};
-use support::{click, has_key, info, press, settle, type_text, wait};
+use support::{click, has_key, info, press, settle, settle_frames, type_text, wait};
 
 const RANDOM: &str = "CDEMORND";
 const SAVED: &str = "composer-saved-drafts";
@@ -114,6 +114,17 @@ fn a_thread_in_an_extra_window_has_no_box_on_its_card() {
         let text = windows::read(w, |s| s.thread_composer_text().to_string());
         assert_eq!(text, "from the card and on");
     });
+
+    // The card's line shows the draft, so typing beside redraws it.
+    windows::hold_core(&mut rt);
+    settle(&mut rt);
+    let before = rt.stats.commits;
+    in_window(&mut rt, &key, |w| {
+        type_text(w, "!");
+        settle_frames(w);
+    });
+    settle_frames(&mut rt);
+    assert!(rt.stats.commits > before);
 }
 
 /// Core answers the close later: until then its views still hold the thread.

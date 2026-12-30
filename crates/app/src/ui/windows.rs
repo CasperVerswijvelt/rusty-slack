@@ -6,7 +6,7 @@
 
 use super::*;
 use rune_kit::shell::PaneState;
-use slack_core::{Win, WindowCommand};
+use slack_core::{Win, WindowCommand, composer_key};
 
 /// One of the app's windows. The numbers are never used again.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -175,7 +175,8 @@ impl State {
         .filter(|(_, w)| w.id != WinId::MAIN)
     }
 
-    /// Another window than the one in turn shows composer `id`, whose text they share.
+    /// Another window than the one in turn shows composer `id`, whose text they share. So does
+    /// the main one's Threads view, whose reply line shows the draft of a listed thread.
     pub(super) fn composer_beside(&self, id: &str) -> bool {
         let here = self.win_id();
         let shows = |win| {
@@ -184,8 +185,17 @@ impl State {
                 pane.is_some_and(|p| p.id == id)
             })
         };
+        let listed = || {
+            let view = self.win_ui(WinId::MAIN).view.view.as_ref();
+            let mut items = view.and_then(|d| d.threads()).into_iter();
+            items.any(|l| {
+                let mut ids = l.items.iter();
+                ids.any(|i| composer_key(&i.channel, Some(&i.thread_ts)) == id)
+            })
+        };
         let extras = self.extras().map(|(_, w)| w.id);
         (extras.chain([WinId::MAIN])).any(|win| win != here && shows(win))
+            || (here != WinId::MAIN && listed())
     }
 
     pub(super) fn has_window(&self, id: WinId) -> bool {
