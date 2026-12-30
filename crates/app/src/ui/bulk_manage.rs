@@ -4,17 +4,16 @@
 
 use super::edit_flow::Return;
 use super::{
-    State, avatar, checkbox,
-    clickable::clickable,
-    empty, icons, list_counts,
+    State, avatar, empty, icons, list_counts,
     menu::{Anchor, Item, Menu},
     modal::{self, Kind},
+    pick_dialog::{self, GLYPH, PickDialog, ROW_INSET},
     switcher::fade_through,
     theme::*,
 };
 use rune::{
-    El, FocusGroupAxis, GrowthSpec, Key, KeyEvent, Mods, ScrollSpec, Spring, TextEdit, TextStyle,
-    Tx, col, edit_access_opt, el, icon, row, spacer, text, text_input,
+    El, Key, KeyEvent, Mods, ScrollSpec, TextEdit, TextStyle, Tx, col, edit_access_opt, icon, row,
+    spacer, text, text_input,
 };
 use rune_kit::Placement;
 use slack_core::{
@@ -29,16 +28,9 @@ const FIND_KEY: &str = "bulk-find";
 const LIST_KEY: &str = "bulk-list";
 const MOVE_KEY: &str = "bulk-move";
 
-const W: f32 = 520.0;
-/// The modal is as tall as the window less this, up to `MAX_H`.
-const WINDOW_GAP: f32 = 96.0;
-const MAX_H: f32 = 640.0;
 const ROW_H: f32 = 36.0;
-const ROW_INSET: f32 = z(8.0);
 const FONT: f32 = 15.0;
 const META_FONT: f32 = 12.5;
-const BOX: f32 = z(14.0);
-const GLYPH: f32 = z(16.0);
 /// The widest a section's name gets beside a conversation's.
 const SECTION_MAX_W: f32 = 150.0;
 
@@ -147,24 +139,6 @@ impl State {
 /// The dialog and its scrim, while open.
 pub(super) fn view(s: &State, t: &Theme, window_h: f32) -> Option<El> {
     let b = s.bulk.as_ref()?;
-    let title = row()
-        .w_full()
-        .center_y()
-        .child(
-            text("Bulk manage conversations")
-                .role("heading")
-                .font(TextStyle::new(MODAL_TITLE_FONT, 900.0))
-                .color(t.text_strong)
-                .truncate(),
-        )
-        .child(spacer())
-        .child(modal::glyph_button(
-            "bulk-close",
-            "Close",
-            &icons::CLOSE_16,
-            t,
-            |s| s.close_bulk_manage(),
-        ));
     let field = text_input(&b.query, TextStyle::new(FONT, 400.0))
         .key(FIND_KEY)
         .grow(1.0)
@@ -236,71 +210,37 @@ pub(super) fn view(s: &State, t: &Theme, window_h: f32) -> Option<El> {
             t,
             can_move.then_some(|s: &mut State, _: &mut Tx| s.open_bulk_move_menu()),
         ));
-    let surface = col()
-        .key("bulk-manage")
-        .role("dialog")
-        .label("Bulk manage conversations")
-        .w(W)
-        .h((window_h - WINDOW_GAP).min(MAX_H))
-        .radius(MODAL_RADIUS)
-        .fill(t.pane_bg)
-        .border(z(0.8), t.popup_ring)
-        .shadow(18.0, 48.0, t.modal_shadow)
-        .child(
-            col()
-                .w_full()
-                .px(MODAL_PAD_X)
-                .pt(MODAL_TITLE_TOP)
-                .pb(12.0)
-                .gap(z(14.0))
-                .child(title)
-                .child(search),
-        )
-        .child(el().w_full().h(HAIRLINE).fill(t.divider))
-        .child(list)
-        .child(el().w_full().h(HAIRLINE).fill(t.divider))
-        .child(footer);
-    Some(modal::layer(
-        "bulk-manage-scrim",
-        None,
-        true,
-        t,
-        surface,
-        |s| s.close_bulk_manage(),
-    ))
+    let dialog = PickDialog {
+        key: "bulk-manage",
+        scrim_key: "bulk-manage-scrim",
+        close_key: "bulk-close",
+        title: "Bulk manage conversations",
+        head: vec![search],
+        list,
+        footer,
+    };
+    Some(pick_dialog::frame(dialog, t, window_h, |s| {
+        s.close_bulk_manage()
+    }))
 }
 
 /// The rows of `entries`, built only as they come into view.
 fn rows(entries: Rc<[BulkEntry]>, t: &Theme) -> El {
     let t = *t;
-    let growth = GrowthSpec {
-        spring: Spring::NONE,
-        ..GrowthSpec::default()
-    };
     let keys = entries.clone();
-    col()
-        .key("bulk-rows")
-        .role("group")
-        .label("Conversations")
-        // One Tab stop: Up and Down move over the check boxes, Space toggles.
-        .focus_group()
-        .focus_group_axis(FocusGroupAxis::Vertical)
-        .focus_group_memory(true)
-        .w_full()
-        .growth(growth)
-        .no_scroll_anchor()
-        .virtual_rows(
-            entries.len(),
-            ROW_H,
-            move |s: &State, i| match keys.get(i).and_then(|e| at(s, *e)) {
-                Some((r, _)) => Cow::Owned(format!("bulk-row-{}", r.id)),
-                None => Cow::Borrowed(""),
-            },
-            move |s: &State, i| match entries.get(i).and_then(|e| at(s, *e)) {
-                Some((r, section)) => line(s, r, section, &t),
-                None => el(),
-            },
-        )
+    pick_dialog::rows(
+        "bulk-rows",
+        entries.len(),
+        ROW_H,
+        move |s: &State, i| match keys.get(i).and_then(|e| at(s, *e)) {
+            Some((r, _)) => Cow::Owned(format!("bulk-row-{}", r.id)),
+            None => Cow::Borrowed(""),
+        },
+        move |s: &State, i| match entries.get(i).and_then(|e| at(s, *e)) {
+            Some((r, section)) => line(s, r, section, &t),
+            None => rune::el(),
+        },
+    )
 }
 
 /// The row of `e` and its section's name.
@@ -328,46 +268,28 @@ fn line(s: &State, r: &ChannelRow, section: &str, t: &Theme) -> El {
         ),
     };
     let id = r.id.clone();
-    let line = row()
-        .key(format!("bulk-row-{}", r.id))
-        .role("checkbox")
-        .label(format!("{}, {section}", r.name))
-        .checked(on)
-        .w_full()
-        .h(ROW_H)
-        .px(ROW_INSET)
-        .gap(z(10.0))
-        .radius(MODAL_BUTTON_RADIUS)
-        .center_y()
-        .child(checkbox::checkbox(on, BOX, t))
-        .child(
-            row()
-                .w(GLYPH)
-                .min_w(GLYPH)
-                .center()
-                .a11y_hidden()
-                .child(glyph),
-        )
-        .child(
-            text(r.name.clone())
-                .font(TextStyle::new(FONT, 400.0))
-                .color(t.text_strong)
-                .truncate()
-                .grow(1.0)
-                .min_w(0.0),
-        )
-        .child(
-            text(section.to_string())
-                .a11y_hidden()
-                .font(TextStyle::new(META_FONT, 400.0))
-                .color(t.text_tertiary)
-                .truncate()
-                .max_w(SECTION_MAX_W),
-        );
-    clickable(
-        line,
-        t.hover_pane,
-        Some(move |s: &mut State, tx: &mut Tx| s.bulk_toggle(&id, tx)),
+    let body = vec![
+        text(r.name.clone())
+            .font(TextStyle::new(FONT, 400.0))
+            .color(t.text_strong)
+            .truncate()
+            .grow(1.0)
+            .min_w(0.0),
+        text(section.to_string())
+            .a11y_hidden()
+            .font(TextStyle::new(META_FONT, 400.0))
+            .color(t.text_tertiary)
+            .truncate()
+            .max_w(SECTION_MAX_W),
+    ];
+    pick_dialog::check_row(
+        format!("bulk-row-{}", r.id),
+        format!("{}, {section}", r.name),
+        on,
+        ROW_H,
+        (glyph, body),
+        t,
+        move |s: &mut State, tx: &mut Tx| s.bulk_toggle(&id, tx),
     )
 }
 

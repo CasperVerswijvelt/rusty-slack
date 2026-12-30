@@ -53,6 +53,7 @@ impl State {
             }
             self.browser = None;
             self.bulk = None;
+            self.cleanup = None;
             self.search_closed_by_sign_in();
             if !view.status.session_ended() {
                 self.new_msg_stash = None;

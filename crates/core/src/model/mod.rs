@@ -148,6 +148,7 @@ pub(crate) struct Model {
     pub(crate) saved: crate::saved_drafts::Saved,
     /// When each draft changed, and the recordings not sent.
     pub draft_meta: crate::drafts_view::DraftMeta,
+    pub cleanup: crate::cleanup::CleanupState,
     /// Opened conversations, most recent first.
     pub recents: Vec<String>,
     /// Searches typed, newest first, at most [`slack_store::MAX_SEARCHES`].

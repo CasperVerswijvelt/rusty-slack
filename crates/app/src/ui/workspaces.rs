@@ -135,6 +135,7 @@ impl State {
         self.set_held(false);
         self.clear_vip_search();
         self.drop_emoji_add();
+        self.drop_cleanup();
         self.close_clip_viewer();
         self.leave_clip();
         // A save still out says how it went in the workspace switched to.

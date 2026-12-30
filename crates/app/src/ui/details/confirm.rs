@@ -55,7 +55,7 @@ const ARCHIVE_BULLETS: [&str; 3] = [
     "If there are external people in this channel, they will be removed. They’ll still have access to the chat history.",
 ];
 const ARCHIVE_OUTRO: &str = "You’ll still be able to find the channel’s contents via search. And you can always unarchive the channel in the future, if you’d like.";
-const LEAVE_BODY: &str = "When you leave a private channel, you’ll no longer be able to see any of its messages. To rejoin this channel later, you’ll need to be invited.";
+pub(crate) const LEAVE_BODY: &str = "When you leave a private channel, you’ll no longer be able to see any of its messages. To rejoin this channel later, you’ll need to be invited.";
 
 impl State {
     pub(super) fn ask_details_confirm(&mut self, what: Confirm, tx: &mut Tx) {

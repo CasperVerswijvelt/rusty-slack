@@ -8,7 +8,7 @@ use slack_api::{
 };
 use slack_core::*;
 use slack_store::{Store, UserRecord, WorkspaceRecord};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::Notify;
@@ -16,6 +16,8 @@ use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 
 #[path = "channels/browse.rs"]
 mod browse;
+#[path = "channels/cleanup.rs"]
+mod cleanup;
 
 const ME: &str = "U0";
 const NAME_TAKEN: &str = "That name is already taken by a channel, username, or user group.";
@@ -104,6 +106,12 @@ struct Shared {
     joins: Mutex<Vec<String>>,
     leaves: Mutex<Vec<String>>,
     fail_leave: AtomicBool,
+    /// Channels besides #general, #random and the DM.
+    extra: Vec<&'static str>,
+    /// Slack refuses to leave this one.
+    refused_leave: Option<&'static str>,
+    /// This many leaves are rate limited first.
+    limited_leaves: AtomicUsize,
     creates: Mutex<Vec<(String, bool)>>,
     opens: Mutex<Vec<Vec<String>>>,
     /// (channel, text) of each `chat.postMessage`.
@@ -311,7 +319,13 @@ impl SlackSource for Fake {
     }
     async fn leave(&self, channel: &str) -> slack_api::Result<()> {
         self.s.leaves.lock().unwrap().push(channel.into());
-        if self.s.fail_leave.load(Ordering::SeqCst) {
+        let limited = self.s.limited_leaves.load(Ordering::SeqCst);
+        if limited > 0 {
+            self.s.limited_leaves.store(limited - 1, Ordering::SeqCst);
+            let retry_after = Duration::from_secs(5);
+            return Err(slack_api::Error::RateLimited { retry_after });
+        }
+        if self.s.fail_leave.load(Ordering::SeqCst) || self.s.refused_leave == Some(channel) {
             return Err(slack("internal_error"));
         }
         self.s.convs.lock().unwrap().retain(|c| c.id != channel);
@@ -414,6 +428,11 @@ async fn start_with(s: Shared) -> Run {
         conv("C2", "random", ConvKind::Channel, None),
         conv("D1", "", ConvKind::Im, Some("U1")),
     ];
+    let extra = s.extra.iter();
+    let extra: Vec<_> = extra
+        .map(|id| conv(id, &id.to_lowercase(), ConvKind::Channel, None))
+        .collect();
+    s.convs.lock().unwrap().extend(extra);
     let store = Store::open_in_memory().unwrap();
     store
         .put_workspace(&WorkspaceRecord {

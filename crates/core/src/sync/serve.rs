@@ -10,8 +10,8 @@ use super::writes::{delete, edit, mark, mark_after_delay};
 use super::{Command, FlushTicket, NoticeCommand, display};
 use super::{
     absent, ac, activity, attach, availability, back, bookmarks, channel_admin, channel_files,
-    channels, closed_dms, details, dialogs, disk, dnd, emoji, files, gifs, groups, interact,
-    kept_files, later, link_open, notify, options, outgoing, pdf, people, pins, profile,
+    channels, cleanup, closed_dms, details, dialogs, disk, dnd, emoji, files, gifs, groups,
+    interact, kept_files, later, link_open, notify, options, outgoing, pdf, people, pins, profile,
     profile_full, read_marks, recording, reminders, scheduled, section_layout, section_writes,
     sections, sent, share, side_choices, sidebar_filter, slash, snippet, status, take_back,
     text_files, thread_cards, unfurl, views, vip, windows,
@@ -225,6 +225,7 @@ pub(super) async fn serve<S: SlackSource + 'static>(
                 ctx.sync_again.store(true, Ordering::SeqCst);
                 tokio::spawn(sync(ctx.clone(), false));
             }
+            Command::Cleanup(_) => cleanup::handle(&ctx, cmd),
             Command::MarkUnread { channel, ts } => read_marks::mark_unread(&ctx, channel, ts),
             Command::MarkAllRead => read_marks::mark_all_read(&ctx),
             Command::MarkShownRead(filter) => read_marks::mark_shown_read(&ctx, filter),

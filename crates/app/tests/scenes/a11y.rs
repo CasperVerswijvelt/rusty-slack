@@ -221,6 +221,7 @@ const TITLE_BUTTONS: &[&str] = &[
     "app-dialog-back",
     "app-dialog-x",
     "bulk-close",
+    "cleanup-close",
     "emoji-add-close",
     "form-close",
     "full-profile-edit-close",

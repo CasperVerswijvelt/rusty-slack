@@ -12,6 +12,7 @@ mod bulk;
 mod channel_admin;
 mod channel_files;
 mod channels;
+mod cleanup;
 pub mod clip;
 mod compose;
 mod composer_bar;
@@ -182,11 +183,15 @@ pub use channels::{
     CHANNEL_NAME_MAX, CreateChannelState, NameError, PEOPLE_LIMIT, PersonRow, live_channel_name,
     normalize_channel_name, validate_channel_name,
 };
+pub use cleanup::{
+    CleanupAction, CleanupAge, CleanupConfirm, CleanupData, CleanupPicks, CleanupRow,
+};
 pub use clip::{ClipKind, ClipRow};
 pub use compose::{
     EmojiGroup, edit_changed, edit_doc, edit_text, emoji_groups, encode_outgoing, search_emoji,
 };
 pub use composer_bar::{ArchivedBar, ComposerBar};
+pub use sync::CleanupCommand;
 mod composer_assist;
 mod conversation_window;
 pub use composer_assist::{

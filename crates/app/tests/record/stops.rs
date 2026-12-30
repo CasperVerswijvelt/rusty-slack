@@ -588,6 +588,7 @@ fn every_layer_over_the_window_is_judged() {
         "new_message::dropdown",
         "channel_browser::view",
         "bulk_manage::view",
+        "cleanup::view",
         "shortcuts::view",
         "prefs::modal",
         "prefs::picker_view",

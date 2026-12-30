@@ -164,6 +164,7 @@ impl State {
             Item::new("manage-muted", label)
                 .on(move |s, _| s.command(Command::SetHideMuted { hide: !hide })),
             bulk,
+            Item::new("manage-cleanup", "Clean up channels").on(|s, tx| s.open_cleanup(tx)),
         ];
         let anchor = Anchor::Element {
             key: MANAGE_KEY.into(),

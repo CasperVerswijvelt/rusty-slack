@@ -451,6 +451,15 @@ impl Store {
         readable(rows)
     }
 
+    /// When each of [`Store::recents`] was last opened, in milliseconds.
+    pub fn recent_times(&self) -> Result<Vec<(String, i64)>> {
+        let mut st = self
+            .conn
+            .prepare("SELECT channel, opened_at FROM recents")?;
+        let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        readable(rows)
+    }
+
     /// Records a search typed at `at` (milliseconds): the same text moves to the top, a blank
     /// one is not kept, and the newest [`MAX_SEARCHES`] stay. The text is private: never log it.
     pub fn touch_search(&self, text: &str, at: i64) -> Result<()> {

@@ -241,8 +241,22 @@ impl Model {
             .and_then(|me| self.users.get(me))
             .map_or("", |u| self.display.names.of(u))
             .to_string();
+        let cleanup = self.cleanup.opened.as_ref().map(|opened| {
+            let now = chrono::Utc::now().timestamp();
+            Arc::new(crate::CleanupData::new(
+                self.team_key(),
+                &self.convs,
+                self.general.as_deref(),
+                |id| self.is_muted(id),
+                opened,
+                self.clock_end.map_or(now, |end| now.min(end)),
+                self.self_tz(tz),
+            ))
+        });
         ViewState {
             audiences,
+            cleanup,
+            cleanup_running: self.cleanup.running,
             files_bar: self.files_bar(),
             failed_load: self.failed_load.clone(),
             status: self.status.clone(),

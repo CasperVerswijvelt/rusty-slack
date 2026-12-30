@@ -621,10 +621,10 @@ pub enum Command {
     },
     /// That action. The app carries it out: it may be in another workspace.
     OpenComposer(RecordTarget),
-    /// Scheduling and the Scheduled list.
     Scheduled(ScheduledCommand),
     Drafts(DraftsCommand),
     Threads(ThreadsCommand),
+    Cleanup(crate::CleanupCommand),
     /// Opens the DM with one user, or the group DM with 2 to 8 (D13), new ones included.
     OpenDm {
         users: Vec<String>,

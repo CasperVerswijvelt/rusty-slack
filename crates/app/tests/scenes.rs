@@ -37,6 +37,8 @@ mod autocomplete;
 mod bulk_manage;
 #[path = "scenes/channels.rs"]
 mod channels;
+#[path = "scenes/cleanup.rs"]
+mod cleanup;
 #[path = "clip_rig/mod.rs"]
 mod clip_rig;
 #[path = "scenes/compact.rs"]
@@ -116,6 +118,8 @@ const SCENES: &[(&str, Scene)] = &[
     ("arrange-emoji", arrange::emoji),
     ("bulk-checked", bulk_manage::checked),
     ("bulk-menu", bulk_manage::menu),
+    ("cleanup", cleanup::checked),
+    ("cleanup-confirm", cleanup::confirm),
     ("arrange-custom-emoji", arrange::custom_emoji),
     ("arrange-header-sort", arrange::header_sort),
     ("arrange-manage-sort", arrange::manage_sort),
@@ -662,6 +666,8 @@ const WHOLE_WINDOW: &[&str] = &[
     "sidebar-manage-menu",
     "bulk-checked",
     "bulk-menu",
+    "cleanup",
+    "cleanup-confirm",
     "sidebar-unreads",
     "sidebar-mentions",
     "sidebar-quiet",
