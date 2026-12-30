@@ -66,6 +66,8 @@ pub(crate) struct OpenConv {
     /// The rows of the pinned list.
     pub pin_rows: EntryRows<(String, String)>,
     pub ac_cache: ac::AcCache,
+    /// The invite the member check's question started here.
+    pub invite: crate::AbsentInvite,
 }
 
 impl OpenConv {

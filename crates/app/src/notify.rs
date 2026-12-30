@@ -97,14 +97,21 @@ impl RealNotifier {
                 return;
             };
             let team = info("team_id");
-            // Brings the window back when it is closed (the app keeps running), or forward. The
-            // token is Linux's leave to take the focus; an empty one opens without.
-            app.activate(click.activation_token().unwrap_or_default());
+            let token = click.activation_token().unwrap_or_default().to_string();
+            let main = app.clone();
             app.update(move |s, tx| {
-                s.window_reopened();
                 let team = team.unwrap_or_else(|| s.view_state().team_id.clone());
-                s.notice_clicked(&team, target);
-                s.dialog_focus(tx);
+                if s.notice_in_window(&team, &target, tx) {
+                    return;
+                }
+                // Brings the window back when it is closed (the app keeps running), or forward.
+                // The token is Linux's leave to take the focus; an empty one opens without.
+                main.activate(token);
+                main.update(move |s, tx| {
+                    s.window_reopened();
+                    s.notice_clicked(&team, target);
+                    s.dialog_focus(tx);
+                });
             });
         });
         notifier

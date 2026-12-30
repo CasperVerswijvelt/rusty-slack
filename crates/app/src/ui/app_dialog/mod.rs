@@ -158,6 +158,7 @@ impl State {
         let key = new.map(|d| d.key);
         if key != self.app_dialog.key {
             if self.app_dialog.key.is_none() {
+                self.come_forward();
                 // It goes over a modal that is open, which stays.
                 let from = self.begin_modal_unless(false);
                 self.app_dialog.from =

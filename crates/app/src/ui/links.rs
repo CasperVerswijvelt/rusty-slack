@@ -22,7 +22,15 @@ impl State {
                 status: &w.view.status,
             })
             .collect();
-        match slack_core::route_link(url, &workspaces, self.active) {
+        let route = slack_core::route_link(url, &workspaces, self.active);
+        if !self.in_main() && matches!(route, LinkRoute::Open { .. }) {
+            if !self.follow_here(&route) {
+                let url = url.to_string();
+                self.hand_to_main(move |s, tx| s.follow_link(&url, tx));
+            }
+            return;
+        }
+        match route {
             LinkRoute::Profile(user) => {
                 // No element to follow: the card hangs from where the mention was.
                 let rect = tx.link_rect();

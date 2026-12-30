@@ -78,6 +78,12 @@ pub struct State {
     pub(super) focus_sent: RefCell<Option<Vec<(String, bool)>>>,
     /// The window is closed and the app runs on (see `background`).
     pub(super) closed: bool,
+    /// As on a desktop without a Dock or a tray.
+    #[cfg(feature = "test-support")]
+    pub no_way_back: bool,
+    /// No view of core is taken, also not at a wake.
+    #[cfg(feature = "test-support")]
+    pub core_held: bool,
     pub(super) background: super::tray::Background,
     /// Where the app icon badge goes: a no-op until the app installs the real one.
     pub(super) badge_sink: Arc<dyn crate::badge::BadgeSink>,
@@ -128,14 +134,16 @@ pub struct State {
     pub(super) text_scale: Cell<f32>,
     pub(super) underline_links: Cell<bool>,
     pub(super) animations_play: Cell<bool>,
-    /// What the pictures held and the window's minimum size were last set for.
+    /// What the pictures held were last set for.
     pub(super) animations_applied: Cell<bool>,
-    pub(super) min_text_scale: f32,
     /// Where `Core`'s notifications go: a no-op until the app installs the real one.
     pub(super) notifier: Arc<dyn Notifier>,
     pub(super) sound_player: Arc<dyn crate::sound::SoundPlayer>,
-    /// The window title last set.
-    pub(super) window_title: String,
+    /// The window of the app in front, as Rune reports it. Until it does, the main one.
+    pub(super) front: Option<WinId>,
+    /// Demo only: the conversation whose window was opened with the app (`--snap --window`),
+    /// and whether core was asked for it.
+    pub(super) hosted: Option<(String, bool)>,
     /// The time zone Remind me times are made in.
     pub(super) tz: chrono_tz::Tz,
     /// Today in `tz`, as chips word their days: it moves at local midnight (`day_jump.rs`).
@@ -156,8 +164,6 @@ pub struct State {
     pub(super) force_contrast: bool,
     /// A right-click on a message's text selects the word there: macOS only. Tests set it.
     pub right_click_picks_word: bool,
-    /// The screen area the window minimum was last set for (None inside: unknown); None until the first sync.
-    pub(super) min_screen: Option<Option<(f32, f32)>>,
     /// The window's place goes into the settings: the real app only.
     pub(super) keeps_window: bool,
     /// The window opened at a saved place and is not yet checked against its screen.
@@ -241,6 +247,10 @@ impl State {
             sent_held: Vec::new(),
             focus_sent: RefCell::new(None),
             closed: false,
+            #[cfg(feature = "test-support")]
+            no_way_back: false,
+            #[cfg(feature = "test-support")]
+            core_held: false,
             background: Default::default(),
             badge_sink: Arc::new(crate::badge::NoopBadge),
             badge_shown: None,
@@ -273,10 +283,10 @@ impl State {
             underline_links: Cell::new(false),
             animations_play: Cell::new(true),
             animations_applied: Cell::new(true),
-            min_text_scale: 1.0,
             notifier: Arc::new(NoopNotifier),
             sound_player: Arc::new(crate::sound::SilentPlayer),
-            window_title: String::new(),
+            front: Some(WinId::MAIN),
+            hosted: None,
             tz,
             today: slack_core::today_in(tz),
             clips: Default::default(),
@@ -287,7 +297,6 @@ impl State {
             updates: None,
             force_contrast: false,
             right_click_picks_word: cfg!(target_os = "macos"),
-            min_screen: None,
             keeps_window: false,
             fit_window: false,
             saved_window: None,

@@ -14,7 +14,7 @@ use super::{
 };
 use rune::{El, TextStyle, Tx, el, row, text};
 use rune_kit::{FloatingPlacement, Placement};
-use slack_core::Command;
+use slack_core::{Command, ViewState};
 
 /// The action button's least width and its height: 24 pt.
 const TOAST_ACTION_MIN: f32 = 24.0;
@@ -63,6 +63,19 @@ impl Hold {
 }
 
 impl State {
+    /// The toast, in the one window that shows it.
+    fn toast(&self) -> Option<&slack_core::Toast> {
+        (self.view.toast.as_ref()).filter(|_| self.toast_in == self.win.id)
+    }
+
+    /// The main window took a view after `before`: a new toast goes to one window and stays.
+    pub(super) fn place_toast(&mut self, before: &ViewState) {
+        let seq = |v: &ViewState| v.toast.as_ref().map(|t| t.seq);
+        if seq(&self.view) != seq(before) {
+            self.toast_in = self.news_window(!self.taking_hidden);
+        }
+    }
+
     fn hold_toast(&mut self, seq: u64, what: On, on: bool) {
         if let Some(over) = self.frame.toast_hold.set(seq, what, on) {
             self.command(Command::ToastOver { seq, over });
@@ -95,8 +108,10 @@ impl State {
 
     /// The undo key: what the shown toast's Undo button does. False without one.
     pub(super) fn undo_toast(&mut self) -> bool {
-        let toast = self.view_state().toast.as_ref();
-        let Some((seq, undo)) = toast.and_then(|t| Some((t.seq, t.key_undo()?.clone()))) else {
+        let Some((seq, undo)) = self
+            .toast()
+            .and_then(|t| Some((t.seq, t.key_undo()?.clone())))
+        else {
             return false;
         };
         self.use_toast(seq, &undo);
@@ -155,11 +170,11 @@ fn swapped(s: &State, here: bool, action: bool, t: &Theme) -> El {
 fn strip(s: &State, action: bool, t: &Theme) -> El {
     // Told to core with each toast and each change.
     let reader = s.reader_on.get();
-    let told = s.view_state().toast.as_ref().map(|toast| {
+    let told = s.toast().map(|toast| {
         el().key(format!("toast-reader-{}-{reader}", toast.seq))
             .on_mount(move |s: &mut State, _: &mut Tx| s.command(Command::ReaderActive(reader)))
     });
-    let pill = s.view_state().toast.as_ref().map(|toast| {
+    let pill = s.toast().map(|toast| {
         let seq = toast.seq;
         let mut pill = row()
             .key(format!("toast-{}", toast.seq))

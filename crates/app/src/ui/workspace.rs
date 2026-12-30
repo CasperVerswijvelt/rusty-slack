@@ -31,7 +31,7 @@ pub struct WsUi {
     /// Boxed: inline it was two thirds of a [`State`], which is moved by value.
     pub(super) win: Box<WinUi>,
     /// The workspace's other windows. While one has its turn, the main one stands in its place.
-    pub(super) others: Vec<WinUi>,
+    pub(super) others: Vec<Box<WinUi>>,
     /// A test changed `view`: `settle` leaves it until the next refresh.
     #[cfg(feature = "test-support")]
     pub(super) faked: bool,
@@ -66,8 +66,7 @@ pub struct WsUi {
     pub(super) reverted: u64,
     /// The saved drafts picked and still listed: `(composer key, id)`.
     pub(super) opening: Vec<(String, i64)>,
-    /// The number of the last invite a window asked for: core keeps one answer for them all
-    /// (`ViewState::absent_invite`).
+    /// The number of the last invite a window asked for (`ConvView::absent_invite`).
     pub(super) absent_requests: u64,
     /// The last `ViewState::open_status_seq` seen: a new value opens the status modal once.
     pub(super) status_seq: u64,
@@ -75,6 +74,12 @@ pub struct WsUi {
     pub(super) slash_seq: u64,
     /// The `seq` of the last composer clear applied (`ViewState::composer_cleared`).
     pub(super) cleared: Option<u64>,
+    /// How many snippets were sent (`snippet_modal/draft.rs`).
+    pub(super) snippets_sent: u64,
+    /// The `ViewState::taken_back` last told to a screen reader.
+    pub(super) taken_back: u64,
+    /// The window that shows the toast.
+    pub(super) toast_in: WinId,
 }
 
 impl Deref for WsUi {
@@ -105,7 +110,8 @@ impl WsUi {
                 n.blur();
             }
         }
-        self.snippet.take_drafts(&mut old.snippet);
+        let wins = [&mut old.win].into_iter().chain(&mut old.others);
+        (self.snippet).take_drafts(wins.map(|w| &mut w.snippet));
         self.typed_by = old.typed_by.take().or_else(|| old.view.self_id.clone());
     }
 
@@ -134,6 +140,9 @@ impl WsUi {
             status_seq: 0,
             slash_seq: 0,
             cleared: None,
+            snippets_sent: 0,
+            taken_back: 0,
+            toast_in: WinId::MAIN,
         }
     }
 }

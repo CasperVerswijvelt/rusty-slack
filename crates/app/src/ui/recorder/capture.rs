@@ -1,7 +1,7 @@
 //! The one capture that runs: permission first, then the device, then the poll that feeds core
 //! what it reads and stops a capture nobody sees.
 
-use super::super::{State, motion::Motion, record::BIN_FROM_RIGHT};
+use super::super::{State, WinId, motion::Motion, record::BIN_FROM_RIGHT};
 use super::{MicCapture, card_key, picture::Picture};
 use rune::{MicPermission, Picked, RecorderState, Tx, WakeKey};
 use slack_camera::{CameraCapture, CameraState, Limits};
@@ -231,7 +231,8 @@ impl State {
         let app = self.app.clone();
         move || {
             if let Some(app) = &app {
-                app.update_if(|s, tx| s.record_poll(tx.clock(), tx));
+                // In the main window's turn: another one's poll hears of it by the wake.
+                app.update_if(|s, tx| s.record_poll(tx.clock(), tx) || !s.records_here());
             }
         }
     }
@@ -239,6 +240,7 @@ impl State {
     pub(super) fn ask_permission(&mut self, asked: Asked, tx: &mut Tx) {
         // It would be recorded.
         self.pause_clip();
+        self.recordings.win = self.win_id();
         let Some(kit) = &self.recordings.kit else {
             return;
         };
@@ -458,9 +460,34 @@ impl State {
         true
     }
 
-    /// The window or the person went away (`known` says how): the poll's rule, now.
+    /// The window in turn went away (`known` says how): the poll's rule, now. What a camera
+    /// still has to write, the main window waits for.
     pub(in crate::ui) fn record_away(&mut self, known: ScreenFlags, tx: &mut Tx) {
+        let own = self.records_here();
         self.record_sync(tx.clock(), known, tx);
+        if own && !self.in_main() {
+            self.recordings.win = WinId::MAIN;
+            if self.recordings.tick.take().is_some() {
+                tx.cancel_wake(TICK);
+            }
+        }
+    }
+
+    /// The window of the recording under way is gone, conversation and all: the main one ends it.
+    pub(in crate::ui) fn record_orphaned(&mut self, known: ScreenFlags, tx: &mut Tx) {
+        if !self.has_window(self.recordings.win) {
+            self.recordings.win = WinId::MAIN;
+            self.in_turn_of(WinId::MAIN, |s| s.record_away(known, tx));
+        }
+    }
+
+    /// The person went away, from every window.
+    pub(in crate::ui) fn record_away_all(&mut self, known: ScreenFlags, tx: &mut Tx) {
+        let win = self.recordings.win;
+        if win != WinId::MAIN && self.has_window(win) {
+            self.in_turn_of(win, |s| s.record_away(known, tx));
+        }
+        self.record_away(known, tx);
     }
 
     /// Runs at every frame and when the device or a prompt wakes it. True when what is drawn
@@ -470,16 +497,30 @@ impl State {
             window_hidden: !tx.window_visible(),
             ..ScreenFlags::default()
         };
+        // The app's part of it is the main window's.
+        if !self.in_main() {
+            return self.record_sync(clock, known, tx);
+        }
         let restored = self.take_restored() | self.take_recording_outcomes(tx);
         let moved = self.record_sync(clock, known, tx);
         self.say_kept(tx);
         moved || restored
     }
 
+    /// What the window in turn has of recordings: the one under way if it is its own, the one
+    /// that plays there, and its posters.
+    fn record_sync(&mut self, clock: f64, known: ScreenFlags, tx: &mut Tx) -> bool {
+        let moved = self.records_here() && self.capture_sync(clock, known, tx);
+        self.check_playback(known);
+        // After the answers: a card they bring or take counts now.
+        let posters = self.sync_posters(known);
+        moved || posters
+    }
+
     /// Reads the capture, stops one that is hidden, takes permission answers and arms the next
     /// tick while a capture runs. In this order: what was captured is kept, and a late yes
     /// starts nothing hidden.
-    fn record_sync(&mut self, clock: f64, known: ScreenFlags, tx: &mut Tx) -> bool {
+    fn capture_sync(&mut self, clock: f64, known: ScreenFlags, tx: &mut Tx) -> bool {
         let tick = Motion::RECORD_TICK.as_secs_f64();
         let due = (self.recordings.tick).is_some_and(|due| clock >= due - 1e-6);
         // The record buttons work again.
@@ -530,7 +571,6 @@ impl State {
             self.follow_focus(&target, before, held, tx);
         }
         swapped |= self.check_capture(known, tx);
-        self.check_playback(known);
 
         let answers = std::mem::take(
             &mut *self
@@ -559,9 +599,13 @@ impl State {
         if swapped {
             tx.animated();
         }
-        // After the answers: a card they bring or take counts now.
-        let posters = self.sync_posters(known);
-        swapped || ticked || posters
+        self.recordings.ticked = ticked && !swapped;
+        swapped || ticked
+    }
+
+    /// The last poll moved nothing but the time and the bars, which only this window draws.
+    pub(in crate::ui) fn record_ticked(&mut self) -> bool {
+        std::mem::take(&mut self.recordings.ticked)
     }
 }
 

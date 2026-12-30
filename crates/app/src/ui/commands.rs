@@ -27,6 +27,9 @@ impl State {
         if let Some(w) = self.ws() {
             w.core.send_in(&win, cmd.clone());
         }
+        if win.shows_in_main(&cmd) {
+            self.hand_to_main(|_, _| {});
+        }
         let reads = matches!(
             cmd,
             Command::ViewedLatest { .. }

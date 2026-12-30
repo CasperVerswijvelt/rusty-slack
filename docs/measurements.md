@@ -360,3 +360,36 @@ The pressure relief probe is not kept. To repeat it, call the function after `re
 ## A large table
 
 2026-12-28, Apple M2 Pro, 32 GB, release, demo data, headless, one run: a 200 x 20 table fully expanded takes 6.4 ms a scroll frame (p50; p95 6.8, max 7.8), and the last "Show 50 more rows" 65 ms (`table_bench::`).
+
+## Conversation windows
+
+2026-12-29, Apple M2 Pro, 32 GB, release, demo data, headless (no GPU surfaces, which a native window adds), main window 1200 x 800 on #firehose, extra windows 800 x 720 with #general, #design and #links. Footprint and live heap, median of 3 (1 MB is 1,048,576 bytes):
+
+| Windows | Footprint | Live heap |
+|---|---|---|
+| 1 | 59.6 MB | 42.3 MB |
+| 2 | 63.2 MB | 47.2 MB |
+| 3 | 69.0 MB | 53.0 MB |
+| 4 | 76.9 to 77.6 MB | 61.1 MB |
+| 1, the extra ones closed again | 75.5 MB | 47.6 MB |
+
+About 6 MB of footprint (4 to 8) and 6 MB of live heap a window. After closing, 5 MB of heap stays, and two more rounds of opening and closing add 0.4 MB. The footprint of one run started at 97 MB and fell to 67 MB after closing.
+
+Instructions of the whole process, median of 5 (`window_bench::costs_alone`, `costs_beside`):
+
+| | One window | With #general beside |
+|---|---|---|
+| Typing 60 keys in #firehose | 1,686 M | 1,725 M |
+| Event elsewhere | 46 M | 73 M |
+| Message | 58 M | 77 M |
+| Reaction | 83 M | 114 M |
+| Edit | 58 M | 77 M |
+| Thread reply (varies 48 to 103) | 82 M | 103 M |
+
+Typing measured 2026-12-30. The window beside rebuilds twice for the 60 keys. When every key rebuilt it (61 commits), typing took 2,458 M.
+
+With one window, against the branch before the windows could open (`f239fdfd`, interleaved): switching, typing, start and idle are within 1% (median of 5). Incoming events took 1.3% and scrolling 5.4% more (11 runs), both from what main brought in between: against main (`b3fde9f1`) the two are within 0.1%.
+
+```sh
+cargo nextest run --release -p rusty-slack --test bench window_bench:: --run-ignored only --no-capture -j1
+```

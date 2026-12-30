@@ -556,6 +556,7 @@ fn what_is_added_while_a_command_leaves_the_pane_goes_along() {
         open: SlashOpen::LeavePane(to.clone()),
         conversation: String::new(),
         thread: None,
+        window: None,
     });
     rt.state.publish_view(Arc::new(v));
     rt.invalidate();

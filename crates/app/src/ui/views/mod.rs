@@ -75,6 +75,9 @@ impl State {
     /// Opens view `kind` (`Home`: the channel sidebar and the conversation). Closes the search.
     /// A side list takes the keys: no composer keeps the focus.
     pub(super) fn open_view(&mut self, kind: ViewKind) {
+        if !self.in_main() {
+            return self.hand_to_main(move |s, _| s.open_view(kind));
+        }
         self.search_closed_by_view();
         self.open.msg_focus = None;
         self.view_ui = ViewUi::default();

@@ -10,28 +10,55 @@ impl State {
         self.report_read(pane);
     }
 
+    /// The window in turn came to the front, or left it.
     pub(super) fn window_focus(&mut self, focused: bool) {
-        self.frame.focused = focused;
+        let win = self.win_id();
+        let was = self.front;
         if focused {
-            self.window_reopened();
-            self.prefs_focused();
+            if self.in_main() {
+                self.window_reopened();
+                self.prefs_focused();
+            }
+            self.front = Some(win);
+        } else if was == Some(win) {
+            self.front = None;
         }
+        self.frame.focused = focused;
+        // Core first: it takes the reports below only from the window in front.
         self.sync_focus();
+        // The window that was in front may hear of it later than this one.
+        if let Some(was) = was.filter(|was| focused && *was != win) {
+            self.in_turn_of(was, |s| {
+                s.frame.focused = false;
+                s.report_focus();
+            });
+        }
+        self.report_focus();
+    }
+
+    fn report_focus(&mut self) {
         self.report_read(self.pane(Slot::Channel));
         // What came while away may be on screen already: no new rows report it.
         self.see_unread(self.pane(Slot::Channel));
     }
 
-    /// Tells every core whether the window shows it: only the active workspace's core counts as
-    /// focused, so a hidden workspace's open conversation still notifies.
+    /// Tells every core which of its windows is in front: the main one's only for the workspace
+    /// it shows, so a hidden workspace's open conversation still notifies.
     pub(super) fn sync_focus(&self) {
+        let main = self.main_active();
         for (i, w) in self.workspaces.iter().enumerate() {
-            let shown = self.frame.focused && i == self.active;
+            let front = match self.front {
+                Some(WinId::MAIN) => (i == main).then_some(Win::Main),
+                Some(id) => (w.ui.others.iter().chain([&w.ui.win]))
+                    .find(|w| w.id == id)
+                    .and_then(|w| w.channel.clone())
+                    .map(Win::Conv),
+                None => None,
+            };
             if let Some(sent) = self.focus_sent.borrow_mut().as_mut() {
-                sent.push((w.view.team_id.clone(), shown));
+                sent.push((w.view.team_id.clone(), front.is_some()));
             }
-            w.core
-                .send(Command::WindowFocus(shown.then_some(Win::Main)));
+            w.core.send(Command::WindowFocus(front));
         }
     }
 

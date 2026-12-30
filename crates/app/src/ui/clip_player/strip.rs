@@ -34,8 +34,9 @@ struct GoingTo {
     taken: bool,
 }
 
+/// The bar of one window: only the clip that plays there opens it.
 #[derive(Default)]
-pub(super) struct BarState {
+pub(in crate::ui) struct BarState {
     open: bool,
     /// What it showed last, drawn until it has shut. No player: it must not outlive the clip.
     last: Option<(Pane, ClipSource, ClipBar)>,
@@ -63,10 +64,9 @@ fn still(bar: ClipBar) -> ClipBar {
 }
 
 impl State {
-    /// The height the bar takes from the column of the window in turn: the main one's only.
+    /// The height the bar takes from the column of the window in turn.
     pub(in crate::ui) fn bar_room(&self) -> f32 {
-        let here = self.clips.bar.open && self.in_main();
-        if here { BAR_H } else { 0.0 }
+        if self.frame.bar.open { BAR_H } else { 0.0 }
     }
 
     /// Where the card of rail and panes ends: the window's height less the bar's.
@@ -76,9 +76,9 @@ impl State {
 
     /// The bar to draw, `None` while there is none, not even one shutting.
     pub(in crate::ui) fn strip(&self) -> Option<Strip<'_>> {
-        let state = &self.clips.bar;
+        let state = &self.frame.bar;
         let moving = self.fold_moving(FOLD);
-        if !self.in_main() || (!state.open && !moving) {
+        if !state.open && !moving {
             return None;
         }
         let (pane, source, last) = state.last.as_ref()?;
@@ -110,19 +110,19 @@ impl State {
 
     /// Brings the drawn bar up to the clip under way. True when the window must be rebuilt.
     pub(super) fn sync_clip_bar(&mut self, tx: &mut Tx) -> bool {
-        if self.clips.bar.team != self.view.team_id {
-            self.clips.bar.team = self.view.team_id.clone();
-            self.clips.bar.at_once = true;
+        if self.frame.bar.team != self.view.team_id {
+            self.frame.bar.team = self.view.team_id.clone();
+            self.frame.bar.at_once = true;
         }
         let now = self.clip_bar();
         let open = now.is_some();
         if let (Some(bar), Some(p)) = (now, self.clips.playing.as_ref()) {
-            self.clips.bar.last = Some((p.at.pane, p.at.source.clone(), still(bar)));
+            self.frame.bar.last = Some((p.at.pane, p.at.source.clone(), still(bar)));
         }
-        let flips = open != self.clips.bar.open;
+        let flips = open != self.frame.bar.open;
         if flips {
-            self.clips.bar.open = open;
-            if self.clips.bar.at_once || Motion::reduced() {
+            self.frame.bar.open = open;
+            if self.frame.bar.at_once || Motion::reduced() {
                 self.folding.remove(FOLD);
                 tx.instant();
             } else {
@@ -134,8 +134,8 @@ impl State {
         }
         // After the above: a jump that brought the message back has used it.
         self.follow_jump();
-        if self.clips.bar.at_once && self.clip_away().is_some() {
-            self.clips.bar.at_once = false;
+        if self.frame.bar.at_once && self.clip_away().is_some() {
+            self.frame.bar.at_once = false;
         }
         self.reveal_root(tx);
         flips
@@ -146,12 +146,12 @@ impl State {
     fn focus_after_bar(&mut self, tx: &mut Tx) {
         let playing = self.clips.playing.as_ref();
         let going_to = self
-            .clips
+            .frame
             .bar
             .going_to
             .take()
             .filter(|g| playing.is_some_and(|p| p.at.source.message() == Some(&g.key)));
-        let Some(ring) = self.clips.bar.focus.take().or(going_to.map(|g| g.ring)) else {
+        let Some(ring) = self.frame.bar.focus.take().or(going_to.map(|g| g.ring)) else {
             return;
         };
         let shown = self.clips.playing.as_ref().filter(|p| {
@@ -165,7 +165,7 @@ impl State {
                 let big = p.kind == slack_core::ClipKind::Video && p.player.is_none();
                 let part = if big { "big" } else { "play" };
                 let key = control_key(Place::Inline, p.at.pane, &p.at.source, part);
-                self.clips.focus_next = Some((key, ring));
+                self.clips.focus_next = Some((p.at.pane.win, key, ring));
             }
             None => {
                 let thread = self.pane_full()
@@ -186,8 +186,8 @@ impl State {
     /// The focus entered or left the bar.
     pub(in crate::ui) fn bar_focus(&mut self, ring: Option<bool>) {
         // Left alone while it shuts: an inert bar loses the focus by itself.
-        if self.clips.bar.open {
-            self.clips.bar.focus = ring;
+        if self.frame.bar.open {
+            self.frame.bar.focus = ring;
         }
     }
 
@@ -202,7 +202,7 @@ impl State {
             Some(w) if w.view.team_id != self.view.team_id => w.view.highlight_seq,
             _ => self.view.highlight_seq,
         };
-        self.clips.bar.going_to = self.clips.bar.focus.map(|ring| GoingTo {
+        self.frame.bar.going_to = self.frame.bar.focus.map(|ring| GoingTo {
             ring,
             key,
             seq,
@@ -213,12 +213,12 @@ impl State {
     /// Forgets "Go to message" once its jump ended without the message, or the user is
     /// somewhere else: a later return of the message takes the focus from nobody.
     fn follow_jump(&mut self) {
-        let Some(g) = &self.clips.bar.going_to else {
+        let Some(g) = &self.frame.bar.going_to else {
             return;
         };
         let playing = self.clips.playing.as_ref();
         let Some(p) = playing.filter(|p| p.at.source.message() == Some(&g.key)) else {
-            self.clips.bar.going_to = None;
+            self.frame.bar.going_to = None;
             return;
         };
         let view = &self.view;
@@ -247,8 +247,8 @@ impl State {
             Some(_) => thread.is_some_and(|t| t.latest_ts.is_some() && !has(&t.rows)),
         };
         if taken && (elsewhere || missed) {
-            self.clips.bar.going_to = None;
-        } else if let Some(g) = &mut self.clips.bar.going_to {
+            self.frame.bar.going_to = None;
+        } else if let Some(g) = &mut self.frame.bar.going_to {
             g.taken = taken;
         }
     }
@@ -256,16 +256,16 @@ impl State {
     /// The clip's thread root is to be brought into view: opening a thread that is open already,
     /// or one with many replies, does not show it.
     pub(super) fn ask_reveal(&mut self, key: ClipKey) {
-        self.clips.bar.reveal = Some(key);
+        self.frame.bar.reveal = Some(key);
     }
 
     fn reveal_root(&mut self, tx: &mut Tx) {
-        let Some(key) = &self.clips.bar.reveal else {
+        let Some(key) = &self.frame.bar.reveal else {
             return;
         };
         let playing = self.clips.playing.as_ref();
         if playing.is_none_or(|p| p.at.source.message() != Some(key)) {
-            self.clips.bar.reveal = None;
+            self.frame.bar.reveal = None;
             return;
         }
         let thread = self.conv(self.pane(Slot::Thread)).thread.as_ref();
@@ -275,7 +275,7 @@ impl State {
             if !shown.contains(&key.ts) {
                 tx.scroll_into_view(crate::ui::thread::row_key(&key.ts));
             }
-            self.clips.bar.reveal = None;
+            self.frame.bar.reveal = None;
         }
     }
 }

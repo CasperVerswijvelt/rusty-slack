@@ -726,13 +726,9 @@ pub(super) fn channel_row(s: &State, r: &ChannelRow, selected: bool, t: &Theme) 
         }
         t.hover_sidebar
     };
-    let menu_id = id.clone();
     let line = t.sidebar_row(line, selected);
-    let mut line = clickable(line, hover, Some(move |s: &mut State| s.sidebar_open(&id)))
-        .press_on_return()
-        .on_secondary_press(move |s: &mut State, p, tx: &mut Tx| {
-            s.open_row_menu(&menu_id, (p.x, p.y), tx.by_keys())
-        });
+    let line = clickable(line, hover, Some(move |s: &mut State| s.sidebar_open(&id)));
+    let mut line = conversation_row(line.press_on_return(), &r.id);
     // F6 and Tab enter the sidebar on the selected row.
     if selected {
         line = opens_on(s, line.landmark_entry().focus_selected(true));
@@ -753,4 +749,17 @@ pub(super) fn channel_row(s: &State, r: &ChannelRow, selected: bool, t: &Theme) 
         line = line.child(count_badge(r.mentions, t).a11y_hidden());
     }
     line
+}
+
+/// What a row of conversation `id` does beside opening it: Cmd or Ctrl click opens it in a window
+/// of its own, a secondary press its menu.
+pub(super) fn conversation_row(line: El, id: &str) -> El {
+    let (menu_id, window_id) = (id.to_string(), id.to_string());
+    line.on_press_with(
+        super::keys::NEW_WINDOW_CLICK,
+        move |s: &mut State, tx: &mut Tx| s.open_in_window(&window_id, tx),
+    )
+    .on_secondary_press(move |s: &mut State, p, tx: &mut Tx| {
+        s.open_row_menu(&menu_id, (p.x, p.y), tx.by_keys())
+    })
 }

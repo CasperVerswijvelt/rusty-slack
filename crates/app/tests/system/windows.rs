@@ -1,12 +1,11 @@
 //! A second window on the same state: what is open or typed in one is not in the other.
 
 use crate::support;
-use rune::{App, AppSpec, Env, Key, Mods, Runtime, SharedWindowSpec};
-use rusty_slack::ui::{self, State};
+use rune::{Key, Mods, Runtime};
+use rusty_slack::ui::State;
 use slack_core::{Command, InviteState, TextLoad, WindowCommand};
-use support::{
-    click, demo_state, has_key, hover, press, settle, settle_frames, type_text, wait, wait_synced,
-};
+use support::windows::{self, in_window, is_open, read};
+use support::{click, has_key, hover, info, press, settle, settle_frames, type_text, wait};
 
 /// #random, open in a window of its own beside the main one.
 const OTHER: &str = "CDEMORND";
@@ -17,42 +16,10 @@ fn two_windows() -> (Runtime<State>, String) {
 }
 
 /// The same with conversation `id` in the second.
-fn beside(id: &'static str) -> (Runtime<State>, String) {
-    let app = App::new(AppSpec {
-        poll: Some(ui::poll),
-        on_key: Some(ui::on_key),
-        ..AppSpec::new("Test", (1200.0, 800.0), demo_state, ui::view)
-    })
-    .turn_scope_with_key(ui::enter_window, ui::leave_window);
-    let mut rt = app.headless_runtime((1200.0, 800.0), Env::new(true, 1.0));
-    wait_synced(&mut rt);
-    rt.state
-        .send(Command::Window(WindowCommand::Open(id.into())));
-    wait(&mut rt, "the conversation beside it", |s| {
-        let extra = s.view_state().extra.get(id);
-        extra.is_some_and(|c| !c.messages.is_empty())
-    });
-    let key = rt.state.extra_windows().remove(0);
-    let spec = SharedWindowSpec::new(key.clone(), "Test", (900.0, 700.0), ui::extra_view)
-        .poll(ui::extra_poll)
-        .on_key(ui::on_key);
-    rt.update(|_, tx| {
-        tx.open_shared_window(spec);
-    });
-    rt.frame(0.0);
-    in_window(&mut rt, &key, settle_frames);
+fn beside(id: &str) -> (Runtime<State>, String) {
+    let mut rt = windows::launch();
+    let key = windows::open(&mut rt, id);
     (rt, key)
-}
-
-fn in_window<R>(rt: &mut Runtime<State>, key: &str, f: impl FnOnce(&mut Runtime<State>) -> R) -> R {
-    rt.with_window(key, f).expect("the second window")
-}
-
-/// What `f` reads in the turn of the window of `rt`.
-fn read<R>(rt: &mut Runtime<State>, f: impl FnOnce(&State) -> R) -> R {
-    let mut out = None;
-    rt.update(|s, _| out = Some(f(s)));
-    out.unwrap()
 }
 
 /// The newest message of the window of `rt`.
@@ -149,10 +116,69 @@ fn what_is_done_in_one_window_stays_in_it() {
 }
 
 #[test]
+fn typing_redraws_another_window_only_when_it_shows_the_same_box() {
+    let (mut rt, key) = two_windows();
+    // From here on only the keys themselves can redraw a window.
+    windows::hold_core(&mut rt);
+    settle(&mut rt);
+    let beside = |rt: &mut Runtime<State>| in_window(rt, &key, |w| w.stats.commits);
+    let still = |rt: &mut Runtime<State>| {
+        in_window(rt, &key, settle_frames);
+        settle_frames(rt);
+        in_window(rt, &key, settle_frames);
+    };
+
+    // In another conversation, from either side. The first letter starts a draft, which may
+    // redraw both.
+    click(&mut rt, "composer-input");
+    type_text(&mut rt, "o");
+    still(&mut rt);
+    let before = beside(&mut rt);
+    type_text(&mut rt, "nly here");
+    press(&mut rt, Key::Backspace, Mods::NONE);
+    settle_frames(&mut rt);
+    in_window(&mut rt, &key, settle_frames);
+    assert_eq!(rt.state.composer_text(), "only her");
+    assert_eq!(beside(&mut rt), before);
+    in_window(&mut rt, &key, |w| {
+        click(w, "composer-input");
+        type_text(w, "o");
+        settle_frames(w);
+    });
+    still(&mut rt);
+    let before = rt.stats.commits;
+    in_window(&mut rt, &key, |w| {
+        type_text(w, "nly there");
+        settle_frames(w);
+    });
+    settle_frames(&mut rt);
+    assert_eq!(rt.stats.commits, before);
+
+    // In the same one: the box beside shows each key.
+    rt.state.core_held = false;
+    rt.state.send(Command::OpenChannel(OTHER.into()));
+    wait(&mut rt, "the same conversation", |s| {
+        s.view_state().selected.as_deref() == Some(OTHER)
+    });
+    windows::hold_core(&mut rt);
+    let shown = |rt: &mut Runtime<State>| {
+        settle_frames(rt);
+        info(rt, "composer-input").and_then(|i| i.text)
+    };
+    assert_eq!(shown(&mut rt).as_deref(), Some("only there"));
+    in_window(&mut rt, &key, |w| type_text(w, "!"));
+    assert_eq!(shown(&mut rt).as_deref(), Some("only there!"));
+    click(&mut rt, "composer-input");
+    press(&mut rt, Key::End, Mods::NONE);
+    type_text(&mut rt, "?");
+    let there = in_window(&mut rt, &key, shown);
+    assert_eq!(there.as_deref(), Some("only there!?"));
+}
+
+#[test]
 fn a_window_keeps_its_conversation_and_hands_back_its_edit() {
     let (mut rt, key) = two_windows();
     let ts = edit_in(&mut rt, &key);
-    rt.update(|s, _| s.add_second_demo());
     wait(&mut rt, "both workspaces", |s| {
         s.workspace_teams().0.len() == 2
     });
@@ -179,11 +205,8 @@ fn a_window_keeps_its_conversation_and_hands_back_its_edit() {
     rt.state
         .send(Command::Window(WindowCommand::Close(OTHER.into())));
     wait(&mut rt, "it closed", |s| s.view_state().extra.is_empty());
-    assert!(rt.state.extra_windows().is_empty());
-    in_window(&mut rt, &key, |w| {
-        settle_frames(w);
-        assert!(!has_key(w, &ts));
-    });
+    assert_eq!(rt.state.window_of(OTHER), None);
+    assert!(!is_open(&rt, &key));
     rt.state.send(Command::OpenChannel(OTHER.into()));
     wait(&mut rt, "it in the main window", |s| s.editing().is_some());
     assert_eq!(
@@ -250,6 +273,10 @@ fn an_invite_waits_for_its_own_answer_in_each_window() {
     let asked: Vec<u64> = (rt.state.sent_commands().iter())
         .filter_map(|c| match c {
             Command::InviteAbsent { request, .. } => Some(*request),
+            Command::Window(WindowCommand::In(_, c)) => match &**c {
+                Command::InviteAbsent { request, .. } => Some(*request),
+                _ => None,
+            },
             _ => None,
         })
         .collect();

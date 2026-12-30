@@ -33,6 +33,8 @@ pub struct ConvView {
     pub thread: Option<ThreadView>,
     /// The open conversation's tab.
     pub channel_tab: crate::ChannelTab,
+    /// The invite the member check's question started.
+    pub absent_invite: crate::AbsentInvite,
     /// The list of its "Files and links" tab while that shows.
     pub channel_files: Option<Arc<crate::ChannelFilesView>>,
     /// The open direct message's person is active or away (the header dot).
