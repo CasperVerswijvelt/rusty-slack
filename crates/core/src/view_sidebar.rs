@@ -380,6 +380,7 @@ pub(crate) fn short_day(ts: Option<&str>, tz: chrono_tz::Tz, today: chrono::Naiv
 pub(crate) fn channel_row(c: &ConversationRecord, names: &impl NameLookup) -> ChannelRow {
     let row = |name: String, kind| ChannelRow {
         id: c.id.clone(),
+        peer: None,
         name,
         kind,
         unread: c.unread,
@@ -414,6 +415,7 @@ pub(crate) fn channel_row(c: &ConversationRecord, names: &impl NameLookup) -> Ch
         }
         ConversationKind::Channel => row(c.name.clone(), ChannelKind::Channel),
         ConversationKind::Im => ChannelRow {
+            peer: c.dm_peer.clone(),
             avatar: c
                 .dm_peer
                 .as_deref()

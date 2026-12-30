@@ -19,6 +19,8 @@ pub struct WinUi {
     pub(super) focused_boxes: Vec<String>,
     /// What this window has a screen reader say at its next poll.
     pub(super) says: Vec<String>,
+    /// Picks of the menu bar this window does at its next poll.
+    pub(super) asked: Vec<slack_core::shortcuts::WindowAction>,
     /// The [`State::frame`] of an extra window between its turns, else the main one's.
     pub(super) frame: Frame,
     /// The `/collapse` or `/expand` this window last eased its rows for ([`Folds::seq`]).
@@ -189,6 +191,7 @@ impl WinUi {
             next: None,
             focused_boxes: Vec::new(),
             says: Vec::new(),
+            asked: Vec::new(),
             frame: Frame::extra(),
             folds_eased: 0,
             view: Arc::new(ViewState::default()),

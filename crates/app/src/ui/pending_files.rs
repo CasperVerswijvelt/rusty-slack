@@ -20,7 +20,7 @@ use rune::{
     ClipboardContent, Color, El, FileDialogOptions, ScrollSpec, SurfaceFit, TextStyle, Tx, col, el,
     icon, row, text,
 };
-use rune_kit::Placement;
+use rune_kit::{FloatingPlacement, Placement};
 use slack_core::record::{RECORD_AUDIO_LABEL, RECORD_VIDEO_LABEL, RecordKind};
 use slack_core::{
     Command, Doc, FileClass, NEW_MESSAGE_KEY, PendingFileRow, PendingGif, PendingStrip, ViewState,
@@ -96,6 +96,35 @@ impl State {
         }
         let pane = self.upload_pane();
         self.open_upload_dialog(pane, tx)
+    }
+
+    /// "+" was clicked: another click there, as soon as a double click's, opens the file
+    /// chooser.
+    pub(super) fn plus_clicked(&mut self, pane: Pane, tx: &Tx) {
+        self.plus_click = (!tx.by_keys()).then(|| (pane, tx.clock()));
+    }
+
+    /// The part of the open upload menu that lies over its "+": the menu takes every press, so
+    /// the box's own button cannot hear a second click.
+    pub(super) fn plus_cover(&self) -> Option<El> {
+        let (pane, then) = self.plus_click?;
+        let cover = col()
+            .key("upload-menu-again")
+            .size(COMPOSER_PLUS_W, COMPOSER_PLUS_H)
+            // For the pointer alone: the menu's own items do the same by the keys.
+            .a11y_hidden()
+            .focusable(false)
+            .on_press(move |s: &mut State, tx: &mut Tx| {
+                s.menu = None;
+                if tx.clock() - then <= tx.double_click_interval() {
+                    s.open_upload_dialog(pane, tx);
+                }
+            })
+            .focusable(false);
+        // Over the button itself: below it, pulled up by its height.
+        let anchor = format!("{}composer-plus", pane.prefix());
+        let placed = FloatingPlacement::new(Placement::BottomStart).gap(-COMPOSER_PLUS_H);
+        Some(placed.apply(cover, &anchor))
     }
 
     /// Opens the file dialog; the files chosen go to `pane`'s composer as of now.

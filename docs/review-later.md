@@ -31,7 +31,7 @@ Defaults taken while you were away, for you to judge: the choice, `alt:` the alt
 - Preferences > Navigation rows move at once · alt: glide them.
 - Hidden rail tabs are listed on top of More, and Activity's badge moves to More · alt: no badge while hidden.
 - "Create section" from bulk manage closes that dialog first · alt: name it inside.
-- A row menu has Mark as read, Star, Move to, Mute, Notifications, Copy, Leave or Close; a header menu has Rename, Delete, Create section, Filter, Sort, Collapse all · alt: Slack's full menus.
+- A row menu has Open in new window, View channel details or View profile, Mark as read, Star, Move to, Mute, Notifications, Copy, Leave or Close; a section header menu has Rename, Delete, Create section, Filter, Sort, Collapse all · alt: Slack's full menus.
 - Section collapse animates its height; views swap at once · alt: no animation.
 - A draft pencil marks channel rows only, not threads; a mention badge wins · alt: thread drafts too.
 - "Add channels" is the last row of Channels and hides when it collapses · alt: always visible.
@@ -964,3 +964,11 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 ## Saved drafts and a damaged cache
 
 - A cache damaged while the core is stalled past the quit keeps only the saved drafts the rebuild can read (the damaged file stays as `.damaged`).
+
+## Menus
+
+- The menu bar has no "Check for Updates...": the app only checks at launch and daily · alt: add a check on demand · cost: a command in core and a result message.
+- Preferences and Sidebar picks with a conversation window in front go to the main window, and Hide sidebar and Open in new window do nothing there · alt: disable them by the window in front · cost: menu state per window focus.
+- The header's More has Star, Mute and Copy of the row menu, not Move to, and Notifications only where the header has no bell · alt: the whole row menu · cost: two ways to the same in one header.
+- A conversation the sidebar lacks has no Star, Mute or Copy under More · alt: build them from the header · cost: a second source for the items.
+- A second click on "+" closes its menu and opens the file chooser · alt: one click only, as before · cost: none.

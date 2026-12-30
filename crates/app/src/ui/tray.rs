@@ -78,7 +78,6 @@ impl State {
     /// Puts the tray on screen, updates it or takes it away, when what it shows changed.
     pub fn update_tray(&mut self) {
         // The app menu follows the same sign-in changes.
-        #[cfg(target_os = "macos")]
         self.update_app_menu();
         if self.background.hidden && self.start_wants_window() {
             self.open_main();

@@ -62,6 +62,7 @@ mod left_off;
 mod link_route;
 mod login_start;
 mod media;
+mod menu_bar;
 mod menu_fit;
 mod min_window;
 mod model;
@@ -269,6 +270,7 @@ pub use media::{
     DownloadState, FolderRow, MediaKey, MediaOptions, MediaState, OpenAction, Opener, Resolved,
     folder_name_ok,
 };
+pub use menu_bar::{MenuBarCommand, MenuBarItem, MenuBarState, menu_bar};
 pub use menu_fit::{PeekRow, peek_height};
 pub use min_window::{
     LowWindow, MIN_WINDOW, grown_to_min, low_window, min_window, screen_points, zoom_factor,

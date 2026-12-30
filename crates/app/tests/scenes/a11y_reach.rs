@@ -31,6 +31,8 @@ const CATCHERS: Known = &[
 
 /// A second place to press for the pointer: the keys have the control it stands for.
 const SECOND_WAYS: Known = &[
+    // The menu's "+" again, for a double click: "Upload from your computer" does the same.
+    ("upload-menu-again", "snippet-dialog-menu"),
     // The name beside it opens the same profile.
     ("author-avatar-*", "dm-notice"),
     // Play and Pause are buttons of their own.

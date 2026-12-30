@@ -94,7 +94,9 @@ pub struct State {
     pub(super) tray_ready: bool,
     /// Whether the app menu's "Settings…" is enabled, as `main` installs it.
     #[cfg(target_os = "macos")]
-    pub(super) app_menu_enabled: bool,
+    pub(super) app_menu: slack_core::MenuBarState,
+    /// The last click on a box's "+": its pane and when.
+    pub(super) plus_click: Option<(Pane, f64)>,
     pub(super) tray_shown: Option<slack_core::TrayView>,
     /// Draft flushes, for tests.
     #[cfg(feature = "test-support")]
@@ -257,7 +259,8 @@ impl State {
             tray_sink: Arc::new(crate::tray::NoopTray),
             tray_ready: false,
             #[cfg(target_os = "macos")]
-            app_menu_enabled: true,
+            app_menu: slack_core::MenuBarState::START,
+            plus_click: None,
             tray_shown: None,
             #[cfg(feature = "test-support")]
             flushes: std::cell::Cell::new(0),

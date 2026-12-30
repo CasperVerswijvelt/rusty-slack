@@ -93,7 +93,7 @@ impl StatusModal {
 const CUSTOM_LABEL: &str = "Choose date and time";
 
 impl State {
-    /// Cmd+Shift+Y, the profile menu and the profile's "Set a status": opens the modal with the
+    /// Cmd+Shift+Y, the profile menu and the profile's "Update your status": opens the modal with the
     /// current status in it. Nothing opens over another modal.
     pub(super) fn open_status_modal(&mut self, tx: &mut Tx) {
         if self.show_status_modal() {
@@ -333,7 +333,7 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
         .w_full()
         .center_y()
         .child(
-            text("Set a status")
+            text("Update your status")
                 .role("heading")
                 .font(TextStyle::new(MODAL_TITLE_FONT, 900.0))
                 .color(t.text_strong),
@@ -501,7 +501,7 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
             key: "status-modal".into(),
             scrim_key: "status-scrim".into(),
             role: "dialog",
-            label: "Set a status".into(),
+            label: "Update your status".into(),
             w: MODAL_WIDTH,
             gap: z(12.0),
             shadow: true,

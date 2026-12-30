@@ -99,12 +99,12 @@ pub(crate) fn popover(s: &State, t: &Theme, window_h: f32) -> Option<El> {
     Some(appear_now(placed))
 }
 
-/// Message (opens the direct message) or, on yourself, Set a status; and the full profile.
+/// Message (opens the direct message) or, on yourself, Update your status; and the full profile.
 fn buttons(p: &ProfileView, t: &Theme) -> El {
     let main = if p.is_self {
         modal::button(
             "profile-set-status",
-            "Set a status",
+            "Update your status",
             modal::Kind::Outline,
             modal::MEDIUM,
             t,

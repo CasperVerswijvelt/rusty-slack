@@ -8,6 +8,7 @@ mod demo_snaps;
 mod dialog_names;
 mod dialog_returns;
 mod list_focus;
+mod menu_bar;
 mod new_keys;
 mod notifications;
 mod notify_menus;

@@ -38,6 +38,7 @@ fn sidebar_orders_channels_alpha_and_dms_by_recency() {
 fn rail_badge_counts_unread_and_mentions() {
     let row = |id: &str, unread: bool, mentions: u32, muted: bool| ChannelRow {
         id: id.into(),
+        peer: None,
         name: id.into(),
         kind: ChannelKind::Channel,
         unread,
@@ -140,6 +141,7 @@ fn dm_row_uses_display_name() {
         s[0].rows[0],
         ChannelRow {
             id: "D1".into(),
+            peer: Some("U2".into()),
             name: "Bob B".into(),
             kind: ChannelKind::Im,
             unread: true,
