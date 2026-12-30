@@ -111,7 +111,7 @@ fn key(groups: &[UnreadGroup], e: Entry) -> String {
 pub(super) fn header_action(data: &ViewData, t: &Theme) -> Option<El> {
     let list = data.unread_list()?;
     let scope = list.scope();
-    matches!(list.empty, None | Some(UnreadEmpty::More)).then(|| {
+    list.can_mark().then(|| {
         small_button(MARK_ALL_KEY.into(), scope.mark_label(), t, move |s, tx| {
             s.ask_mark(scope.clone());
             // Without the dialog, which hands the focus on itself.

@@ -135,6 +135,7 @@ impl State {
         self.set_held(false);
         self.clear_vip_search();
         self.drop_emoji_add();
+        self.stop_add_people_lookup();
         let cleanup_stopped = self.drop_cleanup();
         self.close_clip_viewer();
         self.leave_clip();
@@ -190,9 +191,6 @@ impl State {
         // What is dragged belongs to the old one.
         if i != self.active && tx.is_app_dragging() {
             tx.cancel_pointer();
-        }
-        if i != self.active {
-            self.stop_add_people_lookup();
         }
         if self.set_active(i) {
             tx.blur();

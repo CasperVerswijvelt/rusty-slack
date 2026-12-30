@@ -452,6 +452,10 @@ async fn a_chosen_section_that_empties_shows_and_marks_nothing() {
     assert!(r.s.marks.lock().unwrap().is_empty());
 }
 
+fn can_mark(v: &ViewState) -> bool {
+    v.view.as_ref().unwrap().unread_list().unwrap().can_mark()
+}
+
 #[tokio::test(start_paused = true)]
 async fn marking_chosen_sections_covers_only_the_shown_conversations() {
     let ids: Vec<String> = (0..30).map(|i| format!("X{i:02}")).collect();
@@ -478,7 +482,9 @@ async fn marking_chosen_sections_covers_only_the_shown_conversations() {
         .until(|v| loaded(v) && group_ids(v).iter().all(|id| id.starts_with('X')))
         .await;
     assert_eq!(groups(&v).len(), 25);
+    assert!(can_mark(&v));
     r.send(Command::MarkShownRead(scope(&v)));
     let v = r.until(|v| empty(v) == Some(UnreadEmpty::More)).await;
+    assert!(!can_mark(&v), "nothing shown to mark: no button");
     assert!(row(&v, "X29").unread, "not shown, so not marked");
 }
