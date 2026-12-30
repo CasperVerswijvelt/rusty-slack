@@ -112,6 +112,7 @@ struct Shared {
     refused_leave: Option<&'static str>,
     /// This many leaves are rate limited first.
     limited_leaves: AtomicUsize,
+    mutes: cleanup::Mutes,
     creates: Mutex<Vec<(String, bool)>>,
     opens: Mutex<Vec<Vec<String>>>,
     /// (channel, text) of each `chat.postMessage`.
@@ -330,6 +331,15 @@ impl SlackSource for Fake {
         }
         self.s.convs.lock().unwrap().retain(|c| c.id != channel);
         Ok(())
+    }
+    async fn prefs_set_notification(
+        &self,
+        _: &str,
+        value: &str,
+        target: &slack_api::NotifyTarget,
+        _: bool,
+    ) -> slack_api::Result<()> {
+        self.s.mutes.take(value, target)
     }
     async fn create_channel(&self, name: &str, private: bool) -> slack_api::Result<ChannelInfo> {
         self.s.creates.lock().unwrap().push((name.into(), private));

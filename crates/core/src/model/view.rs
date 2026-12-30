@@ -256,7 +256,7 @@ impl Model {
         ViewState {
             audiences,
             cleanup,
-            cleanup_running: self.cleanup.running,
+            cleanup_run: self.cleanup.progress,
             files_bar: self.files_bar(),
             failed_load: self.failed_load.clone(),
             status: self.status.clone(),

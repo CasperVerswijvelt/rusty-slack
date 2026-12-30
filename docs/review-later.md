@@ -1004,7 +1004,7 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - A command's answer or error in a card shows above the reply line while the card's box is open. Closing the box hides it until it opens again.
 - A thread open in a conversation window has no box on its card: the card's box closes (the text is kept), and Reply brings that window forward to its box · alt: two boxes that share the text, as the main window's thread pane and a window have.
 - `markdown` blocks: code has no syntax highlighting, task boxes are the characters ☐ ☑ and line breaks in a paragraph are kept. Previews and copy read them as mrkdwn, so an escaped `*x*` can read as bold there; search results without a `text` show the Markdown as written · alt: highlight by language, and escapes that survive mrkdwn.
-- Clean up channels goes by the newest message read and the last 50 opens on this computer, and starts at 3 months. It has no find field and no bulk archive (that hits every member). Rows say "Unread messages", not how many: no count is kept. Switching workspace stops a run · alt: let it finish in the background.
+- Clean up channels goes by the newest message read and the visits this app remembers (the last 5,000 conversations; a window of its own counts only through what you read there), and starts at 3 months. It has no find field and no bulk archive (that hits every member). Rows say "Unread messages", not how many: no count is kept. Switching workspace stops a run, and the one switched to says how far it got · alt: let it finish in the background.
 
 ## Accessibility
 

@@ -192,7 +192,8 @@ pub use channels::{
     normalize_channel_name, validate_channel_name,
 };
 pub use cleanup::{
-    CleanupAction, CleanupAge, CleanupConfirm, CleanupData, CleanupPicks, CleanupRow,
+    CleanupAction, CleanupAge, CleanupConfirm, CleanupData, CleanupPicks, CleanupProgress,
+    CleanupRow,
 };
 pub use clip::{ClipKind, ClipRow};
 pub use compose::{

@@ -125,7 +125,7 @@ pub struct ViewState {
     /// What "Clean up your channel list" lists from, while it is open.
     pub cleanup: Option<Arc<crate::CleanupData>>,
     /// Channels it confirmed are still being left or muted.
-    pub cleanup_running: bool,
+    pub cleanup_run: Option<crate::CleanupProgress>,
     /// The saved set load has ended, ready or failed: saved rows are final for the first frame.
     pub saved_loaded: bool,
     /// Slack's saved list is in (a failed load sets only `saved_loaded`): the publish that turns

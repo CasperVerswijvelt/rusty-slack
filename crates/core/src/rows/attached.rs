@@ -90,6 +90,7 @@ fn pictured(block: &BlockRecord) -> bool {
     let drawn = |url: &str| media_key(url).is_some();
     match block {
         BlockRecord::Table(_) => true,
+        BlockRecord::Markdown(t) => crate::markdown::has_table(t),
         BlockRecord::Image { url, .. } => drawn(url),
         BlockRecord::Section {
             accessory_image, ..

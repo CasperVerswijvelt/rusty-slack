@@ -300,14 +300,47 @@ impl CleanupPicks {
     }
 }
 
+/// How far a confirmed run got.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CleanupProgress {
+    pub action: CleanupAction,
+    /// The channels changed, or with their call on its way.
+    pub done: usize,
+    pub total: usize,
+}
+
+impl CleanupProgress {
+    fn verb(self) -> &'static str {
+        match self.action {
+            CleanupAction::Leave => "Leaving",
+            CleanupAction::Mute => "Muting",
+        }
+    }
+
+    /// Why the dialog's buttons are off while it runs.
+    pub fn line(self) -> String {
+        format!("{} channels, {} of {}", self.verb(), self.done, self.total)
+    }
+
+    /// What a run stopped before its end says.
+    pub(crate) fn stopped_line(self) -> String {
+        format!(
+            "Stopped {} channels after {} of {}. The rest was not changed.",
+            self.verb().to_lowercase(),
+            self.done,
+            self.total
+        )
+    }
+}
+
 /// Clean up's own state in the model.
 #[derive(Default)]
 pub(crate) struct CleanupState {
-    /// While the dialog is open: when each recent conversation was opened, in milliseconds.
+    /// While the dialog is open: when each conversation remembered was opened, in milliseconds.
     pub opened: Option<HashMap<String, i64>>,
     /// Counts the runs; a [`CleanupCommand::Stop`] moves on.
     pub run: u64,
-    pub running: bool,
+    pub progress: Option<CleanupProgress>,
     /// The demo's channels for it are there.
     pub seeded: bool,
 }

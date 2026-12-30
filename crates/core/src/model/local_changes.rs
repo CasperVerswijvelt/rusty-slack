@@ -153,6 +153,8 @@ struct Made {
     change: Change,
     /// When Slack took it; `None` while it is on its way.
     taken: Option<u64>,
+    /// A later change of the same mute was made while this one was on its way.
+    overtaken: bool,
 }
 
 #[derive(Default)]
@@ -184,6 +186,11 @@ impl LocalChanges {
         id
     }
 
+    /// Whether a later change of the mute that change `id` is about was made.
+    pub fn overtaken(&self, id: u64) -> bool {
+        self.made.iter().any(|m| m.id == id && m.overtaken)
+    }
+
     /// Slack answered change `id`: it took it, or refused it.
     pub fn settle(&mut self, id: u64, taken: bool) {
         let now = self.now();
@@ -205,7 +212,18 @@ impl LocalChanges {
             let same = |c: &Change| matches!(c, Change::Member(id, _) if id == channel);
             self.made.retain(|m| !same(&m.change));
         }
-        self.made.push(Made { id, change, taken });
+        if let Change::Mute(channel, _) = &change {
+            let same = |c: &Change| matches!(c, Change::Mute(id, _) if id == channel);
+            for m in &mut self.made {
+                m.overtaken |= m.taken.is_none() && same(&m.change);
+            }
+        }
+        self.made.push(Made {
+            id,
+            change,
+            taken,
+            overtaken: false,
+        });
     }
 
     /// The changes a read asked for at `since` may not know, oldest first.

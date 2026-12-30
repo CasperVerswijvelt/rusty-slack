@@ -16,7 +16,7 @@ use rune::{El, ScrollSpec, TextStyle, Tx, col, el, icon, row, spacer, text};
 use rune_kit::Placement;
 use slack_core::{
     CleanupAction, CleanupAge, CleanupCommand, CleanupConfirm, CleanupData, CleanupPicks,
-    CleanupRow, Command, selected_label,
+    CleanupProgress, CleanupRow, Command, selected_label,
 };
 use std::borrow::Cow;
 use std::rc::Rc;
@@ -30,7 +30,7 @@ const ROW_H: f32 = 56.0;
 const FONT: f32 = 15.0;
 const META_FONT: f32 = 12.5;
 
-const WHY: &str = "Slack does not tell when you last viewed a channel, so this goes by the newest message you read and what you opened on this computer.";
+const WHY: &str = "Slack does not tell when you last viewed a channel, so this goes by the newest message you read and the visits this app remembers.";
 const UNKNOWN: &str = "Slack gives no read date for these";
 
 /// The open dialog.
@@ -66,14 +66,17 @@ impl State {
         }
     }
 
-    /// The workspace is left: its dialog goes, and what it was still sending stops.
-    pub(super) fn drop_cleanup(&mut self) {
+    /// The workspace is left: its dialog goes, and what it was still sending stops. How far
+    /// that got is answered, for the workspace switched to to say.
+    pub(super) fn drop_cleanup(&mut self) -> Option<CleanupProgress> {
         if self.cleanup.take().is_some() {
             self.command(Command::Cleanup(CleanupCommand::Close));
         }
-        if self.view.cleanup_running {
+        let run = self.view.cleanup_run;
+        if run.is_some() {
             self.command(Command::Cleanup(CleanupCommand::Stop));
         }
+        run
     }
 
     /// The open workspace's data, once it is there.
@@ -178,7 +181,7 @@ pub(super) fn view(s: &State, t: &Theme, window_h: f32) -> Vec<El> {
         .gap(MODAL_BUTTON_GAP)
         .center_y()
         .child(
-            text("Not read or opened here in")
+            text("No read or visit remembered in")
                 .font(TextStyle::new(FONT, 400.0))
                 .color(t.text_body)
                 .truncate()
@@ -213,7 +216,7 @@ pub(super) fn view(s: &State, t: &Theme, window_h: f32) -> Vec<El> {
         );
 
     let button = |key: &'static str, label: &str, kind, action: CleanupAction| {
-        let live = !s.view.cleanup_running && s.cleanup_confirm(action).is_some();
+        let live = s.view.cleanup_run.is_none() && s.cleanup_confirm(action).is_some();
         modal::button_opt(
             key,
             label,
@@ -230,10 +233,16 @@ pub(super) fn view(s: &State, t: &Theme, window_h: f32) -> Vec<El> {
         .gap(MODAL_BUTTON_GAP)
         .center_y()
         .child(
-            text(selected_label(count))
-                .key("cleanup-count")
-                .font(TextStyle::new(META_FONT, 400.0))
-                .color(t.text_secondary),
+            text(
+                s.view
+                    .cleanup_run
+                    .map_or_else(|| selected_label(count), |run| run.line()),
+            )
+            .key("cleanup-count")
+            .font(TextStyle::new(META_FONT, 400.0))
+            .color(t.text_secondary)
+            .wrap()
+            .min_w(0.0),
         )
         .child(spacer())
         .child(button(

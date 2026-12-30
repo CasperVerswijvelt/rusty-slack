@@ -21,6 +21,15 @@ const MAX_LEVEL: usize = 6;
 const MAX_COLUMNS: usize = 20;
 const MAX_ROWS: usize = 201;
 
+#[cfg(test)]
+thread_local!(static STEPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) });
+
+/// Counts what a look ahead reads, so that a test can bound it.
+fn step(_read: usize) {
+    #[cfg(test)]
+    STEPS.with(|s| s.set(s.get() + _read));
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Piece {
     /// Running text: paragraphs, lists, quotes and code.
@@ -50,6 +59,12 @@ pub(crate) fn rows(text: &str, names: &impl NameLookup) -> Vec<BlockRow> {
         }
     };
     parse(text, names).into_iter().map(row).collect()
+}
+
+/// Whether a `markdown` block draws a table.
+pub(crate) fn has_table(text: &str) -> bool {
+    let pieces = parse(text, &plain::NoNames);
+    pieces.iter().any(|p| matches!(p, Piece::Table { .. }))
 }
 
 pub(crate) fn parse(text: &str, names: &impl NameLookup) -> Vec<Piece> {
@@ -302,7 +317,7 @@ struct Level {
     next: Option<u64>,
 }
 
-/// `text` without a hard break at its end.
+/// `text` without a hard break at its end, for a line that another follows.
 fn unbroken(text: &str) -> &str {
     let text = text.trim_end();
     text.strip_suffix('\\').unwrap_or(text)
@@ -351,6 +366,7 @@ fn blocks(lines: &[&str], quoted: bool, names: &impl NameLookup, out: &mut Out) 
         }
         if !quoted && line.trim_start().starts_with('>') {
             let inner: Vec<&str> = lines[i..].iter().map_while(|l| unquoted(l)).collect();
+            step(inner.len());
             if inner.iter().any(|l| !l.trim().is_empty()) {
                 list.clear();
                 if out.blank && out.last != Last::Edge {
@@ -364,6 +380,14 @@ fn blocks(lines: &[&str], quoted: bool, names: &impl NameLookup, out: &mut Out) 
                 i += inner.len();
                 continue;
             }
+            // Markers alone stay as text, the whole run at once: a line at a time would
+            // collect the rest of it again for each.
+            let run: Vec<&str> = lines[i..i + inner.len()].iter().map(|l| l.trim()).collect();
+            list.clear();
+            out.line(Last::Line);
+            out.spans(inline(&run.join("\n")));
+            i += run.len();
+            continue;
         }
         if let Some(words) = header(line) {
             list.clear();
@@ -464,10 +488,14 @@ fn blocks(lines: &[&str], quoted: bool, names: &impl NameLookup, out: &mut Out) 
             Some(_) => format!("\n{pad}  "),
             None => "\n".into(),
         };
-        let mut text = unbroken(first.trim_start()).to_string();
-        for l in &lines[i + 1..i + 1 + rest] {
-            text.push_str(&under);
-            text.push_str(unbroken(l.trim_start()));
+        let mut text = String::new();
+        let further = lines[i + 1..i + 1 + rest].iter();
+        for (n, l) in std::iter::once(&first).chain(further).enumerate() {
+            if n > 0 {
+                text.push_str(&under);
+            }
+            let l = l.trim_start();
+            text.push_str(if n < rest { unbroken(l) } else { l.trim_end() });
         }
         out.line(if level.is_some() {
             Last::Item

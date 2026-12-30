@@ -131,3 +131,28 @@ fn a_long_list_of_names_is_cut() {
     assert!(named(&names).ends_with("#c7 and 2 more"));
     assert_eq!(named(&names[..2]), "#c0 and #c1");
 }
+
+#[test]
+fn a_visit_outlives_the_recent_list() {
+    let store = slack_store::Store::open_in_memory().unwrap();
+    let day = |ago: i64| (NOW - ago * DAY) * 1000;
+    store.touch_recent("OLD", day(10)).unwrap();
+    for i in 0..60 {
+        store.touch_recent(&format!("C{i}"), day(1) + i).unwrap();
+    }
+    let recents = store.recents().unwrap();
+    assert_eq!(recents.len(), slack_store::MAX_RECENTS);
+    assert_eq!(recents[0], "C59");
+    let opened = store.recent_times().unwrap().into_iter().collect();
+    let convs = [conv("OLD", Some(400))];
+    let d = CleanupData::new(
+        "T1".into(),
+        &convs,
+        None,
+        |_| false,
+        &opened,
+        NOW,
+        chrono_tz::UTC,
+    );
+    assert!(d.rows(CleanupAge::Days30).is_empty());
+}

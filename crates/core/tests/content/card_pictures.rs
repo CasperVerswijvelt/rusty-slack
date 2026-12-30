@@ -104,3 +104,17 @@ fn a_forwarded_message_keeps_its_image_blocks_and_context_images() {
     a.text = Some("words".into());
     assert!(attached(a).forward.unwrap().blocks.is_empty());
 }
+
+#[test]
+fn a_forwarded_markdown_table_draws_as_a_table() {
+    let mut a = AttachmentRecord {
+        id: Some(1),
+        is_share: true,
+        message_blocks: vec![BlockRecord::Markdown("| a |\n|---|\n| 1 |".into())],
+        ..AttachmentRecord::default()
+    };
+    let f = attached(a.clone()).forward.expect("forward");
+    assert!(matches!(f.blocks.as_slice(), [BlockRow::Table(_)]));
+    a.message_blocks = vec![BlockRecord::Markdown("words".into())];
+    assert!(attached(a).forward.expect("forward").blocks.is_empty());
+}
