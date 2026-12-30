@@ -192,7 +192,7 @@ pub(crate) fn settle_local(
     row.day = None;
     if newest.is_some_and(|n| date < n) {
         row.show_header = true;
-        row.time_label = format!("{} at {}", row.date_label, row.time_label);
+        row.dated_time = Some(format!("{} at {}", row.date_label, row.time_label));
     }
 }
 
@@ -336,6 +336,7 @@ pub(crate) fn build_row(
         ts: m.ts.clone(),
         author: sender(m, names),
         time_label,
+        dated_time: None,
         full_time: crate::search_state::full_stamp(&local, names.clock()),
         date_label: crate::interact::time::date_text(local.date_naive(), tz),
         day: new_day.then_some(date),

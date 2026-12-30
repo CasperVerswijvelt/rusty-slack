@@ -430,6 +430,7 @@ mod tests {
             only_emoji: false,
             author: String::new(),
             time_label: String::new(),
+            dated_time: None,
             full_time: String::new(),
             date_label: String::new(),
             day: None,

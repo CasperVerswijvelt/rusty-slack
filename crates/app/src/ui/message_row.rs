@@ -105,7 +105,7 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
             .gap(TIMESTAMP_GAP)
             .center_y()
             .child(profile::author_name(s, m, pane, quiet, t))
-            .child(compact_row::time_of(&m.time_label, m, t));
+            .child(compact_row::time_of(m.header_time(), m, t));
         text_col = text_col.child(if list.is_some() && m.edit_doc.is_some() {
             // Yours: the line fades out as the box opens and back in as it closes.
             fade_through_slot(editing.is_none().then(|| ("name".to_string(), name)))

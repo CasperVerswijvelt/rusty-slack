@@ -36,6 +36,8 @@ pub(crate) struct Threads {
     card: Option<(String, String)>,
     /// Slack's counts said that a thread is unread while no item was.
     pub others_unread: bool,
+    /// Slack's counts set `others_unread` and no answer has looked for that thread here yet.
+    pub(super) unplaced: bool,
 }
 
 pub(crate) struct ThreadEntry {
@@ -300,6 +302,18 @@ impl Threads {
             l.read.push((channel.into(), root.into(), read));
         }
     }
+
+    pub(super) fn any_bold(&self) -> bool {
+        self.items.iter().any(|e| e.state.bold())
+    }
+
+    /// An answer is in. Slack's counts meant a listed thread it made unread where none was
+    /// (`had`: one was, or the counts were placed before), or one of this list read since:
+    /// then no other is unread. Without more threads there is no other at all.
+    pub(super) fn place_others(&mut self, had: bool) {
+        self.others_unread &= self.has_more && (had || !self.any_bold());
+        self.unplaced = false;
+    }
 }
 
 impl Views {
@@ -522,16 +536,14 @@ impl Model {
             self.catch_up(&load, e);
         }
         let t = &mut self.views.threads;
-        let bold = |t: &Threads| t.items.iter().any(|e| e.state.bold());
-        let was_bold = bold(t);
+        let was_bold = t.any_bold();
         if first {
             t.items.clear();
             t.at.clear();
         }
         t.add(page);
         t.has_more = has_more;
-        // Slack's counts meant a thread this page brought, or one read since.
-        t.others_unread &= has_more && (was_bold || !bold(t));
+        t.place_others(was_bold);
         self.views.touch();
     }
 

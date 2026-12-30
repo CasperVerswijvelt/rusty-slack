@@ -705,7 +705,9 @@ fn a_failed_message_of_an_earlier_day_gets_no_day_line_below_a_newer_one() {
     assert_eq!(days, [true, false, false]);
     let failed = &rows[1];
     assert!(failed.show_header, "not under the other author's name");
-    assert_eq!(failed.time_label, format!("{} at 22:13", failed.date_label));
+    let dated = format!("{} at 22:13", failed.date_label);
+    assert_eq!(failed.header_time(), dated);
+    assert_eq!(failed.time_label, "22:13", "what the compact column holds");
     assert!(rows[2].show_header);
     assert_eq!(rows[2].time_label, "22:14");
 

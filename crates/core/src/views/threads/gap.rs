@@ -21,6 +21,8 @@ impl Model {
     /// stays, and a mark only moves forward.
     pub(crate) fn threads_gap(&mut self, id: u64, page: Vec<GapThread>) {
         let load = self.views.threads.take_load(id);
+        let listed = &self.views.threads;
+        let had = !listed.unplaced || listed.any_bold();
         for t in page {
             let (channel, root) = (t.channel.as_str(), t.root.ts.as_str());
             if self.views.threads.entry(channel, root).is_none() {
@@ -69,6 +71,7 @@ impl Model {
                 threads.show(i, r.clone());
             }
         }
+        self.views.threads.place_others(had);
         self.views.touch();
     }
 }

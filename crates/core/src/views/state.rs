@@ -113,7 +113,9 @@ impl Views {
     pub fn set_thread_counts(&mut self, counts: ThreadCounts) {
         let listed = self.threads.items.iter().any(|e| e.state.bold());
         let t = &mut self.threads;
-        t.others_unread = counts.has_unreads && (t.others_unread || !listed);
+        let others = counts.has_unreads && (t.others_unread || !listed);
+        t.unplaced = others && (t.unplaced || !t.others_unread);
+        t.others_unread = others;
         if !counts.has_unreads {
             t.items.iter_mut().for_each(|e| e.state.leave_out());
         }

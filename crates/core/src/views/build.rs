@@ -215,8 +215,7 @@ impl Model {
         let unread_empty = (kind == ViewKind::Unreads)
             .then(|| self.unread_empty(&unread))
             .flatten();
-        // Before the first sync with nothing cached, no list is not yet "none".
-        let arriving = self.convs.is_empty() && self.status == Status::Loading;
+        let arriving = self.arriving();
         let key = BuildKey {
             arriving,
             generation: self.views.generation,
@@ -301,8 +300,13 @@ impl Model {
         self.presence.get(peer).copied()
     }
 
+    /// Before the first sync with nothing cached: no conversations is not yet "none".
+    fn arriving(&self) -> bool {
+        self.convs.is_empty() && self.status == Status::Loading
+    }
+
     fn build_view(&mut self, kind: ViewKind, now: i64, tz: chrono_tz::Tz) -> ViewData {
-        let listed = match self.convs.is_empty() && self.status == Status::Loading {
+        let listed = match self.arriving() {
             true => ViewStatus::Loading,
             false => ViewStatus::Ready,
         };
