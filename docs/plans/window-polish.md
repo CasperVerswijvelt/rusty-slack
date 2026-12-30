@@ -11,7 +11,7 @@ Defaults go in docs/review-later.md, numbers in docs/measurements.md.
 - [x] 5. Events, reactions and edits rebuild only windows that show something they change (now +25 to 37% with a second window).
 - [ ] 6. About 5 MB heap kept after extra windows close: release ours, else note.
 - [ ] 7. Blank first frame of an extra window: timeboxed look for a race.
-- [ ] 8. `--snap --flag` exits 2 naming the problem, with a test.
+- [x] 8. `--snap --flag` exits 2 naming the problem, with a test.
 - [x] 9. Reply on a card right after its thread's window closed: the box stays open with its text and focus. App test.
 
 4 and 5 run on branch window-polish-perf, merged here.
