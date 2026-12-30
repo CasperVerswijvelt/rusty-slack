@@ -221,6 +221,7 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - Remind me on an unsaved message saves it; Save on a completed item reopens it; Complete has Undo.
 - Due labels follow your clock setting and tick each minute while shown.
 - A Later item shows conversation, due label (red when overdue), author and two lines; hover has Complete, Remind me, Remove · alt: a More menu.
+- A Later item's hover buttons are 24 pt and sit high in the corner, so a click in the middle of a short row opens it · alt: full size buttons · cost: that click completes the item.
 - Later and star lists that cross a local change are reread, so another client's change can lag a minute · alt: merge.
 - Live `saved_*` and `star_*` events only trigger a reread, at most one a minute · alt: apply their fields.
 - The app, not core, refuses an out-of-range reminder time.
@@ -1007,6 +1008,7 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - A thread open in a conversation window has no box on its card: the card's box closes (the text is kept), and Reply brings that window forward to its box · alt: two boxes that share the text, as the main window's thread pane and a window have.
 - A first sync that fails with nothing cached: the DMs list and the sidebar still read as empty under the error banner · alt: an error line with a Try again that syncs · cost: a retry command and a failed state in each list.
 - Offline or after an error, a conversation with nothing cached is blank while it is asked for, not placeholders: nothing may ever answer · alt: placeholders while a request is out · cost: a publish when each request starts.
+- A message not sent stays at the bottom; one of an earlier day gets its own header with the day in its time, not a day line · alt: keep it under its own day · cost: it moves up, out of sight.
 - In the compact layout an unsent message of an earlier day shows its clock time only; the date is in the time's tooltip and spoken label · alt: a day beside the name · cost: a wider text line for one rare row.
 
 ## Accessibility
