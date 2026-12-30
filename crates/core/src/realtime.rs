@@ -390,7 +390,7 @@ fn handle_other<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, e: Event) -> Result
                 let archived = m.details.facts.get(&channel).is_some_and(|f| f.archived);
                 // Archived while open: it stays to be read, in the main window.
                 if archived && conv.is_some() && m.open.selected.as_deref() == Some(&channel) {
-                    return Ok(m.drop_extra(&channel));
+                    return Ok(m.drop_windows_of(&channel));
                 }
                 if conv.is_some_and(|c| c.is_private) {
                     m.forget_channel(&channel);

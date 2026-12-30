@@ -54,7 +54,9 @@ impl Model {
     pub(crate) fn shown_in<'a>(&self, conv: &'a OpenConv) -> Option<&'a str> {
         let covered = self.views.shown.is_some() && !conv.is_extra();
         let messages = conv.channel_files.tab == crate::ChannelTab::Messages;
-        conv.selected.as_deref().filter(|_| messages && !covered)
+        // A thread's own window draws no conversation.
+        let drawn = messages && !covered && conv.only_thread.is_none();
+        conv.selected.as_deref().filter(|_| drawn)
     }
 
     /// The conversations history can still open, to skip the rest.

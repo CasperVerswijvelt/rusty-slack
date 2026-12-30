@@ -14,7 +14,7 @@ Out: huddles, canvases, lists, Slack AI, workflow builder, auto-update, slack://
 - [x] 4e Add people: paste many names or emails, or pick a user group
 - [x] 4f Edit your own snippet: opens Slack in the browser
 - [x] 4g A key that reads the unread summary to a screen reader
-- [ ] 4h A thread in a window of its own
+- [x] 4h A thread in a window of its own
 
 ## Rulings and defaults
 - Clean up: the read mark is the newest message read, not the moment of viewing. The dialog says so, adds visits kept on this computer, and shows channels without a mark as unknown. Nothing is picked in advance.

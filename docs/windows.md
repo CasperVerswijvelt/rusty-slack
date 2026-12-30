@@ -4,6 +4,14 @@ A conversation can open in a native window of its own, with its header, messages
 
 Cmd+Shift+W (Ctrl+Shift+W on Windows and Linux) reopens the conversation window closed last, in the workspace of the window it is pressed in (`ViewState::reopen_window`). macOS also has it in the Window menu.
 
+## A thread's window
+
+"Open thread in new window" (the button in the thread pane's header, or a message's More menu) opens a window the thread fills: its header, replies and reply box, titled "Thread in #channel". Asking again brings it forward.
+
+- Its key in `Model.extra` is the channel and the root ts (`thread_window_key`, `window_parts`). It is a conversation window of that channel whose thread pane covers the messages, so drafts, reopen, sign-out and leaving the channel work as for any window.
+- The channel is never drawn there (`Model::shown_in`), so the window marks nothing in it read. A link or command for anything but this thread goes to the main window.
+- The thread cannot be closed, only the window.
+
 ## Core
 
 - `Model.open: OpenConv` is the conversation in turn, `Model.extra` holds one per other window, keyed by channel. Locking `ctx.model` for a window swaps its conversation into `model.open` (`Model::enter`), and dropping the guard puts it back. `ctx.at(slot)` makes a handler, its answers and its timers work on that window.

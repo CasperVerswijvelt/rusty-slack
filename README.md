@@ -55,7 +55,7 @@ In a window too narrow for the sidebar, Cmd+Shift+D or the button at the start o
 
 Right-click a conversation to view its details or profile, mark it read, star or move it, mute it, set its notifications, copy its name or link, leave a channel or close a direct message. "Manage my sidebar", beside the compose button, shows all conversations, unreads only, mentions only or active only (something in the last 30 days, and always what is unread, starred, open or has a draft), and hides muted ones. Each section's menu has its own filter, which wins over the sidebar's, and a magnifier on its header (also "Find in section" in that menu) finds its conversations, hidden ones included. The open conversation always shows, and a row you just read stays until the pointer leaves the sidebar. These choices are kept on this computer.
 
-A conversation can open in a window of its own, with its messages, thread and message box: Cmd+click it in the sidebar or the DMs list, or use "Open in new window" in its menu. Search, profiles and details show in the main window, and the windows are not restored after a restart.
+A conversation can open in a window of its own, with its messages, thread and message box: Cmd+click it in the sidebar or the DMs list, or use "Open in new window" in its menu. A thread can have a window too, from the button on its pane or a message's More menu. Search, profiles and details show in the main window, and the windows are not restored after a restart.
 
 Unread direct messages from your VIPs, and mentions by them that arrive while the app runs, gather in "VIP unreads" at the top of the sidebar.
 

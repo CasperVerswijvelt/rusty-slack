@@ -8,7 +8,7 @@ use super::windows::WinId;
 use super::*;
 use rune::{SharedWindowSpec, TextStyle, WindowHandle, text};
 use slack_core::record::ScreenFlags;
-use slack_core::{LinkRoute, NoticeTarget, WindowCommand};
+use slack_core::{LinkRoute, NoticeTarget, WindowCommand, thread_window_key, window_parts};
 
 /// The native window of an extra [`WinUi`]. It closes when this goes.
 #[derive(Default)]
@@ -112,6 +112,11 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     }
     let size = s.viewer.is_some().then(|| cx.window_size());
     let lights = cx.titlebar_inset();
+    // A thread's window never mounts the channel or its box.
+    let beside = match s.window_thread() {
+        Some(_) => el(),
+        None => conversation(s, &t),
+    };
     let window = shell(&t)
         .child(
             row()
@@ -137,13 +142,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
                 .min_h(0.0)
                 .pl(theme::CHROME_FRAME)
                 .fill(t.frame)
-                .child(panes(
-                    s,
-                    &t,
-                    dark,
-                    conversation(s, &t),
-                    s.view.pane_label.clone(),
-                )),
+                .child(panes(s, &t, dark, beside, s.view.pane_label.clone())),
         )
         .children(mini_player::view(s, &t, cx.window_width()));
     measured(root(window, popups(s, &t, dark, size)))
@@ -184,6 +183,11 @@ fn popups(s: &State, t: &Theme, dark: bool, size: Option<(f32, f32)>) -> Vec<El>
 }
 
 impl State {
+    /// "Open thread in new window": the thread alone, filling its window.
+    pub(super) fn open_thread_window(&mut self, channel: &str, root: &str, tx: &mut Tx) {
+        self.open_in_window(&thread_window_key(channel, root), tx);
+    }
+
     /// "Open in new window" and Cmd+click: opens `channel` beside the main window, or brings
     /// the window it has forward.
     pub(super) fn open_in_window(&mut self, channel: &str, tx: &mut Tx) {
@@ -313,7 +317,7 @@ impl State {
         let Some((channel, asked)) = self.hosted.clone() else {
             return;
         };
-        if !asked && self.view.has_conversation(&channel) {
+        if !asked && self.view.has_conversation(window_parts(&channel).0) {
             self.hosted = Some((channel.clone(), true));
             self.command(Command::Window(WindowCommand::Open(channel)));
         }
@@ -360,12 +364,18 @@ impl State {
                 channel,
                 ts,
                 thread_ts,
-            } if self.channel.as_ref() == Some(channel) => {
+            } if self.shows_link(channel, thread_ts.as_deref()) => {
                 self.show_here(channel.clone(), ts.clone(), thread_ts.clone());
                 true
             }
             _ => false,
         }
+    }
+
+    /// Whether a link into `channel`, and into thread `root` of it, is this window's to show.
+    fn shows_link(&self, channel: &str, root: Option<&str>) -> bool {
+        let own = self.channel.as_deref().map(window_parts);
+        own.is_some_and(|(own, only)| own == channel && only.is_none_or(|t| root == Some(t)))
     }
 
     /// Shows message `ts` of this window's conversation, or its thread `thread_ts`.
@@ -381,13 +391,15 @@ impl State {
         }
     }
 
-    /// A click on a notification about a conversation that has its own window and is not in the
-    /// main one: that window comes forward and shows it. False for any other.
+    /// A click on a notification about a thread that has its own window, or about a
+    /// conversation that has one and is not in the main one: that window comes forward and
+    /// shows it. False for any other.
     pub fn notice_in_window(&mut self, team: &str, target: &NoticeTarget, tx: &mut Tx) -> bool {
-        let channel = match target {
-            NoticeTarget::Conversation { channel, .. } | NoticeTarget::Message { channel, .. } => {
-                channel
-            }
+        let (channel, root) = match target {
+            NoticeTarget::Conversation { channel, thread_ts }
+            | NoticeTarget::Message {
+                channel, thread_ts, ..
+            } => (channel, thread_ts),
             NoticeTarget::Later => return false,
         };
         let shown = !self.closed
@@ -395,8 +407,13 @@ impl State {
             && self.view.selected.as_ref() == Some(channel)
             && self.conversation_drawn();
         let ws = (self.workspaces.iter()).position(|w| w.view.team_id == team);
-        let own = ws.and_then(|i| self.channel_window(i, channel));
-        let Some(id) = own.filter(|id| !shown && self.win_ui(*id).native.is_open()) else {
+        let own = |key: &str| {
+            let id = ws.and_then(|i| self.channel_window(i, key));
+            id.filter(|id| self.win_ui(*id).native.is_open())
+        };
+        let thread = root.as_deref().map(|t| thread_window_key(channel, t));
+        let thread = thread.and_then(|key| own(&key));
+        let Some(id) = thread.or_else(|| own(channel).filter(|_| !shown)) else {
             return false;
         };
         tx.focus_window(id.key());

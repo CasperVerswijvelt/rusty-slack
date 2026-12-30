@@ -2,6 +2,7 @@
 //! before such a change are told by the clock of [`Model::changes`], as joins and leaves are.
 
 use super::*;
+use crate::conversation_window::window_parts;
 use slack_api::{ChannelInfo, Conversation};
 
 /// What a change since the start made of a channel, each with the time
@@ -132,7 +133,7 @@ impl Model {
         let row = at.map(|at| self.convs.remove(at));
         self.changes.heard_member(channel, false);
         self.drop_mark(channel);
-        self.drop_extra(channel);
+        self.drop_windows_of(channel);
         if self.open.selected.as_deref() == Some(channel) {
             (self.details.facts.entry(channel.into()).or_default()).archived = true;
             if let Some(row) = row {
@@ -267,14 +268,19 @@ impl Model {
         // The window of a channel closes with its row. That of a DM stays: it was only closed on
         // another device, or opened here since the sync began.
         let lost = |c: &&ConversationRecord| {
-            self.extra.contains_key(&c.id) && !convs.iter().any(|new| new.id == c.id)
+            let windowed = self.extra.keys().any(|key| window_parts(key).0 == c.id);
+            windowed && !convs.iter().any(|new| new.id == c.id)
         };
         let lost: Vec<_> = self.convs.iter().filter(lost).cloned().collect();
         for row in lost {
             if row.kind == ConversationKind::Channel {
-                self.drop_extra(&row.id);
-            } else if let Some(conv) = self.extra.get_mut(&row.id) {
-                conv.visit(row);
+                self.drop_windows_of(&row.id);
+            } else {
+                for (key, conv) in &mut self.extra {
+                    if window_parts(key).0 == row.id {
+                        conv.visit(row.clone());
+                    }
+                }
             }
         }
         let open = self.open.selected.clone()?;

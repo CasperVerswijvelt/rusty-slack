@@ -5,6 +5,7 @@ use super::gifs::SEARCH_DELAY;
 use super::serve::{Ctx, SyncError, user_message};
 use super::views::{after, jump_to};
 use super::{FilesCommand, file_delete, file_edit, files_recent};
+use crate::conversation_window::window_parts;
 use crate::files::{Busy, Entry, FILES_PAGE};
 use crate::files_filter::{FilesFilter, FilesPeople};
 use crate::files_recent::FilesTab;
@@ -284,7 +285,10 @@ fn jump<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: String, channel: Option
 
 /// Another conversation than the window's shows in the main one.
 fn go<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, s: FileShare) {
-    let here = ctx.model.window().is_none_or(|w| w == s.channel);
+    let here = ctx.model.window().is_none_or(|w| {
+        let (channel, thread) = window_parts(w);
+        channel == s.channel && thread.is_none_or(|t| s.thread_ts.as_deref() == Some(t))
+    });
     let ctx = if here { ctx.clone() } else { ctx.main() };
     jump_to(&ctx, s.channel, s.ts, s.thread_ts)
 }

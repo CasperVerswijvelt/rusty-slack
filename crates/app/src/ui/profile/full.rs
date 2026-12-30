@@ -88,10 +88,18 @@ pub(crate) fn pane(s: &State, p: &FullProfileView, t: &Theme) -> El {
         "profile",
         "Profile",
         None,
-        ("full-profile-close", "Close profile"),
-        |s: &mut State| {
-            s.close_full_profile();
-        },
+        [
+            None,
+            Some(crate::ui::side_pane::header_button(
+                "full-profile-close",
+                "Close profile",
+                &crate::ui::icons::CLOSE_16,
+                |s: &mut State| {
+                    s.close_full_profile();
+                },
+                t,
+            )),
+        ],
         s.pane_full()
             .then(|| crate::ui::list_over::button(s, t))
             .flatten(),

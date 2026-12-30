@@ -184,6 +184,7 @@ impl Model {
             },
             channel_title: title,
             thread: rows.thread,
+            thread_window: open.only_thread.is_some(),
             selected_peer: peer.map(str::to_string),
             selected_presence: peer.and_then(|p| self.presence.get(p)).copied(),
             has_newer: open.window.newer,

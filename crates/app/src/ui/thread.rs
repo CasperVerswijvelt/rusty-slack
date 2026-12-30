@@ -30,18 +30,40 @@ pub(super) fn view(s: &State, pane: Pane, t: &Theme) -> El {
     let Some(thread) = s.thread_shown(pane) else {
         return column;
     };
-    let [bar, rule] = side_pane::header(
-        "thread",
-        "Thread",
-        Some(&thread.title),
-        ("thread-close", "Close thread"),
-        |s: &mut State| {
+    // A thread's own window has no close button, and none to open one.
+    let pane_of = s.window_thread().is_none();
+    let close = pane_of.then(|| {
+        let close = |s: &mut State| {
             s.close_thread();
             // New message stands over the composer `track_thread` focuses: its field takes it.
             s.focus_composer(s.pane(Slot::Channel));
             s.ask_uncovering_bar(s.pane(Slot::Channel));
-        },
-        s.pane_full()
+        };
+        side_pane::header_button(
+            "thread-close",
+            "Close thread",
+            &super::icons::CLOSE_16,
+            close,
+            t,
+        )
+    });
+    let own_window = pane_of.then(|| {
+        let (channel, root) = (thread.channel.clone(), thread.root_ts.clone());
+        let label = "Open thread in new window";
+        side_pane::header_button(
+            "thread-open-window",
+            label,
+            &super::icons::OPEN,
+            move |s: &mut State, tx: &mut Tx| s.open_thread_window(&channel, &root, tx),
+            t,
+        )
+    });
+    let [bar, rule] = side_pane::header(
+        "thread",
+        "Thread",
+        Some(&thread.title),
+        [own_window, close],
+        (pane_of && s.pane_full())
             .then(|| super::list_over::button(s, t))
             .flatten(),
         t,

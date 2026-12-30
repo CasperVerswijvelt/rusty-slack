@@ -182,7 +182,7 @@ impl Model {
     /// Nothing of `channel` stays open: it was left or closed.
     pub(crate) fn put_away(&mut self, channel: &str) {
         self.details.close_for(channel);
-        self.drop_extra(channel);
+        self.drop_windows_of(channel);
         if let Some(f) = self.details.facts.get_mut(channel) {
             f.member = None;
         }

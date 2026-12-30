@@ -212,6 +212,7 @@ pub use composer_assist::{
 pub use composer_fit::{COMPOSER_MAX_LINES, ComposerFit, composer_fit};
 pub use conversation_window::{
     conversation_window_corner, conversation_window_size, min_conversation_window,
+    thread_window_key, window_parts,
 };
 pub use copy_image::{CopyImage, IMAGE_COPIED, IMAGE_COPY_FAILED, IMAGE_TOO_BIG, copy_image_items};
 pub use custom_emoji::{CustomEmoji, CustomTarget};

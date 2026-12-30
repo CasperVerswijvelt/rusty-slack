@@ -182,6 +182,8 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - Coming back to a window does not end "Mark unread", only opening the conversation again does · alt: focus ends it.
 - A clip's bar is in the window it was started in, and closing that window stops it · alt: move it to the main one.
 - The quit question is in the main window, also when only others are open · alt: in the window in front.
+- A thread's own window has no channel and no close button for the thread; a link there to anything else goes to the main window · alt: the channel beside it, hidden until asked.
+- A thread window whose first message is deleted elsewhere may stay open and empty until closed · alt: close it, or say why.
 - Closing a window with a form, a forward note or a schedule open drops what is in it, as Cancel does (a snippet's text is kept) · alt: ask first.
 - While a snippet is being sent, the dialog for the same box in another window can be written in but not sent · alt: send several at once.
 

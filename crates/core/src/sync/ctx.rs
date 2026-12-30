@@ -11,6 +11,7 @@
 use super::launch::Forget;
 use super::model_handle::ModelHandle;
 use super::{Shared, Status, disk, reread, sidebar_filter};
+use crate::conversation_window::window_parts;
 use crate::drafts::{Drafts, Unsaved};
 use crate::idle::counted_blocking;
 use crate::media::MediaCache;
@@ -129,15 +130,18 @@ impl<S> Ctx<S> {
         let (main, extra) = {
             let m = self.model.lock_main().unwrap();
             let main = m.open.selected.as_deref() == Some(channel);
-            let extra = m.extra.contains_key(channel);
-            (main, extra.then(|| m.slot_of(channel)))
+            let own = |key: &&String| {
+                window_parts(key).0 == channel && self.model.window() != Some(key.as_str())
+            };
+            let extra: Vec<_> = (m.extra.keys().filter(own))
+                .map(|key| m.slot_of(key))
+                .collect();
+            (main, extra)
         };
         if main && self.is_window() {
             all.push(self.at(None));
         }
-        if self.model.window() != Some(channel) && extra.is_some() {
-            all.push(self.at(extra));
-        }
+        all.extend(extra.into_iter().map(|slot| self.at(Some(slot))));
         all
     }
 

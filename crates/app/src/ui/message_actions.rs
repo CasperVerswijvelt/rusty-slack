@@ -580,6 +580,18 @@ fn more_menu(
                 .on_if(live, move |s, _| s.toggle_pin(pane, &ts))
         },
     ]);
+    // A message of a thread, outside that thread's own window.
+    let root = (s.message_in(pane, ts))
+        .filter(|m| m.thread_ts.is_some() || m.reply_count > 0)
+        .map(|m| m.thread_root().to_string())
+        .filter(|root| s.window_thread() != Some(root));
+    if let Some(root) = root {
+        let channel = channel.clone();
+        items.push(
+            Item::new("menu-thread-window", "Open thread in new window")
+                .on(move |s: &mut State, tx: &mut Tx| s.open_thread_window(&channel, &root, tx)),
+        );
+    }
     if let Some(command) = all {
         items.push(Item::new("menu-download-all", "Download all").on_if(
             command.is_some(),
