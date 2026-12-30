@@ -120,15 +120,15 @@ fn the_keys_reach_every_section_of_preferences() {
     rt.update(|_, tx| tx.focus("prefs-nav-appearance", true));
     settle(&mut rt);
     for _ in 0..20 {
-        if focused_key(&rt).as_deref() == Some("prefs-nav-general") {
+        if focused_key(&rt).as_deref() == Some("prefs-nav-advanced") {
             break;
         }
         press(&mut rt, Key::Down, Mods::NONE);
     }
     settle(&mut rt);
-    assert_eq!(focused_key(&rt).as_deref(), Some("prefs-nav-general"));
-    assert_whole(&rt, "prefs-nav-general");
-    let row = info(&rt, "prefs-nav-general").expect("row").rect;
+    assert_eq!(focused_key(&rt).as_deref(), Some("prefs-nav-advanced"));
+    assert_whole(&rt, "prefs-nav-advanced");
+    let row = info(&rt, "prefs-nav-advanced").expect("row").rect;
     let dialog = info(&rt, "prefs").expect("dialog").rect;
     assert!(
         row[1] + row[3] <= dialog[1] + dialog[3],

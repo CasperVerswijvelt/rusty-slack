@@ -101,7 +101,7 @@ impl State {
         self.tray_sink = sink;
     }
 
-    /// Preferences > General: shows or hides the tray icon at once.
+    /// Preferences > Advanced: shows or hides the tray icon at once.
     pub(super) fn set_tray_icon(&mut self, on: bool) {
         self.change_settings(|s: &mut Settings| s.tray_icon = on);
         self.update_tray();

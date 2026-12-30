@@ -135,6 +135,8 @@ pub struct State {
     pub(super) prefs_last: Option<prefs::Section>,
     /// Zoom and theme: defaults until `launch` loads the file.
     pub(super) settings: Settings,
+    /// The installed spell check dictionaries, once read ([`State::read_spell_installed`]).
+    pub(super) spell_installed: Option<Vec<String>>,
     /// Where `settings` are saved; `None` in the demo, snaps and tests.
     pub(super) settings_dir: Option<PathBuf>,
     /// The `SaveDraft` and `KeepEdit` commands sent, when a test asked for the record.
@@ -293,6 +295,7 @@ impl State {
             prefs: None,
             prefs_last: None,
             settings: Settings::default(),
+            spell_installed: None,
             settings_dir: None,
             sent_drafts: Vec::new(),
             strip_hidden: false,

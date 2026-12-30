@@ -19,8 +19,8 @@ Source of the colour data in `crates/core/src/theme/` (ruling 13). Values are sR
 | `selected_bg_dark` | the same | no | yes |
 | `selected_text` | `sidebar_selected_text` (text on a selected sidebar row) | yes | yes |
 | `selected_tile` | `selected_tile` (letter tile on a selected row) | yes | yes |
-| `rail_selected_tile` | `rail_selected_tile` | yes | no |
-| `rail_hover` | `hover_rail` | yes | no |
+| `rail_selected_tile` | `rail_selected_tile`, `rail_letter_tile` (see below) | yes | yes |
+| `rail_hover` | `hover_rail`, `hover_rail_letter` (see below) | yes | yes |
 | `underline`, `underline_dark` | `tab_underline` | first | second |
 | `badge_bg`, `badge_bg_dark` | `badge_bg` (letter avatars, the Activity thread icon, loading shapes) | first | second |
 | `badge_text`, `badge_text_dark` | `badge_text` | first | second |
@@ -30,7 +30,18 @@ Source of the colour data in `crates/core/src/theme/` (ruling 13). Values are sR
 
 `count_bg`, `count_text` and `presence` are unset unless picked: the app then draws its red pill with white text and its green dot. Where that green is under 3:1 on a preset's rail or sidebar, the preset sets a lighter or darker one for that ground. The counts are not `badge_bg`.
 
-Dark mode (the system's, or the choice in Preferences) also takes the theme's hue on the frame, the sidebar and the rail. Unread text and the rail overlays are the same for every theme. Selected text is white, but on a picked selected colour it follows the colour, as in light. The pane, links and buttons never change.
+Dark mode (the system's, or the choice in Preferences) also takes the theme's hue on the frame, the sidebar and the rail. Unread text is the same for every theme. The rail overlays start the same for every theme. Selected text is white, but on a picked selected colour it follows the colour, as in light. The pane, links and buttons never change.
+
+## Text and marks on the sidebar, rail and top bar
+
+Every text has 4.5 and every ring, mark, dot and icon 3 on the ground it is really drawn on, hovered, selected and muted rows included (`theme/grounds.rs`). The surfaces stay as derived or picked. What moves, in this order:
+
+- The sidebar hover, our own overlay, is weakened until the sidebar text and rings read on it. Where no strength does, it turns the other way (white or black).
+- `sidebar_text` then takes the closest lightness that reads, plain and hovered, else near black or white, else pure.
+- The selected letter tile under white text is weakened, or darkens, until its letter reads.
+- The rail's tile and hover are weakened to 3 under icons and 4.5 under a letter; the active workspace's ring goes from white at 60% up.
+- A muted row is the faintest from 50% that reads; a side list's preview is faded from 85% only as far as it reads.
+- The presence dot also has 3 on the hovered row.
 
 ## Turned to a theme's hue
 
@@ -72,7 +83,7 @@ The rest follows how Aubergine's own values relate (`slack-ui.md`):
 | Presence | `presence` | the app's green |
 | Badge | `count_bg`; its text follows | the app's red |
 
-A picked selected, presence or badge colour is drawn exactly, in light and dark, also when it hardly shows on its background. A presence dot under 3:1 on the sidebar or the rail is the exception: it is drawn lighter or darker in its hue, and the saved colour stays. Otherwise only text is corrected for contrast: on a selected row and on a count pill it is near black or white, whichever reads better, and pure black or white when that is under 4.5. A selected tile under white text is darkened (black at 25%) so its letter still reads.
+A picked selected, presence or badge colour is drawn exactly, in light and dark, also when it hardly shows on its background. A presence dot under 3:1 on the sidebar or the rail is the exception: it is drawn lighter or darker in its hue, and the saved colour stays. Otherwise only text is corrected for contrast: on a selected row and on a count pill it is near black or white, whichever reads better, and pure black or white when that is under 4.5. A selected tile under white text is darkened (black, 25% at most) so its letter still reads.
 
 The switch ("Use the navigation colour for the sidebar") is our form of Slack's darker sidebars. In dark the sidebar stays near black with the hue either way.
 
@@ -82,9 +93,9 @@ The switch ("Use the navigation colour for the sidebar") is our form of Slack's 
   - `sidebar_text`: strong text 15% toward the sidebar, kept only when contrast is at least 4.5.
   - `frame`: sidebar lightness -0.35 (light colour) or -0.10 (dark one), then darkened until white on it has contrast 4.5. `frame_dark`: the frame 30% toward black.
   - `selected_bg` (unpicked): lightness -0.25 (light colour) or +0.15 (dark one), darkened until white text has contrast 4.5. In dark it takes the closest lightness that has 3:1 on the dark sidebar and 4.5 under white text.
-  - `hover`: strong text at 13%; rail overlays as above.
+  - `hover`: strong text at 13% (fitted as above); rail overlays as above.
 
-A theme saved before the four colours (one sidebar colour) is the switch on with nothing picked, and draws as it did.
+A theme saved before the four colours (one sidebar colour) is the switch on with nothing picked, and draws as it did, but for a hover or letter tile its text did not read on.
 
 ## Theme strings
 

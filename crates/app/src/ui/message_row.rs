@@ -256,17 +256,18 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
     let toolbar = list.and_then(|_| message_actions::toolbar(s, m, t, pane).map(held_in));
     let focused = list.is_some() && s.is_message_focused(pane, &m.ts);
     // A toolbar follows its row, which reports where it is also while it is out of sight and
-    // has none, where its place depends on that at all. Below the row it lies over the next one:
-    // this row is raised for it, the hovered or focused one only, so that a fading one takes no pointer from the next.
+    // has none, where its place depends on that at all. From its row's top or lower it lies over
+    // the next one: this row is raised for it, the hovered or held one only, so that a fading one
+    // takes no pointer from the next.
     let follows = list.is_some_and(|p| s.has_toolbar(p, &m.ts) && s.toolbar_follows(p));
     let hovered = || {
         let h = s.conv_ui(pane).hover_msg.as_ref();
         h.is_some_and(|(p, t)| *p == pane && *t == m.ts)
     };
     let mut strip = None;
-    if follows
-        && (hovered() || s.is_message_focused(pane, &m.ts))
-        && message_actions::toolbar_top(s, m, pane).is_some_and(|top| top < 0.0)
+    if list.is_some()
+        && (hovered() || held)
+        && message_actions::toolbar_top(s, m, pane).is_some_and(|top| top <= 0.0)
     {
         c = c.paint_order(HOVERED_ORDER);
         let reach = list.filter(|_| toolbar.is_some());

@@ -18,7 +18,7 @@ use rusty_slack::ui::{self, State};
 use settings::*;
 use shell::*;
 use shell_sidebar::*;
-use slack_core::{Doc, DocBlock, Inline, SendState, Style};
+use slack_core::{Command, Doc, DocBlock, Inline, LeftOutCommand, SendState, Style};
 use snap::{scene, scene_with};
 use states::keyed;
 use support::step;
@@ -196,6 +196,7 @@ const SCENES: &[(&str, Scene)] = &[
     ("search-hints-on", search_hints_on),
     ("search-hints-during", search_hints_during),
     ("search-results", |rt| search_for(rt, "deploy")),
+    ("search-left-out", search_left_out),
     ("search-none", |rt| search_for(rt, "zzzqqqxxx")),
     ("search-error", search_error),
     ("search-result-hover", search_result_hover),
@@ -234,6 +235,7 @@ const SCENES: &[(&str, Scene)] = &[
     ("prefs-custom", prefs_custom),
     ("prefs-messages", prefs_messages),
     ("prefs-messages-small", prefs_messages_small),
+    ("prefs-spelling-small", prefs_spelling_small),
     ("prefs-mark-read", prefs_mark_read),
     ("prefs-mark-read-small", prefs_mark_read_small),
     ("mark-all-confirm", mark_all_confirm),
@@ -492,7 +494,7 @@ const SCENES: &[(&str, Scene)] = &[
     ("search-results-files", failures::search_files),
     ("search-results-channels", failures::search_channels),
     ("search-results-people", failures::search_people),
-    ("prefs-general", failures::prefs_general),
+    ("prefs-advanced", failures::prefs_advanced),
     ("prefs-accessibility", failures::prefs_accessibility),
     ("status-emoji", failures::status_emoji),
 ];
@@ -622,6 +624,7 @@ const WHOLE_WINDOW: &[&str] = &[
     "search-hints-on",
     "search-hints-during",
     "search-results",
+    "search-left-out",
     "search-none",
     "search-error",
     "search-result-hover",
@@ -654,6 +657,7 @@ const WHOLE_WINDOW: &[&str] = &[
     "prefs-custom",
     "prefs-messages",
     "prefs-messages-small",
+    "prefs-spelling-small",
     "prefs-mark-read",
     "prefs-mark-read-small",
     "mark-all-confirm",
@@ -683,7 +687,7 @@ const WHOLE_WINDOW: &[&str] = &[
     "link-dialog-invalid",
     "gif-picker-empty",
     "gif-picker-failed",
-    "prefs-general",
+    "prefs-advanced",
     "prefs-accessibility",
     "banner-offline",
     "banner-session-ended",

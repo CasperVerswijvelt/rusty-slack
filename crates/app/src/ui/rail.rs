@@ -378,7 +378,7 @@ fn self_tile(me: &SelfTile, t: &Theme) -> El {
         Some(img) => face.pixels_fit(img.pixels(), SurfaceFit::Fill),
         // A visible fallback on the rail: your initial on a light fill with a 1 px edge.
         None => face
-            .fill(t.rail_selected_tile)
+            .fill(t.rail_letter_tile)
             .border(1.0, t.frame_text)
             .center()
             .child(
@@ -424,9 +424,13 @@ fn self_tile(me: &SelfTile, t: &Theme) -> El {
         .size(RAIL_SELF_SIZE, RAIL_SELF_SIZE)
         .radius(RAIL_TILE_RADIUS)
         .child(tile);
+    let hover = match me.avatar {
+        Some(_) => t.hover_rail,
+        None => t.hover_rail_letter,
+    };
     let button = clickable(
         t.on_frame(tooltip::tip(button, name, Vec::new())),
-        t.hover_rail,
+        hover,
         Some(|s: &mut State| s.toggle_profile_menu()),
     );
     row()
@@ -462,7 +466,7 @@ pub(super) fn workspace_tile(tile: &TileData, active: bool, t: &Theme) -> El {
         .center();
     face = match &tile.icon {
         Some(img) => face.pixels_fit(img.pixels(), SurfaceFit::Fill),
-        None => face.fill(t.rail_selected_tile).child(
+        None => face.fill(t.rail_letter_tile).child(
             text(initial(&tile.name))
                 .font(TextStyle::new(RAIL_LABEL_FONT * 1.6, 700.0))
                 .color(t.frame_text)
@@ -491,7 +495,7 @@ pub(super) fn workspace_tile(tile: &TileData, active: bool, t: &Theme) -> El {
                 .w(RAIL_TILE_W + 2.0 * RAIL_RING_GAP)
                 .h(RAIL_TILE_H + 2.0 * RAIL_RING_GAP)
                 .radius(RAIL_RING_RADIUS)
-                .border(RAIL_RING_W, t.frame_text.alpha(0.6)),
+                .border(RAIL_RING_W, t.rail_ring),
         );
     }
     if tile.count > 0 {
@@ -505,9 +509,13 @@ pub(super) fn workspace_tile(tile: &TileData, active: bool, t: &Theme) -> El {
         outer = outer.child(unread_dot(&tile.team_id, t));
     }
     let team = tile.team_id.clone();
+    let hover = match tile.icon {
+        Some(_) => t.hover_rail,
+        None => t.hover_rail_letter,
+    };
     clickable(
         t.on_frame(outer),
-        t.hover_rail,
+        hover,
         Some(move |s: &mut State, tx: &mut Tx| s.tile_pressed(&team, tx)),
     )
     .press_on_return()

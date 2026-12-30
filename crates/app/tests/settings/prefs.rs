@@ -35,13 +35,13 @@ fn cmd_comma_opens_appearance_first_then_the_last_section() {
     let mut rt = demo_runtime_keys();
     press(&mut rt, Key::Command(','), Mods::CMD);
     assert!(has_key(&rt, "prefs-appearance"));
-    rt.click("prefs-nav-general");
+    rt.click("prefs-nav-advanced");
     settle(&mut rt);
     press(&mut rt, Key::Escape, Mods::NONE);
     settle(&mut rt);
     press(&mut rt, Key::Command(','), Mods::CMD);
     settle(&mut rt);
-    assert!(has_key(&rt, "prefs-general"));
+    assert!(has_key(&rt, "prefs-advanced"));
     assert!(!has_key(&rt, "prefs-appearance"));
 }
 
@@ -287,14 +287,29 @@ fn closing_prefs_saves_keywords() {
 }
 
 #[test]
-fn general_switch_turns_the_tray_icon_off_and_on() {
+fn advanced_holds_what_messages_links_to_and_its_tray_switch_works() {
     let mut rt = demo_runtime_keys();
     let tray = rusty_slack::tray::RecordingTray::default();
     rt.state.set_tray_sink(std::sync::Arc::new(tray.clone()));
     rt.state.tray_ready();
     press(&mut rt, Key::Command(','), Mods::CMD);
-    rt.click("prefs-nav-general");
+    rt.click("prefs-nav-messages");
     settle(&mut rt);
+    assert!(!has_key(&rt, "prefs-enter-send"), "moved");
+    assert!(has_key(&rt, "prefs-up-edit"), "Up stays");
+    rt.update(|_, tx| tx.scroll_into_view("prefs-advanced-link"));
+    settle(&mut rt);
+    rt.click("prefs-advanced-link");
+    settle(&mut rt);
+    assert_eq!(focused_key(&rt).as_deref(), Some("prefs-nav-advanced"));
+    for k in [
+        "prefs-advanced",
+        "prefs-enter-send",
+        "prefs-login",
+        "prefs-download-change",
+    ] {
+        assert!(has_key(&rt, k), "{k}");
+    }
     rt.click("prefs-tray-icon");
     settle(&mut rt);
     assert_eq!(tray.history().last(), Some(&None));
@@ -354,10 +369,10 @@ fn app_menu_settings_opens_once_and_leaves_an_open_page_alone() {
     pick(&mut rt);
     assert!(!rt.state.is_window_closed());
     assert!(has_key(&rt, "prefs-appearance"));
-    rt.click("prefs-nav-general");
+    rt.click("prefs-nav-advanced");
     settle(&mut rt);
     pick(&mut rt);
-    assert!(has_key(&rt, "prefs-general"), "still open, same section");
+    assert!(has_key(&rt, "prefs-advanced"), "still open, same section");
     assert!(!settings(false).is_enabled(), "signed out");
 }
 
@@ -370,7 +385,7 @@ fn open_vips() -> rune::Runtime<State> {
     rt
 }
 
-/// Preferences > General on a demo whose default folder is `<dir>/Downloads`, saving settings
+/// Preferences > Advanced on a demo whose default folder is `<dir>/Downloads`, saving settings
 /// into `dir`.
 fn download_prefs(dir: &std::path::Path) -> Runtime<State> {
     let downloads = dir.join("Downloads");
@@ -379,7 +394,7 @@ fn download_prefs(dir: &std::path::Path) -> Runtime<State> {
     let mut rt = support::launch(state, true);
     rt.state.set_settings_dir(dir.to_path_buf());
     press(&mut rt, Key::Command(','), Mods::CMD);
-    rt.click("prefs-nav-general");
+    rt.click("prefs-nav-advanced");
     settle(&mut rt);
     rt
 }
@@ -436,7 +451,7 @@ fn the_vip_search_says_no_match_and_escape_empties_it_first() {
 
     // Leaving the page or closing empties it too.
     search_vip(&mut rt, "ada");
-    rt.click("prefs-nav-general");
+    rt.click("prefs-nav-advanced");
     wait(&mut rt, "left", |s| s.view_state().vip.matches.is_empty());
     rt.click("prefs-nav-vip");
     settle(&mut rt);
@@ -583,7 +598,7 @@ fn a_bad_folder_is_noted_after_a_pick_and_when_the_pane_shows() {
     std::fs::create_dir_all(&chosen).unwrap();
     rt.click("prefs-nav-appearance");
     settle(&mut rt);
-    rt.click("prefs-nav-general");
+    rt.click("prefs-nav-advanced");
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
     while has_key(&rt, "prefs-download-note") {
         assert!(std::time::Instant::now() < deadline, "the note stayed");
@@ -622,12 +637,12 @@ impl LoginItems for FakeLogin {
     fn open_settings(&self) {}
 }
 
-/// Preferences > General with `items` as the system's login item.
+/// Preferences > Advanced with `items` as the system's login item.
 fn login_prefs(items: Result<Arc<dyn LoginItems>, String>) -> Runtime<State> {
     let mut rt = demo_runtime_keys();
     rt.state.set_login_items(items);
     press(&mut rt, Key::Command(','), Mods::CMD);
-    rt.click("prefs-nav-general");
+    rt.click("prefs-nav-advanced");
     settle(&mut rt);
     rt
 }

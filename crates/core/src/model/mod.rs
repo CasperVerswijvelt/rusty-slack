@@ -200,6 +200,8 @@ pub(crate) struct Model {
     pub(crate) side_choices: crate::views::SideChoices,
     /// The shown toast (P1).
     pub toast: crate::sync::ToastState,
+    /// The channels left out of search results.
+    pub(crate) search_excluded: crate::search_state::left_out::Excluded,
     /// The open search.
     pub search: Option<SearchState>,
     /// The last closed search, for Back and Forward to the search page.

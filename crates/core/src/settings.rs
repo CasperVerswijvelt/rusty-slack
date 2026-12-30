@@ -131,6 +131,8 @@ pub struct Settings {
     pub workspace_themes: BTreeMap<String, ThemeChoice>,
     /// The team id of the workspace shown last.
     pub active_team: Option<String>,
+    /// The channels left out of search results, by team id, in the order added.
+    pub search_excluded: BTreeMap<String, Vec<String>>,
     /// The tray (menu bar) icon is shown.
     pub tray_icon: bool,
     /// Where downloads are saved, an absolute path; `None` is the system's Downloads folder.
@@ -187,6 +189,9 @@ pub struct Settings {
     pub workspace_order: Vec<String>,
     /// Text fields mark misspelled words.
     pub spell_check: bool,
+    /// The dictionaries spell check was told to use, as the system names them; empty is
+    /// Automatic.
+    pub spell_languages: Vec<String>,
     /// The speed audio plays at until a clip's own button changes it.
     pub clip_speed: ClipSpeed,
     /// The rail's items are icons without captions, for all workspaces.
@@ -216,6 +221,7 @@ impl Default for Settings {
             theme_per_workspace: false,
             workspace_themes: BTreeMap::new(),
             active_team: None,
+            search_excluded: BTreeMap::new(),
             tray_icon: true,
             download_dir: None,
             appearance: Appearance::default(),
@@ -246,6 +252,7 @@ impl Default for Settings {
             rail_hidden: Vec::new(),
             workspace_order: Vec::new(),
             spell_check: true,
+            spell_languages: Vec::new(),
             clip_speed: ClipSpeed::default(),
             rail_icons_only: false,
             hidden_top: Vec::new(),
@@ -288,6 +295,7 @@ impl Settings {
                 .unwrap_or(d.theme_per_workspace),
             workspace_themes: ThemeChoice::read_teams(&file),
             active_team: field("active_team").and_then(|v| v.as_str().map(str::to_owned)),
+            search_excluded: by_team(field("search_excluded")),
             tray_icon: field("tray_icon")
                 .and_then(|v| v.as_bool())
                 .unwrap_or(d.tray_icon),
@@ -373,6 +381,7 @@ impl Settings {
             spell_check: field("spell_check")
                 .and_then(|v| v.as_bool())
                 .unwrap_or(d.spell_check),
+            spell_languages: entries(field("spell_languages")),
             clip_speed: field("clip_speed")
                 .and_then(|v| serde_json::from_value(v).ok())
                 .unwrap_or(d.clip_speed),
@@ -391,6 +400,24 @@ impl Settings {
             .zoom_percent
             .clamp(ZOOM_STEPS[0], ZOOM_STEPS[ZOOM_STEPS.len() - 1]);
         s
+    }
+
+    /// The channels `team` leaves out of search results.
+    pub fn search_excluded(&self, team: &str) -> &[String] {
+        self.search_excluded.get(team).map_or(&[], Vec::as_slice)
+    }
+
+    /// Leaves `channel` out of `team`'s search results, or takes it back.
+    pub fn set_search_excluded(&mut self, team: &str, channel: &str, out: bool) {
+        if team.is_empty() {
+            return;
+        }
+        let list = self.search_excluded.entry(team.to_owned()).or_default();
+        list.retain(|c| c != channel);
+        if out {
+            list.push(channel.to_owned());
+        }
+        self.search_excluded.retain(|_, l| !l.is_empty());
     }
 
     /// Hides `slot` from the sidebar's top group, or puts it back.
@@ -491,6 +518,19 @@ fn entries<T: serde::de::DeserializeOwned>(v: Option<serde_json::Value>) -> Vec<
     };
     list.into_iter()
         .filter_map(|v| serde_json::from_value(v).ok())
+        .collect()
+}
+
+/// The lists by team id, without the entries that do not read.
+fn by_team(v: Option<serde_json::Value>) -> BTreeMap<String, Vec<String>> {
+    let teams = match v {
+        Some(serde_json::Value::Object(teams)) => teams,
+        _ => Default::default(),
+    };
+    teams
+        .into_iter()
+        .map(|(team, list)| (team, entries(Some(list))))
+        .filter(|(_, list): &(String, Vec<String>)| !list.is_empty())
         .collect()
 }
 

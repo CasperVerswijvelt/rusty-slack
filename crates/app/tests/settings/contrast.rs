@@ -3,7 +3,7 @@
 
 use rune::Color;
 use rusty_slack::ui::theme::{PENDING_OPACITY, Theme};
-use slack_core::{CUSTOM_SWATCHES, CustomTheme, PRESETS, Rgb, ThemeId, palette};
+use slack_core::{CUSTOM_SWATCHES, CustomTheme, PRESETS, Rgb, ThemeId, palette, parse_theme};
 
 fn theme(dark: bool, contrast: bool) -> Theme {
     Theme::themed(dark, contrast, &palette(ThemeId::Aubergine, None))
@@ -91,11 +91,12 @@ fn encoded(c: Color) -> [f32; 3] {
     [e(c.r), e(c.g), e(c.b)]
 }
 
-/// The opaque colours of `layers`, drawn one over the other on the opaque `base`.
+/// The opaque colours of `layers`, drawn one over the other on the opaque `base`, each step a
+/// pixel of 8 bits a channel.
 fn blend(base: Color, layers: &[(Color, f32)]) -> [f32; 3] {
     layers.iter().fold(encoded(base), |under, &(c, opacity)| {
         let (top, a) = (encoded(c), c.a * opacity);
-        std::array::from_fn(|i| top[i] * a + under[i] * (1.0 - a))
+        std::array::from_fn(|i| ((top[i] * a + under[i] * (1.0 - a)) * 255.0).round() / 255.0)
     })
 }
 
@@ -120,9 +121,7 @@ type Ground = (&'static str, Color, Vec<(Color, f32)>);
 type Line = (String, f32, f32);
 
 /// Text needs 4.5, shapes and large text 3.
-/// `frame`: the sidebar's and rail's lines too, which hold for the presets, not for any colour a
-/// custom theme picks.
-fn table(t: &Theme, frame: bool) -> Vec<Line> {
+fn table(t: &Theme) -> Vec<Line> {
     let mut out: Vec<Line> = Vec::new();
     let mut add = |name: String, fg: [f32; 3], bg: [f32; 3], min: f32| {
         out.push((name, contrast_of(fg, bg), min));
@@ -281,48 +280,6 @@ fn table(t: &Theme, frame: bool) -> Vec<Line> {
         let (fg, bg) = on(base, &[], t.star_on, 1.0);
         add(format!("star on {name}"), fg, bg, 3.0);
     }
-    if !frame {
-        return out;
-    }
-    for (name, c) in [("read", t.sidebar_text), ("unread", t.sidebar_text_unread)] {
-        let (fg, bg) = on(t.sidebar_bg, &[], c, t.muted_opacity);
-        add(format!("muted {name} row"), fg, bg, 4.5);
-        // Hovered, a muted row takes the normal colour.
-        let (fg, bg) = on(t.sidebar_bg, &[(t.hover_sidebar, 1.0)], c, 1.0);
-        add(format!("hovered {name} row"), fg, bg, 4.5);
-    }
-    let side = encoded(t.sidebar_bg);
-    let selected = encoded(t.sidebar_selected_bg);
-    add("selected row on sidebar".into(), selected, side, 3.0);
-    let text = encoded(t.sidebar_selected_text);
-    add("selected row text".into(), text, selected, 4.5);
-    add("presence dot".into(), encoded(t.nav_presence), side, 3.0);
-    for (name, under) in [("", vec![]), ("hovered ", vec![(t.hover_sidebar, 1.0)])] {
-        let (fg, bg) = on(t.sidebar_bg, &under, t.sidebar_danger, 1.0);
-        add(format!("overdue label on {name}sidebar"), fg, bg, 4.5);
-    }
-    // On a blue row the dot is cut out: it touches the cut-out, and that the row.
-    for (name, dot, cut, row) in [
-        (
-            "selected row",
-            t.nav_presence,
-            t.selected_cut,
-            t.sidebar_selected_bg,
-        ),
-        ("suggestion", t.presence_active, t.on_accent, t.accent_blue),
-    ] {
-        let (dot, cut, row) = (encoded(dot), encoded(cut), encoded(row));
-        add(
-            format!("presence dot in its cut-out, {name}"),
-            dot,
-            cut,
-            3.0,
-        );
-        add(format!("presence cut-out on {name}"), cut, row, 3.0);
-    }
-    // The rail's dot is cut out with a gutter in the frame colour, so that is what it touches.
-    let (fg, bg) = (encoded(t.rail_presence), encoded(t.frame));
-    add("presence dot on rail".into(), fg, bg, 3.0);
     // Focus rings, each on what it lies on. The message's focus bar takes the pane's colour.
     for (name, base, under) in [
         ("pane", t.pane_bg, vec![]),
@@ -358,20 +315,6 @@ fn table(t: &Theme, frame: bool) -> Vec<Line> {
         add(format!("ring on flashing {name}"), fg, bg, 3.0);
     }
     for (name, ring, base, under) in [
-        ("rail", t.frame_ring, t.frame, vec![]),
-        ("sidebar", t.sidebar_ring, t.sidebar_bg, vec![]),
-        (
-            "hovered sidebar row",
-            t.sidebar_ring,
-            t.sidebar_bg,
-            vec![(t.hover_sidebar, 1.0)],
-        ),
-        (
-            "selected row",
-            t.selected_ring,
-            t.sidebar_selected_bg,
-            vec![],
-        ),
         ("toast", t.toast_text, t.toast_bg, vec![]),
         ("red banner", t.on_danger, t.danger_fill, vec![]),
         ("blue bar", t.on_accent, t.accent_blue, vec![]),
@@ -380,7 +323,303 @@ fn table(t: &Theme, frame: bool) -> Vec<Line> {
         let (fg, bg) = on(base, &under, ring, 1.0);
         add(format!("ring on {name}"), fg, bg, 3.0);
     }
+    // What has its own ground on the pane's colours whatever the theme.
+    let (fg, bg) = on(t.accent_blue, &[], t.on_accent, 1.0);
+    add("suggestion dot cut-out".into(), fg, bg, 3.0);
+    let (dot, cut) = (encoded(t.presence_active), encoded(t.on_accent));
+    add(
+        "presence dot in its cut-out, suggestion".into(),
+        dot,
+        cut,
+        3.0,
+    );
     out
+}
+
+/// What the sidebar, the rail and the title bar draw, each on the ground it is really drawn on:
+/// plain, hovered, selected and muted rows.
+fn chrome(t: &Theme) -> Vec<Line> {
+    let mut out: Vec<Line> = Vec::new();
+    let mut add = |name: &str, base: Color, layers: &[Color], fg: Color, opacity: f32, min: f32| {
+        let mut all: Vec<_> = layers.iter().map(|&c| (c, 1.0)).collect();
+        let bg = blend(base, &all);
+        all.push((fg, opacity));
+        out.push((name.to_string(), contrast_of(blend(base, &all), bg), min));
+    };
+    let side = t.sidebar_bg;
+    for (row, under) in [("plain", vec![]), ("hovered", vec![t.hover_sidebar])] {
+        // Rows, section headers, icons, tabs and the second lines of the side lists. A muted
+        // row is these under the pointer.
+        add(
+            &format!("text, {row}"),
+            side,
+            &under,
+            t.sidebar_text,
+            1.0,
+            4.5,
+        );
+        add(
+            &format!("unread text, {row}"),
+            side,
+            &under,
+            t.sidebar_text_unread,
+            1.0,
+            4.5,
+        );
+        add(
+            &format!("message preview, {row}"),
+            side,
+            &under,
+            t.sidebar_text,
+            t.preview_opacity,
+            4.5,
+        );
+        add(
+            &format!("overdue label, {row}"),
+            side,
+            &under,
+            t.sidebar_danger,
+            1.0,
+            4.5,
+        );
+        add(
+            &format!("presence dot, {row}"),
+            side,
+            &under,
+            t.nav_presence,
+            1.0,
+            3.0,
+        );
+        add(
+            &format!("unread dot and drop line, {row}"),
+            side,
+            &under,
+            t.sidebar_mark(),
+            1.0,
+            3.0,
+        );
+        add(
+            &format!("ring, {row}"),
+            side,
+            &under,
+            t.sidebar_ring,
+            1.0,
+            3.0,
+        );
+    }
+    // What is made for the pane and drawn on the sidebar: the line under a side list, and the
+    // ring around the shown tab and the "Find a DM" field.
+    let made = t.for_sidebar();
+    for (row, under) in [("plain", vec![]), ("hovered", vec![t.hover_sidebar])] {
+        add(
+            &format!("footer line, {row}"),
+            side,
+            &under,
+            made.text_tertiary,
+            1.0,
+            4.5,
+        );
+        add(
+            &format!("ring of a tab and a field, {row}"),
+            side,
+            &under,
+            made.focus_ring,
+            1.0,
+            3.0,
+        );
+    }
+    add("muted row", side, &[], t.sidebar_text, t.muted_opacity, 4.5);
+    add(
+        "muted unread row",
+        side,
+        &[],
+        t.sidebar_text_unread,
+        t.muted_opacity,
+        4.5,
+    );
+    let retry = t.read_on_sidebar(t.text_strong, t.hover_sidebar, 4.5);
+    add("retry button", side, &[], retry, 1.0, 4.5);
+    add(
+        "retry button, hovered",
+        side,
+        &[t.hover_sidebar],
+        retry,
+        1.0,
+        4.5,
+    );
+    // The Unreads switch: its track shows, or else its edge does, and its white knob on it.
+    for (state, fill) in [("on", t.accent_blue), ("off", t.checkbox_border)] {
+        let (track, edge) = t.switch_on_sidebar(fill);
+        let shown = if edge.a > 0.0 { edge } else { track };
+        add(&format!("switch {state}"), side, &[], shown, 1.0, 3.0);
+        add(
+            &format!("switch knob {state}"),
+            track,
+            &[],
+            Color::WHITE,
+            1.0,
+            3.0,
+        );
+    }
+    let sel = t.sidebar_selected_bg;
+    add("selected row", sel, &[], t.sidebar_selected_text, 1.0, 4.5);
+    add(
+        "selected letter tile",
+        sel,
+        &[t.selected_tile],
+        t.sidebar_selected_text,
+        1.0,
+        4.5,
+    );
+    add("selected ring", sel, &[], t.selected_ring, 1.0, 3.0);
+    add(
+        "presence dot in its cut-out",
+        t.selected_cut,
+        &[],
+        t.nav_presence,
+        1.0,
+        3.0,
+    );
+    add("letter tile", t.badge_bg, &[], t.badge_text, 1.0, 4.5);
+    // The rail and the title bar.
+    let (frame, white, tile, hover) = (t.frame, t.frame_text, t.rail_selected_tile, t.hover_rail);
+    add("rail caption", frame, &[], white, 1.0, 4.5);
+    add(
+        "rail and title bar icon, hovered",
+        frame,
+        &[hover],
+        white,
+        1.0,
+        3.0,
+    );
+    add("rail icon, selected", frame, &[tile], white, 1.0, 3.0);
+    add(
+        "rail icon, selected and hovered",
+        frame,
+        &[tile, hover],
+        white,
+        1.0,
+        3.0,
+    );
+    let (letter, letter_hover) = (t.rail_letter_tile, t.hover_rail_letter);
+    add("tile letter", frame, &[letter], white, 1.0, 4.5);
+    add(
+        "tile letter, hovered",
+        frame,
+        &[letter_hover, letter],
+        white,
+        1.0,
+        4.5,
+    );
+    add("active workspace ring", frame, &[], t.rail_ring, 1.0, 3.0);
+    add("rail ring", frame, &[], t.frame_ring, 1.0, 3.0);
+    add("rail presence dot", frame, &[], t.rail_presence, 1.0, 3.0);
+    // The search field of the title bar.
+    let field = t.popup_bg;
+    for (row, under) in [("plain", vec![]), ("hovered", vec![t.row_hover])] {
+        add(
+            &format!("search hint, {row}"),
+            field,
+            &under,
+            t.text_tertiary,
+            1.0,
+            4.5,
+        );
+        add(
+            &format!("search words, {row}"),
+            field,
+            &under,
+            t.text_strong,
+            1.0,
+            4.5,
+        );
+        add(
+            &format!("search icon, {row}"),
+            field,
+            &under,
+            t.text_secondary,
+            1.0,
+            3.0,
+        );
+    }
+    out
+}
+
+/// Sidebar colours that are hard to derive from: greys, hues at three lightnesses, and the
+/// published imports of `slack-themes.md`; with nothing picked, and with colours at and close to
+/// the sidebar's.
+fn spread() -> Vec<CustomTheme> {
+    let mut colors: Vec<Rgb> = [0x00, 0x05, 0x40, 0x77, 0x80, 0xc0, 0xfa, 0xff]
+        .map(|v| Rgb(v, v, v))
+        .to_vec();
+    for (r, g, b) in [
+        (1, 0, 0),
+        (1, 1, 0),
+        (0, 1, 0),
+        (0, 1, 1),
+        (0, 0, 1),
+        (1, 0, 1),
+    ] {
+        for (low, high) in [(0x00, 0x60), (0x00, 0xff), (0xc0, 0xff)] {
+            let c = |on: u8| if on == 1 { high } else { low };
+            colors.push(Rgb(c(r), c(g), c(b)));
+        }
+    }
+    colors.extend(CUSTOM_SWATCHES);
+    let mut all = Vec::new();
+    for navigation in colors {
+        let near = |v: u8| if v < 0x80 { v + 0x10 } else { v - 0x10 };
+        let close = Rgb(near(navigation.0), near(navigation.1), near(navigation.2));
+        for picked in [None, Some(navigation), Some(close)] {
+            for sidebar_filled in [false, true] {
+                all.push(CustomTheme {
+                    navigation,
+                    selected: picked,
+                    presence: picked,
+                    badge: picked,
+                    sidebar_filled,
+                });
+            }
+        }
+    }
+    // Dracula and Catppuccin Mocha.
+    for text in [
+        "#282A36,#44475A,#50FA7B,#FF5555",
+        "#1E1E2E,#F8F8FA,#CBA6F7,#1E1E2E,#11111B,#CDD6F4,#CBA6F7,#EBA0AC,#1E1E2E,#CDD6F4",
+    ] {
+        let shared = parse_theme(text).expect("a theme");
+        all.push(CustomTheme::from_shared(&shared, None));
+    }
+    all
+}
+
+#[test]
+fn any_custom_theme_reads_on_sidebar_rail_and_title_bar() {
+    // Per line: how often it fails, its worst ratio and where.
+    let mut failed = std::collections::BTreeMap::<String, (u32, f32, String)>::new();
+    for c in spread() {
+        let p = palette(ThemeId::Custom, Some(&c));
+        for (dark, contrast) in [(false, false), (false, true), (true, false), (true, true)] {
+            let t = Theme::themed(dark, contrast, &p);
+            // A muted row stays weaker than a plain one where the ratio leaves room.
+            let plain = contrast_of(encoded(t.sidebar_text), encoded(t.sidebar_bg));
+            assert!(plain < 5.5 || t.muted_opacity < 1.0, "muted {c:?}");
+            for (name, ratio, min) in chrome(&t) {
+                if ratio < min {
+                    let e = failed.entry(name).or_insert((0, 99.0, String::new()));
+                    e.0 += 1;
+                    if ratio < e.1 {
+                        e.1 = ratio;
+                        e.2 = format!("dark={dark} contrast={contrast} {c:?}");
+                    }
+                }
+            }
+        }
+    }
+    let lines: Vec<String> = (failed.into_iter())
+        .map(|(name, (n, r, at))| format!("{name}: {n} times, worst {r:.2} {at}"))
+        .collect();
+    assert!(lines.is_empty(), "\n{}", lines.join("\n"));
 }
 
 /// A custom theme's dot reads on the rail too, picked or not.
@@ -422,22 +661,20 @@ fn a_custom_theme_dot_reads_on_rail_and_sidebar() {
 #[test]
 fn every_preset_reads_in_every_mode() {
     let mut failed = Vec::new();
-    let presets = PRESETS.map(|id| (id.name().to_string(), palette(id, None), true));
-    // Custom themes change the frame and the sidebar only: the pane's lines hold in them too.
-    let custom = CUSTOM_SWATCHES.map(|c| {
-        let p = palette(ThemeId::Custom, Some(&CustomTheme::from_sidebar_color(c)));
-        (format!("custom {c:?}"), p, false)
-    });
-    for (_, p, _) in &presets {
+    let presets = PRESETS.map(|id| (id.name().to_string(), palette(id, None)));
+    for (_, p) in &presets {
         for (dark, contrast) in [(false, false), (false, true), (true, false), (true, true)] {
             let t = Theme::themed(dark, contrast, p);
             assert!(t.muted_opacity < 1.0, "muted rows look like the others");
         }
     }
-    for (id, p, frame) in presets.into_iter().chain(custom) {
+    for (id, p) in presets {
         for dark in [false, true] {
-            let normal = table(&Theme::themed(dark, false, &p), frame);
-            let raised = table(&Theme::themed(dark, true, &p), frame);
+            let lines = |contrast| {
+                let t = Theme::themed(dark, contrast, &p);
+                [table(&t), chrome(&t)].concat()
+            };
+            let (normal, raised) = (lines(false), lines(true));
             for (contrast, lines) in [(false, &normal), (true, &raised)] {
                 let mode = format!("dark={dark} contrast={contrast}");
                 for ((name, ratio, min), (_, plain, _)) in lines.iter().zip(&normal) {
@@ -445,7 +682,8 @@ fn every_preset_reads_in_every_mode() {
                     if ratio < min {
                         failed.push(format!("{what}: {ratio:.2} < {min}"));
                     }
-                    if *ratio < plain - 0.001 {
+                    // A track that shows better on the sidebar leaves its knob less.
+                    if *ratio < plain - 0.001 && !name.starts_with("switch knob") {
                         failed.push(format!("{what}: {ratio:.2}, without it {plain:.2}"));
                     }
                 }

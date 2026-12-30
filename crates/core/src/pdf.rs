@@ -2,7 +2,7 @@
 //! Loading and the drawing thread are in `sync/pdf.rs`. `slack_pdf` draws in a child process; tests
 //! put their own [`PdfDraw`] in [`crate::MediaOptions`].
 
-use slack_pdf::{Closed, Drawer, PdfError, Rgba};
+use slack_pdf::{Closed, Drawer, PageText, PdfError, Rgba};
 use slack_store::FileRecord;
 use std::fmt;
 use std::path::Path;
@@ -85,6 +85,8 @@ pub struct PdfPicture {
     pub width: u32,
     pub height: u32,
     pub pixels: Arc<[u8]>,
+    /// `None` when it could not be read.
+    pub text: Option<PageText>,
 }
 
 /// The same drawing: the pixels are compared by identity, not byte for byte.
@@ -142,6 +144,23 @@ impl PdfView {
     pub fn label(&self) -> Option<String> {
         (self.pages > 0).then(|| format!("{} of {}", self.page + 1, self.pages))
     }
+
+    /// What a screen reader is told of the page that shows: its number and its text.
+    pub fn page_description(&self) -> Option<String> {
+        let picture = self.picture.as_ref()?;
+        let number = format!("Page {} of {}.", picture.page + 1, self.pages);
+        Some(match &picture.text {
+            None => number,
+            Some(t) if t.cut => format!(
+                "{number} {}\nThe rest of this page's text is left out.",
+                t.text
+            ),
+            Some(t) if t.text.is_empty() => {
+                format!("{number} This page has no text. It may be a scan.")
+            }
+            Some(t) => format!("{number} {}", t.text),
+        })
+    }
 }
 
 /// Whether the large view can show `f`, on a system that draws PDFs. One over [`PDF_MAX`] is
@@ -151,4 +170,43 @@ pub(crate) fn offered(f: &FileRecord) -> bool {
         && (f.filetype.as_deref() == Some("pdf")
             || f.mimetype.as_deref() == Some("application/pdf"))
         && f.size.is_none_or(|s| s <= PDF_MAX)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_page_is_described_by_its_number_and_text() {
+        let mut view = PdfView::new("F1".into());
+        // The page asked for is ahead of the one that shows.
+        (view.page, view.pages) = (2, 5);
+        assert_eq!(view.page_description(), None);
+        let mut said = |text: Option<(&str, bool)>| {
+            view.picture = Some(PdfPicture {
+                page: 1,
+                width: 1,
+                height: 1,
+                pixels: Arc::default(),
+                text: text.map(|(text, cut)| PageText {
+                    text: text.into(),
+                    cut,
+                }),
+            });
+            view.page_description().unwrap()
+        };
+        assert_eq!(
+            said(Some(("Hello\nthere", false))),
+            "Page 2 of 5. Hello\nthere"
+        );
+        assert_eq!(
+            said(Some(("Hello", true))),
+            "Page 2 of 5. Hello\nThe rest of this page's text is left out."
+        );
+        assert_eq!(
+            said(Some(("", false))),
+            "Page 2 of 5. This page has no text. It may be a scan."
+        );
+        assert_eq!(said(None), "Page 2 of 5.");
+    }
 }

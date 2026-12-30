@@ -8,6 +8,7 @@ mod day_menu;
 mod edit_focus_return;
 mod edit_layout;
 mod edit_motion;
+mod edit_toolbar;
 mod editing;
 mod editing_parked;
 mod f6_messages;

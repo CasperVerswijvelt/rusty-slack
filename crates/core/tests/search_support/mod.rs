@@ -318,7 +318,7 @@ impl SlackSource for Fake {
             has_more: page < 2,
         })
     }
-    /// Three pages of one file, F1 to F3.
+    /// `search.modules`, which names no channel. Three pages of one file, F1 to F3.
     async fn search_files(&self, query: &str, page: u32) -> slack_api::Result<FilePage> {
         self.0.call(format!("files {query}|{page}")).await?;
         if let Some(all) = self.0.files.lock().unwrap().as_ref() {
@@ -343,7 +343,7 @@ impl SlackSource for Fake {
                 },
                 user: Some("U1".into()),
                 created: Some(1_700_000_000),
-                channels: vec!["C1".into()],
+                channels: vec![],
                 groups: vec![],
                 ims: vec![],
             }],
@@ -497,7 +497,7 @@ fn found_file(id: &str) -> FileEntry {
         },
         user: Some("U1".into()),
         created: Some(1_700_000_000),
-        channels: vec!["C1".into()],
+        channels: vec![],
         groups: vec![],
         ims: vec![],
     }

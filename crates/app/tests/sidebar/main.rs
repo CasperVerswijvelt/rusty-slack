@@ -6,6 +6,7 @@ mod arrange_drag_rail;
 mod arrows;
 mod focus_kept;
 mod focus_ring;
+mod hover_layers;
 mod kept_row_motion;
 mod long_list;
 mod pane_widths;

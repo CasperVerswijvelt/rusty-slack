@@ -91,6 +91,7 @@
 - 2026-12-24 · Activity's Unreads switch and kinds menu filter the loaded items and load older pages; no new parameter is sent · `unread_only` is unverified
 - 2026-12-24 · Later's tabs read `saved.list` with the public filters; archiving and moving out of Archived show disabled and send nothing · their request is unknown
 - 2026-12-24 · Search results have sort and filter controls, one person or place per chip; the query text is the only store for filters; dated file orders use the documented `search.files`, Most relevant stays on `search.modules` · a chip and typed text cannot disagree, and a sort `search.modules` ignores would show a false order
+- 2026-12-30 · Channels left out of search are a local preference per workspace applied to loaded results, not a filter in the query text · Slack makes it a preference, and no query syntax says it for every search
 - 2026-12-24 · Submitting the unchanged text of a search that succeeded keeps the people its names meant, while they still have those names · it must not switch to another person with the same name
 - 2026-12-24 · The Cmd+/ shortcut list is a centred modal fed by the table that also decides the keys · it cannot go stale
 - 2026-12-24 · Cmd+Shift+\ reacts to the focused message, else the newest one in sight in the pane with the focus, never the hovered one · the keyboard does not depend on the pointer

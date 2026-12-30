@@ -6,7 +6,9 @@ use super::{Signin, Slot, State, Workspace, WsUi, modal, rail};
 use rune::Tx;
 use slack_auth::SessionStore;
 use slack_core::arrange::{Side, stepped};
-use slack_core::{Command, Core, RailKey, active_after_remove, ordered_workspaces, rail_target};
+use slack_core::{
+    Command, Core, LeftOutCommand, RailKey, active_after_remove, ordered_workspaces, rail_target,
+};
 use std::path::PathBuf;
 
 impl State {
@@ -91,6 +93,13 @@ impl State {
         self.prefs = None;
         let view = core.view();
         self.drafts.forget(&view.team_id);
+        // Before a search can run.
+        let left_out = self.settings.search_excluded(&view.team_id);
+        if !left_out.is_empty() {
+            core.send(Command::LeftOut(LeftOutCommand::Channels(
+                left_out.to_vec(),
+            )));
+        }
         let ws = Workspace {
             core,
             ui: WsUi::new(self.image_cache.clone()),
@@ -133,7 +142,7 @@ impl State {
         self.tell_seen(self.pane(Slot::Channel), None);
         self.release_toast();
         self.set_held(false);
-        self.clear_vip_search();
+        self.clear_pref_searches();
         self.drop_emoji_add();
         self.close_clip_viewer();
         self.leave_clip();

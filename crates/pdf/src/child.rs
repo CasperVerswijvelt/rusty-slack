@@ -69,7 +69,8 @@ fn run(file: &Path) -> Option<()> {
     let pages = u32::try_from(pdf.page_count()).unwrap_or(u32::MAX);
     out.write_all(&wire::message(wire::OPENED, pages, 0)).ok()?;
     while let Ok(request) = asked.recv() {
-        let [wire::DRAW, page, longest] = wire::fields(&request) else {
+        let [kind @ (wire::DRAW | wire::DRAW_PICTURE), page, longest] = wire::fields(&request)
+        else {
             return None;
         };
         match pdf.render(page as usize, longest) {
@@ -77,6 +78,19 @@ fn run(file: &Path) -> Option<()> {
                 out.write_all(&wire::message(wire::PAGE, image.width, image.height))
                     .ok()?;
                 out.write_all(&image.pixels).ok()?;
+                if kind == wire::DRAW_PICTURE {
+                    continue;
+                }
+                // After the pixels, so that a page whose text fails or hangs is still shown.
+                match pdf.text(page as usize) {
+                    Some(text) => {
+                        let length = u32::try_from(text.text.len()).ok()?;
+                        let header = wire::message(wire::TEXT, length, text.cut.into());
+                        out.write_all(&header).ok()?;
+                        out.write_all(text.text.as_bytes()).ok()?;
+                    }
+                    None => out.write_all(&wire::message(wire::BROKEN, 0, 0)).ok()?,
+                }
             }
             Err(error) => out.write_all(&refused(error)).ok()?,
         }
