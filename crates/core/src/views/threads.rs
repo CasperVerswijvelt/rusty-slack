@@ -12,6 +12,9 @@ use crate::view_sidebar::channel_row;
 use slack_store::MessageRecord;
 use std::collections::HashMap;
 
+mod gap;
+pub(crate) use gap::GapThread;
+
 /// Where an entry goes: unread first, then the newest reply first.
 type Rank = (bool, (i64, u32));
 

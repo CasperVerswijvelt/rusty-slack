@@ -977,7 +977,8 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 
 - An item grows with the replies that come or are sent while it is listed, up to 20. Older ones then count as hidden. The view opened again starts from the 2 newest.
 - The order stays until the view opens again or loads more: a new reply makes an item unread where it stands. A thread that is not listed does not join.
-- Nothing is asked again after a reconnect: what was missed shows when the view or the thread opens again.
+- After a reconnect the view, while shown, asks for its first page once. A listed thread outside that page (more than 20 active since) shows what was missed when the view or the thread opens again · alt: page through, or read each thread · cost: a request per page or thread.
+- That page names only a thread's newest replies: earlier ones of the gap count as hidden and not as unread. A reply deleted in the gap stays shown, and a thread marked unread elsewhere in it stays read, until the view opens again · alt: read each changed thread · cost: a request per thread.
 - A reply to a thread open in a thread pane does not make its item unread, until a mark from Slack lies before it. That can be the late echo of your own mark, for a reply that came in between.
 - Counts that say no thread is unread clear the bold of the Threads row, not the numbers on the items.
 - Slack deleting a reply no page named only lowers the root's count. While a delete of yours is on its way too, the hidden count can be one too high until Slack counts that one out.

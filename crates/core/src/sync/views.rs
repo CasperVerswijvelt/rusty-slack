@@ -10,7 +10,9 @@ use crate::nav::NavTarget;
 use crate::search_state;
 use crate::source::SlackSource;
 use crate::view::ts_num;
-use crate::views::{DraftsTab, FetchedFor, UNREAD_MESSAGES, ViewKind, ViewStatus, thread_entry};
+use crate::views::{
+    DraftsTab, FetchedFor, GapThread, UNREAD_MESSAGES, ViewKind, ViewStatus, thread_entry,
+};
 use slack_store::ConversationKind;
 use std::future::Future;
 use std::sync::Arc;
@@ -479,6 +481,77 @@ async fn load_threads<S: SlackSource + 'static>(
         err
     };
     after(&ctx, err);
+}
+
+/// After a reconnect: with the Threads view on screen, its first page once more, which names
+/// the newest replies of the threads active since. A view that is not shown asks when it opens.
+pub(crate) async fn threads_reconnected<S: SlackSource + 'static>(
+    ctx: &Ctx<S>,
+) -> Result<(), SyncError> {
+    let shown = |m: &Model| m.views.shown == Some(ViewKind::Threads);
+    let (seq, load) = {
+        let mut m = ctx.model.lock().unwrap();
+        if !shown(&m) || m.views.threads.state != ViewStatus::Ready {
+            return Ok(());
+        }
+        (m.views.threads.seq, m.begin_threads())
+    };
+    let r = async {
+        let page = ctx.source.threads_view(None, THREADS_PAGE).await?;
+        let mut all = Vec::new();
+        let threads: Vec<_> = page
+            .threads
+            .into_iter()
+            .filter_map(|t| {
+                let root_ts = thread_root(&t).to_string();
+                let newest = t.latest_replies.last().map(|m| m.ts.clone());
+                // An empty list of unread replies says that all of it is read.
+                let read =
+                    thread_read(&t).or_else(|| newest.filter(|_| t.unread_replies.is_some()));
+                let root = records(&t.channel, vec![t.root]).pop()?;
+                let mut replies = t.latest_replies;
+                replies.extend(t.unread_replies.into_iter().flatten());
+                replies.sort_by_key(|m| ts_num(&m.ts));
+                replies.dedup_by(|a, b| a.ts == b.ts);
+                all.push(root.clone());
+                all.extend(records(&t.channel, replies.clone()));
+                Some((t.channel, root_ts, root, replies, read, t.subscribed))
+            })
+            .collect();
+        need_authors(ctx, &all).await?;
+        Ok::<_, SyncError>(threads)
+    }
+    .await;
+    let mut m = ctx.model.lock().unwrap();
+    // The view closed or loads again: the answer is for neither.
+    let wanted = shown(&m) && m.views.threads.seq == seq;
+    let page = match r {
+        Ok(page) if wanted => page,
+        other => {
+            m.views.threads.end(load);
+            return other.map(drop);
+        }
+    };
+    let page = page
+        .into_iter()
+        .map(|(channel, root_ts, root, mut replies, read, subscribed)| {
+            m.follows.fetched(&channel, &root_ts, subscribed);
+            // Takes the rows of sends this answer shows to have landed.
+            m.fetched(&channel, &replies);
+            // One still on its way keeps its row until Slack answers the send.
+            replies.retain(|r| !m.still_sending(&channel, r));
+            GapThread {
+                replies: records(&channel, replies),
+                channel,
+                root,
+                read,
+            }
+        })
+        .collect();
+    m.threads_gap(load, page);
+    drop(m);
+    ctx.publish();
+    Ok(())
 }
 
 /// [`Command::OpenThreadFromView`]: opens the conversation and the thread, and marks the
