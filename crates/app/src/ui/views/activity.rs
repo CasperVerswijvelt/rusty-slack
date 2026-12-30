@@ -245,7 +245,7 @@ fn unread_dot(item: &ActivityItem, t: &Theme) -> Option<El> {
                 el().key(format!("activity-unread-{}", item.key))
                     .size(SIDE_DOT, SIDE_DOT)
                     .radius(SIDE_DOT / 2.0)
-                    .fill(t.accent_blue),
+                    .fill(t.sidebar_mark()),
             )
     })
 }

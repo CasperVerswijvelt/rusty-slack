@@ -384,8 +384,9 @@ pub use sync::{
 pub use text_files::{TextDoc, TextLine, TextLoad, TextPreview, TextView};
 pub use theme::{
     APP_BADGE, APP_PRESENCE, APP_PRESENCE_DARK, CUSTOM_SWATCHES, CustomTheme, HexInput, PRESETS,
-    Palette, SharedTheme, ThemeSlot, ThemeStringError, can_import, effective_theme, hex_input,
-    palette, parse_theme, ring_on, text_on_ground, theme_in_text, theme_string,
+    Palette, RailInks, SharedTheme, ThemeSlot, ThemeStringError, can_import, effective_theme,
+    hex_input, ink_on_ground, palette, parse_theme, ring_on, text_on_ground, theme_in_text,
+    theme_string,
 };
 pub use toolbar_place::{
     Block, VSpan, bridge, clear_of_chip, may_meet_chip, next_day_chip, toolbar_rise,

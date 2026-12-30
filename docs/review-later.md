@@ -1010,4 +1010,7 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - Time zone, contact sharing and discoverability settings are left out: they need undocumented Slack writes · alt: add them for demo only, or record the calls first · cost: probe work per setting.
 - A dialog opened from a conversation window leaves you in the main window when closed · alt: go back to that window · cost: each way a dialog closes must say whether it led somewhere.
 - A Threads card that goes with the focus in its box hands it to the card below, never the one above · alt: the nearest one.
-
+- A sidebar hover that text does not read on is weakened, or turned to the other direction, before the text moves; saved themes' hover can change · alt: a text colour per state · cost: more tokens, and names that change under the pointer.
+- The retry button on a side list hovers like a sidebar row · alt: the pane's hover · cost: no text reads on both the sidebar and that hover for some custom greys.
+- The Unreads switch's track moves, or gets an edge, where the sidebar is close to its colour · alt: keep it flat · cost: it fades into some custom sidebars.
+- The find box's focus ring and the Manage button's fill are not fitted to custom sidebars · alt: fit them too · cost: two more tokens.

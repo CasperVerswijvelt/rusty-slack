@@ -4,7 +4,8 @@
 
 use rune::{Color, El, el};
 use slack_core::{
-    APP_BADGE, APP_PRESENCE, APP_PRESENCE_DARK, Palette, Rgb, ring_on, text_on_ground,
+    APP_BADGE, APP_PRESENCE, APP_PRESENCE_DARK, Palette, Rgb, ink_on_ground, ring_on,
+    text_on_ground,
 };
 
 pub use super::chrome::*;
@@ -67,6 +68,12 @@ pub const RING_W: f32 = 3.0;
 /// Contrast.
 pub const RING_GAP: f32 = 2.0;
 
+/// A colour as the `0xRRGGBBAA` `slack-core` takes.
+fn rgba_of(c: Color) -> u32 {
+    let Rgb(r, g, b) = rgb_of(c);
+    u32::from_be_bytes([r, g, b, (c.a * 255.0).round() as u8])
+}
+
 /// The ring colour on a `0xRRGGBBAA` surface.
 fn ring_of(surface: u32) -> Color {
     let [r, g, b, _] = surface.to_be_bytes();
@@ -102,6 +109,8 @@ macro_rules! tokens {
             $($(#[$doc])* pub $name: Color,)*
             /// A muted sidebar row's `#` and name; its hover brings back the full colour.
             pub muted_opacity: f32,
+            /// The second line of a side list's row.
+            pub preview_opacity: f32,
             /// Focus rings on the rail and title bar, on the sidebar and on a selected row.
             pub frame_ring: Color,
             pub sidebar_ring: Color,
@@ -120,6 +129,7 @@ macro_rules! tokens {
                 let mut t = Theme {
                     $($name: $tok.color(dark),)*
                     muted_opacity: p.muted_opacity(dark, false),
+                    preview_opacity: 1.0,
                     frame_ring: Color::WHITE,
                     sidebar_ring: Color::WHITE,
                     selected_ring: Color::WHITE,
@@ -208,8 +218,15 @@ tokens! {
     on_danger: Tok::solid(0xffffff, 0xffffff),
     /// Text and icons on a blue fill.
     on_accent: Tok::solid(0xffffff, 0xffffff),
-    /// White at 25% over `frame`.
+    /// The fill of a selected rail item, over `frame`.
     rail_selected_tile: Tok { light: 0xffffff40, dark: 0xffffff40 },
+    /// The same behind a letter, and the hover under it.
+    rail_letter_tile: Tok { light: 0xffffff40, dark: 0xffffff40 },
+    hover_rail_letter: Tok { light: 0xffffff26, dark: 0xffffff26 },
+    /// The ring around the active workspace's tile.
+    rail_ring: Tok { light: 0xffffff99, dark: 0xffffff99 },
+    /// The tile behind the slash of a selected command suggestion, on the blue.
+    accent_tile: Tok { light: 0xffffff40, dark: 0xffffff40 },
     /// Composer box border: `otl-sec`.
     composer_border: Tok { light: 0x5e5d60ac, dark: 0x797c81d4 },
     /// Fill behind a formatting strip button whose mark or block is active (derived).
@@ -393,8 +410,47 @@ impl Theme {
         }
     }
 
+    /// `ink` moved to have `min` on the sidebar, also under `hover`.
+    pub fn read_on_sidebar(&self, ink: Color, hover: Color, min: f64) -> Color {
+        let (side, hover) = (rgba_of(self.sidebar_bg), rgba_of(hover));
+        opaque(ink_on_ground(rgb_of(ink), side, hover, min))
+    }
+
+    /// The blue of a mark on the sidebar: an unread dot, a drop line.
+    pub fn sidebar_mark(&self) -> Color {
+        self.read_on_sidebar(self.accent_blue, self.hover_sidebar, 3.0)
+    }
+
+    /// The track and edge of a switch on the sidebar: `fill` moved until it shows there, while
+    /// the white knob still shows on it, else `fill` in an edge.
+    pub fn switch_on_sidebar(&self, fill: Color) -> (Color, Color) {
+        let moved = self.read_on_sidebar(fill, self.hover_sidebar, 3.0);
+        if rgb_of(moved).contrast(rgb_of(Color::WHITE)) >= 3.0 {
+            (moved, Color::TRANSPARENT)
+        } else {
+            (fill, self.sidebar_ring)
+        }
+    }
+
     /// The colours picked by what a theme puts under them.
     fn set_grounded(&mut self, dark: bool, p: &Palette) {
+        let c = Color::srgba;
+        let rail = p.rail_inks(dark);
+        self.rail_selected_tile = c(rail.tile);
+        self.hover_rail = c(rail.hover);
+        self.rail_letter_tile = c(rail.letter_tile);
+        self.hover_rail_letter = c(rail.letter_hover);
+        self.rail_ring = c(rail.ring);
+        self.preview_opacity = p.preview_opacity(dark);
+        self.selected_tile = c(p.selected_tile);
+        let presence = if dark { p.presence_dark } else { p.presence };
+        self.nav_presence = presence.map_or(self.nav_presence, c);
+        let on_rail = if dark {
+            p.rail_presence_dark
+        } else {
+            p.rail_presence
+        };
+        self.rail_presence = on_rail.map_or(self.rail_presence, c);
         let (frame, side, selected, hover, dot) = if dark {
             (
                 p.frame_dark,
@@ -449,7 +505,7 @@ impl Theme {
 
     /// The colours of one appearance with a theme on top: the frame, the sidebar, the rail, the
     /// tab underline, the badges, count pills and the rail and sidebar presence from `p`. Dark
-    /// takes its dark values, and its unread text and rail overlays stay as they are. The pane,
+    /// takes its dark values, and its unread text stays as it is. The pane,
     /// links and buttons never change.
     pub fn themed(dark: bool, contrast: bool, p: &Palette) -> Theme {
         let c = |v: u32| Color::srgba(v);
@@ -466,17 +522,8 @@ impl Theme {
             p.selected_bg
         });
         t.sidebar_selected_text = c(p.selected_text);
-        t.selected_tile = c(p.selected_tile);
         t.count_bg = p.count_bg.map_or(t.count_bg, c);
         t.count_text = p.count_text.map_or(t.count_text, c);
-        let presence = if dark { p.presence_dark } else { p.presence };
-        t.nav_presence = presence.map_or(t.nav_presence, c);
-        let rail = if dark {
-            p.rail_presence_dark
-        } else {
-            p.rail_presence
-        };
-        t.rail_presence = rail.map_or(t.rail_presence, c);
         if dark {
             t.frame = c(p.frame_dark);
             t.sidebar_bg = c(p.sidebar_bg_dark);
@@ -495,8 +542,6 @@ impl Theme {
         t.sidebar_text = c(p.sidebar_text);
         t.sidebar_text_unread = c(p.sidebar_text_strong);
         t.hover_sidebar = c(p.hover);
-        t.rail_selected_tile = c(p.rail_selected_tile);
-        t.hover_rail = c(p.rail_hover);
         t
     }
 }

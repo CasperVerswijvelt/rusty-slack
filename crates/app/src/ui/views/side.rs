@@ -228,7 +228,7 @@ pub(super) fn line(l: Line, action: impl Fn(&mut State) + 'static, t: &Theme) ->
             text(l.preview)
                 .font(TextStyle::new(SECONDARY_FONT, 400.0))
                 .color(soft)
-                .opacity(if l.selected { 1.0 } else { 0.85 })
+                .opacity(if l.selected { 1.0 } else { t.preview_opacity })
                 .w(0.0)
                 .grow(1.0)
                 .truncate(),
@@ -326,6 +326,12 @@ pub(super) fn not_listed(
 
 /// What went wrong, and Try again.
 fn failed(msg: &str, kind: ViewKind, t: &Theme) -> El {
+    // The button is drawn on the sidebar, not on the pane its words are made for.
+    let on_side = Theme {
+        text_strong: t.read_on_sidebar(t.text_strong, t.hover_sidebar, 4.5),
+        hover_pane: t.hover_sidebar,
+        ..*t
+    };
     col()
         .key("side-error")
         .w_full()
@@ -336,7 +342,7 @@ fn failed(msg: &str, kind: ViewKind, t: &Theme) -> El {
         .child(copy(msg, t))
         .child(t.on_sidebar(empty::retry_button(
             "side-retry",
-            t,
+            &on_side,
             Some(move |s: &mut State| s.open_view(kind)),
         )))
 }

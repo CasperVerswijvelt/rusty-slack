@@ -16,7 +16,7 @@ something in between as well. Compact and clean.
 Test: one app test over the panes: hover the row below an edited one, the toolbar's rect does not
 meet the edit box's rect, and Save takes a press.
 
-## [ ] 2. Contrast in the sidebar, rail and top bar for custom and imported themes
+## [x] 2. Contrast in the sidebar, rail and top bar for custom and imported themes
 Goal: text 4.5:1 and markers 3:1 on the ground they are really drawn on (blended with hover,
 selection and muted opacity). Surfaces the user chose stay; text and markers move.
 Files: `core/src/theme/{mod,custom,tests}.rs`, `app/src/ui/theme.rs`, users in `sidebar.rs`, `rail.rs`, `nav_bar.rs`.
