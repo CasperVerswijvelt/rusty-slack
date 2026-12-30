@@ -1,11 +1,11 @@
 //! The reply line of a card of the Threads view, and the box it turns into: the thread's own
 //! composer, one at a time. Its text and files are those of the thread pane's box, so when the
-//! pane shows the thread only the pane has a box.
+//! pane or a conversation window shows the thread, only that one has a box.
 
 use super::THREADS_SCOPE;
 use super::thread_cards::{card_key, item_key};
 use crate::ui::{
-    Pane, Slot, State, clickable::clickable, composer, join_bar, pending_files,
+    Pane, Slot, State, WinId, clickable::clickable, composer, join_bar, pending_files,
     richtext_edit::edit_from_doc, switcher, theme::*,
 };
 use rune::{El, TextStyle, Tx, col, row, text};
@@ -53,14 +53,29 @@ impl State {
         (t.channel == channel && t.root_ts == root).then(|| self.pane(Slot::Thread))
     }
 
+    /// The extra window that shows the thread.
+    fn window_showing(&self, channel: &str, root: &str) -> Option<WinId> {
+        let shown = self.view.extra.get(channel)?.thread.as_ref()?;
+        if shown.root_ts != root {
+            return None;
+        }
+        let mut all = self.others.iter();
+        let own = all.find(|w| w.channel.as_deref() == Some(channel) && w.native.is_open());
+        own.map(|w| w.id)
+    }
+
     /// "Reply...", "Reply in thread" and the key for it, of card `pane`: its box opens and takes
-    /// the focus. A thread the pane shows is answered there.
+    /// the focus. A thread the pane or a window shows is answered there.
     pub(in crate::ui) fn open_card_box(&mut self, pane: Pane, tx: &mut Tx) {
         let Some((channel, root)) = self.card_thread(pane) else {
             return;
         };
         if let Some(thread) = self.pane_showing(&channel, &root) {
             return self.focus_composer(thread);
+        }
+        if let Some(id) = self.window_showing(&channel, &root) {
+            tx.focus_window(id.key());
+            return self.in_turn_of(id, |s| s.focus_composer(s.pane(Slot::Thread)));
         }
         let item = self.view.view.as_ref().and_then(|d| d.threads());
         let can = item.is_some_and(|l| {
@@ -140,7 +155,7 @@ impl State {
     }
 
     /// A published view: the box goes when its card, its thread's right to reply or the view
-    /// does, and when the thread pane takes the thread.
+    /// does, and when the thread pane or a window takes the thread.
     pub(in crate::ui) fn card_box_view_taken(&mut self, next: &ViewState) {
         let Some((channel, root)) = self.open.card_box.clone() else {
             return;
@@ -154,7 +169,9 @@ impl State {
             .thread
             .as_ref()
             .is_some_and(|t| t.channel == channel && t.root_ts == root);
-        if !held || in_pane || next.search.is_some() {
+        let beside = next.extra.get(&channel).and_then(|c| c.thread.as_ref());
+        let in_window = beside.is_some_and(|t| t.root_ts == root);
+        if !held || in_pane || in_window || next.search.is_some() {
             let pane = self.card_pane(&channel, &root);
             if in_pane {
                 // The pane's box takes over, with the focus it gets as it opens.
