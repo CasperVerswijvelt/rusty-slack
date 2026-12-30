@@ -78,7 +78,20 @@ impl State {
     pub(super) fn saved_list_landing(&mut self, before: &ViewState, tx: &mut Tx) {
         if before.saved_arrived != self.view.saved_arrived {
             self.open.saved_landing = true;
-            tx.after_presented(|s: &mut State, _, _| s.open.saved_landing = false);
+            // Another workspace may be shown by the time the frame is out.
+            let (team, win) = (self.view.team_id.clone(), self.win_id());
+            tx.after_presented(move |s: &mut State, _, _| s.saved_list_landed(&team, win));
+        }
+    }
+
+    fn saved_list_landed(&mut self, team: &str, id: WinId) {
+        let ws = self.workspaces.iter_mut().find(|w| w.view.team_id == team);
+        let Some(ui) = ws.map(|w| &mut w.ui) else {
+            return;
+        };
+        let mut wins = [&mut ui.win].into_iter().chain(&mut ui.others);
+        if let Some(w) = wins.find(|w| w.id == id) {
+            w.open.saved_landing = false;
         }
     }
 
