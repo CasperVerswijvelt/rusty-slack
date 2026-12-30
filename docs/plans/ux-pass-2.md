@@ -15,7 +15,7 @@ Out: a real account, a Rune bump, accessibility of menus, lists, focus and Threa
 ## Tasks for B2
 - [x] T1 core: a conversation whose history is still loading shows placeholders, never "No messages yet"; the same for the other lists. Test: held history, then the answer; a failed answer ends the wait.
 - [x] T2 core: a failed message never puts an older day divider under a newer one. Test: failed yesterday, newer message today.
-- [ ] T3 core: Enter while a file is uploading says what happens to the text. Check first.
+- [x] T3 core: Enter while a file is uploading says what happens to the text. Check first.
 - [ ] T4 app: an older page lands without the 58 pt jump. Test: the row in view holds its place in every frame.
 - [ ] T5 app: "Sending..." does not cover the last line.
 - [ ] T6 app: Back to search results (and other views where the same mechanism does it) keeps the place; a fresh open starts at the top. Test on search results.
@@ -26,4 +26,5 @@ Out: a real account, a Rune bump, accessibility of menus, lists, focus and Threa
 - Search results and "views keep no scroll position": the goal asks to keep the place, so Back restores it; note in review-later.md.
 - No "jump to latest" control: a new feature, goes in the report.
 - Toolbar over the top row in a wide pane: recorded choice with a cost, left.
+- T3 was already clear: while a Send waits, Send is disabled and Enter leaves the text in the box. Pinned by a test, no code change.
 - Send order: posts to a channel already wait for each other.

@@ -377,3 +377,32 @@ fn a_failed_described_picture_keeps_its_controls_apart() {
         }
     }
 }
+
+/// While a Send waits for its uploads, a second one is not on offer and keeps what was typed.
+#[test]
+fn enter_while_a_send_waits_for_uploads_keeps_the_text() {
+    let mut rt = demo_runtime_keys();
+    open_channel(&mut rt);
+    let key = composer_key("CDEMOGEN", None);
+    let waiting = PendingStrip {
+        sending: true,
+        ..strip(vec![row(1, "a.pdf")], false)
+    };
+    pend(&mut rt, &key, waiting);
+    rt.click("composer-input");
+    press(&mut rt, Key::Text(" next one".into()), Mods::NONE);
+    let typed = rt.state.composer_text().to_string();
+    let sent = rt.state.sent_commands().len();
+    press(&mut rt, Key::Enter, Mods::NONE);
+    settle(&mut rt);
+
+    assert!(typed.contains("next one"));
+    assert_eq!(rt.state.composer_text(), typed);
+    let sends = &rt.state.sent_commands()[sent..];
+    assert!(!sends.iter().any(|c| matches!(c, Command::SendDoc { .. })));
+    let button = rt
+        .elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some("composer-send"));
+    assert!(button.expect("the Send button").disabled);
+}
