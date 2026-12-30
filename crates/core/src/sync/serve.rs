@@ -14,7 +14,7 @@ use super::{
     kept_files, later, link_open, notify, options, outgoing, pdf, people, pins, profile,
     profile_full, read_marks, recording, reminders, scheduled, section_layout, section_writes,
     sections, sent, share, side_choices, sidebar_filter, slash, snippet, status, take_back,
-    text_files, unfurl, views, vip, windows,
+    text_files, thread_cards, unfurl, views, vip, windows,
 };
 use crate::compose::Outgoing;
 use crate::demo;
@@ -196,6 +196,7 @@ pub(super) async fn serve<S: SlackSource + 'static>(
             }
             Command::Snippet(cmd) => snippet::handle(&ctx, cmd),
             Command::EmojiAdd(_) => emoji::handle(&ctx, cmd),
+            Command::Threads(cmd) => thread_cards::handle(&ctx, cmd),
             Command::TextFiles(cmd) => text_files::handle(&ctx, cmd),
             Command::Pdf(cmd) => pdf::handle(&ctx, cmd),
             Command::SearchGifs { .. } | Command::StopGifSearch | Command::AttachGif { .. } => {

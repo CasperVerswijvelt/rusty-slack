@@ -45,6 +45,13 @@ impl State {
         if large {
             return Some(false);
         }
+        if pane.is_card() {
+            let gone = self.card_gone(p.kind, pane, key);
+            return match p.thread.as_deref() {
+                Some(root) if !gone => self.card_clip_away(pane, root, key),
+                _ => Some(true),
+            };
+        }
         let drawn = match &p.thread {
             None => {
                 self.conv(pane).selected.as_deref() == Some(key.channel.as_str())
@@ -96,6 +103,7 @@ impl State {
             match pane.slot {
                 Slot::Channel => ui.shown_rows.clear(),
                 Slot::Thread => ui.shown_replies.clear(),
+                Slot::Card(_) => ui.shown_cards.clear(),
             }
         });
     }
@@ -331,8 +339,16 @@ impl State {
                 thread_ts: thread.clone(),
             },
         };
-        let (key, kind, pane) = (key.clone(), p.kind, p.at.pane);
-        if p.thread.as_ref() == Some(&key.ts) {
+        let (key, kind, mut pane) = (key.clone(), p.kind, p.at.pane);
+        let root_clip = p.thread.as_ref() == Some(&key.ts);
+        // A card's clip shows in the thread pane from here on: the bar closes there.
+        if pane.is_card() {
+            pane = self.pane(Slot::Thread);
+            if let Some(p) = self.clips.playing.as_mut() {
+                p.at.pane = pane;
+            }
+        }
+        if root_clip {
             self.ask_reveal(key.clone());
         }
         // A folded card leaves the bar where it is.

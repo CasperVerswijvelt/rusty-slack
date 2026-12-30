@@ -4,6 +4,7 @@ use super::VIEWED_DELAY;
 use super::ctx::api_message;
 use super::recording::{Look, look_for, since, unclear};
 use super::serve::Ctx;
+use super::thread_cards::reply_sent;
 use super::users::records;
 use crate::compose::{Outgoing, rich_values};
 use crate::custom_emoji::CustomEmoji;
@@ -151,6 +152,7 @@ pub(super) async fn post<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, id: u64) {
     };
     let key = composer_key(&channel, thread_ts.as_deref());
     let gifs = rich.as_ref().is_some_and(|(_, gifs, _)| !gifs.is_empty());
+    let root = thread_ts.clone();
     if msg.ts.is_empty() {
         return unnamed(&ctx, id, &key, gifs, draft).await;
     }
@@ -170,6 +172,7 @@ pub(super) async fn post<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, id: u64) {
     if gifs {
         crate::unsent::keep_gifs(&ctx, &key);
     }
+    let ts = rec.ts.clone();
     let (parent, asked) = {
         let mut m = ctx.model.lock().unwrap();
         let asked = m.take_back.posted(id, &rec.ts);
@@ -188,8 +191,9 @@ pub(super) async fn post<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, id: u64) {
         Ok(()) => ctx.publish(),
         Err(e) => ctx.fail(e.into()),
     }
-    if let Some(sent) = asked {
-        super::take_back::take(&ctx, sent);
+    match asked {
+        Some(sent) => super::take_back::take(&ctx, sent),
+        None => reply_sent(&ctx, &channel, root.as_deref(), &ts),
     }
 }
 
@@ -314,15 +318,19 @@ pub(super) fn edit<S: SlackSource + 'static>(
 }
 
 /// Hides the message at once; deletes it from the store once Slack confirms (D33), puts it
-/// back if not.
+/// back if not. With no copy loaded (a full Threads card pushed it out while you confirmed)
+/// only Slack is asked, and its event does the rest.
 pub(super) fn delete<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: String, ts: String) {
-    let hidden = hide(&mut ctx.model.lock().unwrap(), &channel, &ts);
-    if hidden.is_none() {
-        return;
+    let hidden = {
+        let mut m = ctx.model.lock().unwrap();
+        let loaded = m.find(&channel, &ts).is_some();
+        loaded.then(|| hide(&mut m, &channel, &ts)).flatten()
+    };
+    if hidden.is_some() {
+        // Now, as the row goes now: a refused delete puts the message back, not the clip.
+        crate::media::lose_clip_message(ctx, &channel, &ts);
+        ctx.publish();
     }
-    // Now, as the row goes now: a refused delete puts the message back, not the clip.
-    crate::media::lose_clip_message(ctx, &channel, &ts);
-    ctx.publish();
     let ctx = ctx.clone();
     tokio::spawn(async move { send_delete(&ctx, &channel, &ts, hidden).await });
 }
@@ -332,6 +340,7 @@ type Hidden = Option<Removed>;
 
 pub(super) fn hide(m: &mut Model, channel: &str, ts: &str) -> Hidden {
     m.pending_edits.deleting(channel, ts);
+    m.views.threads.deleting(channel);
     m.remove(channel, ts)
 }
 

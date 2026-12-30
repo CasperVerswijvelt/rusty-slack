@@ -42,6 +42,7 @@ impl Model {
     fn may_delete(&self, id: &str) -> bool {
         let listed = self.listed_file(id).map(|e| &e.file);
         let messages = self.conversations().flat_map(|c| c.loaded());
+        let messages = messages.chain(self.views.threads.records());
         let copies = messages.flat_map(|m| &m.files).chain(listed);
         let copies: Vec<_> = copies.filter(|f| f.id == id).collect();
         let me = self.self_id.as_deref();
@@ -74,6 +75,7 @@ impl Model {
         for c in self.conversations_mut() {
             c.channel_files.files.gone(id);
         }
+        self.views.file_gone_listed(id);
         for list in self.conversations_mut().flat_map(|c| c.lists_mut()) {
             for ts in list.with_file(id) {
                 list.update(&ts, |m| {

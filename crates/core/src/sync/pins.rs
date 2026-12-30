@@ -301,11 +301,5 @@ fn store_unloaded<S>(ctx: &Ctx<S>, channel: &str, ts: &str, pinned: bool) -> Res
 }
 
 fn store<S>(ctx: &Ctx<S>, rec: Option<slack_store::MessageRecord>) -> Result<(), SyncError> {
-    if let Some(rec) = rec {
-        ctx.store
-            .lock()
-            .unwrap()
-            .put_messages(&rec.channel, std::slice::from_ref(&rec))?;
-    }
-    Ok(())
+    Ok(rec.map_or(Ok(()), |rec| ctx.store_loaded(rec))?)
 }

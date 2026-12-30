@@ -11,12 +11,27 @@ async fn threads_unread_first_then_newest() {
     );
     let list = v.view.as_ref().unwrap().threads().unwrap();
     let item = &list.items[0];
-    assert_eq!(item.root.ts, R3);
+    assert_eq!(item.root().ts, R3);
     // The 2 newest replies.
-    let replies: Vec<&str> = item.replies.iter().map(|m| m.ts.as_str()).collect();
+    let replies: Vec<&str> = item.replies().iter().map(|m| m.ts.as_str()).collect();
     assert_eq!(replies, [T2, T6]);
     assert_eq!(item.title, "#general");
     assert!(list.has_more);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_cards_reply_line_names_its_thread_and_shows_the_draft() {
+    let r = start().await;
+    r.show(ViewKind::Threads).await;
+    let v = r.until(|v| threads(v).len() == 3).await;
+    let item = &v.view.as_ref().unwrap().threads().unwrap().items[0];
+    let named = format!("Reply to {}'s thread in #general", item.root().author);
+    let line = item.reply_line("");
+    assert_eq!((line.text.as_str(), line.draft), ("Reply...", false));
+    assert_eq!(line.label, named);
+    let line = item.reply_line("\n first line \nsecond");
+    assert_eq!(line.text, "first line");
+    assert_eq!(line.label, format!("{named}, draft: first line"));
 }
 
 /// Real `getView` threads have no `unread_replies` key: the unread count is the latest replies

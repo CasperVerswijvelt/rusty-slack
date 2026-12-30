@@ -227,6 +227,7 @@ impl State {
         }
         match (&p.target, p.back) {
             (Target::Field(f, pane), _) => self.focus_field(*pane, f),
+            (Target::Message { pane, ts }, _) if pane.is_card() => self.focus_card_row(*pane, ts),
             // Preferences has the focus: no message box takes it.
             (Target::QuickSlot(_), _) => {}
             (_, Some(Return::Composer(pane))) => self.focus_composer(pane),

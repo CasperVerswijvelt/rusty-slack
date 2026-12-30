@@ -194,12 +194,12 @@ impl Model {
     }
 
     /// The message box of `channel`, or of its thread `root`, is on screen in some window
-    /// after the first `skip`: 1 is the one in place.
+    /// after the first `skip` (1 is the one in place), or in an item of the Threads view.
     pub fn box_shown(&self, channel: &str, root: Option<&str>, skip: usize) -> bool {
         self.conversations().skip(skip).any(|c| match root {
             None => self.shown_in(c) == Some(channel),
             Some(root) => c.thread.as_ref().is_some_and(|t| t.is(channel, root)),
-        })
+        }) || root.is_some_and(|root| self.views.card() == Some((channel, root)))
     }
 }
 

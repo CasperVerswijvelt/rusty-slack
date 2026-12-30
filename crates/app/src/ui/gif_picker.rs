@@ -8,9 +8,9 @@ use super::{
     emoji_picker::{Picker, Tab, Target, search_box},
     empty,
     motion::Motion,
-    pane_info_in,
     switcher::fade_through,
     theme::*,
+    views::info_in,
 };
 use rune::{
     El, GrowthSpec, Spring, SurfaceFit, TextEdit, TextStyle, Tx, col, edit_access_opt, el, row,
@@ -65,10 +65,11 @@ impl State {
             return;
         }
         self.gif_seq = open.seq;
+        let cards = self.cards.borrow().clone();
         let pane = self
-            .panes()
+            .box_panes()
             .into_iter()
-            .find(|p| pane_info_in(view, p.slot).is_some_and(|i| i.id == open.key));
+            .find(|p| info_in(&cards, view, p.slot).is_some_and(|i| i.id == open.key));
         let asked = self.takes_slash(open.window.as_deref());
         if let Some(pane) = pane.filter(|_| asked && !(self.taking_hidden && self.in_main())) {
             let anchor = format!("{}composer-emoji", pane.prefix());

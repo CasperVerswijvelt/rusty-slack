@@ -60,6 +60,17 @@ pub(super) fn thread_view(s: &State, pane: Pane, t: &Theme) -> Option<El> {
     Some(build(s, t, pane, id, Some(also_send), false))
 }
 
+/// The reply box of a card of the Threads view: the thread's own.
+pub(super) fn card_box(
+    s: &State,
+    t: &Theme,
+    pane: Pane,
+    also_send: (&str, Option<&str>),
+) -> Option<El> {
+    let id = s.pane_info(pane)?.id;
+    Some(build(s, t, pane, id, Some(also_send), false))
+}
+
 /// One composer. `id` keys its text in `State`; `also_send` is the label of the broadcast
 /// checkbox row of a reply composer and the channel name it bolds. `new` is the New message
 /// pane's composer: its text lives in the pane, and Send needs someone in the To field.
@@ -75,8 +86,9 @@ fn build(
     if let Some(bar) = s.composer_bar(pane).filter(|_| !new) {
         let card = match bar {
             ComposerBar::Pending => {
-                let below = also_send
-                    .map(|(l, to)| also_send_row(pane, s.conv_ui(pane).thread_broadcast, l, to, t));
+                let below = also_send.map(|(l, to)| {
+                    also_send_row(pane, s.conv_ui(pane).also_sends(pane.slot), l, to, t)
+                });
                 join_bar::blank(s, pane, t, below)
             }
             _ => join_bar::card(s, bar, pane, t),
@@ -117,7 +129,7 @@ fn build(
             c.composer_placeholder.clone(),
             format!("Message {}", c.channel_title),
         ),
-        Slot::Thread => ("Reply...".to_string(), "Reply in thread".to_string()),
+        Slot::Thread | Slot::Card(_) => ("Reply...".to_string(), "Reply in thread".to_string()),
     };
 
     let key = id.clone();
@@ -179,6 +191,10 @@ fn build(
                 if s.ac_key(&ac_key, ev, tx) {
                     return true;
                 }
+                if pane.is_card() && ev.key == Key::Escape && ev.mods == Mods::NONE {
+                    s.leave_card_box(pane, tx);
+                    return true;
+                }
                 let empty = s.composers.get(&key).is_none_or(|e| e.text.is_empty());
                 match super::keys::box_action_up(ev, tx, s.settings.up_arrow) {
                     Some(BoxAction::MarkRead) => {
@@ -232,7 +248,7 @@ fn build(
     // The thread's reply box sits inside its own landmark, so only this one is a form.
     let boxed = col()
         .key(format!("{pre}composer"))
-        .role(if !pane.is_thread() { "form" } else { "group" })
+        .role(if pane.is_reply() { "group" } else { "form" })
         .label("Message composer")
         .w_full()
         .radius(COMPOSER_RADIUS)
@@ -250,7 +266,13 @@ fn build(
         .child(record::panel(s, t, pane, &key_of_strip))
         .child(pending_files::strip(s, t, pane, &key_of_strip, fit.files_h))
         .children(also_send.map(|(label, target)| {
-            also_send_row(pane, s.conv_ui(pane).thread_broadcast, label, target, t)
+            also_send_row(
+                pane,
+                s.conv_ui(pane).also_sends(pane.slot),
+                label,
+                target,
+                t,
+            )
         }))
         .child(bottom_row(
             (s, t),
@@ -276,6 +298,9 @@ fn around(s: &State, t: &Theme, pane: Pane, new: bool, id: &str, boxed: El) -> E
         Slot::Thread => s
             .thread_shown(pane)
             .and_then(|t| v.typing_line(&t.channel, Some(&t.root_ts))),
+        Slot::Card(_) => s
+            .pane_info(pane)
+            .and_then(|p| v.typing_line(p.channel, p.thread_ts)),
     };
     let outer = match pane.slot {
         Slot::Channel => col()
@@ -290,7 +315,7 @@ fn around(s: &State, t: &Theme, pane: Pane, new: bool, id: &str, boxed: El) -> E
             .child(super::long_paste::slot(s, t, pane))
             .child(boxed)
             .child(typing_row(pre, line, TYPING_ROW_H + COMPOSER_MARGIN, t)),
-        Slot::Thread => col()
+        Slot::Thread | Slot::Card(_) => col()
             .w_full()
             .px(COMPOSER_MARGIN)
             .pt(THREAD_COMPOSER_MARGIN_TOP)
@@ -319,6 +344,11 @@ fn framed(s: &State, pane: Pane, new: bool, kind: &str, outer: El) -> El {
             .thread_shown(pane)
             .map(|t| t.root_ts.clone())
             .unwrap_or_default(),
+        Slot::Card(_) => s
+            .pane_info(pane)
+            .and_then(|p| p.thread_ts)
+            .unwrap_or_default()
+            .to_string(),
     };
     // The neutral card goes at once, with no swap.
     let which = match kind {
@@ -327,7 +357,11 @@ fn framed(s: &State, pane: Pane, new: bool, kind: &str, outer: El) -> El {
     };
     // The list runs under the top of the block (`COMPOSER_OVERLAP`); the New message pane has
     // no list under it.
-    let under = if new { 0.0 } else { COMPOSER_OVERLAP };
+    let under = if new || pane.is_card() {
+        0.0
+    } else {
+        COMPOSER_OVERLAP
+    };
     instant(
         format!("{pre}composer-{which}"),
         fade_through(format!("{pre}composer-{kind}"), outer).w_full(),

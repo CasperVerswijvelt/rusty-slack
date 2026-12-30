@@ -127,7 +127,7 @@ fn everywhere(shown: Option<ViewKind>, side: Option<ViewKind>) -> Model {
         rows[0].clone(),
         rows[6..].to_vec(),
         None,
-        0,
+        None,
     )];
     m.views.unreads = vec![Group {
         channel: "D5".into(),

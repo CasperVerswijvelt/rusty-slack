@@ -127,6 +127,11 @@ impl PendingEdits {
         Arc::new(self.0.keys().cloned().collect())
     }
 
+    /// Whether an edit of the message is on its way.
+    pub fn on_its_way(&self, channel: &str, ts: &str) -> bool {
+        !self.0.is_empty() && self.0.contains_key(&(channel.into(), ts.into()))
+    }
+
     /// `row` as the cache may keep it: without the text of an edit still on its way
     /// (part of [`crate::model::Model::cached`]).
     pub fn cached(&self, mut row: MessageRecord) -> MessageRecord {

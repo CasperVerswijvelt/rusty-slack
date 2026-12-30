@@ -20,7 +20,15 @@ impl State {
 
     /// What `pane`'s list and composer are about, in the published view.
     pub(super) fn pane_info(&self, pane: Pane) -> Option<PaneInfo<'_>> {
-        pane_info_in(self.conv(pane), pane.slot)
+        self.slot_info(&self.win_ui(pane.win).view, pane.slot)
+    }
+
+    /// [`State::pane_info`] of `v`, a view before or after the published one.
+    pub(super) fn slot_info<'a>(&self, v: &'a ViewState, slot: Slot) -> Option<PaneInfo<'a>> {
+        match slot {
+            Slot::Channel | Slot::Thread => pane_info_in(&v.open, slot),
+            Slot::Card(id) => self.card_info(v, id),
+        }
     }
 
     /// The box of `pane`'s composer.
@@ -39,6 +47,8 @@ pub(super) struct ConvUi {
     /// The message with keyboard focus: `(pane, composer id of the pane's conversation, ts)`.
     /// See [`State::focused_message`].
     pub(super) msg_focus: Option<(Pane, String, String)>,
+    /// The row whose menu a key opened: it has the focus again when a key or a pick closes it.
+    pub(super) menu_return: Option<(Pane, String, String)>,
     /// The conversation and ts of the channel message focused last: where F6 goes back to.
     pub(super) last_message: Option<(String, String)>,
     /// The pane and channel of a join or unarchive that took the focus from its button.
@@ -69,6 +79,8 @@ pub(super) struct ConvUi {
     /// last reported them.
     pub(super) shown_rows: Vec<String>,
     pub(super) shown_replies: Vec<String>,
+    /// The item keys of the cards in sight in the Threads view, as its list last reported them.
+    pub(super) shown_cards: Vec<String>,
     /// The last `ConvView::rows_asked` taken.
     pub(super) rows_asked: Option<u64>,
     /// A pane opened over the covering thread and its close is on the way: the thread no longer
@@ -87,6 +99,10 @@ pub(super) struct ConvUi {
     pub(super) thread_closing: Option<ThreadView>,
     /// The "Also send" checkbox of the reply composer.
     pub(super) thread_broadcast: bool,
+    /// The thread (channel, root) whose card in the Threads view has the reply box.
+    pub(super) card_box: Option<(String, String)>,
+    /// The "Also send" checkbox of that box.
+    pub(super) card_broadcast: bool,
     /// Whether the message list shows its bottom, as the list last reported it.
     pub(super) at_bottom: Option<bool>,
     /// The same for each thread's reply list, by root (`State::thread_at_bottom`).
@@ -127,6 +143,23 @@ impl ConvUi {
         match slot {
             Slot::Channel => &self.shown_rows,
             Slot::Thread => &self.shown_replies,
+            // A card's rows are all drawn or none: nothing pages through them.
+            Slot::Card(_) => &[],
+        }
+    }
+
+    /// The "Also send" checkbox of the box in `slot`.
+    pub(super) fn broadcast(&mut self, slot: Slot) -> &mut bool {
+        match slot {
+            Slot::Card(_) => &mut self.card_broadcast,
+            Slot::Channel | Slot::Thread => &mut self.thread_broadcast,
+        }
+    }
+
+    pub(super) fn also_sends(&self, slot: Slot) -> bool {
+        match slot {
+            Slot::Card(_) => self.card_broadcast,
+            Slot::Channel | Slot::Thread => self.thread_broadcast,
         }
     }
 
@@ -135,6 +168,7 @@ impl ConvUi {
             edit_reveal: None,
             edit_glide: None,
             msg_focus: None,
+            menu_return: None,
             last_message: None,
             bar_wait: None,
             bar_ask: None,
@@ -154,6 +188,7 @@ impl ConvUi {
             saved_glide: HashSet::new(),
             shown_rows: Vec::new(),
             shown_replies: Vec::new(),
+            shown_cards: Vec::new(),
             rows_asked: None,
             thread_dismissed: false,
             thread_input_focus: false,
@@ -162,6 +197,8 @@ impl ConvUi {
             layout_full: false,
             thread_closing: None,
             thread_broadcast: false,
+            card_box: None,
+            card_broadcast: false,
             at_bottom: None,
             thread_bottoms: HashMap::new(),
             reported: None,

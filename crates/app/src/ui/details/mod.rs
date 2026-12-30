@@ -104,7 +104,7 @@ impl State {
             self.answer_slash(false);
         }
         let selected = self.view.selected.as_deref();
-        if (self.slash_edit.as_ref()).is_some_and(|(c, _)| selected != Some(c.as_str())) {
+        if (self.slash_edit.as_ref()).is_some_and(|(.., was)| selected != was.as_deref()) {
             self.slash_edit = None;
         }
         let Some(d) = self.view.details.clone() else {

@@ -397,7 +397,7 @@ impl Thread {
 /// a plain post with something to edit. Local pending and failed rows are not in `msgs`; system
 /// subtypes (joins, topic changes), tombstones of deleted thread roots and empty bodies are
 /// skipped.
-fn last_own(msgs: &[MessageRecord], me: Option<&str>) -> Option<String> {
+pub(crate) fn last_own(msgs: &[MessageRecord], me: Option<&str>) -> Option<String> {
     let me = me?;
     msgs.iter()
         .rev()

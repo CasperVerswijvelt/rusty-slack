@@ -1,5 +1,6 @@
 //! What a screen reader says for a row: the sentence is built here, the app only passes it on.
 
+pub(crate) mod reply_line;
 pub(crate) mod rows;
 
 use crate::mrkdwn::Span;

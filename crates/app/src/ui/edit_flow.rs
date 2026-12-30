@@ -3,10 +3,18 @@
 use super::format_strip::Field;
 use super::richtext_edit::{doc_from_edit, edit_from_doc};
 use super::richtext_words::Opened;
-use super::{Editing, Pane, Slot, State, WinUi, emoji_picker::Target, modal, pane_info_in};
+use super::{Editing, Pane, Slot, State, WinUi, emoji_picker::Target, modal};
 use rune::{TextEdit, Tx};
 use slack_core::{Command, Doc, KeptEdit, MessageRow, ViewState};
 use std::sync::Arc;
+
+/// Whether an edit of `pane` is kept as one of the thread pane: core knows those two.
+fn kept_in_thread(slot: Slot) -> bool {
+    match slot {
+        Slot::Channel => false,
+        Slot::Thread | Slot::Card(_) => true,
+    }
+}
 
 /// The pane the box of `edit` was open in.
 fn in_slot(edit: &KeptEdit) -> Slot {
@@ -78,12 +86,13 @@ impl State {
             return;
         }
         let restored = self.restored_edits.as_mut().and_then(|all| {
-            let i = (all.iter())
-                .position(|(k, _)| k.channel == at && k.ts == ts && in_slot(k) == pane.slot);
+            let i = (all.iter()).position(|(k, _)| {
+                k.channel == at && k.ts == ts && k.in_thread == kept_in_thread(pane.slot)
+            });
             i.map(|i| all.remove(i).0.doc)
         });
         let kept = self.kept_edit(pane, ts);
-        let channel = self.conv(pane).selected.as_ref();
+        let channel = self.pane_channel(pane);
         let confirmed =
             kept.is_none() && channel.is_some_and(|c| !self.view.edit_unconfirmed(c, ts));
         let source = kept.unwrap_or_else(|| doc.clone());
@@ -140,7 +149,7 @@ impl State {
             Some(doc) => Command::KeepEdit {
                 channel,
                 ts,
-                in_thread: pane.is_thread(),
+                in_thread: kept_in_thread(pane.slot),
                 doc: Some(doc),
             },
             None => self.keep_without(channel, ts, pane),
@@ -152,7 +161,7 @@ impl State {
     /// parked for the other pane's row, else nothing.
     fn keep_without(&self, channel: String, ts: String, pane: Pane) -> Command {
         let other = match pane.slot {
-            Slot::Channel => Slot::Thread,
+            Slot::Channel | Slot::Card(_) => Slot::Thread,
             Slot::Thread => Slot::Channel,
         };
         let parked = self.parked_edits.get(&(channel.clone(), other, ts.clone()));
@@ -160,7 +169,7 @@ impl State {
         Command::KeepEdit {
             channel,
             ts,
-            in_thread: slot == Slot::Thread,
+            in_thread: kept_in_thread(slot),
             doc: parked.map(|e| doc_from_edit(&e.edit)),
         }
     }
@@ -200,15 +209,8 @@ impl State {
         if self.editing.is_some() {
             return;
         }
-        let has = |v: &ViewState, (channel, slot, ts): &(String, Slot, String)| {
-            pane_info_in(v, *slot).is_some_and(|p| {
-                let row = |m: &Arc<MessageRow>| m.ts == *ts && m.edit_doc.is_some();
-                p.channel == channel && p.rows.iter().any(row)
-            })
-        };
-        let back = |(key, e): &(&(String, Slot, String), &Editing)| {
-            e.reopen && has(&self.view, key) && !has(before, key)
-        };
+        let back =
+            |(key, e): &(&(String, Slot, String), &Editing)| e.reopen && self.row_came(before, key);
         let key = self.parked_edits.iter().find(back).map(|(k, _)| k.clone());
         if let Some(mut e) = key.and_then(|k| self.parked_edits.remove(&k)) {
             // Left in any window, it is this one's now.
@@ -221,12 +223,23 @@ impl State {
         let mut keys = restored
             .filter(|(_, reopen)| *reopen)
             .map(|(k, _)| (k.channel.clone(), in_slot(k), k.ts.clone()));
-        let key = keys.find(|key| has(&self.view, key) && !has(before, key));
+        let key = keys.find(|key| self.row_came(before, key));
         if let Some((pane, ts)) = key.map(|(_, slot, ts)| (self.pane(slot), ts))
             && let Some(doc) = self.message_in(pane, &ts).and_then(|m| m.edit_doc.clone())
         {
             self.open_edit(pane, &ts, doc, false);
         }
+    }
+
+    /// The editable row of `key` is in the view and was not in `before`.
+    fn row_came(&self, before: &ViewState, (channel, slot, ts): &(String, Slot, String)) -> bool {
+        let has = |v: &ViewState| {
+            self.slot_info(v, *slot).is_some_and(|p| {
+                let row = |m: &Arc<MessageRow>| m.ts == *ts && m.edit_doc.is_some();
+                p.channel == channel && p.rows.iter().any(row)
+            })
+        };
+        has(&self.view) && !has(before)
     }
 
     /// `doc` as an edit field holds it.
@@ -235,14 +248,14 @@ impl State {
     }
 
     fn kept_edit(&self, pane: Pane, ts: &str) -> Option<Doc> {
-        let channel = self.conv(pane).selected.as_ref()?;
+        let channel = self.pane_channel(pane)?;
         Some(self.view.failed_edit(channel, ts)?.doc.clone())
     }
 
     /// The user is done with what a refused edit of `ts` typed: core forgets it.
     fn drop_kept_edit(&mut self, pane: Pane, ts: &str) {
         if self.kept_edit(pane, ts).is_some()
-            && let Some(channel) = self.conv(pane).selected.clone()
+            && let Some(channel) = self.pane_channel(pane).map(str::to_string)
         {
             let ts = ts.to_string();
             self.command(Command::DropFailedEdit { channel, ts });
@@ -257,15 +270,16 @@ impl State {
         let seen = self.failed_edit_seen;
         for f in view.failed_edits.iter().filter(|f| f.seq > seen) {
             self.failed_edit_seen = self.failed_edit_seen.max(f.seq);
-            if view.selected.as_ref() != Some(&f.channel) {
+            let from = self.saved_edit_panes.get(&f.ts).copied();
+            let from = from.unwrap_or(Pane::CHANNEL);
+            // A card's thread need not be of the open conversation.
+            if !from.is_card() && view.selected.as_ref() != Some(&f.channel) {
                 continue;
             }
             // Edited again before the answer: the box keeps what it holds.
             if self.editing.as_ref().is_some_and(|e| e.ts == f.ts) {
                 continue;
             }
-            let from = self.saved_edit_panes.get(&f.ts).copied();
-            let from = from.unwrap_or(Pane::CHANNEL);
             // It opens in the window that saved it, or in the main one when that is gone.
             let gone = || self.win_ui(from.win).id != from.win;
             if from.win != self.win.id && !(self.in_main() && gone()) {
@@ -282,7 +296,11 @@ impl State {
             if self.taking_hidden {
                 continue;
             }
-            let covered = self.view_shown() || (!pane.is_thread() && self.pane_full());
+            let covered = match pane.slot {
+                Slot::Channel => self.view_shown() || self.pane_full(),
+                Slot::Thread => self.view_shown(),
+                Slot::Card(_) => self.pane_channel(pane) != Some(f.channel.as_str()),
+            };
             if self.editing.is_some() || self.confirm_delete.is_some() || covered {
                 continue;
             }
@@ -315,6 +333,7 @@ impl State {
         let pinned = match pane.slot {
             Slot::Channel => self.conv_ui(pane).at_bottom,
             Slot::Thread => self.thread_at_bottom(pane),
+            Slot::Card(_) => None,
         } == Some(true);
         match self.pane_info(pane) {
             Some(p) if pinned => tx.scroll_center_unless_visible_in(p.list_key, key),
@@ -351,9 +370,8 @@ impl State {
         let Some(e) = &self.editing else {
             return;
         };
-        let Some(channel) = self.conv(e.pane).selected.clone() else {
-            return;
-        };
+        // The box knows its conversation: a card's is not the open one.
+        let channel = e.channel.clone();
         // Enter bypasses the disabled button.
         if e.lost_pill() {
             return;
@@ -387,8 +405,9 @@ impl State {
         }
         self.close_edit(pane);
         // Parked for the other pane's row, an older text would come back over this one.
-        self.forget_edit(channel, ts);
+        self.forget_edit(channel, ts.clone());
         self.focus_composer(pane);
+        self.focus_card_row(pane, &ts);
     }
 
     pub(super) fn cancel_edit(&mut self) {
@@ -403,8 +422,12 @@ impl State {
             let keep = self.keep_without(channel, ts, pane);
             self.command(keep);
         }
+        let ts = self.editing.as_ref().map(|e| e.ts.clone());
         self.close_edit(pane);
         self.focus_composer(pane);
+        if let Some(ts) = ts {
+            self.focus_card_row(pane, &ts);
+        }
     }
 
     /// Starts a top-level modal (Cmd+K, Cmd+,): `None` over another modal or the sign-in screen.
@@ -429,6 +452,7 @@ impl State {
         self.open.msg_focus = None;
         // A search menu open under it has nothing to come back to.
         self.menu_closed();
+        let card = self.in_card_box();
         let thread_focused = self
             .composer_of(self.pane(Slot::Thread))
             .is_some_and(|c| c.focused);
@@ -444,6 +468,8 @@ impl State {
             Return::Edit
         } else if to_focused {
             Return::To
+        } else if let Some(card) = card {
+            Return::Composer(card)
         } else if thread_focused {
             Return::Composer(self.pane(Slot::Thread))
         } else {
@@ -452,15 +478,31 @@ impl State {
     }
 
     /// A modal closed: the field it came from gets the focus back, unless a pane view covers
-    /// the conversation (its fields are hidden) or another modal is still open below it.
+    /// the conversation (its fields are hidden; a card's box is the view's own) or another
+    /// modal is still open below it.
     pub(super) fn restore_focus(&mut self, to: Return) {
         // A covering profile has no field to stand in.
         // The list over the messages keeps the focus as a modal does.
-        if self.modal_open()
-            || self.list_over.is_some()
-            || self.view_shown()
-            || (self.pane_full() && !self.thread_full())
+        if self.modal_open() || self.list_over.is_some() {
+            return;
+        }
+        if let Return::Composer(pane) = to
+            && self.has_box(pane)
+            && !self.pane_full()
         {
+            return self.focus_composer(pane);
+        }
+        if to == Return::Edit
+            && !self.pane_full()
+            && let Some(e) = self.editing.as_mut().filter(|e| e.pane.is_card())
+        {
+            e.edit.focused = true;
+            let row = (e.pane, e.ts.clone());
+            self.open.edit_reveal = Some(row);
+            self.open.msg_focus = None;
+            return;
+        }
+        if self.view_shown() || (self.pane_full() && !self.thread_full()) {
             return;
         }
         // A covering thread hides the channel side: the thread's own field stands in, the box
@@ -562,8 +604,16 @@ impl State {
             n.text.focused = true;
             return;
         }
+        // A card with no box: its first row takes the focus.
+        if pane.is_card() && !self.has_box(pane) {
+            let root = self.pane_info(pane).and_then(|p| p.thread_ts);
+            if let Some(root) = root.map(str::to_string) {
+                self.focus_card_row(pane, &root);
+            }
+            return;
+        }
         // Hidden under the "Files and links" tab: nothing typed reaches it.
-        let tabbed = !pane.is_thread() && self.files_tab(pane);
+        let tabbed = pane.is_channel() && self.files_tab(pane);
         if tabbed {
             return;
         }

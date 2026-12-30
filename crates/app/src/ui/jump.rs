@@ -58,6 +58,8 @@ fn slot(pane: Pane) -> usize {
     match pane.slot {
         Slot::Channel => 0,
         Slot::Thread => 1,
+        // Never highlighted: callers return before.
+        Slot::Card(_) => 0,
     }
 }
 
@@ -97,10 +99,14 @@ impl State {
 
     /// The key of the row showing the highlighted message of `pane`, when it is in the list.
     fn flash_row(&self, pane: Pane) -> Option<&str> {
+        if pane.is_card() {
+            return None;
+        }
         let ts = self.conv_ui(pane).flash.panes[slot(pane)].ts.as_deref()?;
         let rows = match pane.slot {
             Slot::Channel => &self.conv(pane).messages,
             Slot::Thread => &self.conv(pane).thread.as_ref()?.rows,
+            Slot::Card(_) => return None,
         };
         rows.iter().find(|m| m.holds(ts)).map(|m| m.key())
     }
@@ -132,6 +138,10 @@ impl State {
 
     /// `pane`'s list unmounted: the next one centres as it mounts.
     pub(super) fn flash_list_unmounted(&mut self, pane: Pane) {
+        // A card's list has no flash, and its slot number is the channel's.
+        if pane.is_card() {
+            return;
+        }
         self.conv_ui_mut(pane).flash.panes[slot(pane)].in_place = false;
     }
 
@@ -150,6 +160,7 @@ impl State {
         composer::hidden_under_box(match pane.slot {
             Slot::Channel => 0.0,
             Slot::Thread => THREAD_COMPOSER_MARGIN_TOP,
+            Slot::Card(_) => 0.0,
         })
     }
 
@@ -174,6 +185,7 @@ impl State {
             pane: match pane.slot {
                 Slot::Channel => HighlightPane::Channel,
                 Slot::Thread => HighlightPane::Thread,
+                Slot::Card(_) => return,
             },
         });
     }
@@ -218,6 +230,9 @@ impl State {
 /// composer counts as hidden. Only the rows a scroll may ask for have it: the highlighted one,
 /// the one under the "New" divider and the focused one. Nothing is drawn.
 pub(super) fn anchor(s: &State, pane: Pane, m: &MessageRow) -> Option<El> {
+    if pane.is_card() {
+        return None;
+    }
     let p = &s.conv_ui(pane).flash.panes[slot(pane)];
     let flashed = p.ts.as_deref().is_some_and(|ts| m.holds(ts)) && !p.done;
     let divider = !pane.is_thread() && m.new_divider;
@@ -237,6 +252,9 @@ pub(super) fn anchor(s: &State, pane: Pane, m: &MessageRow) -> Option<El> {
 /// The tint under message `ts` of `pane` while it is the highlighted one: Slack's yellow, drawn
 /// whole from the start and faded out after `Motion::HIGHLIGHT_HOLD`.
 pub(super) fn tint(s: &State, pane: Pane, m: &MessageRow, t: &Theme) -> Option<El> {
+    if pane.is_card() {
+        return None;
+    }
     let p = &s.conv_ui(pane).flash.panes[slot(pane)];
     if !p.ts.as_deref().is_some_and(|ts| m.holds(ts)) || p.done {
         return None;
@@ -244,6 +262,7 @@ pub(super) fn tint(s: &State, pane: Pane, m: &MessageRow, t: &Theme) -> Option<E
     let token = match pane.slot {
         Slot::Channel => TOKEN_CHANNEL,
         Slot::Thread => TOKEN_THREAD,
+        Slot::Card(_) => TOKEN_THREAD,
     };
     Some(
         el().key("flash")
@@ -298,6 +317,11 @@ fn await_row(tx: &mut Tx, pane: Pane) {
 pub(super) fn row_target(pane: Pane, channel: &str, ts: &str) -> (String, String) {
     match pane.slot {
         Slot::Channel => (super::messages::scope_key(channel), ts.to_string()),
+        // Within the list: a card's own rows go through `State::card_target`.
+        Slot::Card(_) => (
+            super::views::THREADS_SCOPE.to_string(),
+            format!("card-{ts}"),
+        ),
         Slot::Thread => (
             super::thread::scope_key().to_string(),
             super::thread::row_key(ts),

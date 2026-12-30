@@ -152,22 +152,23 @@ fn a_saved_item_says_when_it_is_due_and_who_wrote_it() {
 }
 
 #[test]
-fn a_thread_card_says_its_messages() {
+fn a_thread_card_says_where_it_is() {
     let item = ThreadItem {
         channel: "C1".into(),
         thread_ts: "1.0".into(),
         title: "#dev".into(),
         kind: ChannelKind::Channel,
         avatar: None,
-        root: message("Ana", "Release?"),
-        replies: vec![message("Bo", "Friday."), message("Cy", "Ok.")],
+        rows: vec![message("Ana", "Release?"), message("Bo", "Friday.")],
+        hidden: 0,
         unread: 1,
+        can_reply: true,
+        composer_bar: None,
+        broadcast_label: String::new(),
+        broadcast_target: None,
+        last_own_ts: None,
     };
-    // Without the root's count only the newest replies are known: no count is said.
-    assert_eq!(
-        item.a11y_label(false, Default::default()),
-        "Thread in #dev, 1 unread reply. Ana, 10:42, Release?. Bo, 10:42, Friday. Cy, 10:42, Ok"
-    );
+    assert_eq!(item.a11y_label(false), "Thread in #dev, 1 unread reply");
 }
 
 #[test]

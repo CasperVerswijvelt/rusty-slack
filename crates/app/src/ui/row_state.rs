@@ -30,12 +30,16 @@ impl State {
     pub(super) fn glide_row(&mut self, ts: &str, pane: Pane, tx: &mut Tx) {
         // Only this row glides, as a saved toggle's does.
         self.conv_ui_mut(pane).saved_glide = HashSet::from([ts.to_string()]);
+        if pane.is_card() {
+            return;
+        }
         let (pinned, own) = match pane.slot {
             Slot::Channel => (self.conv_ui(pane).at_bottom != Some(false), ts.to_string()),
             Slot::Thread => (
                 self.thread_at_bottom(pane) != Some(false),
                 super::thread::row_key(ts),
             ),
+            Slot::Card(_) => return,
         };
         let keep = if pinned {
             match pane.slot {
@@ -47,6 +51,7 @@ impl State {
                     let mut rows = th.rows.iter().skip_while(|m| m.ts != ts);
                     rows.nth(1).map(|m| super::thread::row_key(m.key()))
                 }),
+                Slot::Card(_) => None,
             }
         } else {
             Some(own)
@@ -73,6 +78,7 @@ impl State {
                 let mut rows = th.rows.iter().skip_while(|m| m.ts != ts);
                 rows.nth(1).map(|m| super::thread::row_key(m.key()))
             }),
+            Slot::Card(_) => None,
         };
         if let Some(below) = below {
             tx.keep_on_screen(below);

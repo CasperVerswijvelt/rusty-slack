@@ -323,3 +323,38 @@ fn quitting_stops_an_away_clip() {
     rt.update(ui::on_quit);
     assert_stopped(&rt, &players, &video);
 }
+
+/// A clip of a listed thread plays in its card, and goes on in the bar when the view is left.
+#[test]
+fn a_cards_clip_plays_and_goes_on_in_the_bar() {
+    let (mut rt, players) = rig();
+    rt.set_viewport((1200.0, 4000.0), 1.0);
+    let button = format!("card-clip-big-{VIDEO}");
+    // A new reply puts the video's thread on the demo's list.
+    open_thread(&mut rt);
+    rt.click("thread-composer-input");
+    support::type_text(&mut rt, "seen");
+    support::press(&mut rt, rune::Key::Enter, rune::Mods::NONE);
+    wait(&mut rt, "the reply", |s| {
+        let t = s.view_state().thread.as_ref();
+        t.is_some_and(|t| t.rows.len() == 3)
+    });
+    rt.click("top-threads");
+    wait(&mut rt, "the card", |s| {
+        let view = s.view_state().view.as_ref();
+        view.and_then(|d| d.threads()).is_some()
+    });
+    redrawn(&mut rt);
+    rt.click(&button);
+    wait(&mut rt, "a player", |_| !players.borrow().is_empty());
+    redrawn(&mut rt);
+    assert_eq!(bar(&rt), None, "in sight");
+    rt.click("rail-tile-Files");
+    wait(&mut rt, "files", |s| {
+        let view = s.view_state().view.as_ref();
+        view.is_some_and(|d| d.threads().is_none())
+    });
+    redrawn(&mut rt);
+    assert!(bar(&rt).is_some());
+    plays_on(&players, "leaving the Threads view");
+}

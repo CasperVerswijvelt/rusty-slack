@@ -191,8 +191,8 @@ fn add_pill(s: &State, m: &MessageRow, t: &Theme, pane: Pane) -> El {
 impl State {
     /// Adds your reaction `name` to message `ts`, or takes it back when it is yours (`Core` decides).
     pub(super) fn toggle_reaction(&mut self, pane: Pane, ts: &str, name: &str) {
-        let channel = self.conv(pane).selected.clone();
-        if let Some(channel) = channel.filter(|c| !self.conv(pane).is_archived(c)) {
+        let channel = self.pane_channel(pane).map(str::to_string);
+        if let Some(channel) = channel.filter(|_| self.messages_change(pane)) {
             self.command(Command::ToggleReaction {
                 channel,
                 ts: ts.to_string(),

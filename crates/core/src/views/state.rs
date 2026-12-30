@@ -1,5 +1,6 @@
 //! Views state in the model: loaded groups, threads, previews and the build cache key.
 
+use super::threads::{Threads, ThreadsKey};
 use super::{SideChoices, ViewData, ViewKind, ViewStatus};
 use crate::rows::Messages;
 use crate::view::{ChannelKind, ts_num};
@@ -11,8 +12,6 @@ use std::sync::Arc;
 pub(crate) const UNREAD_GROUPS: usize = 25;
 /// Most messages per Unreads group (D10).
 pub(crate) const UNREAD_MESSAGES: usize = 20;
-/// Replies an item of the Threads view shows.
-const THREAD_REPLIES: usize = 2;
 
 /// Views state in the model. Every change that alters what a view shows bumps `generation`.
 #[derive(Default)]
@@ -32,7 +31,7 @@ pub(crate) struct Views {
     pub previews: HashMap<String, MessageRecord>,
     /// The once-per-run preview fetch ran.
     pub previews_fetched: bool,
-    /// Followed threads, from counts and the Threads view.
+    /// Followed threads, as Slack last counted them. [`Views::threads_bold`] says what is unread.
     pub thread_counts: ThreadCounts,
     pub activity: crate::activity::Activity,
     pub saved: crate::saved::Saved,
@@ -56,70 +55,6 @@ pub(crate) struct Group {
     pub more: bool,
     /// `None` until an answer.
     pub fetched: Option<FetchedFor>,
-}
-
-#[derive(Default)]
-pub(crate) struct Threads {
-    pub state: ViewStatus,
-    pub items: Vec<ThreadEntry>,
-    pub has_more: bool,
-    pub loading_more: bool,
-    /// The `latest_reply` of the last thread of Slack's last page: the next page's `current_ts`.
-    pub cursor: Option<String>,
-    /// Numbers first-page loads: a page for an older one is dropped.
-    pub seq: u64,
-}
-
-pub(crate) struct ThreadEntry {
-    pub channel: String,
-    pub root_ts: String,
-    /// The newest reply's ts.
-    pub latest: String,
-    pub unread: u32,
-    /// The root, then up to [`THREAD_REPLIES`] replies, oldest first.
-    pub msgs: Messages,
-}
-
-impl Threads {
-    /// Adds a page, keeping one entry per thread, then sorts unread first, then newest.
-    pub fn add(&mut self, page: Vec<ThreadEntry>) {
-        for e in page {
-            self.items
-                .retain(|i| i.channel != e.channel || i.root_ts != e.root_ts);
-            self.items.push(e);
-        }
-        self.items.sort_by(|a, b| {
-            (b.unread > 0)
-                .cmp(&(a.unread > 0))
-                .then_with(|| ts_num(&b.latest).cmp(&ts_num(&a.latest)))
-        });
-    }
-}
-
-/// A thread entry from the root and its newest replies (any order).
-pub(crate) fn thread_entry(
-    channel: String,
-    root: MessageRecord,
-    mut replies: Vec<MessageRecord>,
-    latest: Option<String>,
-    unread: u32,
-) -> ThreadEntry {
-    replies.sort_by_key(|m| ts_num(&m.ts));
-    let skip = replies.len().saturating_sub(THREAD_REPLIES);
-    let latest = latest
-        .or_else(|| replies.last().map(|m| m.ts.clone()))
-        .unwrap_or_else(|| root.ts.clone());
-    let root_ts = root.ts.clone();
-    let msgs: Vec<MessageRecord> = std::iter::once(root)
-        .chain(replies.into_iter().skip(skip))
-        .collect();
-    ThreadEntry {
-        channel,
-        root_ts,
-        latest,
-        unread,
-        msgs: msgs.into(),
-    }
 }
 
 /// What a built view depends on: another value builds it again.
@@ -154,6 +89,8 @@ pub(super) struct BuildKey {
     /// and elsewhere, leave, mute), so it is read here rather than counted.
     pub(super) unread: Vec<String>,
     pub(super) unread_empty: Option<super::UnreadEmpty>,
+    /// Threads only: the replies being sent, and where one can be.
+    pub(super) threads: ThreadsKey,
 }
 
 pub(super) type DmKey = (String, bool, u32, Option<String>, Option<Presence>);
@@ -169,44 +106,17 @@ impl Views {
         self.generation += 1;
     }
 
+    /// Slack's counts are in. They do not say which threads are unread: with an unread item, it
+    /// may be the only one. With none unread, the listed ones were read elsewhere.
     pub fn set_thread_counts(&mut self, counts: ThreadCounts) {
-        if self.thread_counts != counts {
-            self.thread_counts = counts;
-            self.touch();
-        }
-    }
-
-    /// Thread `thread_ts` of `channel` was marked read up to `last_read` (elsewhere too):
-    /// its Threads item and the Threads row follow. Returns whether the view changed.
-    pub fn thread_marked(
-        &mut self,
-        channel: &str,
-        thread_ts: &str,
-        last_read: Option<&str>,
-    ) -> bool {
+        let listed = self.threads.items.iter().any(|e| e.state.bold());
         let t = &mut self.threads;
-        let Some(e) = t
-            .items
-            .iter_mut()
-            .find(|e| e.channel == channel && e.root_ts == thread_ts)
-        else {
-            return false;
-        };
-        let read = last_read.is_none_or(|r| ts_num(r) >= ts_num(&e.latest));
-        // How many replies are unread again is not known: at least one.
-        let unread = if read { 0 } else { e.unread.max(1) };
-        if e.unread == unread {
-            return false;
+        t.others_unread = counts.has_unreads && (t.others_unread || !listed);
+        if !counts.has_unreads {
+            t.items.iter_mut().for_each(|e| e.state.leave_out());
         }
-        e.unread = unread;
-        let any = t.items.iter().any(|i| i.unread > 0);
-        let counts = self.thread_counts;
-        self.set_thread_counts(ThreadCounts {
-            has_unreads: any,
-            ..counts
-        });
+        self.thread_counts = counts;
         self.touch();
-        true
     }
 
     /// A top-level message `rec` arrived: it becomes its DM's preview when newer. `dm`: its

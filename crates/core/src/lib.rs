@@ -151,6 +151,7 @@ mod window_memory;
 mod words;
 mod workspaces;
 
+pub use a11y::reply_line::ReplyLine;
 pub use a11y::rows::{failed_action_label, has_links};
 pub use a11y::{
     ListCount, ListNoun, OPENS_CONVERSATION, SEND_FAILED, TAB_IS_TEXT, bell_label, card_open_label,
@@ -189,7 +190,8 @@ mod composer_assist;
 mod conversation_window;
 pub use composer_assist::{
     LONG_PASTE_OFFER, PLUS_NEW_MESSAGE, PLUS_NONE, PLUS_UNKNOWN, PlusTarget, find_part,
-    inserted_range, is_long_paste, plus_reaction, plus_reaction_said, plus_target,
+    inserted_range, is_long_paste, plus_card_target, plus_reaction, plus_reaction_said,
+    plus_target,
 };
 pub use composer_fit::{COMPOSER_MAX_LINES, ComposerFit, composer_fit};
 pub use conversation_window::{
@@ -367,8 +369,8 @@ pub use sync::team_media_dir;
 pub use sync::{
     Availability, BookmarkCommand, ChannelAdminCommand, Command, ConvView, Core, EmojiAddCommand,
     FilesCommand, ForwardTarget, NoticeCommand, PdfCommand, RailBadge, ScheduledCommand,
-    ShareCommand, SnippetCommand, Status, TextFilesCommand, Toast, ViewState, VipCommand, Win,
-    WindowCommand,
+    ShareCommand, SnippetCommand, Status, TextFilesCommand, ThreadsCommand, Toast, ViewState,
+    VipCommand, Win, WindowCommand,
 };
 pub use text_files::{TextDoc, TextLine, TextLoad, TextPreview, TextView};
 pub use theme::{
