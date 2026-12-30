@@ -8,15 +8,7 @@ Step 'launch' {
     Record-Rects
 }
 # On the runner's own small screen.
-Step 'start-fits-screen' {
-    Alive
-    $area = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
-    $r = Rect
-    Note "work area $($area.Width)x$($area.Height), window $(Show-Rect $r)"
-    if ($r.Right - $r.Left -gt $area.Width + 16 -or $r.Bottom -gt $area.Bottom + 8) {
-        throw "the window $(Show-Rect $r) does not fit the work area $($area.Width)x$($area.Height)"
-    }
-}
+Step 'start-fits-screen' { Alive; Assert-Fits }
 # The rest on a usual desktop size.
 Stop-App
 Set-Resolution 1920 1080
@@ -153,17 +145,20 @@ Step 'tray-reopen' {
     Click-Node $icon
     if (-not (WaitFor 10 { @(AppWindows).Count -eq 1 })) { throw 'a click on the tray icon did not bring the window back' }
     $script:hwnd = @(AppWindows)[0]
+    Keys 0x1B # The overflow flyout.
 }
 Stop-App
 Step 'session-end' {
     Launch 'session-end'
     $result = [IntPtr]::Zero
     $tops = @([W]::Windows($proc.Id) | Where-Object { [W]::Class($_) -eq 'RuneSession' -or [W]::IsWindowVisible($_) })
-    Note "sent to: $(($tops | ForEach-Object { [W]::Class($_) }) -join ', ')"
+    # Read before the messages: the windows go with them.
+    $classes = @{}
+    foreach ($top in $tops) { $classes[$top] = [W]::Class($top) }
     foreach ($message in 0x11, 0x16) {
         foreach ($top in $tops) {
             [void][W]::SendMessageTimeout($top, $message, 1, [IntPtr]::Zero, 2, 8000, [ref]$result)
-            Note ("message 0x{0:x} to {1}: {2}" -f $message, [W]::Class($top), $result)
+            Note ("message 0x{0:x} to {1}: {2}" -f $message, $classes[$top], $result)
         }
     }
     if (-not (WaitFor 10 { $proc.HasExited })) { throw 'still running 10 s after WM_ENDSESSION' }
@@ -187,4 +182,5 @@ Step 'scale-150' {
     Record-Rects
     $dpi = [W]::GetDpiForWindow($hwnd)
     if ($dpi -ne 144) { throw "the runner refused: dpi $dpi" }
+    Assert-Fits
 }

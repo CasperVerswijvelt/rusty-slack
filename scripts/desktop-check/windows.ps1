@@ -53,7 +53,8 @@ function Set-Resolution($width, $height) {
     Start-Sleep 3
 }
 function Launch($label) {
-    $script:proc = Start-Process $App -PassThru -RedirectStandardOutput "$Out/app-$label.out.log" `
+    # No console of its own (a released app has none).
+    $script:proc = Start-Process $App -NoNewWindow -PassThru -RedirectStandardOutput "$Out/app-$label.out.log" `
         -RedirectStandardError "$Out/app-$label.err.log"
     $null = $proc.Handle # Without it the exit code is lost.
     if (-not (WaitFor 60 { $proc.HasExited -or @(AppWindows).Count -gt 0 })) { throw 'no window in 60 s' }
@@ -70,6 +71,15 @@ function ClientRect {
     $r = [W+RECT]::new(); [void][W]::GetClientRect($hwnd, [ref]$r)
     $p = [W+POINT]::new(); [void][W]::ClientToScreen($hwnd, [ref]$p)
     [W+RECT]@{ Left = $p.X; Top = $p.Y; Right = $p.X + $r.Right; Bottom = $p.Y + $r.Bottom }
+}
+function Assert-Fits {
+    $area = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+    $r = Rect
+    Note "work area $($area.Width)x$($area.Height), window $(Show-Rect $r)"
+    # The invisible resize borders may hang over the edges.
+    if ($r.Right - $r.Left -gt $area.Width + 16 -or $r.Bottom -gt $area.Bottom + 8) {
+        throw "the window $(Show-Rect $r) does not fit the work area $($area.Width)x$($area.Height)"
+    }
 }
 function Show-Rect($r) { "$($r.Right - $r.Left)x$($r.Bottom - $r.Top) at $($r.Left),$($r.Top)" }
 function Record-Rects {
