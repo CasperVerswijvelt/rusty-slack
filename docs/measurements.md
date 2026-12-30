@@ -375,6 +375,8 @@ The pressure relief probe is not kept. To repeat it, call the function after `re
 
 About 6 MB of footprint (4 to 8) and 6 MB of live heap a window. After closing, 5 MB of heap stays, and two more rounds of opening and closing add 0.4 MB. The footprint of one run started at 97 MB and fell to 67 MB after closing.
 
+The heap that stays is what visiting those channels keeps anyway (2026-12-30, one run each, a temporary probe, main window on #random): opening and closing windows of #general, #design and #links left 5.3 MB more live heap (20.0 to 25.3 MB, 25.6 after a second round), while the main window visiting the three and coming back left 6.7 MB (26.7, then 27.1). It is in few blocks (about 500 more), so large buffers, not rows. Nothing is released.
+
 Instructions of the whole process, median of 5 (`window_bench::costs_alone`, `costs_beside`):
 
 | | One window | With #general beside |
