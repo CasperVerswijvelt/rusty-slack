@@ -266,6 +266,9 @@ fn a_menu_outliving_a_title_bar_switch_gives_the_box_the_focus() {
     let recent = format!("nav-recent-{RANDOM}");
     for by in ["nav-back", recent.as_str()] {
         let mut rt = windows::launch();
+        // An entry before the one Back lands on, so the button stays enabled.
+        click(&mut rt, "CDEMOGEN");
+        settle(&mut rt);
         click(&mut rt, RANDOM);
         settle(&mut rt);
         click(&mut rt, DM);
