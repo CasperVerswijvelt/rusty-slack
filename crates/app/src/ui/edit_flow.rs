@@ -118,10 +118,17 @@ impl State {
     }
 
     /// The open edit has the focus, in its field or on a control of its box. A box that came
-    /// back without it is not being typed in.
+    /// back without it is not being typed in. One that something covers is not either: Rune
+    /// leaves its flags as it takes the box down.
     pub(super) fn edit_focused(&self) -> bool {
         (self.editing.as_ref()).is_some_and(|e| {
-            e.edit.focused || self.conv_ui(e.pane).edit_within == Some(Field::Edit)
+            let drawn = match e.pane.slot {
+                Slot::Channel => self.channel_drawn(),
+                Slot::Thread => self.view.thread.is_some(),
+                // Its edit is parked as the card goes.
+                Slot::Card(_) => true,
+            };
+            drawn && (e.edit.focused || self.conv_ui(e.pane).edit_within == Some(Field::Edit))
         })
     }
 

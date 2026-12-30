@@ -508,7 +508,7 @@ fn global_keys_inner(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
 }
 
 /// Does `action`, with the `digit` of its key.
-fn run(s: &mut State, action: WindowAction, digit: Option<u8>, tx: &mut Tx) -> bool {
+pub(super) fn run(s: &mut State, action: WindowAction, digit: Option<u8>, tx: &mut Tx) -> bool {
     use WindowAction as W;
     if acts_behind_list(action) {
         s.close_list_for_key();

@@ -7,6 +7,7 @@ use crate::view::{MessageRow, RowContext, message_rows};
 use crate::{BlockRow, ContextItem};
 use serde_json::{Value, json};
 use std::cell::Cell;
+use std::collections::HashSet;
 
 mod tables;
 
@@ -540,4 +541,86 @@ fn right_to_left_text_keeps_its_order_and_is_cut_between_letters() {
     let head = short.strip_suffix('…').unwrap();
     assert!(hebrew.starts_with(head));
     assert!(!hebrew[head.len()..].starts_with('\u{5c1}'));
+}
+
+#[test]
+fn every_kind_of_row_is_read_with_more_than_its_author_and_time() {
+    let section = json!({"type": "section", "text": {"type": "mrkdwn", "text": "Build passed"}});
+    let table = json!({"type": "table", "rows": [
+        [{"type": "raw_text", "text": "name"}], [{"type": "raw_text", "text": "ada"}],
+    ]});
+    let cases = [
+        (json!({"blocks": [section]}), "Build passed"),
+        (
+            json!({"blocks": [table]}),
+            "Table, 1 row, 1 column. name: ada",
+        ),
+        (
+            json!({"attachments": [{"title": "Report", "text": "All green."}]}),
+            "Report. All green",
+        ),
+        (
+            json!({"attachments": [{"image_url": "https://example.com/a.png",
+                "image_width": 10, "image_height": 10}]}),
+            "Image",
+        ),
+        (
+            json!({"attachments": [{"fallback": "A summary"}]}),
+            "A summary",
+        ),
+        (
+            json!({"files": [{"id": "F1", "name": "plan.pdf"}]}),
+            "plan.pdf",
+        ),
+        (
+            json!({"subtype": "me_message", "text": "waves"}),
+            "ana waves",
+        ),
+        (
+            json!({"subtype": "channel_join", "text": "<@U1> has joined"}),
+            "joined",
+        ),
+    ];
+    for (m, said) in cases {
+        let r = row(m.clone());
+        let label = r.a11y_label(Default::default());
+        assert!(label.contains(said), "{m}: {label}");
+    }
+    let long = "word ".repeat(200);
+    let cut = row(json!({"attachments": [{"text": long}]})).a11y_label(Default::default());
+    assert!(cut.ends_with("message continues"), "{cut}");
+}
+
+#[test]
+fn a_message_is_only_called_removed_when_it_was_deleted() {
+    let at = |ts: &str| {
+        let mut m = row(json!({"text": "x"}));
+        m.ts = ts.into();
+        m
+    };
+    let old = [at("1"), at("2"), at("3")];
+    let none = HashSet::new();
+    let deleted = HashSet::from(["2".to_string()]);
+    let gone = |new: &[MessageRow], d| crate::message_removed(&old, new, "2", d);
+    assert!(gone(&[at("1"), at("3")], &deleted));
+    assert!(gone(&[], &deleted));
+    assert!(!gone(&old, &deleted));
+    // The list moved to another part, which may overlap the one before.
+    assert!(!gone(&[at("3"), at("4")], &none));
+    assert!(!gone(&[at("8"), at("9")], &none));
+    assert!(!gone(&[], &none));
+    // A send that failed or waits takes another ts once it is sent.
+    let mut waiting = old.clone();
+    waiting[1].send_state = crate::view::SendState::Pending;
+    assert!(!crate::message_removed(&waiting, &[at("1")], "2", &deleted));
+}
+
+#[test]
+fn a_table_or_card_after_the_text_is_told_of() {
+    let label = |m: serde_json::Value| row(m).a11y_label(Default::default());
+    let table = json!({"type": "table", "rows": [[{"type": "raw_text", "text": "a"}]]});
+    let said = label(json!({"text": "Results:", "attachments": [{"blocks": [table]}]}));
+    assert!(said.ends_with("Results: with a table"), "{said}");
+    let said = label(json!({"text": "Results:", "attachments": [{"text": "All green"}]}));
+    assert!(said.ends_with("Results: with an attachment"), "{said}");
 }

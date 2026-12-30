@@ -5,7 +5,6 @@ mod add_people;
 mod animations;
 mod announce;
 mod app_dialog;
-#[cfg(target_os = "macos")]
 mod app_menu;
 mod arrange_drag;
 mod attachments;
@@ -61,6 +60,7 @@ mod forward;
 mod geometry;
 mod gif_picker;
 mod group;
+mod hand_on;
 mod header_tabs;
 mod icon_shapes;
 mod icons;
@@ -155,8 +155,7 @@ mod workspaces;
 
 use crate::notify::{NoopNotifier, Notifier};
 use crate::startup::RunMode;
-#[cfg(target_os = "macos")]
-pub use app_menu::{reopen_menu_item, settings_menu_item};
+pub use app_menu::menu_bar_items;
 pub use font::font_families;
 pub use keys::on_key;
 use keys::{global_keys, hide_right_sidebar};

@@ -142,7 +142,10 @@ fn on_ephemeral<S: SlackSource + 'static>(
     message: slack_api::Message,
 ) -> bool {
     let bot = message.bot_id.clone();
-    ctx.model.lock().unwrap().slash.add(channel, message, false);
+    let said = (ctx.model.lock().unwrap()).add_ephemeral(channel, message, false, ctx.tz());
+    if let Some(said) = said {
+        ctx.announce(said);
+    }
     if let Some(bot) = bot {
         let ctx = ctx.clone();
         // Its name and icon; without an answer the row stays as the message names it.

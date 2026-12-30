@@ -6,7 +6,7 @@
 use super::{
     State,
     clickable::clickable,
-    form_modal::field_frame,
+    form_modal::{error_line, field_frame},
     format_strip::Field,
     icons,
     modal::{self, Kind},
@@ -16,7 +16,7 @@ use rune::{
     El, Key, KeyEvent, Mark, Mods, TextEdit, TextStyle, Tx, col, edit_access_opt, icon, row,
     spacer, text, text_input,
 };
-use slack_core::link_url;
+use slack_core::{link_problem, link_url};
 use std::ops::Range;
 
 const TEXT_KEY: &str = "link-text";
@@ -35,6 +35,9 @@ pub(super) struct LinkDialog {
     locked: bool,
     text: TextEdit,
     url: TextEdit,
+    /// The address as Enter was last pressed on it or its field left: while it still reads
+    /// so, one that is no link is told.
+    done: Option<String>,
 }
 
 impl LinkDialog {
@@ -79,6 +82,7 @@ impl State {
             original,
             text,
             url,
+            done: None,
         };
         // The field loses its focus to the modal; closing gives it back.
         let focus_text = dialog.original.is_empty();
@@ -101,10 +105,11 @@ impl State {
     /// Save: puts the link on the range. Changed text replaces the range's (its marks go with
     /// it); an empty Text field takes the address as its text.
     fn save_link(&mut self) {
-        let Some(d) = self.link_dialog.as_ref() else {
+        let Some(d) = self.link_dialog.as_mut() else {
             return;
         };
         let Some(url) = d.address() else {
+            d.done = Some(d.url.text.clone());
             return;
         };
         let typed = d.text.text.trim();
@@ -172,6 +177,10 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
     let url_field = input("Link", URL_KEY, &d.url, false, t, |s| {
         s.link_dialog.as_mut().map(|d| &mut d.url)
     });
+    let done = d.done.as_deref() == Some(d.url.text.as_str());
+    let problem = link_problem(&d.url.text, done);
+    let problem = problem.map(|words| error_line("link-error", words, t));
+    let url_field = url_field.children(problem);
     let save = d
         .address()
         .is_some()
@@ -221,12 +230,18 @@ fn input(
     t: &Theme,
     access: fn(&mut State) -> Option<&mut TextEdit>,
 ) -> El {
+    let url = key == URL_KEY;
     let field = text_input(edit, TextStyle::new(MODAL_FIELD_FONT, 400.0))
         .key(key.to_string())
         .grow(1.0)
         .color(t.text_body)
         .no_focus_ring()
         .label(label.to_string())
+        .on_focus_change(move |s: &mut State, on: bool, _: &mut Tx| {
+            if let Some(d) = s.link_dialog.as_mut().filter(|_| !on && url) {
+                d.done = Some(d.url.text.clone());
+            }
+        })
         .read_only(locked)
         .on_edit_opt(edit_access_opt(access))
         .on_key_preview(|s: &mut State, ev: &KeyEvent, _: &mut Tx| {

@@ -9,7 +9,7 @@ use super::{
     theme::*,
     views::files::{DOT, NEAR_END, file_row, more_error, row_key, row_look, under_buttons},
 };
-use rune::{El, GrowthSpec, ScrollSpec, Spring, TextStyle, Tx, col, el};
+use rune::{El, FocusGroupAxis, GrowthSpec, ScrollSpec, Spring, TextStyle, Tx, col, el};
 use slack_core::{
     ChannelFileRow, ChannelFilesView, ChannelTab, Command, LinkItem, ViewState, ViewStatus,
 };
@@ -216,6 +216,10 @@ fn body(files: &ChannelFilesView, pane: Pane, t: &Theme) -> (&'static str, El) {
         .key("channel-files-rows")
         .w_full()
         .pb(LIST_BOTTOM_PAD)
+        .focus_group()
+        .focus_group_axis(FocusGroupAxis::Vertical)
+        .focus_group_wrap(false)
+        .focus_group_memory(true)
         .growth(growth)
         .virtual_rows(
             files.rows.len(),

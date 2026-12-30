@@ -327,7 +327,18 @@ fn tray_preferences_reopens_a_closed_window_on_them() {
 #[cfg(target_os = "macos")]
 #[test]
 fn app_menu_settings_opens_once_and_leaves_an_open_page_alone() {
-    let item = ui::settings_menu_item(true);
+    let settings = |signed_in| {
+        let state = slack_core::MenuBarState {
+            signed_in,
+            ..slack_core::MenuBarState::START
+        };
+        let items = ui::menu_bar_items(&state);
+        items
+            .into_iter()
+            .find(|i| i.title() == "Settings…")
+            .unwrap()
+    };
+    let item = settings(true);
     // The window sees Cmd+, first, so the key and the menu never both run.
     assert!(item.is_keys_first());
     assert!(item.key_equivalent_shortcut().is_some());
@@ -347,7 +358,7 @@ fn app_menu_settings_opens_once_and_leaves_an_open_page_alone() {
     settle(&mut rt);
     pick(&mut rt);
     assert!(has_key(&rt, "prefs-general"), "still open, same section");
-    assert!(!ui::settings_menu_item(false).is_enabled(), "signed out");
+    assert!(!settings(false).is_enabled(), "signed out");
 }
 
 fn open_vips() -> rune::Runtime<State> {

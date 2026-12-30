@@ -5,6 +5,7 @@
 //! link ([`Subject::Link`], `ShareCommand::Link`). It shows at once and fades out over
 //! `Motion::SHORT`, like every modal.
 
+use super::announce::say;
 use super::edit_flow::Return;
 use super::pick_list::{self, CHIP_AVATAR, ROW_AVATAR, TEXT_SIZE};
 use super::{
@@ -15,6 +16,7 @@ use rune::{
     spacer, text, text_input,
 };
 use slack_core::{Command, ForwardTarget, MessageRow, ShareCommand};
+use slack_core::{chosen_said, recipient_said};
 
 /// Key of the destination field: focused on open.
 pub(super) const DEST_KEY: &str = "forward-to";
@@ -183,6 +185,8 @@ impl State {
     /// Picks `target` as the destination: a chip, and the note gets the focus.
     fn forward_pick(&mut self, target: ForwardTarget, tx: &mut Tx) {
         if let Some(f) = &mut self.forward {
+            // The focus moves to the note, whose name says nothing of the choice.
+            say(chosen_said(&target.label), tx);
             f.dest.clear();
             f.chosen = Some(target);
         }
@@ -192,7 +196,9 @@ impl State {
     /// The chip's X: back to the field, the recents listed again.
     fn forward_unpick(&mut self, tx: &mut Tx) {
         if let Some(f) = &mut self.forward {
-            f.chosen = None;
+            if let Some(t) = f.chosen.take() {
+                say(recipient_said(&t.label, false), tx);
+            }
             f.selected = 0;
         }
         self.command(Command::Share(ShareCommand::Query {

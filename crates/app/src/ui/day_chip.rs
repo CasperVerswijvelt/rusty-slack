@@ -129,10 +129,10 @@ pub(super) fn jump_row(
     t: &Theme,
 ) -> El {
     let pass = || el().grow(1.0).inert();
+    // A heading of no name of its own: the button's is the day, said once.
     row()
         .key(key.clone())
         .role("heading")
-        .label(label)
         .w_full()
         .h(ROW_H)
         .sticky_top(STICK_INSET + cover)

@@ -4,6 +4,7 @@
 use super::richtext_edit::{doc_from_edit, edit_from_doc};
 use super::{
     Pane, State,
+    announce::say,
     clickable::clickable,
     icons,
     menu::{Anchor, Item, Menu},
@@ -13,7 +14,8 @@ use super::{
 use rune::{El, HasPopup, TextStyle, col, row, text};
 use rune_kit::Placement;
 use slack_core::{
-    Command, Doc, DraftsCommand, NEW_MESSAGE_KEY, SavedDraftCommand, Span, ViewState,
+    Command, DRAFT_OPENED, DRAFT_SAVED, Doc, DraftsCommand, NEW_MESSAGE_KEY, SavedDraftCommand,
+    Span, ViewState,
 };
 
 const MENU_KEY: &str = "saved-drafts-menu";
@@ -35,27 +37,28 @@ impl State {
         let text = !doc_from_edit(self.composer_with(&key, &view)).is_empty();
         let save = Item::new("save-draft", "Save as draft")
             .icon(&icons::PENCIL)
-            .on_if(text, move |s, _| {
+            .on_if(text, move |s, tx| {
                 s.swap_draft(&key, None);
+                say(DRAFT_SAVED, tx);
                 s.focus_composer(pane);
             });
         vec![Item::separator(), save]
     }
 
     /// Puts the text of box `key` among its saved drafts, and with `open` that one into the
-    /// box, caret at its end. The core is told in the same press; a refusal comes back as a
+    /// box, caret at its end (false when there was nothing to do). The core is told in the same press; a refusal comes back as a
     /// revert ([`State::apply_reverts`]).
-    pub(super) fn swap_draft(&mut self, key: &str, open: Option<i64>) {
+    pub(super) fn swap_draft(&mut self, key: &str, open: Option<i64>) -> bool {
         // A stale view still lists what is on its way into the box.
         if open.is_some_and(|id| self.opening_saved(id)) {
-            return;
+            return false;
         }
         let view = self.view.clone();
         let new = match open {
             Some(id) => {
                 let of = view.saved_drafts.get(key);
                 let Some(d) = of.and_then(|b| b.items.iter().find(|d| d.id == id)) else {
-                    return;
+                    return false;
                 };
                 Doc::from_draft(&d.text)
             }
@@ -63,7 +66,7 @@ impl State {
         };
         let old = doc_from_edit(self.composer_with(key, &view));
         if open.is_none() && old.is_empty() {
-            return;
+            return false;
         }
         self.opening.extend(open.map(|id| (key.to_string(), id)));
         self.set_box(key, &new, &view);
@@ -80,6 +83,7 @@ impl State {
             },
         )));
         self.check_members(key);
+        true
     }
 
     /// Saved draft `id` was picked and the view still lists it.
@@ -148,8 +152,10 @@ impl State {
             // The time under the line: beside it, the line gets half the width.
             Item::new(format!("saved-draft-{id}"), d.line.clone())
                 .rich(words(&d.line), Some(words(&d.time)))
-                .on(move |s, _| {
-                    s.swap_draft(&key, Some(id));
+                .on(move |s, tx| {
+                    if s.swap_draft(&key, Some(id)) {
+                        say(DRAFT_OPENED, tx);
+                    }
                     s.focus_composer(pane);
                 })
         });

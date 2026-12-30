@@ -434,3 +434,15 @@ fn picker_starts_with_frequently_used_and_the_keyboard_reaches_it() {
         }]
     );
 }
+
+#[test]
+fn a_pill_reached_by_keys_waits_like_one_under_the_pointer() {
+    let (mut rt, rows) = demo_runtime();
+    let pill = format!("reaction-{}-+1", rows.reacted);
+    rt.update(|_, tx| tx.focus(pill, true));
+    support::step(&mut rt, 1.0 / 60.0);
+    support::step(&mut rt, 1.0 / 60.0);
+    assert!(!has_key(&rt, "reaction-tip"), "tabbing past shows nothing");
+    settle(&mut rt);
+    assert!(has_key(&rt, "reaction-tip"));
+}

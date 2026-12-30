@@ -229,13 +229,23 @@ impl State {
         }
         self.drop_stale_absent(next);
         // The focused message was deleted: the focus goes back to its composer.
-        if let Some(pane) = self
+        if let Some((pane, ts)) = self
             .open
             .msg_focus
             .as_ref()
             .filter(|f| gone(f.0, &f.2))
-            .map(|f| f.0)
+            .map(|f| (f.0, f.2.clone()))
         {
+            let removed = match (self.pane_info(pane), info_in(&cards, next, pane.slot)) {
+                (Some(old), Some(new)) if old.id == new.id => slack_core::message_removed(
+                    old.rows.iter().map(|m| &**m),
+                    new.rows.iter().map(|m| &**m),
+                    &ts,
+                    &next.deleted_messages,
+                ),
+                _ => false,
+            };
+            self.open.deleted_unsaid |= removed;
             self.focus_composer(pane);
         }
         // Whether the control keyed `key` of message `ts` is still as `stamp` says. It left
@@ -515,6 +525,7 @@ impl State {
         self.recheck_top(self.pane(Slot::Channel), tx);
         self.announce_emoji_picture(&before_view, tx);
         self.answer_rows_asked(tx);
+        self.announce_deleted(tx);
         // Also with no window to draw: what was sent must not come back at the next launch.
         // The app's part of the news is the main window's.
         if self.in_main() {
@@ -526,6 +537,7 @@ impl State {
         self.browser_more_taken(&before_view, tx);
         self.announce_ac_counts(tx);
         self.say_list_count(tx);
+        self.announce_search(tx);
         let placed = self.dialog_focus(tx);
         let dialog_moved = self.dialog_moved(&before_view, placed, tx);
         let mut sidebar_moved = false;
@@ -540,6 +552,8 @@ impl State {
         self.apply_edit_reveal(tx);
         let swapped = std::mem::discriminant(&self.view.status) != before;
         let join_swapped = self.composer_bar_changed(&before_view, tx);
+        self.card_box_gone(tx);
+        self.hand_on(&before_view, tx);
         let notice_swapped = self.dm_notice_changed(&before_view, tx);
         // The channel browser, the pinned list and the large view of a text or a PDF fade from
         // loading to content (or a failure, and back), unless that lands while the surface is still appearing. A surface opening or closing is no swap:

@@ -109,7 +109,11 @@ pub(super) fn bar(s: &State, pane: Pane, t: &Theme) -> Option<El> {
                         .truncate(),
                 ),
             t.hover_on_accent,
-            Some(move |s: &mut State| s.command(cmd.clone())),
+            Some(move |s: &mut State| {
+                // Both take the bar, and themselves, away.
+                s.focus_composer(pane);
+                s.command(cmd.clone())
+            }),
         )
     };
     let jump = Command::JumpToUnread {

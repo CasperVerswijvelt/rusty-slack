@@ -135,6 +135,12 @@ pub fn sidebar_header_menu(rt: &mut Runtime<State>) {
     hover_key(rt, "section-menu-sort");
 }
 
+/// The header's More of a channel, which has the row menu's items.
+pub fn header_more_menu(rt: &mut Runtime<State>) {
+    sections_ready(rt);
+    rt.click("header-kebab");
+}
+
 pub fn create_section_modal(rt: &mut Runtime<State>) {
     sections_ready(rt);
     right_click(rt, "section-header-LDEMOCHAN");

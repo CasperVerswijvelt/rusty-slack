@@ -72,6 +72,19 @@ fn more_rows_show_and_fold_back() {
 }
 
 #[test]
+fn a_button_that_leaves_hands_the_focus_to_the_other() {
+    let (mut rt, key) = runtime(view(15, 2));
+    let (more, fewer) = (format!("{key}-more"), format!("{key}-fewer"));
+    for (from, to) in [(&more, &fewer), (&fewer, &more)] {
+        rt.update(|_, tx| tx.focus(from.clone(), true));
+        settle(&mut rt);
+        support::space(&mut rt);
+        settle(&mut rt);
+        assert_eq!(focused_key(&rt).as_ref(), Some(to));
+    }
+}
+
+#[test]
 fn a_wide_table_scrolls_by_keyboard() {
     let (mut rt, key) = runtime(view(3, 8));
     let frame = format!("{key}-box");

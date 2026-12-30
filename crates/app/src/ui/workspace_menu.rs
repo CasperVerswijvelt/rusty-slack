@@ -123,11 +123,11 @@ fn sign_out_item(s: &State, key: &str, t: &Theme) -> El {
     item(key, words, t.danger, Some(State::ask_sign_out), t)
 }
 
-/// "Set a status"; with one set, the status (opens the modal) and "Clear status".
+/// "Update your status"; with one set, the status (opens the modal) and "Clear status".
 fn status_items(s: &State, t: &Theme) -> Vec<El> {
     let key = "profile-menu-status";
     let Some(st) = &s.view_state().self_status else {
-        let words = "Set a status".into();
+        let words = "Update your status".into();
         return vec![item(key, words, t.text_strong, Some(set_status), t)];
     };
     let current = menu_row(key)

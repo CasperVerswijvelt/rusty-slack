@@ -146,7 +146,14 @@ pub(super) fn with_caret(
 /// The title line above a message's uploaded image files (`fold`: the message's ts and
 /// `slack_core::FILES_FOLD_ID`; several files are titled "N images"). It sits at the message's
 /// text, like a picture's.
-pub(super) fn file_title(s: &State, pane: Pane, fold: &str, title: &str, t: &Theme) -> El {
+pub(super) fn file_title(
+    s: &State,
+    pane: Pane,
+    fold: &str,
+    // The line's words, and its name where it is said.
+    (title, said): (&str, &str),
+    t: &Theme,
+) -> El {
     let drawn = [Span::Text {
         text: title.to_string(),
         style: Default::default(),
@@ -160,7 +167,7 @@ pub(super) fn file_title(s: &State, pane: Pane, fold: &str, title: &str, t: &The
         Owner::unmenued(pane),
         fold,
         &format!("file-{}", fold.replace('|', "-")),
-        (&drawn, title),
+        (&drawn, said),
         None,
         t,
     ))

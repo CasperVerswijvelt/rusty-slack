@@ -337,3 +337,25 @@ fn closing_a_dialog_brings_a_scrolled_away_edit_back_into_view() {
         assert!(edit_text(&rt).ends_with("mine!"), "{what}");
     }
 }
+
+/// An edit that a view hides leaves the view its keys.
+#[test]
+fn a_view_over_an_open_edit_takes_the_arrows_and_esc() {
+    let mut rt = editing();
+    press(&mut rt, Key::Command('a'), CMD_SHIFT);
+    wait(&mut rt, "unreads", |s| {
+        let view = s.view_state().view.as_ref();
+        view.is_some_and(|d| !d.unreads().is_empty())
+    });
+    settle(&mut rt);
+    rt.state.record_commands();
+    press(&mut rt, Key::Down, Mods::NONE);
+    press(&mut rt, Key::Escape, Mods::NONE);
+    settle(&mut rt);
+    let sent = rt.state.sent_commands();
+    assert!(
+        sent.iter()
+            .any(|c| matches!(c, slack_core::Command::MarkGroupRead { .. })),
+        "{sent:?}"
+    );
+}

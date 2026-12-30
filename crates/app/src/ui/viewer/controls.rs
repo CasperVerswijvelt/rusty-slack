@@ -3,9 +3,9 @@
 
 use super::super::{
     State, avatar,
-    clickable::clickable,
+    clickable::{clickable, waiting},
     file_delete::{self, AskedAt},
-    files::{download_parts, open_command},
+    files::{download_parts, download_waits, open_command},
     icons,
     menu::{Anchor, Item, Menu},
     theme::*,
@@ -322,8 +322,16 @@ pub(super) fn action_buttons(s: &State, v: &ImageViewer, t: &Theme) -> [El; 2] {
     } else {
         Placement::TopEnd
     };
+    let download = match download_waits(s, &v.channel, &v.ts, &v.file_id) {
+        true => {
+            let face = icon(glyph, GLYPH).color(Color::WHITE);
+            let b = glyph_box("viewer-download", label, face).help(label);
+            waiting(dark_ring(b, GLYPH_RADIUS, t)).opacity(DISABLED_OPACITY)
+        }
+        false => glyph_button(t, "viewer-download", label, glyph, GLYPH, action),
+    };
     [
-        glyph_button(t, "viewer-download", label, glyph, GLYPH, action),
+        download,
         glyph_button(
             t,
             "viewer-more",

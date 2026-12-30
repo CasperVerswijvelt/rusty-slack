@@ -159,6 +159,10 @@ impl State {
             }
             return false;
         }
+        // A message being edited has its own Up, Down and Esc, on a card too.
+        if self.edit_focused() {
+            return false;
+        }
         // The keyboard's focus in the sidebar or the rail moves and presses there. A row left
         // focused by a click gives its keys to the view.
         let space = matches!(&ev.key, Key::Text(t) if t == " ");

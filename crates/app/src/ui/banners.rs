@@ -1,6 +1,12 @@
 //! The status banners under the channel header: one slot, the most important notice.
 
-use super::{State, clickable::clickable, icons, switcher::fade_through_slot, theme::*};
+use super::{
+    Slot, State,
+    clickable::{clickable, roomy_inner, tall},
+    icons,
+    switcher::fade_through_slot,
+    theme::*,
+};
 use rune::{Color, El, TextStyle, Tx, icon, row, spacer, text};
 use slack_core::{Status, UpdateNotice, ViewState, session_ended_text};
 
@@ -15,7 +21,13 @@ pub(super) fn slot(s: &State, v: &ViewState, t: &Theme) -> El {
                 s.signin_failed_text,
                 t.danger_fill,
                 t.on_danger,
-                Some(("Dismiss", Some(|s| s.signin_failed = false))),
+                Some((
+                    "Dismiss",
+                    Some(|s: &mut State, tx: &mut Tx| {
+                        s.signin_failed = false;
+                        s.focus_rest(s.pane(Slot::Channel), tx);
+                    }),
+                )),
                 t,
             ),
         )),
@@ -30,7 +42,8 @@ pub(super) fn slot(s: &State, v: &ViewState, t: &Theme) -> El {
                 t.on_danger,
                 Some((
                     "Sign in again",
-                    s.can_add_workspace().then_some(|s| s.add_workspace()),
+                    s.can_add_workspace()
+                        .then_some(|s: &mut State, _: &mut Tx| s.add_workspace()),
                 )),
                 t,
             ),
@@ -85,9 +98,9 @@ pub(super) fn slot(s: &State, v: &ViewState, t: &Theme) -> El {
 }
 
 /// A banner's button: its label and what it does, `None` while it cannot.
-type BannerButton = Option<(&'static str, Option<fn(&mut State)>)>;
+type BannerButton = Option<(&'static str, Option<fn(&mut State, &mut Tx)>)>;
 
-const RETRY: BannerButton = Some(("Try again", Some(|s| s.retry())));
+const RETRY: BannerButton = Some(("Try again", Some(|s, _| s.retry())));
 
 /// `role` is `alert` for a failure the user must hear (sign-in, offline, error), `status` for
 /// a notice.
@@ -129,20 +142,22 @@ fn banner(
     } else {
         (t.focus_ring, t.ring_offset)
     };
-    bar.child(clickable(
-        row()
-            .key(format!("{key}-retry"))
-            .role("button")
-            .focus_ring(RING_W, offset, ring)
-            .px(z(8.0))
-            .py(z(2.0))
-            .radius(z(4.0))
-            .fill(t.pane_bg)
-            .child(
-                text(label)
-                    .font(TextStyle::new(SECONDARY_FONT, 600.0))
-                    .color(t.text_strong),
-            ),
+    let drawn = row().px(z(8.0)).py(z(2.0)).fill(t.pane_bg).child(
+        text(label)
+            .font(TextStyle::new(SECONDARY_FONT, 600.0))
+            .color(t.text_strong)
+            .a11y_hidden(),
+    );
+    let target = row()
+        .key(format!("{key}-retry"))
+        .role("button")
+        .label(label)
+        .focus_ring(RING_W, offset, ring);
+    bar.child(roomy_inner(
+        target,
+        drawn,
+        tall(),
+        z(4.0),
         t.hover_pane,
         action,
     ))
@@ -182,9 +197,10 @@ fn update_banner(n: UpdateNotice, t: &Theme) -> El {
             .center()
             .child(icon(&icons::CLOSE_14, z(10.0)).color(ink)),
         t.hover_on_accent,
-        Some(move |s: &mut State| {
+        Some(move |s: &mut State, tx: &mut Tx| {
             if let Some(u) = &s.updates {
                 u.dismiss(&version);
+                s.focus_rest(s.pane(Slot::Channel), tx);
             }
         }),
     );
@@ -203,6 +219,28 @@ mod tests {
     fn find(rt: &Runtime<State>, key: &str) -> Option<ElementInfo> {
         let mut els = rt.elements().into_iter();
         els.find(|e| e.key.as_deref() == Some(key) && !e.exiting)
+    }
+
+    /// The banner that stays keeps the focus on its button when the status changes under it.
+    #[test]
+    fn a_banner_button_still_on_screen_keeps_the_focus() {
+        let mut s = State::demo(None, false, chrono_tz::Tz::UTC, None);
+        s.signin_failed = true;
+        s.edit_view(|v| v.status = Status::Offline);
+        let mut rt = Runtime::new(s, view, (1200.0, 800.0), Env::new(true, 1.0));
+        rt.frame(0.0);
+        rt.frame(0.5);
+        rt.update(|_, tx| tx.focus("banner-signin-retry", true));
+        rt.frame(0.1);
+        rt.update(|s, tx| {
+            let mut v = s.view_state().clone();
+            v.status = Status::Ready;
+            s.wake_with(v, tx);
+        });
+        rt.frame(0.1);
+        rt.frame(0.5);
+        let dismiss = find(&rt, "banner-signin-retry").expect("the banner stays");
+        assert!(dismiss.focused);
     }
 
     /// One of two workspaces ended: the banner names it and its button starts the sign-in.

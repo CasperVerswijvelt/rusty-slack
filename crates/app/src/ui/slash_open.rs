@@ -2,9 +2,7 @@
 //! shortcut does. A command that archives, removes or notifies everyone asks first, and its
 //! yes or no goes back to core.
 
-use super::{
-    Pane, Slot, State, details::Confirm, edit_flow::Return, menu::Menu, notify_menu::HEADER_BELL,
-};
+use super::{Pane, Slot, State, details::Confirm, edit_flow::Return, menu::Menu};
 use rune::Tx;
 use rune_kit::Placement;
 use slack_core::{
@@ -213,7 +211,8 @@ impl State {
             let anchor = format!("{}composer-emoji", pane.prefix());
             self.open_bell_menu(channel, bell, &anchor, Placement::TopEnd);
         } else {
-            self.open_bell_menu(channel, bell, HEADER_BELL, Placement::BottomEnd);
+            let anchor = self.bell_anchor(pane);
+            self.open_bell_menu(channel, bell, anchor, Placement::BottomEnd);
         }
         // Opened by a key: Enter picks.
         self.menu = self.menu.take().map(Menu::keyed);

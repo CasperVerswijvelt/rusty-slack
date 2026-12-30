@@ -18,3 +18,23 @@ pub fn long(rt: &mut Runtime<State>) {
     rt.update(|_, tx| tx.scroll_to_y("message-list", 640.0));
     super::support::settle(rt);
 }
+
+/// The long table opened all the way: only "Show fewer rows" is left.
+pub fn fewer(rt: &mut Runtime<State>) {
+    long(rt);
+    for _ in 0..2 {
+        let live = rt.elements().into_iter().filter(|e| !e.exiting);
+        let keys = live.filter_map(|e| e.key);
+        let Some(more) = keys
+            .filter(|k| k.ends_with("-more"))
+            .find(|k| k.starts_with("block-"))
+        else {
+            break;
+        };
+        // By keyboard: the button is scrolled into sight.
+        rt.update(move |_, tx| tx.focus(more, true));
+        super::support::settle(rt);
+        crate::support::space(rt);
+        super::support::settle(rt);
+    }
+}

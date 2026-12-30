@@ -3,6 +3,7 @@
 //! its error are `slack_core::SearchView`; this draws them and sends `Command::Search` or `SearchTab`. The title
 //! field is `search.rs`.
 
+use super::announce::say;
 use super::{
     State, avatar,
     channel_browser::{PARTIAL_NOTE, channel_info},
@@ -18,7 +19,7 @@ use super::{
     theme::*,
     views::files::file_row_with,
 };
-use rune::{El, GrowthSpec, ScrollSpec, Spring, TextStyle, col, el, icon, row, spacer, text};
+use rune::{El, GrowthSpec, ScrollSpec, Spring, TextStyle, Tx, col, el, icon, row, spacer, text};
 use slack_core::{
     BrowserRow, Command, PersonRow, SearchRow, SearchStatus, SearchTab, SearchView, TabState,
     has_links, initial,
@@ -31,10 +32,29 @@ pub(super) const LIST_KEY: &str = "search-list";
 /// Where the results list is in its paging: one request per answer and tab.
 #[derive(Default)]
 pub(super) struct Paging {
+    /// The search (and toggle) each tab last said its count of.
+    said: [Option<String>; 4],
     /// The shown list reaches its end, as the list last reported it.
     pub(super) at_end: bool,
     /// [`TabState::answered`] as of the last ask, per tab.
     asked: [Option<u64>; 4],
+}
+
+impl State {
+    /// Says how many results the shown tab has, once per search and tab.
+    pub(super) fn announce_search(&mut self, tx: &mut Tx) {
+        let Some(v) = &self.view.search else { return };
+        let Some(said) = v.settled_said() else { return };
+        // The Channels tab's toggle changes its count.
+        let mine = v.tab == SearchTab::Channels && search_controls::only_mine(v);
+        let search = format!("{}\n{}\n{:?}\n{mine}", self.view.team_id, v.query, v.sort);
+        let tab = index(v.tab);
+        let last = &mut self.search.paging.said[tab];
+        if last.as_ref() != Some(&search) {
+            *last = Some(search);
+            say(said, tx);
+        }
+    }
 }
 
 impl Paging {
@@ -599,15 +619,19 @@ fn person_row(s: &State, p: &PersonRow, t: &Theme) -> El {
                 .px(GUTTER)
                 .gap(z(12.0))
                 .center_y()
-                .child(avatar::tile(
-                    s,
-                    p.avatar.as_ref(),
-                    initial(&p.name),
-                    FILE_TILE,
-                    FILE_TILE_RADIUS,
-                    BODY_FONT,
-                    (t.badge_text, t.badge_bg),
-                ))
+                .child(
+                    avatar::tile(
+                        s,
+                        p.avatar.as_ref(),
+                        initial(&p.name),
+                        FILE_TILE,
+                        FILE_TILE_RADIUS,
+                        BODY_FONT,
+                        (t.badge_text, t.badge_bg),
+                    )
+                    // Its initial is no part of the name.
+                    .a11y_hidden(),
+                )
                 .child(lines),
             s,
             &key,

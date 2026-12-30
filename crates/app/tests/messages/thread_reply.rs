@@ -430,7 +430,7 @@ fn a_box_scrolled_far_out_keeps_its_text_and_takes_no_other_boxs_typing() {
     }
     let sent = format!("{:?}", rt.state.sent_commands());
     assert!(!sent.contains("zzz"), "{sent}");
-    assert!(label(&rt, BOX).contains("Reply in thread"));
+    assert_eq!(label(&rt, BOX), a.reply_line("").label);
     click(&mut rt, BOX);
     press(&mut rt, Key::Enter, Mods::NONE);
     settle(&mut rt);
@@ -516,4 +516,29 @@ fn a_box_opens_without_a_jump_and_ends_in_view() {
         "no jump up: {tops:?}"
     );
     assert!(after[1] + after[3] <= bottom + 0.5, "{after:?} {list:?}");
+}
+
+#[test]
+fn a_card_that_goes_hands_the_focus_in_its_box_on() {
+    let mut rt = open_threads();
+    let (a, b) = (item(&rt, 0), item(&rt, 1));
+    for keep in [1, 0] {
+        let first = item(&rt, 0);
+        click(&mut rt, &line(&first));
+        assert_eq!(focused_key(&rt).as_deref(), Some(BOX));
+        let mut v = rt.state.view_state().clone();
+        let mut data = (**v.view.as_ref().unwrap()).clone();
+        if let ViewBody::Threads(t) = &mut data.body {
+            t.items.retain(|i| i.thread_ts != first.thread_ts);
+            t.items.truncate(keep);
+        }
+        v.view = Some(Arc::new(data));
+        rt.update(|s, tx: &mut Tx| s.wake_with(v, tx));
+        settle(&mut rt);
+        let at = focused_key(&rt);
+        match keep {
+            0 => assert!(at.is_some(), "the list's first control"),
+            _ => assert_eq!(at, Some(card(&b)), "after {}", card(&a)),
+        }
+    }
 }

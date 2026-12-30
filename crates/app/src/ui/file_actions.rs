@@ -5,7 +5,7 @@
 
 use super::{
     State,
-    clickable::{clickable, hover_action},
+    clickable::{clickable, hover_action, waiting},
     file_delete::{self, AskedAt},
     files::REVEAL_LABEL,
     icons,
@@ -44,6 +44,8 @@ struct Actions {
     /// The download button's label and glyph; `None` for a link, which has no download items.
     download_look: Option<(&'static str, &'static rune::Icon)>,
     download: Option<Run>,
+    /// The download runs: what starts it waits, and keeps the focus.
+    waits: bool,
     /// The download button once there is a file: opens it.
     button_open: Option<Run>,
     reveal: Option<Run>,
@@ -134,6 +136,7 @@ fn file_actions(s: &State, f: &FileItem, channel: Option<&str>, row_key: &str) -
         }))
     });
     Actions {
+        waits: can && matches!(state, Some(DownloadState::Running)),
         label: f.a11y_label(channel.is_none(), says),
         press,
         open: open_saved(false).or(here),
@@ -161,6 +164,7 @@ fn link_actions(l: &LinkItem, row_key: &str) -> Actions {
         open: Some(follow),
         download_look: None,
         download: None,
+        waits: false,
         button_open: None,
         reveal: None,
         share: Some(share("Share this link", &l.url, &l.title, row_key)),
@@ -308,15 +312,26 @@ pub(in crate::ui) fn row_with_actions(
         press.map(|run| move |s: &mut State, tx: &mut Tx| run(s, tx)),
     )
     .w_full();
+    // A row whose press is its download.
+    let main = match a.waits && a.press.is_none() {
+        true => waiting(main.disabled(false)),
+        false => main,
+    };
+    // The list is one Tab stop: Tab goes on from the focused row into its own actions.
+    let here = s.row_actions_at.as_deref() == Some(row_key);
+    let stop = move |b: El| {
+        let b = b.focus_group_item(false);
+        if here { b } else { b.tab_index(-1) }
+    };
     let button = |slug: &str, label: &'static str, glyph, run: &Option<Run>| {
-        hover_action(
+        stop(hover_action(
             format!("{row_key}-{slug}"),
             label,
             glyph,
             t,
             run.clone()
                 .map(|run| move |s: &mut State, tx: &mut Tx| run(s, tx)),
-        )
+        ))
     };
     let actions_key = format!("{row_key}-actions");
     let more = {
@@ -333,7 +348,11 @@ pub(in crate::ui) fn row_with_actions(
     };
     let download = a.download_look.map(|(label, glyph)| {
         let run = a.button_open.as_ref().or(a.download.as_ref());
-        button("download", label, glyph, &run.cloned())
+        let button = button("download", label, glyph, &run.cloned());
+        match a.waits {
+            true => waiting(button.disabled(false)),
+            false => button,
+        }
     });
     let fade = Motion::fade(Motion::SHORT, Duration::ZERO);
     let mut bar = row()
@@ -349,7 +368,7 @@ pub(in crate::ui) fn row_with_actions(
         .group_motion(Motion::fade(Motion::INSTANT, Duration::ZERO), fade)
         .children(download)
         .child(button("share", "Share", &icons::FORWARD, &a.share))
-        .child(
+        .child(stop(
             hover_action(
                 format!("{row_key}-more"),
                 "More actions",
@@ -358,17 +377,25 @@ pub(in crate::ui) fn row_with_actions(
                 Some(more),
             )
             .has_popup(rune::HasPopup::Menu),
-        );
+        ));
     // Kept while its menu is open.
     if s.menu_target() == Some(row_key) {
         bar = bar.group_opacity(1.0, 1.0);
     }
     let key = row_key.to_string();
+    let within_key = key.clone();
     col()
         .key(item_key(row_key))
         .w_full()
         .h(height)
         .hover_group()
+        .on_focus_within_change(move |s: &mut State, within, _: &mut Tx| {
+            if within {
+                s.row_actions_at = Some(within_key.clone());
+            } else if s.row_actions_at.as_ref() == Some(&within_key) {
+                s.row_actions_at = None;
+            }
+        })
         .on_secondary_press(move |s: &mut State, p: PointerPress, _: &mut Tx| {
             let menu = menu(&build(s), Anchor::Point(p.x, p.y), &key);
             s.open_menu(menu);

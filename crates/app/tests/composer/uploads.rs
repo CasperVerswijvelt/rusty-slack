@@ -10,6 +10,7 @@ use slack_core::{
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 use support::{count, demo_runtime_keys, focused_key, info, press, settle, wait};
 
 /// Opens #general and its thread; returns the root's ts.
@@ -375,5 +376,46 @@ fn a_failed_described_picture_keeps_its_controls_apart() {
                 keys[j]
             );
         }
+    }
+}
+
+#[test]
+fn pending_files_of_one_name_are_numbered() {
+    let mut rt = demo_runtime_keys();
+    open_channel(&mut rt);
+    let key = composer_key("CDEMOGEN", None);
+    let files = vec![row(1, "a.pdf"), row(2, "a.pdf")];
+    pend(&mut rt, &key, strip(files, true));
+    let named = |k: &str| info(&rt, k).unwrap().label.unwrap();
+    assert_eq!(named("pending-remove-1"), "Remove a.pdf, 1 of 2");
+    assert_eq!(named("pending-remove-2"), "Remove a.pdf, 2 of 2");
+}
+
+#[test]
+fn a_sent_file_is_announced() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("plan.pdf");
+    std::fs::write(&path, b"%PDF-1.4").unwrap();
+    let mut rt = demo_runtime_keys();
+    open_channel(&mut rt);
+    rt.click("composer-input");
+    rt.drop_files(vec![path], Some(center(&rt, "composer-input")));
+    rt.frame(1.0 / 60.0);
+    let key = composer_key("CDEMOGEN", None);
+    wait(&mut rt, "the file", |s| {
+        let strip = s.view_state().pending_files.get(&key);
+        strip.is_some_and(|p| p.can_send_files)
+    });
+    settle(&mut rt);
+    rt.take_announcements();
+    press(&mut rt, Key::Enter, Mods::NONE);
+    // Said when the window wakes for what the upload published.
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let mut said = Vec::new();
+    while !said.iter().any(|s| s == "File sent") {
+        assert!(Instant::now() < deadline, "{said:?}");
+        std::thread::yield_now();
+        rt.update(|s, tx| s.take_news(tx));
+        said.extend(rt.take_announcements().into_iter().map(|a| a.0));
     }
 }

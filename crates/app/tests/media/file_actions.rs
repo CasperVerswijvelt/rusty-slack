@@ -3,7 +3,10 @@
 
 use rune::{Key, Mods, Runtime};
 use rusty_slack::ui::State;
-use slack_core::{Command, FileItem, FilesCommand, ShareCommand, ViewBody, ViewStatus};
+use slack_core::{
+    Command, DemoWorkspace, DownloadState, FileItem, FilesCommand, ShareCommand, Source, ViewBody,
+    ViewStatus,
+};
 
 use crate::support;
 use support::{
@@ -256,5 +259,41 @@ fn the_keyboard_reaches_the_row_actions() {
     for action in ["download", "share", "more"] {
         press(&mut rt, Key::Tab, Mods::NONE);
         assert_eq!(focused_key(&rt), Some(format!("{row}-{action}")));
+    }
+}
+
+#[test]
+fn a_running_download_keeps_the_focus_on_its_own_row() {
+    let folder = tempfile::tempdir().unwrap();
+    let demo = Source::Demo {
+        live: false,
+        workspace: DemoWorkspace::Main,
+    };
+    let downloads = Some(folder.path().to_path_buf());
+    let mut state = State::with_downloads(None, Some(demo), chrono_tz::Tz::UTC, downloads);
+    state.record_commands();
+    let mut rt = support::launch(state, true);
+    click(&mut rt, "rail-tile-Files");
+    wait(&mut rt, "files", listed);
+    // A zip row's press is the download; the other row has the button.
+    for (slug, part) in [("archives", ""), ("pdfs", "-download")] {
+        click(&mut rt, "files-chip-type-open");
+        click(&mut rt, &format!("files-type-{slug}"));
+        wait(&mut rt, "the type", |s| {
+            listed(s) && s.view_state().files_bar.kind.is_some()
+        });
+        let id = files(&rt)[0].id.clone();
+        let key = format!("file-row-{id}{part}");
+        rt.update(|_, tx| tx.focus(key.clone(), true));
+        settle(&mut rt);
+        rt.state.edit_view(|v| {
+            v.downloads.insert(id.clone(), DownloadState::Running);
+        });
+        rt.invalidate();
+        settle(&mut rt);
+        assert_eq!(focused_key(&rt), Some(key.clone()), "{slug}");
+        let before = rt.state.sent_commands().len();
+        support::space(&mut rt);
+        assert_eq!(rt.state.sent_commands().len(), before, "{slug}");
     }
 }
