@@ -115,6 +115,7 @@ pub(super) fn body(s: &State, data: &ViewData, t: &Theme) -> (&'static str, El) 
             s,
             super::list_scroll().key("sent-scroll").child(rows),
             "sent-rows",
+            (),
         ),
     )
 }

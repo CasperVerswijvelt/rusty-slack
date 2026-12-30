@@ -93,10 +93,10 @@ pub(super) fn body(s: &State, data: &ViewData, t: &Theme) -> (&'static str, El) 
                 }
             },
         );
-    (
-        "list",
-        crate::ui::places::keep_view(s, side::scroll("Activity").child(rows), ACTIVITY_ROWS),
-    )
+    let shows = (filter, list.unreads, list.kinds, list.vip_only);
+    let list = side::scroll("Activity").child(rows);
+    let list = crate::ui::places::keep_view(s, list, ACTIVITY_ROWS, shows);
+    ("list", crate::ui::places::tabbed(list, filter))
 }
 
 /// No item to draw: the Unreads switch first, else the kinds menu.

@@ -255,7 +255,12 @@ pub(super) fn body(s: &State, data: &ViewData, t: &Theme) -> (&'static str, El) 
         });
     }
     let list = super::list_scroll().child(rows);
-    let list = crate::ui::places::keep_view(s, list, "unread-rows");
+    let list = crate::ui::places::keep_view(
+        s,
+        list,
+        "unread-rows",
+        data.unread_list().map(|l| (l.sort, l.filter)),
+    );
     ("list", list)
 }
 

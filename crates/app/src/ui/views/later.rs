@@ -78,10 +78,9 @@ pub(super) fn body(s: &State, data: &ViewData, tab: LaterTab, t: &Theme) -> (&'s
                 None => el(),
             },
         );
-    (
-        "list",
-        crate::ui::places::keep_view(s, side::scroll("Later").child(rows), LATER_ROWS),
-    )
+    let list = side::scroll("Later").child(rows);
+    let list = crate::ui::places::keep_view(s, list, LATER_ROWS, tab);
+    ("list", crate::ui::places::tabbed(list, tab))
 }
 
 fn item_id(i: &SavedItem) -> String {

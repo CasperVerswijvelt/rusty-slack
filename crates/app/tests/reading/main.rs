@@ -5,6 +5,7 @@ mod later;
 mod nav_history;
 mod on_view;
 mod opening_a_channel;
+mod place;
 mod presence_typing;
 mod read_keys;
 mod reader_cursor;

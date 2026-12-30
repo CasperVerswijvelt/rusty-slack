@@ -156,6 +156,7 @@ impl State {
         // Its pill goes with the panes, and would clear the new workspace's.
         self.reaction_tip = None;
         let list = self.side_list_name();
+        self.places.opened();
         self.active = i;
         self.folding.clear();
         self.hold.rows.clear();

@@ -84,7 +84,7 @@ pub(super) fn body(s: &State, data: &ViewData, t: &Theme) -> (&'static str, El) 
         });
     (
         "list",
-        crate::ui::places::keep_view(s, super::list_scroll().child(rows), "thread-rows"),
+        crate::ui::places::keep_view(s, super::list_scroll().child(rows), "thread-rows", ()),
     )
 }
 
