@@ -99,7 +99,16 @@ fn pages_that_show_nothing_are_asked_by_a_press() {
     all.extend(rows(&rt).into_iter().map(|r| r.channel_id));
     leave_out(&mut rt, all);
     let asked = searches(&rt).len();
+    let line = |rt: &Runtime<State>| {
+        let v = rt.state.view_state().search.as_ref();
+        v.and_then(|v| v.left_out_line()).expect("the line")
+    };
+    let before = line(&rt);
+    rt.take_announcements();
     rt.click("search-load-more");
     settle(&mut rt);
     assert_eq!(searches(&rt).len(), asked + 1);
+    assert_ne!(line(&rt), before, "another page hidden whole");
+    let heard: Vec<String> = rt.take_announcements().into_iter().map(|a| a.0).collect();
+    assert_eq!(heard, [line(&rt)]);
 }

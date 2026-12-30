@@ -75,6 +75,12 @@ fn matches_are_joined_channels_not_left_out_yet() {
         ["C1"]
     );
     assert!(left_out_matches(&channels, &[], " ").is_empty());
+    // A word start ranks above a name that holds it mid-word.
+    let ops = [
+        channel("C5", "devops", true),
+        channel("C6", "team-ops", true),
+    ];
+    assert_eq!(ids(left_out_matches(&ops, &[], "ops")), ["C6", "C5"]);
     let left = left_out_channels(&channels, &["C4".into(), "CGONE".into()]);
     assert_eq!(left[0].label, "#design");
     assert_eq!(left[1].label, "Unknown channel");

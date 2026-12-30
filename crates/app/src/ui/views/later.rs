@@ -73,6 +73,7 @@ pub(super) fn body(data: &ViewData, tab: LaterTab, t: &Theme) -> (&'static str, 
             move |s: &State, i| match s.view_state().side.as_ref().and_then(|d| d.later()?.get(i)) {
                 Some(it) => item(s, it, tab, &t),
                 None if more => {
+                    let t = t.for_sidebar();
                     footer_line("later-more-line".into(), "Older items are not shown", &t)
                 }
                 None => el(),

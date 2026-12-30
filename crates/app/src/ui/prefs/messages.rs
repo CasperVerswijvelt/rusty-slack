@@ -184,8 +184,15 @@ fn spell_languages(s: &State, t: &Theme) -> Option<El> {
         "prefs-spell-auto",
         "Automatic",
         applied.is_empty(),
-        on.then_some(|s: &mut State| {
+        // Disabled while it is the state: there is nothing to untick it for.
+        (on && !applied.is_empty()).then_some(|s: &mut State, tx: &mut Tx| {
             let installed = s.spell_installed.as_deref().unwrap_or_default();
+            // By its own press it is disabled now: the keyboard goes on to the languages.
+            if tx.focus_visible()
+                && let Some(first) = installed.first()
+            {
+                tx.focus(format!("prefs-spell-{first}"), true);
+            }
             let next = spell_automatic(&s.settings.spell_languages, installed);
             s.set_spell_languages(next);
         }),

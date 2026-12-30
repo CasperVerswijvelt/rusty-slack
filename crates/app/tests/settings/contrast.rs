@@ -407,6 +407,27 @@ fn chrome(t: &Theme) -> Vec<Line> {
             3.0,
         );
     }
+    // What is made for the pane and drawn on the sidebar: the line under a side list, and the
+    // ring around the shown tab and the "Find a DM" field.
+    let made = t.for_sidebar();
+    for (row, under) in [("plain", vec![]), ("hovered", vec![t.hover_sidebar])] {
+        add(
+            &format!("footer line, {row}"),
+            side,
+            &under,
+            made.text_tertiary,
+            1.0,
+            4.5,
+        );
+        add(
+            &format!("ring of a tab and a field, {row}"),
+            side,
+            &under,
+            made.focus_ring,
+            1.0,
+            3.0,
+        );
+    }
     add("muted row", side, &[], t.sidebar_text, t.muted_opacity, 4.5);
     add(
         "muted unread row",

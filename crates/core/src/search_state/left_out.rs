@@ -2,7 +2,7 @@
 //! hides of the loaded messages and files, what the results say about it, and the channels
 //! Preferences offers to leave out. The Channels and People tabs are untouched.
 
-use crate::autocomplete::AcChannel;
+use crate::autocomplete::{AcChannel, score};
 use crate::files::Entry;
 use crate::search::Filter;
 use crate::search_tabs::{SearchStatus, SearchTab, SearchView};
@@ -88,6 +88,8 @@ pub struct LeftOut {
     pub files: Hidden,
     /// "Show" was pressed for this query.
     pub shown: bool,
+    /// Channels are left out, and a listed file has no known place: it may be from one.
+    pub unplaced: bool,
     /// Counts the changes of the list.
     pub revision: u64,
 }
@@ -109,22 +111,32 @@ impl SearchView {
         }
     }
 
-    /// The line above the results, also said to a screen reader; `None` without such results.
+    /// The line above the results, also said to a screen reader; `None` with nothing to say.
     pub fn left_out_line(&self) -> Option<String> {
-        let what = match self.hidden().count {
-            0 => return None,
-            1 => "1 result from channels you left out is".to_string(),
-            n => format!(
-                "{} results from channels you left out are",
-                crate::search_tabs::grouped(n)
-            ),
-        };
         let how = if self.left_out.shown {
             "included"
         } else {
             "hidden"
         };
-        Some(format!("{what} {how}"))
+        let counted = match self.hidden().count {
+            0 => None,
+            1 => Some(format!(
+                "1 loaded result from channels you left out is {how}"
+            )),
+            n => Some(format!(
+                "{} loaded results from channels you left out are {how}",
+                crate::search_tabs::grouped(n)
+            )),
+        };
+        let unplaced = (self.tab == SearchTab::Files && self.left_out.unplaced).then(|| {
+            "Slack does not say where these files were shared, \
+             so some may be from channels you left out"
+                .to_string()
+        });
+        match (counted, unplaced) {
+            (Some(counted), Some(unplaced)) => Some(format!("{counted}. {unplaced}")),
+            (counted, unplaced) => counted.or(unplaced),
+        }
     }
 
     /// Every loaded result is hidden: the tab is not empty, it shows nothing.
@@ -183,7 +195,7 @@ pub fn left_out_channels(channels: &[AcChannel], left: &[String]) -> Vec<LeftOut
 }
 
 /// The joined channels, public and private, whose name holds `query` and that are not `left`
-/// out: names that start with it first. A blank `query` offers none.
+/// out: ranked as the composer's channel list ranks them. A blank `query` offers none.
 pub fn left_out_matches(
     channels: &[AcChannel],
     left: &[String],
@@ -193,13 +205,12 @@ pub fn left_out_matches(
     if query.is_empty() {
         return Vec::new();
     }
-    let mut found: Vec<(bool, String, &AcChannel)> = channels
+    let mut found: Vec<(u8, String, &AcChannel)> = channels
         .iter()
         .filter(|c| c.member && !left.contains(&c.id))
         .filter_map(|c| {
-            let name = c.name.to_lowercase();
-            name.contains(&query)
-                .then(|| (!name.starts_with(&query), name, c))
+            let rank = score(&query, &[&c.name], true)?;
+            Some((rank, c.name.to_lowercase(), c))
         })
         .collect();
     found.sort_by(|a, b| (a.0, &a.1).cmp(&(b.0, &b.1)));

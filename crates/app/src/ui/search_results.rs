@@ -40,21 +40,26 @@ pub(super) struct Paging {
     asked: [Option<u64>; 4],
     /// [`slack_core::LeftOut::key`] of the last view.
     left_out: (u64, bool),
-    /// The query last on screen, and whether "Show" was on for it.
-    shown: Option<(String, bool)>,
+    /// The query and tab last on screen, whether "Show" was on, and the left out results
+    /// counted.
+    shown: Option<(String, SearchTab, bool, u32)>,
 }
 
 impl State {
     /// Says how many results the shown tab has, once per search and tab.
     pub(super) fn announce_search(&mut self, tx: &mut Tx) {
         let Some(v) = &self.view.search else { return };
-        // "Show" or "Hide" was pressed: the line reads otherwise.
-        let now = (v.query.clone(), v.left_out.shown);
+        // The line reads otherwise: "Show" or "Hide" was pressed, or a further page was hidden
+        // whole.
+        let hidden = v.hidden();
+        let now = (v.query.clone(), v.tab, v.left_out.shown, hidden.count);
+        let further = v.current().page > 1 && hidden.stalled;
         let line = v.left_out_line();
         let before = self.search.paging.shown.replace(now.clone());
-        if before.is_some_and(|b| b.0 == now.0 && b.1 != now.1)
-            && let Some(line) = line
-        {
+        let changed = before.is_some_and(|b| {
+            b.0 == now.0 && (b.2 != now.2 || (further && b.1 == now.1 && b.3 != now.3))
+        });
+        if changed && let Some(line) = line {
             say(line, tx);
         }
         let Some(v) = &self.view.search else { return };

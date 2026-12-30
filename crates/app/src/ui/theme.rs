@@ -416,6 +416,18 @@ impl Theme {
         opaque(ink_on_ground(rgb_of(ink), side, hover, min))
     }
 
+    /// The colours of what is made for the pane and drawn on the sidebar.
+    pub fn for_sidebar(&self) -> Theme {
+        let on = |ink, min| self.read_on_sidebar(ink, self.hover_sidebar, min);
+        Theme {
+            text_tertiary: self.sidebar_text,
+            text_strong: on(self.text_strong, 4.5),
+            hover_pane: self.hover_sidebar,
+            focus_ring: on(self.focus_ring, 3.0),
+            ..*self
+        }
+    }
+
     /// The blue of a mark on the sidebar: an unread dot, a drop line.
     pub fn sidebar_mark(&self) -> Color {
         self.read_on_sidebar(self.accent_blue, self.hover_sidebar, 3.0)

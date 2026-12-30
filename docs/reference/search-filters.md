@@ -41,6 +41,11 @@ whether results say that some are hidden, and how the preference is stored (see
 [../live-testing.md](../live-testing.md), "Channels left out of search"). The app keeps its own
 list; its choices are in [../review-later.md](../review-later.md), "Search".
 
+The default order's files come from `search.modules`, which names no channel
+([search-modules.md](search-modules.md)), so those files stay visible and the Files tab says that
+some may be from left out channels. Only the newest and oldest orders (`search.files`) give places
+to hide by.
+
 ## Guesses
 
 Not documented on those pages. The app relies on them:

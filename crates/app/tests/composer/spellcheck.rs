@@ -128,7 +128,21 @@ fn a_picked_language_is_saved_and_no_installed_list_hides_the_choice() {
     open(&mut rt);
     rt.update(|_, tx| tx.scroll_into_view("prefs-spell-nl_NL".to_string()));
     settle(&mut rt);
+    // While it is the state, "Automatic" has nothing to do.
+    let auto = |rt: &Runtime<State>| support::info(rt, "prefs-spell-auto").expect("the box");
+    assert!(auto(&rt).disabled);
     rt.click("prefs-spell-nl_NL");
     settle(&mut rt);
     assert_eq!(Settings::load(&dir).spell_languages, ["nl_NL"]);
+    assert!(!auto(&rt).disabled);
+    rt.update(|_, tx| tx.focus("prefs-spell-auto", true));
+    settle(&mut rt);
+    support::space(&mut rt);
+    settle(&mut rt);
+    assert!(Settings::load(&dir).spell_languages.is_empty());
+    assert!(auto(&rt).disabled);
+    assert_eq!(
+        support::focused_key(&rt).as_deref(),
+        Some("prefs-spell-en_US")
+    );
 }

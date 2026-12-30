@@ -24,7 +24,7 @@ async fn a_page_hidden_whole_is_counted_and_waits_for_a_press() {
     let s = r.search("plan", SearchTab::Messages, 1).await;
     assert!(s.tabs.messages.rows.is_empty() && s.all_hidden());
     assert_eq!(s.tabs.messages.state.total, Some(4), "Slack's total stays");
-    let hidden = "2 results from channels you left out are hidden";
+    let hidden = "2 loaded results from channels you left out are hidden";
     assert_eq!(s.left_out_line().as_deref(), Some(hidden));
     assert_eq!(s.settled_said().as_deref(), Some(hidden));
     assert!(!s.wants_more(true, None), "not by itself");
@@ -48,7 +48,7 @@ async fn show_lasts_as_long_as_the_query_text() {
     r.core.send(Command::LeftOut(LeftOutCommand::Show(true)));
     let s = r.found(|s| s.left_out.shown).await;
     assert_eq!(s.tabs.messages.rows.len(), 2);
-    let included = "2 results from channels you left out are included";
+    let included = "2 loaded results from channels you left out are included";
     assert_eq!(s.left_out_line().as_deref(), Some(included));
     assert!(s.wants_more(true, None), "shown rows page by themselves");
 
@@ -97,8 +97,25 @@ async fn files_are_filtered_and_in_shows_the_channel() {
     let s = r.search("plan", SearchTab::Files, 1).await;
     assert!(s.tabs.files.rows.is_empty() && s.all_hidden());
     assert_eq!(s.hidden().count, 1);
+    assert_eq!(
+        s.left_out_line().as_deref(),
+        Some("1 loaded result from channels you left out is hidden")
+    );
 
     let s = r.search("plan in:#general", SearchTab::Messages, 1).await;
     assert_eq!(s.tabs.messages.rows.len(), 2);
     assert_eq!(s.left_out_line(), None);
+}
+
+#[tokio::test(start_paused = true)]
+async fn in_the_default_order_files_have_no_place_and_the_tab_says_so() {
+    let r = start().await;
+    let s = r.search("plan", SearchTab::Files, 1).await;
+    assert_eq!(s.left_out_line(), None, "nothing left out");
+    let s = leave_out(&r, &["C1"]).await;
+    assert_eq!(s.tabs.files.rows.len(), 1, "it stays");
+    assert_eq!(s.hidden().count, 0);
+    let unplaced = "Slack does not say where these files were shared, \
+                    so some may be from channels you left out";
+    assert_eq!(s.left_out_line().as_deref(), Some(unplaced));
 }

@@ -262,6 +262,7 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - Closed: a filter name that meant nobody when asked stays so for that search, also on a tab opened after a rename, until a chip change or the query sent again. Both tabs ask for the same people: looking again on a later tab would make Files and Messages disagree, restarting the loaded tab throws away what is read, and telling a rename from a user loaded later needs new state · alt: pins per tab · cost: state per tab.
 - Channels left out of search are kept on this computer per workspace, not read from or written to the account · alt: `search_exclude_channels` · cost: an unprobed web-only preference.
 - They hide loaded messages and files only, a file only when every known place is left out; tab counts stay Slack's totals · alt: also filter Channels and "Files and links".
+- Files with no known place (all of them in the default order) stay, and the Files tab says some may be from left out channels · alt: ask where each was shared · cost: a request per file.
 - `in:` naming a left out channel shows its results; "Show" lasts while the query text is the same · alt: always hide; remember it.
 - A page that shows nothing new waits for "Load more" · alt: fetch on until a result shows · cost: every page of a large search.
 - Only joined channels are offered to leave out, at most 8 matches · alt: every channel.
@@ -970,8 +971,8 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 
 ## Advanced page
 
-- Advanced replaces General, last in the list: the Enter choice, Other options (tray icon, Start at login), Download location · alt: keep General and add Advanced beside it · cost: one more page with two or three rows.
-- Messages keeps one underlined line that leads to Advanced, where the Enter choice was · alt: no line · cost: people miss the moved choice.
+- Advanced replaces General, last in the list: the Enter choice, Other options (tray icon, Start at login), Download location, Search options · alt: keep General and add Advanced beside it · cost: one more page with two or three rows.
+- Messages keeps one link line that leads to Advanced, where the Enter choice was · alt: no line · cost: people miss the moved choice.
 
 ## Spell check and clip speed
 

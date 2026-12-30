@@ -136,6 +136,13 @@ impl SearchState {
             messages: hidden(&self.messages.data, self.messages.added, shown, message_out),
             files: hidden(&self.files.data, self.files.added, shown, file_out),
             shown,
+            unplaced: !out.is_empty()
+                && !shown
+                && self
+                    .files
+                    .data
+                    .iter()
+                    .any(|e| e.places.is_empty() && !p.hidden_files.hides(&e.file.id)),
             revision: p.excluded.generation,
         };
         let messages = self.messages.rows(

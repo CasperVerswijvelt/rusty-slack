@@ -1218,6 +1218,8 @@ never writes it. Read only: after leaving a test channel out in the official cli
 Advanced, Search options), the agent runs `users.prefs.get` through `"$live"` if it is on the
 allowlist and notes the value's shape (ids and separator, no other preference) in
 docs/reference/search-filters.md. If it is not on the allowlist, this stays unprobed.
+Also note whether real `search.files` answers carry `channels`, `groups` or `shares`: hiding the
+files of left out channels needs one of them.
 
 ## Keys and input
 

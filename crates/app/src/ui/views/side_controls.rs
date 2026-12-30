@@ -100,6 +100,11 @@ fn kinds_button(data: &ViewData, t: &Theme) -> El {
 
 /// The "Find a DM" field, under the header.
 pub(super) fn find_field(s: &State, t: &Theme) -> El {
+    // The field's ring is drawn on the sidebar; what is inside is on its own pane fill.
+    let ring = Theme {
+        focus_ring: t.for_sidebar().focus_ring,
+        ..*t
+    };
     let field = text_input(&s.dm_query, TextStyle::new(SIDEBAR_FONT, 400.0))
         .key(FIELD_KEY)
         .grow(1.0)
@@ -130,7 +135,7 @@ pub(super) fn find_field(s: &State, t: &Theme) -> El {
     col()
         .w_full()
         .pb(z(6.0))
-        .child(field_box(field, "dm-find-clear", clear, t))
+        .child(field_box(field, "dm-find-clear", clear, &ring))
 }
 
 /// The frame of a list's search field: the magnifier, `field` and, with `clear`, its x.
