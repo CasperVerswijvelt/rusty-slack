@@ -23,6 +23,7 @@ Fifth beta of 0.2.0, with voice messages, a much larger Preferences, custom them
 
 **Conversations in their own window**
 - Choose "Open in new window" in a conversation's menu, or Cmd-click it (Ctrl-click on Windows and Linux).
+- Cmd+Shift+W (Ctrl+Shift+W) opens the window you closed last again.
 
 **Messages**
 - A bar shows how many unread messages are above and since when. Click it to go there and mark the conversation as read.
