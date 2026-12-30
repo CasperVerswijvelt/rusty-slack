@@ -567,6 +567,11 @@ impl Model {
             t.at.clear();
         }
         t.add(page);
+        // The whole list: a kept thread that is not on it is gone or unfollowed. A last
+        // "Load more" page says less: a gap may have named a thread during that load.
+        if first && !has_more {
+            t.unlisted.clear();
+        }
         t.has_more = has_more;
         t.place_others(was_bold);
         self.views.touch();

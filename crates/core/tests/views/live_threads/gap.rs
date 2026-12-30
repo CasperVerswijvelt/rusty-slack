@@ -139,7 +139,7 @@ async fn an_unlisted_unread_thread_keeps_the_row_bold_after_a_gap_reply_is_read(
 }
 
 /// The answer names an unread thread the list does not hold, with more pages or none: the row
-/// stays bold once the listed one is read, until that thread is read too.
+/// stays bold once the listed one is read, until the unlisted one's reply or thread is gone.
 #[tokio::test(start_paused = true)]
 async fn an_unlisted_unread_thread_of_the_gap_keeps_the_row_bold() {
     for whole in [false, true] {
@@ -159,16 +159,18 @@ async fn an_unlisted_unread_thread_of_the_gap_keeps_the_row_bold() {
         assert!(item(&r.core.view(), R4).is_none());
         assert!(bold(&r.core.view()), "whole list: {whole}");
         if whole {
-            // Read elsewhere: the view opened again has all threads, and none is unread.
-            for root in [R1, R4] {
-                r.s.read_to.lock().unwrap().insert(root.into(), NEWS.into());
-            }
+            // R4 is unfollowed elsewhere: the view opened again has all threads, without it.
+            r.s.gap.lock().unwrap().remove(R4);
+            r.s.read_to.lock().unwrap().insert(R1.into(), NEWS.into());
             r.open("C2").await;
             r.show(ViewKind::Threads).await;
-            r.until(|v| item(v, R4).is_some()).await;
             r.settle().await;
-            assert!(!bold(&r.core.view()));
+        } else {
+            // Its unread reply is deleted.
+            deleted(&r, NEWS);
+            r.settle().await;
         }
+        assert!(!bold(&r.core.view()), "whole list: {whole}");
     }
 }
 

@@ -33,10 +33,12 @@ impl Unlisted {
         fits
     }
 
-    /// The thread is listed, read or gone. Returns whether it was kept.
+    /// The thread is listed, read or gone, or `root` is its deleted newest reply. Returns whether
+    /// it was kept.
     pub fn remove(&mut self, channel: &str, root: &str) -> bool {
         let before = self.0.len();
-        self.0.retain(|(c, r, _)| c != channel || r != root);
+        self.0
+            .retain(|(c, r, newest)| c != channel || (r != root && newest != root));
         self.0.len() != before
     }
 
