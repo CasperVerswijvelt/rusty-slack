@@ -58,7 +58,7 @@ the setting applies to results on screen. A channel no longer known shows by a p
 States: none left out (empty line), long list, names that are long, 200%, narrow window. Adding and removing are announced and keep the focus sensibly.
 Tests: core: filter, count, `in:`, whole page hidden with more to load, per workspace, old settings. App: one flow, hidden line then Show.
 
-## [ ] 6. PDF page text for screen readers
+## [x] 6. PDF page text for screen readers
 `crates/pdf` uses PDFKit in a child process; `PDFPage.string` gives the text. Send it with the page over the wire,
 bounded (length capped, control characters out), and set it as the description of the page's image in the viewer. Build
 only under about 200 production lines with no new dependency (an objc2 feature flag is fine). Sentences

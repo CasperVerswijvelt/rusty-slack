@@ -1,5 +1,6 @@
 //! What the app and the drawing child say to each other: three little endian numbers at a time.
-//! After [`PAGE`] come the pixels.
+//! After [`PAGE`] come the pixels, then [`TEXT`] and its UTF-8 bytes, or [`BROKEN`] when the text
+//! cannot be read.
 
 /// First argument of the child; the second is the file.
 pub const CHILD_ARG: &str = "--rusty-slack-pdf-child";
@@ -12,6 +13,8 @@ pub const OPENED: u32 = 2;
 pub const PAGE: u32 = 3;
 pub const PROTECTED: u32 = 4;
 pub const BROKEN: u32 = 5;
+/// The length in bytes, and 1 when the page has more.
+pub const TEXT: u32 = 6;
 
 pub type Message = [u8; 12];
 

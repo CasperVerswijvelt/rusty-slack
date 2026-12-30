@@ -2,7 +2,7 @@
 //! too long or too much.
 
 use crate::wire::{self, Message};
-use crate::{Closed, MAX_LONGEST_PX, PdfError, Rgba};
+use crate::{Closed, MAX_LONGEST_PX, PageText, PdfError, Rgba, text};
 use std::cell::Cell;
 use std::ffi::{CString, c_int};
 use std::fs::File;
@@ -89,13 +89,34 @@ impl Drawer {
                 // At most 64 MB.
                 let mut pixels = vec![0; width as usize * height as usize * 4];
                 self.read(&mut pixels, until)?;
+                // The picture stands without its text; the child is then of no more use.
+                let text = self.text(until).unwrap_or_else(|| {
+                    self.child.end();
+                    None
+                });
                 Some(Ok(Rgba {
                     width,
                     height,
                     pixels,
+                    text,
                 }))
             }
             [wire::BROKEN, ..] => Some(Err(PdfError::Broken)),
+            _ => None,
+        }
+    }
+
+    /// What follows the pixels. `None` when the child is of no more use, `Some(None)` when it
+    /// could not read the text.
+    fn text(&self, until: Instant) -> Option<Option<PageText>> {
+        match self.header(until).ok()? {
+            [wire::TEXT, length, cut] if length as usize <= text::MAX_BYTES => {
+                let mut bytes = vec![0; length as usize];
+                self.read(&mut bytes, until)?;
+                let raw = String::from_utf8_lossy(&bytes);
+                Some(Some(text::clean(&raw, cut != 0)))
+            }
+            [wire::BROKEN, ..] => Some(None),
             _ => None,
         }
     }
