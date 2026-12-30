@@ -204,6 +204,10 @@ Fifth beta of 0.2.0, with voice messages, a much larger Preferences, custom them
 - Workspaces with thousands of channels scroll and update much faster.
 - Channels full of pictures use about a third less memory, and the pictures you look at load first.
 - Time menus open at the chosen time.
+- Channels can be left out of search results (Preferences, Advanced).
+- Text stays readable with any custom theme.
+- Screen readers can read the text of PDF pages in the preview.
+- On Windows and Linux, the spell check languages can be chosen.
 
 ## Not finished yet
 
