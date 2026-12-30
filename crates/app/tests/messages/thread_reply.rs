@@ -369,7 +369,7 @@ fn cmd_o_picks_files_for_the_card_and_they_reach_its_thread() {
 #[test]
 fn also_send_ticked_on_a_card_goes_to_the_channel_too() {
     let (mut rt, a) = box_elsewhere();
-    click(&mut rt, "thread-broadcast");
+    click(&mut rt, "card-broadcast");
     type_text(&mut rt, "both");
     rt.state.record_commands();
     press(&mut rt, Key::Enter, Mods::NONE);
