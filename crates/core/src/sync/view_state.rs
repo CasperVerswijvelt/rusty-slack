@@ -160,6 +160,8 @@ pub struct ViewState {
     pub add_people: Vec<crate::channels::AddPersonRow>,
     /// The query `add_people` answers.
     pub add_people_for: String,
+    /// The last pasted list or group looked up.
+    pub add_people_many: Option<crate::PeopleMany>,
     /// Pending files by [`composer_key`]; a composer without any has no entry. The same `Arc`
     /// until a strip changes.
     pub pending_files: Arc<HashMap<String, crate::uploads::PendingStrip>>,

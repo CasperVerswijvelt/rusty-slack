@@ -193,6 +193,21 @@ impl Model {
             crate::channels::person_row(u, presence, self.display.names, None)
         };
         let people = self.channels.people.iter().map(person).collect();
+        let groups = self.channels.add_groups.iter().map(|(id, handle, name)| {
+            crate::channels::AddPersonRow {
+                person: crate::channels::PersonRow {
+                    id: id.clone(),
+                    name: format!("@{handle}"),
+                    second_name: name.clone(),
+                    title: String::new(),
+                    avatar: None,
+                    presence: None,
+                    status: None,
+                },
+                already_member: false,
+                group: true,
+            }
+        });
         let add_people = self
             .channels
             .add_people
@@ -200,7 +215,9 @@ impl Model {
             .map(|(u, already_member)| crate::channels::AddPersonRow {
                 person: person(u),
                 already_member: *already_member,
+                group: false,
             })
+            .chain(groups)
             .collect();
         let forward_targets = self.forward_query.as_deref().map_or_else(Vec::new, |q| {
             crate::sync::forward_targets(q, &sections, &self.recents)
@@ -296,6 +313,7 @@ impl Model {
             people_for: self.channels.people_for.clone(),
             add_people,
             add_people_for: self.channels.add_people_for.clone(),
+            add_people_many: self.channels.many.clone(),
             pending_files: self.uploads.view(),
             snippets: self.snippets.view(),
             emoji_add: self.emoji_add.view.clone(),

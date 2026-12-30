@@ -201,6 +201,7 @@ fn snap(
         || name == "pending-edit"
         || name == "files-recent"
         || name == "unread-sections"
+        || name == "add-people-pasted"
         || name.starts_with("arrange-")
         || name.starts_with("channel-admin-")
     {

@@ -364,6 +364,34 @@ fn members_tab_lists_and_filters() {
 }
 
 #[test]
+fn a_pasted_list_is_picked_and_waits_for_add() {
+    let mut rt = ready();
+    // Ken is not in #engineering.
+    rt.click("CDEMOENG");
+    wait(&mut rt, "#engineering", |s| {
+        s.view_state().selected.as_deref() == Some("CDEMOENG")
+    });
+    open(&mut rt);
+    tab(&mut rt, "details-tab-members", DetailsTab::Members);
+    rt.click("details-add-people");
+    rt.frame(1.0 / 60.0);
+    rt.paste("ken@example.com; nobody at all");
+    rt.frame(1.0 / 60.0);
+    wait(&mut rt, "looked up", |s| {
+        s.view_state().add_people_many.is_some()
+    });
+    rt.update(|s, tx| s.wake_refresh(tx, false));
+    settle(&mut rt);
+    let found = rt.state.view_state().add_people_many.clone().unwrap();
+    assert_eq!(found.rest, "nobody at all");
+    let ids: Vec<String> = found.added.iter().map(|p| p.id.clone()).collect();
+    assert_eq!(ids.len(), 1);
+    assert_eq!(focused_key(&rt).as_deref(), Some("add-people-field"));
+    // Picked, and the dialog still open: nobody is added yet.
+    assert_eq!(rt.state.add_people_picked(), Some(ids));
+}
+
+#[test]
 fn add_people_invites_selected() {
     let mut rt = ready();
     open(&mut rt);

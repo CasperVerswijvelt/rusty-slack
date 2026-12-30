@@ -1016,4 +1016,4 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - Time zone, contact sharing and discoverability settings are left out: they need undocumented Slack writes · alt: add them for demo only, or record the calls first · cost: probe work per setting.
 - A dialog opened from a conversation window leaves you in the main window when closed · alt: go back to that window · cost: each way a dialog closes must say whether it led somewhere.
 - A Threads card that goes with the focus in its box hands it to the card below, never the one above · alt: the nearest one.
-
+- A pasted name picks a person only on an exact handle, display name or real name; a group is offered by the start of its handle or name, two at most; Slack is asked only about emails no known profile has · alt: match loosely or search Slack per name · cost: guesses, or one call per name.

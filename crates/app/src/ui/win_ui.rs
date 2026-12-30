@@ -86,6 +86,8 @@ pub struct WinUi {
     /// What a confirm is sending right now, and the questions answered for it.
     pub(super) answered: Option<super::absent_confirm::Answered>,
     /// The mark all read confirm is open: what gets the focus back.
+    /// Numbers the lists and groups "Add people" looks up.
+    pub(super) add_people_seq: u64,
     pub(super) confirm_mark_all: Option<(super::edit_flow::Return, slack_core::UnreadScope)>,
     /// An app's date and time pickers.
     pub(super) app_picker: super::controls::Pickers,
@@ -271,6 +273,7 @@ impl WinUi {
             member_search: TextEdit::default(),
             people: Default::default(),
             add_people: None,
+            add_people_seq: 0,
             bulk: None,
             section_find: None,
             bookmark_wait: None,

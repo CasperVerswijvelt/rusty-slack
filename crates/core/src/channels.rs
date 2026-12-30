@@ -114,6 +114,8 @@ pub struct AddPersonRow {
     pub person: PersonRow,
     /// Already in the channel: shown, not pickable.
     pub already_member: bool,
+    /// A user group: `person` holds its id, `@handle` and name.
+    pub group: bool,
 }
 
 impl AddPersonRow {
@@ -138,9 +140,9 @@ impl AddPersonRow {
     }
 
     /// The person Enter picks with the highlight at `at`: none for a member or no rows.
-    pub fn pick_at(rows: &[AddPersonRow], at: usize) -> Option<&PersonRow> {
+    pub fn pick_at(rows: &[AddPersonRow], at: usize) -> Option<&AddPersonRow> {
         let row = rows.get(at.min(rows.len().checked_sub(1)?))?;
-        (!row.already_member).then_some(&row.person)
+        (!row.already_member).then_some(row)
     }
 }
 
@@ -343,6 +345,10 @@ pub(crate) struct Channels {
     pub add_people: Vec<(UserRecord, bool)>,
     /// The query `add_people` answers.
     pub add_people_for: String,
+    /// The user groups that answer it: (id, handle, name).
+    pub add_groups: Vec<(String, String, String)>,
+    /// The last list or group looked up.
+    pub many: Option<crate::add_list::PeopleMany>,
     /// The cached users a people search reads, with the user generation they were read at;
     /// read again when users change, dropped when the picker opens a conversation.
     pub known: Option<(u64, Vec<UserRecord>)>,

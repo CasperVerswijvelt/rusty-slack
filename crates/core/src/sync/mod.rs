@@ -3,6 +3,7 @@
 mod absent;
 mod ac;
 mod activity;
+mod add_list;
 mod attach;
 mod availability;
 mod back;

@@ -11,7 +11,6 @@
 //!   A scene whose setup does not open there what it opens in its own window is set up in that
 //!   window and then shrunk (`resized-<variant>.txt`). One where neither does is shot anyway
 //!   and listed in `unsure-<variant>.txt`; one that cannot be shot is in `failed-<variant>.txt`.
-
 use messaging::*;
 use rune::{ImageCache, Key, KeyEvent, Mods, Runtime};
 use rusty_slack::ui::{self, State};
@@ -127,6 +126,7 @@ const SCENES: &[(&str, Scene)] = &[
     ("alt-reminder", fifth_gaps::alt_reminder),
     ("files-recent", fifth_gaps::files_recent),
     ("unread-sections", fifth_gaps::unread_sections),
+    ("add-people-pasted", fifth_gaps::add_people_pasted),
     ("arrange-custom-emoji", arrange::custom_emoji),
     ("arrange-header-sort", arrange::header_sort),
     ("arrange-manage-sort", arrange::manage_sort),

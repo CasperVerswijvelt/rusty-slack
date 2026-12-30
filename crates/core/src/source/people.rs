@@ -25,6 +25,13 @@ pub trait PeopleSource: Send + Sync {
     fn fields_editable(&self) -> bool {
         crate::profile::edit::PROFILE_FIELDS_AVAILABLE
     }
+    /// `users.lookupByEmail`.
+    fn lookup_by_email(
+        &self,
+        _email: &str,
+    ) -> impl Future<Output = Result<slack_api::User>> + Send {
+        async { Err(slack_api::Error::Unsupported) }
+    }
     /// `usergroups.users.list`.
     fn usergroup_users(&self, _id: &str) -> impl Future<Output = Result<Vec<String>>> + Send {
         async { Err(slack_api::Error::Unsupported) }

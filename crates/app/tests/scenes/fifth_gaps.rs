@@ -33,6 +33,29 @@ fn unreads_ready_some(s: &State) -> bool {
         && d.is_some_and(|d| (d.unreads().iter()).all(|g| g.state == slack_core::ViewStatus::Ready))
 }
 
+/// "Add people" after a list was pasted: two picked, two left over and a member named.
+pub fn add_people_pasted(rt: &mut Runtime<State>) {
+    click(rt, "CDEMOENG");
+    wait(rt, "#engineering", |s| {
+        s.view_state().selected.as_deref() == Some("CDEMOENG")
+    });
+    click(rt, "header-name");
+    wait(rt, "the details", |s| {
+        s.view_state().details.as_ref().is_some_and(|d| d.loaded)
+    });
+    settle(rt);
+    click(rt, "details-tab-members");
+    settle(rt);
+    click(rt, "details-add-people");
+    rt.paste("ken@example.com; Maggie\ngrace, nobody@example.com");
+    rt.frame(1.0 / 60.0);
+    wait(rt, "looked up", |s| {
+        s.view_state().add_people_many.is_some()
+    });
+    rt.update(|s, tx| s.wake_refresh(tx, false));
+    settle(rt);
+}
+
 /// The Files view with files looked at before.
 pub fn files_recent(rt: &mut Runtime<State>) {
     rt.state.demo_looked_files();

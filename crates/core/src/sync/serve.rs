@@ -9,9 +9,9 @@ use super::reactions::toggle_reaction;
 use super::writes::{delete, edit, mark, mark_after_delay};
 use super::{Command, FlushTicket, NoticeCommand, display};
 use super::{
-    absent, ac, activity, attach, availability, back, bookmarks, channel_admin, channel_files,
-    channels, closed_dms, details, dialogs, disk, dnd, emoji, files, gifs, groups, interact,
-    kept_files, later, link_open, notify, options, outgoing, pdf, people, pins, profile,
+    absent, ac, activity, add_list, attach, availability, back, bookmarks, channel_admin,
+    channel_files, channels, closed_dms, details, dialogs, disk, dnd, emoji, files, gifs, groups,
+    interact, kept_files, later, link_open, notify, options, outgoing, pdf, people, pins, profile,
     profile_full, read_marks, recording, reminders, scheduled, section_layout, section_writes,
     sections, sent, share, side_choices, sidebar_filter, slash, snippet, status, take_back,
     text_files, thread_cards, unfurl, views, vip, windows,
@@ -228,6 +228,7 @@ pub(super) async fn serve<S: SlackSource + 'static>(
             Command::MarkUnread { channel, ts } => read_marks::mark_unread(&ctx, channel, ts),
             Command::MarkAllRead => read_marks::mark_all_read(&ctx),
             Command::MarkShownRead(scope) => read_marks::mark_shown_read(&ctx, scope),
+            Command::AddPeopleMany(ask) => add_list::handle(&ctx, ask),
             Command::ChooseUnreadSection(id) => side_choices::choose_section(&ctx, id),
             Command::UndoMarkAllRead => read_marks::undo_mark_all_read(&ctx),
             // Checked here, in order, so a burst of requests fetches one page.

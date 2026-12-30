@@ -18,6 +18,15 @@ impl PeopleSource for DemoSource {
     fn fields_editable(&self) -> bool {
         true
     }
+    /// Each invented person's address is their handle at example.com.
+    async fn lookup_by_email(&self, email: &str) -> slack_api::Result<slack_api::User> {
+        let is = |name: &str| email.eq_ignore_ascii_case(&format!("{name}@example.com"));
+        let found = self.p.users.iter().find(|u| is(u.1));
+        let missing = || slack_api::Error::Slack {
+            code: "users_not_found".into(),
+        };
+        self.person(found.ok_or_else(missing)?.0)
+    }
     async fn usergroup_users(&self, id: &str) -> slack_api::Result<Vec<String>> {
         self.groups(true)
             .into_iter()
