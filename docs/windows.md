@@ -41,6 +41,7 @@ A conversation can open in a native window of its own, with its header, messages
 - A core's wake-up redraws the others only when something one of them draws moved (`ViewState::draws_beside_as`, `State::wake_core`): its conversation, its own sidebar row and typing, and every field not named as the main window's. Also a picture that came in and a sentence to say. A new `ViewState` field redraws until it is named there, and something a window draws from outside the view has to set `beside_moved`. It rebuilds all of them or none.
 - A window may hear of losing the front after the next one heard of gaining it, so the gain reports for both.
 - A closed window's `Tx` opens nothing: open through `AppHandle`.
+- `--snap --window conversation-1` can come out blank (6 of 10 on 2026-12-30): Rune gives an extra window no `settle_ready`, so the shot does not wait for core to open the conversation. Snap again. A window a person opens is made after its conversation and draws it in its first frame (checked headless).
 
 ## Limits and defaults
 
