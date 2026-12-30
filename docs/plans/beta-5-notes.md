@@ -21,6 +21,10 @@ Fifth beta of 0.2.0, with voice messages, a much larger Preferences, custom them
 **Threads view**
 - Reply, react, edit, save and open the message menu right in the Threads view. It updates live.
 
+**Accessibility and menus**
+- Messages with tables, cards or files, drafts, uploads and errors are read by a screen reader, and lists work with the arrow keys.
+- macOS has File, View, Go and Help menus. The menus of a conversation have more actions, such as Star, Mute and Copy.
+
 **Conversations in their own window**
 - Choose "Open in new window" in a conversation's menu, or Cmd-click it (Ctrl-click on Windows and Linux).
 - Cmd+Shift+W (Ctrl+Shift+W) opens the window you closed last again.
