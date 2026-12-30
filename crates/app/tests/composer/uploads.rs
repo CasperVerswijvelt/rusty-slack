@@ -238,6 +238,25 @@ fn strip_remove_button_sends_remove() {
     );
 }
 
+/// The clicked X goes with its tile: what is typed next lands in the message box.
+#[test]
+fn typing_after_removing_a_file_lands_in_the_box() {
+    let mut rt = demo_runtime_keys();
+    open_channel(&mut rt);
+    let key = composer_key("CDEMOGEN", None);
+    pend(&mut rt, &key, strip(vec![row(7, "plan.pdf")], true));
+    rt.click("composer-input");
+    let draft = rt.state.composer_text().to_string();
+    let (x, y) = center(&rt, "pending-7");
+    rt.pointer_move(x, y);
+    rt.frame(1.0 / 60.0);
+    rt.click("pending-remove-7");
+    rt.frame(1.0 / 60.0);
+    pend(&mut rt, &key, strip(Vec::new(), false));
+    support::type_text(&mut rt, "typed");
+    assert_eq!(rt.state.composer_text(), format!("{draft}typed"));
+}
+
 #[test]
 fn failed_tile_keeps_name_visible() {
     let mut rt = demo_runtime_keys();
