@@ -22,6 +22,7 @@ mod messages;
 mod navigation;
 mod notifications;
 mod notify_here;
+mod picked;
 mod rows;
 mod sidebar;
 mod theme_picker;
@@ -75,9 +76,9 @@ pub(super) struct Prefs {
     keywords_sent: String,
     /// A refused text put back in the field: only Enter or an edit sends it again.
     keywords_held: Option<String>,
-    /// The VIP page's search field and highlighted match.
-    vip_query: TextEdit,
-    vip_at: usize,
+    /// The VIP page's search field, and Advanced's for a channel to leave out of search.
+    vip: picked::Pick,
+    left_out: picked::Pick,
     custom: custom_theme::CustomState,
     /// Advanced: the folder just picked was not taken.
     download_refused: bool,
@@ -128,8 +129,8 @@ impl State {
             keywords_sent: keywords.clone(),
             keywords: TextEdit::new(held.clone().unwrap_or(keywords)),
             keywords_held: held,
-            vip_query: TextEdit::default(),
-            vip_at: 0,
+            vip: Default::default(),
+            left_out: Default::default(),
             custom,
             download_refused: false,
             show_schedule: false,
@@ -154,11 +155,22 @@ impl State {
     /// The open Preferences turns to `section`, by the nav or a link on another section.
     fn show_prefs_section(&mut self, section: Section) {
         self.prefs_last = Some(section);
-        self.clear_vip_search();
+        self.clear_pref_searches();
         if let Some(p) = &mut self.prefs {
             p.section = section;
         }
         self.prefs_pane_shown();
+    }
+
+    /// Empties the search fields of the pages.
+    pub(super) fn clear_pref_searches(&mut self) {
+        self.clear_pick(&vip::ADDER);
+        self.clear_pick(&advanced::LEFT_OUT);
+    }
+
+    /// The list under a page's search field, for its count.
+    pub(super) fn pref_pick_listed(&self) -> Option<(usize, bool)> {
+        (self.pick_listed(&vip::ADDER)).or_else(|| self.pick_listed(&advanced::LEFT_OUT))
     }
 
     /// The window got the focus back: the system's settings may have changed meanwhile.
@@ -182,7 +194,7 @@ impl State {
             self.command(Command::DropRefusedForm(FormKey::Keywords));
         }
         self.save_keywords();
-        self.clear_vip_search();
+        self.clear_pref_searches();
         self.picker
             .take_if(|p| matches!(p.target, Target::QuickSlot(_)));
         if let Some(p) = self.prefs.take() {

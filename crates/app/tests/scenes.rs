@@ -18,7 +18,7 @@ use rusty_slack::ui::{self, State};
 use settings::*;
 use shell::*;
 use shell_sidebar::*;
-use slack_core::{Doc, DocBlock, Inline, SendState, Style};
+use slack_core::{Command, Doc, DocBlock, Inline, LeftOutCommand, SendState, Style};
 use snap::{scene, scene_with};
 use states::keyed;
 use support::step;
@@ -196,6 +196,7 @@ const SCENES: &[(&str, Scene)] = &[
     ("search-hints-on", search_hints_on),
     ("search-hints-during", search_hints_during),
     ("search-results", |rt| search_for(rt, "deploy")),
+    ("search-left-out", search_left_out),
     ("search-none", |rt| search_for(rt, "zzzqqqxxx")),
     ("search-error", search_error),
     ("search-result-hover", search_result_hover),
@@ -623,6 +624,7 @@ const WHOLE_WINDOW: &[&str] = &[
     "search-hints-on",
     "search-hints-during",
     "search-results",
+    "search-left-out",
     "search-none",
     "search-error",
     "search-result-hover",

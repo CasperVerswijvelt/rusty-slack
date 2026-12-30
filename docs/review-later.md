@@ -260,6 +260,11 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - No file type filter, "Only my channels" or "Exclude automations": no syntax, and local filtering breaks totals.
 - A retry that finds a filtered person renamed restarts both tabs · alt: keep the loaded tab.
 - Closed: a filter name that meant nobody when asked stays so for that search, also on a tab opened after a rename, until a chip change or the query sent again. Both tabs ask for the same people: looking again on a later tab would make Files and Messages disagree, restarting the loaded tab throws away what is read, and telling a rename from a user loaded later needs new state · alt: pins per tab · cost: state per tab.
+- Channels left out of search are kept on this computer per workspace, not read from or written to the account · alt: `search_exclude_channels` · cost: an unprobed web-only preference.
+- They hide loaded messages and files only, a file only when every known place is left out; tab counts stay Slack's totals · alt: also filter Channels and "Files and links".
+- `in:` naming a left out channel shows its results; "Show" lasts while the query text is the same · alt: always hide; remember it.
+- A page that shows nothing new waits for "Load more" · alt: fetch on until a result shows · cost: every page of a large search.
+- Only joined channels are offered to leave out, at most 8 matches · alt: every channel.
 - Scheduling `+:emoji:` alone schedules it as text · alt: refuse it.
 - After a listed file is deleted, Files search asks the last two or more pages again so no result is skipped, a few extra requests per delete · alt: skip at most one result.
 

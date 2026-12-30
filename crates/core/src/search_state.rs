@@ -21,6 +21,7 @@ use slack_store::UserRecord;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
+pub(crate) mod left_out;
 mod refine;
 pub(crate) mod rows;
 
@@ -28,7 +29,7 @@ pub(crate) mod rows;
 use crate::mrkdwn::{NameLookup, Span};
 #[cfg(test)]
 use chrono::TimeZone;
-pub(crate) use refine::{only_mine, people_options, refine};
+pub(crate) use refine::{left_out_command, only_mine, people_options, refine};
 #[cfg(test)]
 use rows::spans;
 pub(crate) use rows::{Parts, day_label, full_stamp, mpdm_handles, ordinal, stamp};
@@ -44,7 +45,7 @@ const SEARCH_ERROR: &str = "Couldn't search.";
 
 /// What rows read besides their data: generations of what names them, the signed-in user, and
 /// [`Model::status_key`] for the rows that show a status.
-type RowsKey = (u64, u64, u64, Option<String>, u64, (u64, i64));
+type RowsKey = (u64, u64, u64, Option<String>, u64, (u64, i64), (u64, bool));
 
 /// A loaded result: its identity, so one that comes again on a later page is dropped.
 trait Hit {
@@ -78,6 +79,8 @@ struct Tab<D, T> {
     seq: u64,
     state: TabState,
     data: Vec<D>,
+    /// Where the results the last page added begin in `data`.
+    added: usize,
     /// Results deleted since a page was asked: the later ones moved up by so many.
     gone: u32,
     /// How many of those the page being asked again makes up for; 0 for a new page.
@@ -99,6 +102,7 @@ impl<D, T> Default for Tab<D, T> {
             seq: 0,
             state: TabState::default(),
             data: Vec::new(),
+            added: 0,
             gone: 0,
             covering: 0,
             deleted: HashSet::new(),
@@ -137,6 +141,7 @@ impl<D: Hit, T> Tab<D, T> {
         }
         let mut seen: HashSet<_> = self.data.iter().map(Hit::key).collect();
         let deleted = &self.deleted;
+        self.added = self.data.len();
         self.data.extend(
             a.data
                 .into_iter()
@@ -174,6 +179,8 @@ pub(crate) struct SearchState {
     sort: SearchSort,
     /// The Channels tab lists only the channels you are in.
     only_mine: bool,
+    /// The results of left out channels show, for this query.
+    show_left_out: bool,
     /// The last [`crate::Command::SearchPeopleOptions`].
     people_options: Option<PeopleOptions>,
     /// What each name of a `from:` or `in:@` (lower case) meant when first pinned, `None` for
@@ -254,6 +261,9 @@ fn begin(m: &mut Model, query: &str, tab: SearchTab, page: u32) -> Option<Load> 
         Some(s) if s.state(tab, &m.channels).first_failed() => s.before_retry(tab, named),
         _ => {
             let mut next = SearchState::after(m.search.as_ref(), query, tab);
+            // Closed and submitted again: what was shown stays shown.
+            let closed = m.search_closed.as_ref().filter(|s| s.query == query);
+            next.show_left_out |= m.search.is_none() && closed.is_some_and(|s| s.show_left_out);
             // Sent again unchanged: the same people.
             if m.search.as_ref().is_some_and(|s| s.query == query) {
                 next.pins = named;
@@ -497,6 +507,7 @@ async fn fetch<S: SlackSource + 'static>(
 
 /// A search row names no conversation, in any order; only some answers say one.
 fn found_file(f: slack_api::FileEntry) -> Entry {
+    // `places` stays: what leaving a channel out reads.
     Entry {
         channel: None,
         ..Entry::from(f)
@@ -617,6 +628,7 @@ impl SearchState {
             tab,
             sort: SearchSort::default(),
             only_mine: false,
+            show_left_out: false,
             people_options: None,
             pins: Pins::new(),
             messages: Tab::default(),
@@ -631,6 +643,7 @@ impl SearchState {
         SearchState {
             sort: old.map(|s| s.sort).unwrap_or_default(),
             only_mine: old.is_some_and(|s| s.only_mine),
+            show_left_out: old.is_some_and(|s| s.show_left_out && s.query == query),
             ..SearchState::new(query, tab)
         }
     }

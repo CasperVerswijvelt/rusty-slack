@@ -45,7 +45,7 @@ Messages keeps a line where the Enter choice was that leads to Advanced. All `op
 reaching the right page. No Preferences search or deep link exists.
 Test: extend the existing page test: the moved controls are on Advanced and the line on Messages opens it.
 
-## [ ] 5. Channels left out of search
+## [x] 5. Channels left out of search
 Slack (help 4402305240723): Preferences, Advanced, Search options, "add any channels you'd like to
 exclude from your search results". Slack says nothing on how results tell. Its account preference is
 probably `search_exclude_channels` (slack-go): never written; a probe in `docs/live-testing.md`.

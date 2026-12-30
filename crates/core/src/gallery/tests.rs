@@ -403,6 +403,7 @@ fn item(id: &str) -> FileItem {
         user: None,
         created: None,
         channel: None,
+        places: Vec::new(),
         shares: Vec::new(),
         external: false,
     };

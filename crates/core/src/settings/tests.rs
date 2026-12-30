@@ -120,6 +120,7 @@ fn settings_roundtrip() {
         theme_per_workspace: true,
         workspace_themes: [("T1".to_string(), ThemeChoice::default())].into(),
         active_team: None,
+        search_excluded: [("T1".to_string(), vec!["C1".to_string()])].into(),
         tray_icon: false,
         download_dir: None,
         appearance: Appearance::Dark,
@@ -584,4 +585,28 @@ fn spell_check_and_clip_speed_default_and_reset_alone() {
     let file = r#"{"spell_check":false,"clip_speed":3}"#;
     std::fs::write(d.join(FILE), file).unwrap();
     assert_eq!(got(Settings::load(&d)), (false, ClipSpeed::Normal));
+}
+
+#[test]
+fn left_out_channels_are_kept_per_workspace_and_old_files_load() {
+    let (_tmp, d) = scratch();
+    std::fs::write(d.join(FILE), r#"{"tray_icon":false}"#).unwrap();
+    let mut s = Settings::load(&d);
+    assert!(s.search_excluded.is_empty() && !s.tray_icon);
+    s.set_search_excluded("T1", "C1", true);
+    s.set_search_excluded("T1", "C2", true);
+    s.set_search_excluded("T2", "C9", true);
+    s.set_search_excluded("T1", "C1", false);
+    s.set_search_excluded("", "C3", true);
+    s.save(&d).unwrap();
+    let s = Settings::load(&d);
+    assert_eq!(s.search_excluded("T1"), ["C2"]);
+    assert_eq!(s.search_excluded("T2"), ["C9"]);
+    assert_eq!(s.search_excluded.len(), 2);
+    // A bad entry drops alone.
+    let file = r#"{"search_excluded":{"T1":[3,"C1"],"T2":"C9"}}"#;
+    std::fs::write(d.join(FILE), file).unwrap();
+    let s = Settings::load(&d);
+    assert_eq!(s.search_excluded("T1"), ["C1"]);
+    assert!(s.search_excluded("T2").is_empty());
 }

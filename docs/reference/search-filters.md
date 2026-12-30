@@ -29,6 +29,18 @@ Both methods take:
 `search.files` is documented but we never tried it on a real account. It is not on the
 `slack-live` allowlist, and its test fixture follows the documented shape.
 
+## Channels left out of results
+
+[Set your search preferences](https://slack.com/help/articles/4402305240723-Set-your-search-preferences),
+read on 2026-12-30: Preferences, Advanced, Search options, "add any channels you'd like to exclude
+from your search results". "This preference comes in handy for channels that primarily include
+automated messages from apps, bots, or workflows."
+
+Left open there: whether files and other tabs are filtered, what `in:` does, what the counts say,
+whether results say that some are hidden, and how the preference is stored (see
+[../live-testing.md](../live-testing.md), "Channels left out of search"). The app keeps its own
+list; its choices are in [../review-later.md](../review-later.md), "Search".
+
 ## Guesses
 
 Not documented on those pages. The app relies on them:

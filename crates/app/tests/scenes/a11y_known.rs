@@ -48,7 +48,6 @@ const TEXT_FIELDS: &[Known] = &[
     known(SmallTarget, "status-input", "status-low"),
     known(SmallTarget, "theme-hex-*", "prefs"),
     known(SmallTarget, "theme-import", "prefs"),
-    known(SmallTarget, "vip-search", "vip-prefs-no-match"),
 ];
 
 // Lasting: Rune's own pane grips, 6 pt wide; the keys step them too.

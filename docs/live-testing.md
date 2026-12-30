@@ -1210,6 +1210,15 @@ Casper's check in rusty-slack itself (`scripts/run`), about 5 minutes, without `
 
 Record the answers in docs/reference/search-filters.md and move them out of "Guesses".
 
+## Channels left out of search
+
+The app keeps its own list on this computer. Slack's account preference is probably
+`search_exclude_channels` (the slack-go library's `info.go`); its format is unknown and the app
+never writes it. Read only: after leaving a test channel out in the official client (Preferences,
+Advanced, Search options), the agent runs `users.prefs.get` through `"$live"` if it is on the
+allowlist and notes the value's shape (ids and separator, no other preference) in
+docs/reference/search-filters.md. If it is not on the allowlist, this stays unprobed.
+
 ## Keys and input
 
 Casper's check in rusty-slack itself (`scripts/run`), about 3 minutes. Scripted keys cannot show

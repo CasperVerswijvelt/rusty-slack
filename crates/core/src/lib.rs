@@ -343,6 +343,10 @@ pub use search_filters::{
 pub use search_menu::{
     MenuAction, MenuItem, MenuLead, MenuModifier, MenuOpen, MenuRow, SearchMenu, search_menu,
 };
+pub use search_state::left_out::{
+    Hidden, LeftOut, LeftOutChannel, LeftOutCommand, left_out_channels, left_out_matches,
+    left_out_said,
+};
 pub use search_state::{SearchRow, SearchSpan};
 pub use search_tabs::{
     SearchStatus, SearchTab, SearchTabs, SearchView, TabState, TabView, search_placeholder,

@@ -1,5 +1,6 @@
 //! The title bar search: the menu and the results page.
 
+mod left_out;
 mod search;
 mod search_controls;
 mod search_menu;

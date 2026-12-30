@@ -1,12 +1,13 @@
 //! The open search's result rows ready to draw.
 
 use super::SearchState;
+use super::left_out::{Excluded, Hidden, LeftOut, hides_file};
 use crate::channels::{
     BrowseChoices, BrowserRow, Channels, browser_rows, joined_names, person_row,
 };
 use crate::day_chip::long_date;
 use crate::display::HourClock;
-use crate::files::file_items;
+use crate::files::{Entry, file_items};
 use crate::hidden_files::HiddenFiles;
 use crate::media::MediaKey;
 use crate::model::{Names, Users};
@@ -111,6 +112,7 @@ pub(crate) struct Parts<'a> {
     /// [`crate::model::Model::status_key`]: changes when a status ends.
     pub status: (u64, i64),
     pub hidden_files: &'a HiddenFiles,
+    pub excluded: &'a Excluded,
     pub me: Option<&'a str>,
     pub tz: chrono_tz::Tz,
 }
@@ -120,6 +122,22 @@ impl SearchState {
     pub fn view(&mut self, p: &Parts) -> SearchView {
         let users = p.users.generation;
         let me = || p.me.map(Into::into);
+        let out = p.excluded.hidden_for(&self.query, |id| {
+            let joined = p.convs.iter().find(|c| c.id == id);
+            joined
+                .map(|c| c.name.clone())
+                .or_else(|| p.names.channel(id))
+        });
+        let shown = self.show_left_out;
+        let left = (p.excluded.generation, shown);
+        let message_out = |m: &SearchMatch| out.contains(m.channel_id.as_str());
+        let file_out = |e: &Entry| hides_file(&out, e) && !p.hidden_files.hides(&e.file.id);
+        let left_out = LeftOut {
+            messages: hidden(&self.messages.data, self.messages.added, shown, message_out),
+            files: hidden(&self.files.data, self.files.added, shown, file_out),
+            shown,
+            revision: p.excluded.generation,
+        };
         let messages = self.messages.rows(
             (
                 users,
@@ -128,8 +146,14 @@ impl SearchState {
                 me(),
                 p.display_gen,
                 p.status,
+                left,
             ),
-            |d| d.iter().map(|m| row(m, p.names, p.convs, p.tz)).collect(),
+            |d| {
+                d.iter()
+                    .filter(|m| shown || !message_out(m))
+                    .map(|m| row(m, p.names, p.convs, p.tz))
+                    .collect()
+            },
         );
         let files = self.files.rows(
             (
@@ -139,8 +163,12 @@ impl SearchState {
                 me(),
                 p.display_gen,
                 (p.hidden_files.generation, 0),
+                left,
             ),
-            |d| file_items(d, p.hidden_files, p.names, p.convs, p.tz),
+            |d| {
+                let listed = d.iter().filter(|e| shown || !file_out(e));
+                file_items(listed, p.hidden_files, p.names, p.convs, p.tz)
+            },
         );
         let key = (
             users,
@@ -149,6 +177,7 @@ impl SearchState {
             None,
             p.display_gen,
             p.status,
+            (0, false),
         );
         let people = self.people.rows(key, |d| {
             let row = |u: &UserRecord| {
@@ -170,6 +199,7 @@ impl SearchState {
                 None,
                 p.display_gen,
                 (0, 0),
+                (0, false),
             ),
             |_| match opened {
                 true => {
@@ -191,6 +221,7 @@ impl SearchState {
         };
         let today = crate::day_chip::today_in(p.tz);
         SearchView {
+            left_out,
             chips: chips(&self.query, self.tab, only_mine, &known, today),
             people_options: self.people_options.clone(),
             query: self.query.clone(),
@@ -215,6 +246,16 @@ impl SearchState {
                 },
             },
         }
+    }
+}
+
+/// What a tab has of left out channels; `added` is where its last page's results begin.
+fn hidden<D>(data: &[D], added: usize, shown: bool, out: impl Fn(&D) -> bool) -> Hidden {
+    let count = data.iter().filter(|d| out(d)).count() as u32;
+    let last = &data[added.min(data.len())..];
+    Hidden {
+        count,
+        stalled: !shown && count > 0 && last.iter().all(out),
     }
 }
 
