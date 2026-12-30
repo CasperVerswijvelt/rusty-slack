@@ -296,6 +296,59 @@ fn the_thread_chip_names_the_day_of_its_rows() {
     assert!(checked > 3, "{checked} of {max}");
 }
 
+/// The stuck chip of a thread is opaque: a press on it does not reach the name under it.
+#[test]
+fn a_press_on_the_thread_chip_does_not_open_who_is_under_it() {
+    let mut rt = demo_runtime_keys();
+    rt.click("CDEMOGEN");
+    wait(&mut rt, "the channel", |s| {
+        s.view_state().selected.as_deref() == Some("CDEMOGEN")
+    });
+    settle(&mut rt);
+    let messages = &rt.state.view_state().messages;
+    let root = messages.iter().find(|m| m.reply_count > 0);
+    let root = root.expect("a thread root").ts.clone();
+    rt.click(&format!("replies-{root}"));
+    wait(&mut rt, "the thread", |s| {
+        let thread = s.view_state().thread.as_ref();
+        thread.is_some_and(|t| t.rows.len() > 1)
+    });
+    rt.set_viewport((1400.0, 470.0), 1.0);
+    rt.settle_all();
+    settle(&mut rt);
+    let list = list_key_of(&rt, &root);
+    let max = rt.scroll_max_f64(&list).expect("the thread scrolls").1 as f32;
+    // Scrolls until an author's name is under the pill.
+    let under = |rt: &Runtime<State>| {
+        let pill = rt.elements().into_iter().find(|e| {
+            !e.exiting
+                && e.key
+                    .as_deref()
+                    .is_some_and(|k| k.starts_with("pill-thread-day-"))
+        })?;
+        rt.elements().into_iter().find_map(|e| {
+            let name = e.key.as_deref()?.starts_with("author-thread-");
+            let (x, y) = *overlap_points(pill.rect, e.visible).get(14)?;
+            (name && !e.exiting).then_some((x, y))
+        })
+    };
+    let mut y = 0.0;
+    let at = loop {
+        assert!(y <= max, "no name ever came under the chip");
+        rt.update(|_, tx| tx.scroll_to_y(&list, y));
+        settle(&mut rt);
+        if let Some(at) = under(&rt) {
+            break at;
+        }
+        y += 3.0;
+    };
+    click_at(&mut rt, [at.0, at.1, 0.0, 0.0]);
+    assert!(
+        rt.state.view_state().profile.is_none(),
+        "the hidden name took the press"
+    );
+}
+
 fn list_key_of(rt: &Runtime<State>, root: &str) -> String {
     let key = format!("thread-list-{root}");
     assert!(has_key(rt, &key), "no {key}");

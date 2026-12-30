@@ -101,21 +101,36 @@ fn reports(pill: El, pane: Pane) -> El {
     pill.on_layout_tx(move |s: &mut State, r, tx: &mut Tx| s.chip_moved(pane, r, tx))
 }
 
-/// The sticky row of a thread's day: only its chip, centred. Its pointer events pass to the
-/// messages it covers while stuck.
-pub(super) fn sticky_row(pane: Pane, key: String, label: &str, t: &Theme) -> El {
-    let pill = chip(label, t, false).key(format!("pill-{key}"));
+/// A sticky row of `middle` between room that passes the pointer to the messages under it.
+fn stuck_row(key: String, middle: El, top: f32) -> El {
+    let pass = || el().grow(1.0).inert();
     row()
         .key(key)
         .role("heading")
-        .label(label)
         .w_full()
         .h(ROW_H)
-        .center()
-        .inert()
-        .sticky_top(STICK_INSET)
+        .sticky_top(top)
         .paint_order(CHIP_ORDER)
-        .child(reports(pill, pane))
+        .child(pass().h_full())
+        .child(
+            col()
+                .h_full()
+                .child(pass().w_full())
+                .child(middle)
+                .child(pass().w_full()),
+        )
+        .child(pass().h_full())
+}
+
+/// The sticky row of a thread's day: only its chip, centred. The chip is opaque, so it takes
+/// the pointer: a press on it reaches nothing it hides.
+pub(super) fn sticky_row(pane: Pane, key: String, label: &str, t: &Theme) -> El {
+    // A drag handler of nothing: a drawn element without a handler lets the press through,
+    // and one with `on_press` would be a button.
+    let pill = chip(label, t, false)
+        .key(format!("pill-{key}"))
+        .on_drag(|_: &mut State, _, _| {});
+    stuck_row(key, reports(pill, pane), STICK_INSET).label(label)
 }
 
 /// The sticky row of a day whose chip opens the jump menu. Only the chip takes the
@@ -130,29 +145,11 @@ pub(super) fn jump_row(
     cover: f32,
     t: &Theme,
 ) -> El {
-    let pass = || el().grow(1.0).inert();
     // A heading of no name of its own: the button's is the day, said once.
-    row()
-        .key(key.clone())
-        .role("heading")
-        .w_full()
-        .h(ROW_H)
-        .sticky_top(STICK_INSET + cover)
+    let pill = button(pane, format!("jump-{key}"), day, label, t);
+    stuck_row(key, reports(pill, pane), STICK_INSET + cover)
         // An older page moves the chip to the day's new first message: never what holds the view.
         .no_scroll_anchor()
-        .paint_order(CHIP_ORDER)
-        .child(pass().h_full())
-        .child(
-            col()
-                .h_full()
-                .child(pass().w_full())
-                .child(reports(
-                    button(pane, format!("jump-{key}"), day, label, t),
-                    pane,
-                ))
-                .child(pass().w_full()),
-        )
-        .child(pass().h_full())
 }
 
 /// The line of a day, level with its chip: no height of its own, drawn over the chip's row

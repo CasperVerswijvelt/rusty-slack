@@ -32,7 +32,7 @@ impl State {
                 s.blur_if_search_closed(tx);
             }),
         ];
-        self.open_menu(Menu::new("rail-menu", Anchor::Point(at.0, at.1), items));
+        self.open_menu(Menu::new("rail-menu", Anchor::Point(at.0, at.1), items).of_sidebar());
     }
 
     /// The More menu beside the rail's More item (Ctrl+0, Alt+0 off macOS): the tabs hidden
@@ -113,7 +113,11 @@ impl State {
             placement: Placement::RightStart,
             gap: z(8.0),
         };
-        self.open_menu(Menu::new("rail-more-menu", anchor, items).target(MORE_TARGET));
+        self.open_menu(
+            Menu::new("rail-more-menu", anchor, items)
+                .target(MORE_TARGET)
+                .of_sidebar(),
+        );
     }
 
     /// The Create new menu beside the rail's "+" above your avatar.
@@ -131,7 +135,7 @@ impl State {
             placement: Placement::RightEnd,
             gap: z(8.0),
         };
-        self.open_menu(Menu::new("rail-create-menu", anchor, items));
+        self.open_menu(Menu::new("rail-create-menu", anchor, items).of_sidebar());
     }
 
     /// The More menu is open.

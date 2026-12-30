@@ -6,20 +6,14 @@
 //! submenu, Left closes it, Esc closes the menu, a letter moves in a list of choices. A pointer hover moves the key highlight: one highlight.
 
 use super::menu_peek::{self as peek, Peek};
-use super::{
-    Pane, State,
-    attachments::spans,
-    bounds,
-    clickable::{DISABLED, clickable},
-    icons,
-    rail::count_pill,
-    switcher::appear_now,
-    theme::*,
-};
-use rune::{Color, El, Icon, Key, KeyEvent, Mods, TextStyle, Tx, col, icon, row, spacer, text};
+use super::{Pane, State, bounds, switcher::appear_now, theme::*};
+use rune::{El, Icon, Key, KeyEvent, Mods, TextStyle, Tx, col, row, text};
 use rune_kit::{FloatingPlacement, Placement};
 use slack_core::Span;
 use std::sync::Arc;
+
+mod item;
+use item::item_el;
 
 /// What an item does when picked.
 pub(super) type Action = Arc<dyn Fn(&mut State, &mut Tx)>;
@@ -194,6 +188,13 @@ pub(super) struct Menu {
     max_h: Option<f32>,
     /// A letter moves to the next item that starts with it.
     letters: bool,
+    /// Of the sidebar or the rail: about none of the conversations.
+    of_sidebar: bool,
+    by_key: bool,
+    /// The navigations sent to core before it opened.
+    asked: u64,
+    /// It outlived a switch, and a click opened it: closing it gives the box the focus.
+    pub(super) outlived: bool,
     /// What a screen reader calls it.
     name: Option<&'static str>,
     /// Where it scrolls: the height that shows half a row at its end.
@@ -224,6 +225,10 @@ impl Menu {
             width: None,
             max_h: None,
             letters: false,
+            of_sidebar: false,
+            by_key: false,
+            asked: 0,
+            outlived: false,
             name: None,
             peek: Peek::default(),
         }
@@ -258,6 +263,7 @@ impl Menu {
 
     /// Opened by a key: the first enabled item starts highlighted, so Enter runs it.
     pub(super) fn keyed(mut self) -> Menu {
+        self.by_key = true;
         self.step(true);
         self
     }
@@ -269,6 +275,11 @@ impl Menu {
         if self.hot.is_none() {
             self.step(true);
         }
+        self
+    }
+
+    pub(super) fn of_sidebar(mut self) -> Menu {
+        self.of_sidebar = true;
         self
     }
 
@@ -386,8 +397,10 @@ impl Menu {
 
 impl State {
     /// Opens `menu`, replacing any open one.
-    pub(super) fn open_menu(&mut self, menu: Menu) {
+    pub(super) fn open_menu(&mut self, mut menu: Menu) {
+        menu.asked = self.ws().map_or(0, |w| w.core.navigations());
         self.open.menu_return = None;
+        self.open.box_next = false;
         self.menu = Some(menu);
     }
 
@@ -408,6 +421,37 @@ impl State {
     pub(super) fn close_menu_keyed(&mut self, key: &str) {
         if self.menu.as_ref().is_some_and(|m| m.key == key) {
             self.menu = None;
+        }
+    }
+
+    /// The navigation `by` selected another conversation under the open menu, which closes. A
+    /// sidebar menu stays when `by` was asked for before it opened: core answered late. One
+    /// nobody asked for has no newer `by` than the view before.
+    pub(super) fn menu_under_switch(&mut self, by: u64) {
+        let before = self.view.selected_by;
+        (self.menu).take_if(|m| !(m.of_sidebar && before < by && by <= m.asked));
+        if let Some(m) = &mut self.menu {
+            // Else the focus goes back to the row a click before it was on.
+            m.outlived = !m.by_key;
+        }
+    }
+
+    /// The focus is still on what caused the switch: a conversation's row, or a title bar
+    /// navigation button.
+    fn asked_the_switch(&self, focused: &str) -> bool {
+        matches!(focused, "nav-back" | "nav-forward" | "nav-recent")
+            || self.view.has_conversation(focused)
+    }
+
+    /// A pick may only send a command (Mute, Star): the box takes the focus the menu returned
+    /// to what asked for the switch. Not from what a pick focused (New message), nor from a dialog.
+    fn give_box_the_focus(&mut self, tx: &mut Tx) {
+        if std::mem::take(&mut self.open.box_next)
+            && self.menu.is_none()
+            && !self.modal_open()
+            && tx.focused().is_none_or(|f| self.asked_the_switch(f))
+        {
+            tx.focus("composer-input", false);
         }
     }
 
@@ -590,6 +634,7 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
         })
         .on_unmount(|_: &mut State, tx: &mut Tx| {
             tx.after_presented(|s: &mut State, _, tx: &mut Tx| {
+                s.give_box_the_focus(tx);
                 s.sidebar_menu_closed(tx);
                 s.release_hold(tx);
                 s.release_side_hold(tx);
@@ -645,120 +690,6 @@ pub(super) fn heading(label: &str, t: &Theme) -> El {
                 .min_w(0.0)
                 .shrink(),
         )
-}
-
-fn item_el(s: &State, item: &Item, at: (usize, Option<usize>), hot: bool, t: &Theme) -> El {
-    if item.header {
-        return heading(&item.label, t);
-    }
-    if item.separator {
-        return separator(t);
-    }
-    let color = match (hot, item.danger) {
-        (true, _) => t.send_text,
-        (false, true) => t.danger,
-        (false, false) => t.text_strong,
-    };
-    let font = TextStyle::new(SIDEBAR_FONT, 400.0);
-    let two_lines = matches!(&item.rich, Some((_, Some(_))));
-    let mut line = row()
-        .key(item.key.clone())
-        .role("menuitem")
-        .w_full()
-        .px(MENU_ITEM_PAD_X)
-        .gap(if item.icon.is_some() {
-            MENU_ICON_GAP
-        } else {
-            z(16.0)
-        })
-        .radius(MENU_ITEM_RADIUS)
-        .center_y()
-        .no_focus_ring()
-        .children(item.icon.map(|g| icon(g, MENU_ICON).color(color)));
-    line = if two_lines {
-        line.min_h(MENU_ITEM_H).py(z(4.0))
-    } else {
-        line.h(MENU_ITEM_H)
-    };
-    line = match &item.rich {
-        None => line.child(text(item.label.clone()).font(font).color(color)),
-        Some((words, description)) => {
-            let one_line = |list: &[Span], font: TextStyle, color: Color| {
-                let lines = spans(s, &slack_core::one_line(list), t).into_iter();
-                lines.map(move |e| e.font(font).color(color).max_lines(1))
-            };
-            let small = TextStyle::new(SIDEBAR_FONT - z(1.0), 400.0);
-            let under = if hot { t.send_text } else { t.text_tertiary };
-            let column = col()
-                .grow(1.0)
-                .shrink()
-                .min_w(0.0)
-                .children(one_line(words, font, color))
-                .children(description.iter().flat_map(|d| one_line(d, small, under)));
-            line.child(column)
-        }
-    };
-    if let Some(hint) = &item.hint {
-        line = line.child(spacer()).child(
-            text(hint.clone())
-                .font(TextStyle::new(SIDEBAR_FONT - z(1.0), 400.0))
-                .color(if hot { t.send_text } else { t.text_tertiary }),
-        );
-    }
-    if item.count > 0 {
-        let badge = count_pill(format!("{}-badge", item.key), item.count, t);
-        line = line.child(spacer()).child(badge);
-    }
-    if let Some(on) = item.checked {
-        line = line.role("menuitemcheckbox").checked(on);
-    }
-    if item.checked == Some(true) {
-        // A rich item's column already takes the room.
-        if item.rich.is_none() {
-            line = line.child(spacer());
-        }
-        line = line.child(icon(&icons::CHECK, z(12.0)).color(color));
-    }
-    if !item.sub.is_empty() {
-        line = line
-            .child(spacer())
-            .child(icon(&icons::CHEVRON_RIGHT, z(12.0)).color(if hot {
-                t.send_text
-            } else {
-                t.text_tertiary
-            }));
-    }
-    // One highlight for keys and pointer: a hover moves the key index. Unsourced, Slack menu item
-    // highlight: solid `accent_blue` with white text.
-    if !item.sub.is_empty() {
-        line = line.has_popup(rune::HasPopup::Menu);
-    }
-    // The keys stay with the menu: a screen reader is on the highlighted item.
-    if hot {
-        line = line.fill(t.accent_blue).a11y_focused();
-    }
-    if !item.enabled() {
-        let line = clickable(line, Color::TRANSPARENT, DISABLED);
-        return match &item.tip {
-            Some(tip) => super::tooltip::tip(line, tip.clone(), Vec::new()),
-            None => line,
-        };
-    }
-    let mut line = clickable(
-        line,
-        Color::TRANSPARENT,
-        Some(move |s: &mut State, tx: &mut Tx| s.menu_press(at, tx)),
-    );
-    if item.secondary.is_some() {
-        line = line.on_secondary_press(move |s: &mut State, p, tx: &mut Tx| {
-            s.menu_secondary(at, Some((p.x, p.y)), tx)
-        });
-    }
-    line.on_hover_change(move |s: &mut State, inside: bool, _: &mut Tx| {
-        if inside {
-            s.menu_hover(at);
-        }
-    })
 }
 
 /// Test seams: a menu with a separator, a disabled item, a danger item and a submenu, whose
