@@ -1005,7 +1005,9 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - A command's answer or error in a card shows above the reply line while the card's box is open. Closing the box hides it until it opens again.
 - A thread open in a conversation window has no box on its card: the card's box closes (the text is kept), and Reply brings that window forward to its box · alt: two boxes that share the text, as the main window's thread pane and a window have.
 - `markdown` blocks: code has no syntax highlighting, task boxes are the characters ☐ ☑ and line breaks in a paragraph are kept. Previews and copy read them as mrkdwn, so an escaped `*x*` can read as bold there; search results without a `text` show the Markdown as written · alt: highlight by language, and escapes that survive mrkdwn.
-- The description reminder asks on sends from the message box, a thread and a conversation window, not from New message. "Add descriptions" opens the first picture's dialog and you press Send again · alt: ask there too, and walk through every picture, then send.
+- The description reminder asks on sends from the message box, a thread, a conversation window and New message. "Add descriptions" opens the first picture's dialog and you press Send again · alt: walk through every picture, then send.
+- Files opens on "Recently viewed" once a file was looked at here: the large view (stepping included), a download, an open or its page in the browser count. A picture of a link preview is no file, and a clip played inside its message does not count. 50 per workspace. The list is not reordered while you look at it, only at the next opening · alt: move a row at once · cost: rows jump under the pointer.
+- A recently viewed file's record is asked with `files.info` (15 rows at a time, 3 calls at once) unless a list already holds it, so the tab is empty with an error offline after a restart, and a file from a conversation you left drops out of sight until Slack allows it · alt: keep the records in the cache · cost: a table that must follow renames and deletes.
 
 ## Accessibility
 

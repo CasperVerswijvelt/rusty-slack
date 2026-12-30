@@ -15,7 +15,8 @@ use crate::ui::{
 };
 use rune::{Color, El, FocusGroupAxis, GrowthSpec, Spring, TextStyle, col, el, icon, row, text};
 use slack_core::{
-    Command, DownloadState, FileClass, FileItem, FilesCommand, ViewData, ViewKind, ViewStatus,
+    Command, DownloadState, FileClass, FileItem, FilesCommand, FilesTab, ViewData, ViewKind,
+    ViewStatus,
 };
 use std::{borrow::Cow, time::Duration};
 
@@ -29,6 +30,14 @@ pub(super) fn body(s: &State, data: &ViewData, t: &Theme) -> (&'static str, El) 
                 ("error", error_line("view-error", msg, ViewKind::Files, t))
             }
             Some(_) => ("loading", loading(t)),
+            None if bar.tab == FilesTab::Recent && !bar.has_more => (
+                "recent-empty",
+                message_line(
+                    "view-empty",
+                    "Files you look at here show up in this list",
+                    t,
+                ),
+            ),
             // Pages with nothing of this filter yet.
             None => match &bar.more_error {
                 Some(msg) => (
@@ -97,7 +106,11 @@ pub(super) fn body(s: &State, data: &ViewData, t: &Theme) -> (&'static str, El) 
         .child(rows)
         .children(footer);
     // The fade re-keys its content: the scroller keeps its own key inside it.
-    ("list", col().w_full().grow(1.0).min_h(0.0).child(list))
+    let id = match bar.tab {
+        FilesTab::Recent => "recent-list",
+        FilesTab::All => "list",
+    };
+    (id, col().w_full().grow(1.0).min_h(0.0).child(list))
 }
 
 /// The next page of the view failed.

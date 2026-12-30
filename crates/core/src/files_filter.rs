@@ -2,8 +2,10 @@
 //! lives in `sync/files.rs`.
 
 use crate::files::{FileClass, file_class};
+use crate::files_recent::FilesTab;
 use crate::model::Model;
 use crate::search_filters::{Known, PersonOption, person_option};
+use crate::views::ViewStatus;
 use slack_api::{FileEntry, FileTypes};
 use std::sync::Arc;
 
@@ -87,6 +89,8 @@ pub struct FilesPeople {
 /// The controls of the Files view, and how its list stands ([`crate::ViewState::files_bar`]).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct FilesBar {
+    /// The list shown; the filters narrow [`FilesTab::All`] only.
+    pub tab: FilesTab,
     pub kind: Option<FileKind>,
     /// Every type to choose from, with its label.
     pub kinds: &'static [(FileKind, &'static str)],
@@ -112,8 +116,31 @@ pub struct FilesBar {
 }
 
 impl Model {
+    /// How the shown list of the Files view stands.
+    pub(crate) fn files_state(&self) -> ViewStatus {
+        let f = &self.views.files;
+        match f.recent.tab {
+            FilesTab::All => f.state.clone(),
+            FilesTab::Recent => f.recent.state.clone(),
+        }
+    }
+
     pub(crate) fn files_bar(&self) -> FilesBar {
         let f = &self.views.files;
+        let r = &f.recent;
+        if r.tab == FilesTab::Recent {
+            let none = r.rows().next().is_none();
+            return FilesBar {
+                tab: r.tab,
+                kinds: &KINDS,
+                loading: r.busy && none,
+                loading_more: r.busy && !none,
+                has_more: !r.busy && r.has_more(),
+                more_error: r.more_error.clone(),
+                answered: r.answered,
+                ..FilesBar::default()
+            };
+        }
         let filter = &f.filter;
         let known = Known::of(self);
         let person = filter.person.as_deref().map(|id| match known.user(id) {
@@ -126,6 +153,7 @@ impl Model {
             },
         });
         FilesBar {
+            tab: r.tab,
             kind: filter.kind,
             kinds: &KINDS,
             kind_label: filter

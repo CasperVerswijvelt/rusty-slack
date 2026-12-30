@@ -107,6 +107,9 @@ fn claim_download<S: SlackSource + 'static>(
         m.downloads.insert(file_id.to_string(), state);
         job
     };
+    if job.is_some() {
+        crate::sync::looked_at_file(ctx, file_id);
+    }
     ctx.publish();
     job
 }
@@ -381,6 +384,7 @@ pub(crate) fn open<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: String, reve
     let ctx = ctx.clone();
     spawn_blocking_counted(move || {
         if path.is_absolute() && is_file(&path) {
+            crate::sync::looked_at_file(&ctx, &id);
             let action = if reveal {
                 OpenAction::Reveal
             } else {

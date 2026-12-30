@@ -1,6 +1,7 @@
 //! Writing messages, without the files that were deleted.
 
-use super::{FileRecord, MessageRecord, Result, Store};
+use super::rows::readable;
+use super::{FileRecord, MAX_FILE_VIEWS, MessageRecord, Result, Store};
 use rusqlite::{Transaction, params};
 
 /// Stands in the `files` column for the files of a message that were deleted: one without an id.
@@ -35,8 +36,43 @@ impl Store {
                 params![row, serde_json::to_string(&files)?],
             )?;
         }
+        tx.execute("DELETE FROM file_views WHERE file_id = ?1", params![id])?;
         tx.commit()?;
         Ok(())
+    }
+
+    /// Records that file `id` was looked at, at `at` (milliseconds): it moves to the top. Keeps
+    /// the newest [`MAX_FILE_VIEWS`].
+    pub fn touch_file_view(&self, id: &str, at: i64) -> Result<()> {
+        let id = id.to_string();
+        self.set_row(format!("file_view:{id}"), move |db| {
+            db.execute(
+                "INSERT OR REPLACE INTO file_views (file_id, viewed_at) VALUES (?1, ?2)",
+                params![id, at],
+            )?;
+            db.execute(
+                "DELETE FROM file_views WHERE file_id NOT IN
+                 (SELECT file_id FROM file_views ORDER BY viewed_at DESC, rowid DESC LIMIT ?1)",
+                params![MAX_FILE_VIEWS as i64],
+            )
+        })
+    }
+
+    /// Forgets that file `id` was looked at.
+    pub fn delete_file_view(&self, id: &str) -> Result<()> {
+        let id = id.to_string();
+        self.set_row(format!("file_view:{id}"), move |db| {
+            db.execute("DELETE FROM file_views WHERE file_id = ?1", params![id])
+        })
+    }
+
+    /// The files looked at, most recent first; the later touch wins a tie.
+    pub fn file_views(&self) -> Result<Vec<String>> {
+        let mut st = self
+            .conn
+            .prepare("SELECT file_id FROM file_views ORDER BY viewed_at DESC, rowid DESC")?;
+        let rows = st.query_map([], |r| r.get(0))?;
+        readable(rows)
     }
 
     /// `keys` are the `ts_key`s of `m`, in order.

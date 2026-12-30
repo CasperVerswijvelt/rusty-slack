@@ -44,6 +44,7 @@ mod file_edit;
 mod file_lists;
 mod files;
 mod files_filter;
+mod files_recent;
 mod find_section;
 mod folds;
 mod follows;
@@ -216,6 +217,7 @@ pub use day_chip::{
     list_items, next_midnight, today_in,
 };
 #[cfg(feature = "test-support")]
+pub use demo::LOOKED_FILES as DEMO_LOOKED_FILES;
 pub use demo::dialog_submits as demo_dialog_submits;
 pub use demo::media_dir as demo_media_dir;
 pub use demo::remove_media as remove_demo_media;
@@ -244,6 +246,7 @@ pub use failed_edits::FailedEdit;
 pub use file_edit::{DESCRIPTION_MAX, PendingMove, description_left, description_problem};
 pub use files::{FileClass, FileItem, LargeView};
 pub use files_filter::{FileKind, FilesBar, FilesFilter, FilesPeople};
+pub use files_recent::FilesTab;
 pub use find_section::find_in_section;
 pub use folds::Folds;
 pub use gallery::{

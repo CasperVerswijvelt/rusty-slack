@@ -232,8 +232,10 @@ impl State {
         }
         self.drop_stale_absent(next);
         // As those: the question goes with its box.
-        let cards_box_gone = |p: &mut super::alt_confirm::PendingAlt| {
-            info_in(&cards, next, p.pane.slot).is_none_or(|i| i.id != p.composer)
+        let new_message = self.new_msg.is_some();
+        let cards_box_gone = |p: &mut super::alt_confirm::PendingAlt| match &*p.composer {
+            slack_core::NEW_MESSAGE_KEY => !new_message,
+            id => info_in(&cards, next, p.pane.slot).is_none_or(|i| i.id != id),
         };
         self.confirm_alt.take_if(cards_box_gone);
         // The focused message was deleted: the focus goes back to its composer.

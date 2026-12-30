@@ -420,6 +420,12 @@ impl State {
             self.toast_on_screen(slack_core::PLUS_NEW_MESSAGE.into());
             return;
         }
+        let anyway = (self.answered.take())
+            .is_some_and(|a| a.alt && *a.composer == *NEW_MESSAGE_KEY && a.doc == doc);
+        let pane = self.pane(Slot::Channel);
+        if !anyway && self.ask_alt(pane, NEW_MESSAGE_KEY, true, &doc) {
+            return;
+        }
         let Some(n) = &mut self.new_msg else {
             return;
         };

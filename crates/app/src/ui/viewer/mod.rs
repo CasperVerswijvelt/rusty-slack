@@ -80,6 +80,9 @@ impl State {
         self.viewer = Some(viewer);
         self.viewer_pane = pane;
         self.viewer_return = None;
+        if let Some(id) = self.viewer.as_ref().map(|v| v.file_id.clone()) {
+            self.looked_at(&id);
+        }
         let list: &[GalleryList] = match pane.slot {
             Slot::Channel => &[GalleryList::Conversation],
             Slot::Thread => &[GalleryList::Thread],

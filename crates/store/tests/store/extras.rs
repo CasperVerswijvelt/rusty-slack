@@ -600,3 +600,20 @@ fn unsaved_edits_are_kept_one_per_message_until_the_message_goes() {
     s.replace_range("C1", &[a], "0", "9.000000").unwrap();
     assert_eq!(edits(&s), [old]);
 }
+
+#[test]
+fn file_views_are_newest_first_bounded_and_end_with_the_file() {
+    let s = Store::open_in_memory().unwrap();
+    for i in 0..=slack_store::MAX_FILE_VIEWS {
+        s.touch_file_view(&format!("F{i}"), i as i64).unwrap();
+    }
+    s.touch_file_view("F1", 1000).unwrap();
+    let views = s.file_views().unwrap();
+    assert_eq!(views.len(), slack_store::MAX_FILE_VIEWS);
+    assert_eq!(views[..2], ["F1".to_string(), "F50".to_string()]);
+    assert!(!views.contains(&"F0".to_string()));
+    s.drop_file("F1").unwrap();
+    assert_eq!(s.file_views().unwrap()[0], "F50");
+    s.delete_file_view("F50").unwrap();
+    assert_eq!(s.file_views().unwrap()[0], "F49");
+}

@@ -139,6 +139,8 @@ pub use scheduled::SCHEDULING_AVAILABLE;
 pub use scheduled_command::ScheduledCommand;
 pub(crate) use sent::Sent;
 mod files_command;
+mod files_recent;
+pub(crate) use files_recent::looked as looked_at_file;
 mod share_command;
 pub(crate) use attach::local_media;
 pub use conv_view::ConvView;

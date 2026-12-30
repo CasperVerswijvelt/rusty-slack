@@ -3,6 +3,7 @@
 //! filters in `files_filter.rs`.
 
 use crate::files_filter::{FilesFilter, FilesPeople};
+use crate::files_recent::{FilesTab, Recent};
 use crate::hidden_files::{HiddenFiles, deletable};
 use crate::model::{Model, Names};
 use crate::mrkdwn::NameLookup;
@@ -122,6 +123,7 @@ pub(crate) struct Files {
     pub people: Option<FilesPeople>,
     /// Numbers jumps: a `files.info` answer for an older one is dropped.
     pub jump_seq: u64,
+    pub recent: Recent,
 }
 
 /// What the Files list is waiting for.
@@ -135,6 +137,7 @@ pub(crate) enum Busy {
     More,
 }
 
+#[derive(Clone)]
 pub(crate) struct Entry {
     /// The record downloads use (its url without a token).
     pub file: FileRecord,
@@ -154,6 +157,7 @@ impl Files {
 
     /// File `id` was deleted: whether it was here.
     pub fn gone(&mut self, id: &str) -> bool {
+        self.recent.gone(id);
         let before = self.entries.len();
         self.entries.retain(|e| e.file.id != id);
         let gone = self.entries.len() < before;
@@ -207,6 +211,7 @@ impl Model {
         let tab = &self.open.channel_files.files.items;
         let files = self.views.files.entry(id);
         files
+            .or_else(|| self.views.files.recent.entry(id))
             .or_else(|| self.search.as_ref()?.file(id))
             .or_else(|| tab.iter().find(|e| e.file.id == id))
     }
@@ -235,20 +240,24 @@ impl Model {
             self.display,
         );
         let hidden = &self.hidden_files;
-        file_items(&self.views.files.entries, hidden, &names, &self.convs, tz)
+        let files = &self.views.files;
+        match files.recent.tab {
+            FilesTab::All => file_items(&files.entries, hidden, &names, &self.convs, tz),
+            FilesTab::Recent => file_items(files.recent.rows(), hidden, &names, &self.convs, tz),
+        }
     }
 }
 
 /// The rows of `entries`, in the Files view and in search results.
-pub(crate) fn file_items(
-    entries: &[Entry],
+pub(crate) fn file_items<'a>(
+    entries: impl IntoIterator<Item = &'a Entry>,
     hidden: &HiddenFiles,
     names: &Names,
     convs: &[ConversationRecord],
     tz: chrono_tz::Tz,
 ) -> Vec<FileItem> {
     entries
-        .iter()
+        .into_iter()
         .filter(|e| !hidden.hides(&e.file.id))
         .map(|e| file_item(e, names, convs, tz))
         .collect()

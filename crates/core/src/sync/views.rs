@@ -86,8 +86,14 @@ pub(super) fn restore_side<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, side: Op
 /// view; a pane view covers the conversation and keeps the side list (D21). Closes the search,
 /// as opening a conversation does.
 pub(super) fn show<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, kind: ViewKind) {
+    // Read before the model is locked.
+    let files_tab = (kind == ViewKind::Files).then(|| super::files_recent::first_tab(ctx));
     {
         let mut m = ctx.model.lock().unwrap();
+        // Shown again, as by "Try again", it keeps its list.
+        if let Some(tab) = files_tab.filter(|_| m.views.shown != Some(kind)) {
+            m.views.files.recent.tab = tab;
+        }
         if kind == ViewKind::Home {
             if m.search.is_some() {
                 search_state::close(&mut m);

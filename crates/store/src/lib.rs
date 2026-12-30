@@ -56,6 +56,8 @@ pub type Result<T> = std::result::Result<T, Error>;
 
 /// Most recently opened conversations kept.
 pub const MAX_RECENTS: usize = 50;
+/// Most recently viewed files kept.
+pub const MAX_FILE_VIEWS: usize = 50;
 /// Searches kept per workspace.
 pub const MAX_SEARCHES: usize = 10;
 

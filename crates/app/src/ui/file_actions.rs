@@ -108,7 +108,9 @@ fn file_actions(s: &State, f: &FileItem, channel: Option<&str>, row_key: &str) -
         run(move |s, tx| s.open_listed_viewer(v.clone(), back.clone(), tx))
     });
     let browser = f.permalink.clone().filter(|_| f.external).map(|url| {
-        run(move |_, tx| {
+        let id = f.id.clone();
+        run(move |s, tx| {
+            s.looked_at(&id);
             let _ = tx.open_url(&url);
         })
     });

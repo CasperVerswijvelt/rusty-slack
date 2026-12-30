@@ -9,7 +9,7 @@ use super::{
     theme::*,
 };
 use rune::{El, Tx};
-use slack_core::{Doc, picture_to_describe};
+use slack_core::{Doc, NEW_MESSAGE_KEY, picture_to_describe};
 
 /// Focused on open: a second Enter does not send.
 const ADD_KEY: &str = "alt-confirm-add";
@@ -66,7 +66,12 @@ impl State {
         let Some(p) = self.confirm_alt.take() else {
             return;
         };
-        if self.pane_info(p.pane).is_some_and(|i| i.id == p.composer) {
+        let new_message = p.composer == NEW_MESSAGE_KEY;
+        let there = match new_message {
+            true => self.new_msg.is_some(),
+            false => self.pane_info(p.pane).is_some_and(|i| i.id == p.composer),
+        };
+        if there {
             // The questions about people were answered on the way here.
             self.answered = Some(Answered {
                 composer: p.composer,
@@ -74,7 +79,10 @@ impl State {
                 absent: true,
                 alt: true,
             });
-            self.submit(p.pane, tx);
+            match new_message {
+                true => self.new_message_send(tx),
+                false => self.submit(p.pane, tx),
+            }
             self.answered = None;
             self.focus_composer(p.pane);
         }

@@ -323,10 +323,7 @@ impl Model {
                 self.views.saved.tab(tab).state.clone(),
                 ViewBody::Later(self.later_rows(tab, now, tz)),
             ),
-            ViewKind::Files => (
-                self.views.files.state.clone(),
-                ViewBody::Files(self.file_rows(tz)),
-            ),
+            ViewKind::Files => (self.files_state(), ViewBody::Files(self.file_rows(tz))),
             ViewKind::Scheduled => {
                 let v = self.scheduled_view(now, tz);
                 (v.status.clone(), ViewBody::Scheduled(v))

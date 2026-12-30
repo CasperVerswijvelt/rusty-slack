@@ -114,7 +114,6 @@ mod viewer_text;
 mod vip;
 
 type Scene = fn(&mut Runtime<State>);
-
 const SCENES: &[(&str, Scene)] = &[
     ("emoji-add-footer", add_emoji::footer),
     ("emoji-add-empty", add_emoji::empty),
@@ -127,6 +126,7 @@ const SCENES: &[(&str, Scene)] = &[
     ("bulk-menu", bulk_manage::menu),
     ("section-find", fifth_gaps::section_find),
     ("alt-reminder", fifth_gaps::alt_reminder),
+    ("files-recent", fifth_gaps::files_recent),
     ("arrange-custom-emoji", arrange::custom_emoji),
     ("arrange-header-sort", arrange::header_sort),
     ("arrange-manage-sort", arrange::manage_sort),
