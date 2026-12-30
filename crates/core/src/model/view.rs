@@ -242,7 +242,11 @@ impl Model {
             .and_then(|me| self.users.get(me))
             .map_or("", |u| self.display.names.of(u))
             .to_string();
+        if self.selected_by.0 != self.open.selected {
+            self.selected_by = (self.open.selected.clone(), self.nav_seq);
+        }
         ViewState {
+            selected_by: self.selected_by.1,
             audiences,
             files_bar: self.files_bar(),
             failed_load: self.failed_load.clone(),
