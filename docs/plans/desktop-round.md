@@ -1,0 +1,39 @@
+# Plan: right on real Linux and Windows desktops (#128)
+
+Deleted at close. Only what needs real hardware stays in the issue.
+
+## Facts (Rune f3cee29, read from source)
+
+- `App::titlebar(Titlebar::new(h).own_frame(true))` and `WindowSpec::titlebar` replace the native title bar on Windows and Linux. Rune draws the caption buttons in our band (Windows: 46 pt each, snap flyout; Linux: the desktop's button layout), and does move, resize edges, double click, Aero snap and the window menu (right click, Alt+Space). `Cx::chrome_insets()` gives `leading`, `trailing`, `height`. `Cx::titlebar_height` follows a zoom.
+- Today the app sets no titlebar anywhere and reserves `NAV_X` (105 pt) on the left on every system.
+- Minimum: `WM_GETMINMAXINFO` is answered, but Rune answers `WM_WINDOWPOSCHANGING` itself, so snap and `MoveWindow` go below. `WindowHandle::set_size_limits`, `Tx::resize_window` exist. No start clamp to the work area. `run_windows(|displays|)` gives `Display::work_area()` before a window exists. `on_placement` never fires on Wayland. `AppSpec.poll` has a `Tx` every frame.
+- Session end: Windows runs `on_quit` from `WM_QUERYENDSESSION`. Linux: nothing handles SIGTERM or a lost display.
+- Tray: closing hides only when `host_shown() == Some(true)`, else it quits. A host that goes away reopens the window after 5 s. Off in demo.
+- Recording: Rune's `Recorder` already works on Windows (WASAPI, `.m4a` through Media Foundation, or WAV) and Linux (libpulse-simple or ALSA through dlopen, WAV or Opus/WebM, no AAC). The app gates it to macOS (`microphone.rs`, `state_launch.rs`). So no new dependency and few lines.
+
+## Scope
+
+In: the tasks below and small faults the pictures show. Out: a Rune fork or patch, video recording off macOS, real hardware checks, installers.
+
+## Rules for small details
+
+Decide yourself, take the smallest reversible default, log it in `docs/review-later.md` under "Linux and Windows desktops". macOS behaviour and pixels do not change.
+
+## Tasks
+
+- [ ] **1. Desktop check.** `.github/workflows/desktop-check.yml`, `scripts/desktop-check/` (Linux shell + small Python, Windows PowerShell). On demand, and on pushes to `desktop-round` until close. `contents: read`, 45 min limit, demo data, no secrets. Drives a real window, takes pictures and an accessibility tree, uploads them. `RUSTY_SLACK_DEMO_TRAY=1` turns the tray on in a demo only. Accept: artifacts for X11, Wayland and Windows, with a pass/fail line per step.
+- [ ] **2. One title bar.** Windows and Linux use Rune's title bar with own frame, main and conversation windows, at `TITLE_BAR_H` times the zoom; the bar's content keeps clear of `leading` and `trailing`; sign-in and blank screens have a drag band. macOS is unchanged. Tests: the search field and history arrows stay clear of the insets at the minimum width and at 200%; no left space without leading controls. Accept: the pictures show one bar; move, resize, double click, right click, snap work in the check.
+- [ ] **3. Window size.** Start size clamped to the work area; saved zoom's minimum at launch on every system; a window put below its minimum by snap or a program grows back or stays usable. Pure size logic in `slack-core` with tests.
+- [ ] **4. Quit and session end.** Linux SIGTERM, SIGINT and SIGHUP run the same quit cleanup (drafts saved), without the quit question. Windows session end checked in the workflow. Close with a tray hides, without a tray quits, tray host lost reopens. Tests for the logic, workflow for the real thing.
+- [ ] **5. 150% and Explorer.** Windows at 150% if the runner can be set to it, pictures; Show in Explorer selects a file whose name has spaces, a comma and non-Latin letters.
+- [ ] **6. Voice recording on Windows and Linux.** Voice only, through Rune's `Recorder`: `.m4a` on Windows, `.wav` on Linux. Honest words per system for permission and a missing device. Tests with the fakes. Untested on real hardware, said so in the docs.
+- [ ] **7. Whatever the pictures and trees show.** Listed here as found.
+
+## Defaults and open questions
+
+- Own frame on every Linux desktop, also KDE and X11, as Slack does · alt: the native bar there · cost: `RUNE_LINUX_FRAME=0` gives the native bar back.
+- Linux records WAV (about 6 MB a minute) · alt: Opus/WebM needs libopus and a new file type in core.
+
+## Landings
+
+Two: tasks 1 to 3, then 4 to 7. Each reviewed, gated and with a branch CI run.
