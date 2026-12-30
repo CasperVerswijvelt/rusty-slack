@@ -7,6 +7,7 @@ use super::posted::show_posted;
 use super::recording::{self, LOST_WAITS, Look, holds, look, since_now, unclear};
 use super::serve::{Ctx, SyncError, user_message};
 use super::writes::is_archived;
+use crate::a11y::said::upload_failed_words;
 use crate::compose::Outgoing;
 use crate::drafts::{self, composer_key};
 use crate::idle::counted;
@@ -119,7 +120,10 @@ async fn upload<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, job: Job, source: So
         }
         Err(None) => UploadState::Failed("Couldn't read the file.".into()),
     };
-    let failed = matches!(state, UploadState::Failed(_));
+    let why = match &state {
+        UploadState::Failed(why) => Some(why.clone()),
+        _ => None,
+    };
     let mut title = String::new();
     if !job.update(&ctx, |p| {
         p.state = state;
@@ -128,10 +132,11 @@ async fn upload<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, job: Job, source: So
     }) {
         return;
     }
+    let told = why.filter(|_| told_here(&ctx, job.local_id));
     if auth {
         ctx.fail(Api::InvalidAuth.into());
-    } else if failed && !ctx.model.lock().unwrap().uploads.is_recording(job.local_id) {
-        ctx.toast(format!("Couldn't upload {title}"), None);
+    } else if let Some(why) = told {
+        ctx.toast(upload_failed_words(&title, &why), None);
     } else {
         ctx.publish();
     }
@@ -139,6 +144,15 @@ async fn upload<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, job: Job, source: So
     if let Some(key) = key {
         advance(&ctx, &key);
     }
+}
+
+/// Whether the failure of file `local_id` is told as it happens: not of a recording, nor of a
+/// file a send waits for, which [`advance`] tells as it ends.
+fn told_here<S>(ctx: &Ctx<S>, local_id: u64) -> bool {
+    let m = ctx.model.lock().unwrap();
+    let key = m.uploads.key_of(local_id);
+    let send = key.and_then(|k| m.uploads.composers.get(&k)?.send.as_ref());
+    !m.uploads.is_recording(local_id) && send.is_none_or(|j| j.completing)
 }
 
 /// Records bytes sent; publishes at most every [`PROGRESS_EVERY`].
@@ -237,7 +251,7 @@ pub(super) fn advance<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, key: &str) {
         .and_then(|id| up.recordings.get(id))
         .map(|r| &r.file);
     if job.recording.is_some() {
-        let other = c.failed().map(|f| f.title.clone());
+        let other = c.failed().and_then(told);
         let own = recorded.and_then(PendingFile::failure).map(String::from);
         if let Some(why) = own.or(other.is_some().then(|| recording::OTHER_FAILED.into())) {
             let job = c.send.take().expect("checked above");
@@ -245,16 +259,15 @@ pub(super) fn advance<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, key: &str) {
             drop(m);
             recording::report(ctx, key, job, Err(why));
             return match other {
-                Some(name) => ctx.toast(format!("Couldn't upload {name}"), None),
+                Some(words) => ctx.toast(words, None),
                 None => ctx.publish(),
             };
         }
-    } else if let Some(failed) = c.failed() {
-        let name = failed.title.clone();
+    } else if let Some(words) = c.failed().and_then(told) {
         let job = c.send.take().expect("checked above");
         drop(m);
         outbox::give_back(ctx, key, job.out, job.stored);
-        return ctx.toast(format!("Couldn't upload {name}"), None);
+        return ctx.toast(words, None);
     }
     let mut all = c.files.iter().chain(recorded);
     if archived && all.all(|f| matches!(f.state, UploadState::Uploaded { .. })) {
@@ -326,6 +339,11 @@ pub(super) fn advance<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, key: &str) {
         Some(id) => tokio::spawn(recording::complete(ctx.clone(), post, id)),
         None => tokio::spawn(complete(ctx.clone(), post)),
     };
+}
+
+/// The toast of a failed file.
+fn told(f: &PendingFile) -> Option<String> {
+    f.failure().map(|why| upload_failed_words(&f.title, why))
 }
 
 /// A send whose files are all uploaded.
@@ -437,7 +455,10 @@ async fn complete<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>, post: Post) {
         return ctx.fail(e);
     }
     match all_went {
-        true => ctx.publish(),
+        true => {
+            ctx.announce_files_sent(post.files.len());
+            ctx.publish()
+        }
         false => ctx.toast(ALREADY, None),
     }
 }

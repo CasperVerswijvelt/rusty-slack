@@ -6,7 +6,7 @@
 use super::{
     Pane, State,
     blocks::{Owner, Pictures},
-    clickable::{clickable, roomy_line, tall},
+    clickable::{clickable, roomy_line, tall, tall_below},
     icons,
     inline::{NO_HITS, content},
     motion::Motion,
@@ -254,12 +254,15 @@ fn body_text(s: &State, m: &MessageRow, a: &AttachmentRow, owner: Owner, t: &The
     let open = s.shows_more(&m.ts, a.id);
     let key = format!("show-more-{}-{}", m.ts, a.id);
     let (ts, id, pane) = (m.ts.clone(), a.id, owner.pane);
-    let toggle = clickable(
-        row().key(key).role("button").radius(z(3.0)).child(
+    let toggle = roomy_line(
+        row().key(key).role("button").expanded(open),
+        row().child(
             text(if open { "Show less" } else { "Show more" })
                 .font(TextStyle::new(SECONDARY_FONT, 600.0))
                 .color(t.link),
         ),
+        tall_below(),
+        z(3.0),
         t.hover_pane,
         Some(move |s: &mut State, tx: &mut Tx| s.toggle_show_more(&ts, id, pane, tx)),
     );
@@ -314,7 +317,11 @@ pub(super) fn hide_button(m: &MessageRow, id: i64, t: &Theme, pane: Pane) -> El 
             .group_motion(Motion::fade(Motion::INSTANT, Duration::ZERO), fade_in)
             .child(icon(&icons::CLOSE_14, HIDE_GLYPH).color(t.toolbar_glyph)),
         t.hover_pane,
-        Some(move |s: &mut State| {
+        Some(move |s: &mut State, tx: &mut Tx| {
+            // The card goes with this button: the keys go to its message.
+            if tx.focus_visible() && s.message_in(pane, &ts).is_some() {
+                s.focus_message(pane, &ts, tx);
+            }
             let channel = s.pane_channel(pane).unwrap_or_default().to_string();
             s.command(Command::HideUnfurl {
                 channel,

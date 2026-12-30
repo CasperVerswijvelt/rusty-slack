@@ -357,6 +357,7 @@ fn name(s: &State, h: &ChannelHeader, t: &Theme) -> El {
         t.hover_pane,
         Some(|s: &mut State| s.open_details(DetailsTab::About)),
     )
+    .press_on_return()
 }
 
 /// A 32 square glyph button.
@@ -531,7 +532,7 @@ impl State {
         }
     }
 
-    /// The kebab: details, mark as read, leave.
+    /// The kebab: details, mark as read, star, mute, copy, leave.
     fn open_channel_menu(&mut self, pane: Pane, by_key: bool) {
         let Some(h) = self.view.header_of(self.conv(pane)) else {
             return;
@@ -545,18 +546,16 @@ impl State {
             items.push(window_item("header-menu-window", &h.id));
         }
         items.extend(self.hidden_tab_items(pane));
+        let view = self.view.clone();
+        // None for a conversation the sidebar lacks, as one not joined.
+        let shared = super::section_menus::find_row(&view, &h.id)
+            .map(|(_, row)| self.shared_items("header-menu", row, &view));
         // A narrow pane drops these from the header: the menu has them then.
         let (_, shown) = shown_controls(self, pane, &h);
         if h.member_count > 0 && !shown.contains(&people_key(&h)) {
             items.push(
                 Item::new("header-menu-members", h.members_label())
                     .on(|s: &mut State, _: &mut Tx| s.open_details(DetailsTab::Members)),
-            );
-        }
-        if self.conv(pane).bell.is_some() && !shown.iter().any(|k| k == HEADER_BELL) {
-            items.push(
-                Item::new("header-menu-notifications", "Notifications")
-                    .on(move |s: &mut State, tx: &mut Tx| s.open_header_bell(pane, tx.by_keys())),
             );
         }
         if h.unread {
@@ -568,6 +567,24 @@ impl State {
                     })
                 },
             ));
+        }
+        // The sidebar row's menu's items, in its order.
+        let (star, mute, copy) = match shared {
+            Some(s) => (Some(s.star), s.mute.map(|m| m.0), Some(s.copy)),
+            None => (None, None, None),
+        };
+        let mut own: Vec<Item> = star.into_iter().chain(mute).collect();
+        if self.conv(pane).bell.is_some() && !shown.iter().any(|k| k == HEADER_BELL) {
+            own.push(
+                Item::new("header-menu-notifications", "Notifications")
+                    .on(move |s: &mut State, tx: &mut Tx| s.open_header_bell(pane, tx.by_keys())),
+            );
+        }
+        own.extend(copy);
+        // Without any of them one separator is enough.
+        if !own.is_empty() {
+            items.push(Item::separator());
+            items.extend(own);
         }
         if let Some(leave) = leave_item(
             "header-menu-leave",

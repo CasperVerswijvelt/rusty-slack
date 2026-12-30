@@ -164,6 +164,7 @@ fn copy_all(doc: Option<&Arc<TextDoc>>, t: &Theme) -> El {
 fn note(words: &'static str, t: &Theme) -> El {
     col().w_full().h_full().center().child(
         text(words)
+            .role("status")
             .font(TextStyle::new(BODY_FONT, 400.0))
             .color(t.text_tertiary),
     )
@@ -177,6 +178,7 @@ fn failure(s: &State, v: &ImageViewer, why: String, t: &Theme) -> El {
         .gap(z(10.0))
         .child(
             text(why)
+                .role("alert")
                 .font(TextStyle::new(BODY_FONT, 400.0))
                 .color(t.text_strong),
         )

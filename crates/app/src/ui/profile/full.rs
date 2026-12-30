@@ -215,12 +215,12 @@ fn line(key: &str, words: &str, color: Color) -> El {
         .w_full()
 }
 
-/// Message, or on yourself Set a status, and the copies behind "…".
+/// Message, or on yourself Update your status, and the copies behind "…".
 fn buttons(s: &State, p: &FullProfileView, t: &Theme) -> El {
     let main = if p.is_self {
         modal::button(
             "full-profile-set-status",
-            "Set a status",
+            "Update your status",
             modal::Kind::Outline,
             modal::MEDIUM,
             t,

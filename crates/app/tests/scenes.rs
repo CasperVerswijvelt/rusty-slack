@@ -20,6 +20,7 @@ use shell::*;
 use shell_sidebar::*;
 use slack_core::{Doc, DocBlock, Inline, SendState, Style};
 use snap::{scene, scene_with};
+use states::keyed;
 use support::step;
 use unreads::*;
 
@@ -47,6 +48,8 @@ mod details;
 mod drafts;
 #[path = "scenes/emoji.rs"]
 mod emoji;
+#[path = "scenes/failures.rs"]
+mod failures;
 #[path = "scenes/fifth_gaps.rs"]
 mod fifth_gaps;
 #[path = "scenes/files.rs"]
@@ -93,9 +96,13 @@ mod snap;
 mod snippet_dialog;
 #[path = "scenes/snippets.rs"]
 mod snippets;
+#[path = "scenes/states.rs"]
+mod states;
 mod support;
 #[path = "scenes/tables.rs"]
 mod tables;
+#[path = "scenes/threads_cards.rs"]
+mod threads_cards;
 #[path = "scenes/unreads.rs"]
 mod unreads;
 #[cfg(target_os = "macos")]
@@ -133,6 +140,11 @@ const SCENES: &[(&str, Scene)] = &[
     ("composer-empty", |_| {}),
     ("tables", tables::top),
     ("tables-long", tables::long),
+    ("tables-fewer", tables::fewer),
+    ("attachment-opened", states::attachment_opened),
+    ("unread-bar", states::unread_bar),
+    ("file-downloading", states::downloading),
+    ("file-download-failed", states::download_failed),
     ("list-over", list_over::list),
     ("list-over-row-menu", list_over::row_menu),
     ("list-over-add-channels", list_over::add_channels),
@@ -271,6 +283,7 @@ const SCENES: &[(&str, Scene)] = &[
     ),
     ("sidebar-row-menu-dm", sidebar_row_menu_dm),
     ("sidebar-header-menu", sidebar_header_menu),
+    ("header-more-menu", header_more_menu),
     ("create-section-modal", create_section_modal),
     ("sidebar-drag-row", sidebar_drag::row),
     ("sidebar-drag-section", sidebar_drag::section),
@@ -291,6 +304,11 @@ const SCENES: &[(&str, Scene)] = &[
     ("keyed-scheduled", |rt| keyed(rt, schedule::view)),
     ("view-threads", view_threads),
     ("view-threads-reply", view_threads_reply),
+    ("view-threads-row", threads_cards::row),
+    ("view-threads-edit", threads_cards::edit),
+    ("view-threads-suggest", threads_cards::suggest),
+    ("view-threads-bars", threads_cards::bars),
+    ("view-threads-twins", threads_cards::twins),
     ("view-loading", view_loading),
     ("view-dms", view_dms),
     ("view-activity", view_activity),
@@ -365,6 +383,7 @@ const SCENES: &[(&str, Scene)] = &[
     ("viewer-sequence", pictures::viewer_sequence),
     ("download-all", pictures::download_all),
     ("clips", pictures::clips),
+    ("clips-one-name", pictures::clips_one_name),
     ("clip-player-voice", pictures::voice_away),
     ("clip-player-video", pictures::video_away),
     ("text-cards", viewer_text::cards),
@@ -466,6 +485,19 @@ const SCENES: &[(&str, Scene)] = &[
     ("schedule-modal", app_dialogs::schedule),
     ("toast-info", app_dialogs::toast),
     ("sign-in", app_dialogs::sign_in),
+    ("record-refused", failures::record_refused),
+    ("record-preview", failures::record_preview),
+    ("gif-picker-empty", failures::gif_none),
+    ("gif-picker-failed", failures::gif_failed),
+    ("link-dialog-invalid", failures::link_invalid),
+    ("banner-offline", failures::offline),
+    ("banner-session-ended", failures::session_ended),
+    ("search-results-files", failures::search_files),
+    ("search-results-channels", failures::search_channels),
+    ("search-results-people", failures::search_people),
+    ("prefs-general", failures::prefs_general),
+    ("prefs-accessibility", failures::prefs_accessibility),
+    ("status-emoji", failures::status_emoji),
 ];
 
 /// Scenes shot in a 700 px wide window.
@@ -481,15 +513,6 @@ const NARROW: &[&str] = &[
 
 /// Scenes shot a moment after their setup, before the tint of a jump has faded.
 const HELD: &[&str] = &["jump-channel", "jump-thread", "jump-mention"];
-
-/// `view`, one arrow down: the keyed row is marked.
-fn keyed(rt: &mut Runtime<State>, view: fn(&mut Runtime<State>)) {
-    view(rt);
-    rt.on_key = Some(ui::on_key);
-    support::press(rt, rune::Key::Down, rune::Mods::NONE);
-    support::settle(rt);
-    assert!(support::has_key(rt, "focus-bar"), "no keyed row");
-}
 
 /// Scenes with a layer above the pane (menu, modal) or a change outside it (the sidebar) are shot
 /// as the whole window.
@@ -661,6 +684,14 @@ const WHOLE_WINDOW: &[&str] = &[
     "menu-submenu",
     "form-modal-error",
     "link_dialog",
+    "link-dialog-invalid",
+    "gif-picker-empty",
+    "gif-picker-failed",
+    "prefs-general",
+    "prefs-accessibility",
+    "banner-offline",
+    "banner-session-ended",
+    "status-emoji",
     "sidebar-sections",
     "sidebar-collapsed",
     "sidebar-manage-menu",
@@ -677,6 +708,7 @@ const WHOLE_WINDOW: &[&str] = &[
     "sidebar-row-menu-notifications",
     "sidebar-row-menu-dm",
     "sidebar-header-menu",
+    "header-more-menu",
     "create-section-modal",
     "view-unreads",
     "view-unreads-empty",
@@ -686,6 +718,11 @@ const WHOLE_WINDOW: &[&str] = &[
     "view-unreads-filter-menu",
     "view-threads",
     "view-threads-reply",
+    "view-threads-row",
+    "view-threads-edit",
+    "view-threads-suggest",
+    "view-threads-bars",
+    "view-threads-twins",
     "view-loading",
     "view-dms",
     "view-activity",

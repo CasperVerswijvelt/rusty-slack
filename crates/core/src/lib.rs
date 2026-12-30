@@ -64,6 +64,7 @@ mod link_route;
 mod login_start;
 mod markdown;
 mod media;
+mod menu_bar;
 mod menu_fit;
 mod min_window;
 mod model;
@@ -153,14 +154,21 @@ mod window_memory;
 mod words;
 mod workspaces;
 
+pub use a11y::message::{FileButton, file_button_label, message_removed};
 pub use a11y::reply_line::ReplyLine;
 pub use a11y::rows::{failed_action_label, has_links};
+pub use a11y::said::{
+    DRAFT_OPENED, DRAFT_SAVED, LimitSaid, chars_left_label, chosen_said, emoji_button_label,
+    file_said_name, link_problem, moved_to_more_said, muted_said, pending_said_name,
+    recipient_said, show_said, sort_said, unreads_filter_said, unreads_sort_said,
+};
 pub use a11y::{
     ListCount, ListNoun, OPENS_CONVERSATION, SEND_FAILED, TAB_IS_TEXT, bell_label, bell_name,
     card_open_label, details_label, feed_label, gif_count_label, later_item_label,
-    menu_value_label, more_item_label, option_label, person_label, picture_name, rail_item_label,
-    rail_self_label, rail_tile_label, row_actions, schedule_time_name, spans_text, spoken_emoji,
-    thread_line_label, top_item_label, upload_bar_label, upload_label,
+    menu_value_label, more_item_label, option_label, page_said, person_label, picture_name,
+    place_said, rail_item_label, rail_self_label, rail_tile_label, row_actions, schedule_time_name,
+    spans_text, spoken_emoji, thread_line_label, top_item_label, upload_bar_label, upload_label,
+    zoom_said,
 };
 pub use absent::{
     Absent, AbsentInvite, AbsentPerson, AbsentWords, InviteState, Roster, mentioned_people,
@@ -267,6 +275,7 @@ pub use media::{
     DownloadState, FolderRow, MediaKey, MediaOptions, MediaState, OpenAction, Opener, Resolved,
     folder_name_ok,
 };
+pub use menu_bar::{MenuBarCommand, MenuBarItem, MenuBarState, menu_bar};
 pub use menu_fit::{PeekRow, peek_height};
 pub use min_window::{
     LowWindow, MIN_WINDOW, grown_to_min, low_window, min_window, screen_points, zoom_factor,

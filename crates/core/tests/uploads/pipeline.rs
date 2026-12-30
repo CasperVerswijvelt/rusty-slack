@@ -206,8 +206,10 @@ async fn failed_upload_blocks_send_until_removed_or_retried() {
     .await;
     assert_eq!(
         run.core.view().toast.as_ref().unwrap().text,
-        "Couldn't upload once.txt"
+        format!("Couldn't upload once.txt. {msg}")
     );
+    // A send that ends on a failed file says nothing went.
+    assert_eq!(run.core.take_files_sent(), None);
     assert!(completed.lock().unwrap().is_empty());
     // Retry fixes one, removing the other unblocks.
     let ids: Vec<u64> = run

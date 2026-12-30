@@ -258,6 +258,11 @@ impl State {
         for text in std::mem::take(&mut self.win.says) {
             tx.announce(text, rune::LiveRegion::Polite);
         }
+        for action in std::mem::take(&mut self.win.asked) {
+            self.menu_here(slack_core::MenuBarCommand::Window(action), tx);
+        }
+        // What the menu bar offers follows what every handler changes.
+        self.in_turn_of(super::windows::WinId::MAIN, State::update_app_menu);
         let own = taken || clip_moved || ticked;
         let shared = invited || refit || record_moved && !ticked || opened || day_moved;
         (own, shared)

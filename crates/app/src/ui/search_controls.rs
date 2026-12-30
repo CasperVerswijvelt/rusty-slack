@@ -244,13 +244,28 @@ fn chip(c: &FilterChip, t: &Theme) -> El {
             toggle: kind == FilterKind::OnlyMine,
         },
         move |s: &mut State, tx: &mut Tx| s.chip_pressed(kind, tx),
-        move |s: &mut State| s.search_edit(FilterEdit::Clear(kind)),
+        move |s: &mut State, tx: &mut Tx| {
+            s.search_edit(FilterEdit::Clear(kind));
+            // Its chip stays; the x goes.
+            tx.focus(format!("{}-open", chip_key(kind)), tx.focus_visible());
+        },
         t,
     )
 }
 
 pub(super) fn clear_button(key: &'static str, t: &Theme) -> El {
-    filter_chips::clear_button(key, |s: &mut State| s.search_clear_filters(), t)
+    filter_chips::clear_button(
+        key,
+        |s: &mut State, tx: &mut Tx| {
+            let chips = s.view.search.as_ref().map(|v| &v.chips);
+            let first = chips.and_then(|c| c.first()).map(|c| chip_key(c.kind));
+            s.search_clear_filters();
+            if let Some(first) = first {
+                tx.focus(format!("{first}-open"), tx.focus_visible());
+            }
+        },
+        t,
+    )
 }
 
 fn sort_button(sort: SearchSort, t: &Theme) -> El {

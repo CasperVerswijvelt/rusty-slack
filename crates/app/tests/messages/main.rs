@@ -1,5 +1,6 @@
 //! Messages in a channel or thread: rows, the toolbar, editing, reactions and threads.
 
+mod card_a11y;
 mod compact;
 mod custom_emoji;
 mod day_chip;

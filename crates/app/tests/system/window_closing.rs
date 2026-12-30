@@ -209,12 +209,12 @@ fn the_reopen_menu_entry_follows_the_window_and_workspace_in_front() {
     wait(&mut rt, "the second workspace", |s| {
         s.view_in("TDEMO2").is_some_and(|v| !v.sections.is_empty())
     });
-    assert!(rt.state.app_menu_enabled().1);
+    assert!(rt.state.menu_offers_reopen());
 
     press(&mut rt, Key::Command('2'), Mods::CMD);
     assert_eq!(rt.state.view_state().team_id, "TDEMO2");
-    assert!(!rt.state.app_menu_enabled().1, "nothing closed here");
+    assert!(!rt.state.menu_offers_reopen(), "nothing closed here");
 
     windows::to_front(&mut rt, &other);
-    assert!(rt.state.app_menu_enabled().1, "that window's has one");
+    assert!(rt.state.menu_offers_reopen(), "that window's has one");
 }

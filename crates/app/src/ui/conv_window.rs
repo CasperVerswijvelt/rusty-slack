@@ -234,12 +234,11 @@ impl State {
     }
 
     /// The menu item's pick.
-    #[cfg(target_os = "macos")]
     pub(super) fn reopen_from_menu(&mut self, tx: &mut Tx) {
         let id = self.menu_window();
-        // As the key: not over an open dialog.
+        // As the key: not over an open dialog. One of a closed window does not count.
         self.in_turn_of(id, |s| {
-            if !s.modal_open() {
+            if (s.in_main() && s.closed) || !s.modal_open() {
                 s.reopen_window(tx);
             }
         });

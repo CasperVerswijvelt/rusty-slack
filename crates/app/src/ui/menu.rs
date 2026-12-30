@@ -576,6 +576,9 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
             .apply(col().child(sub.mt(-MENU_PAD)), &parent.1.key);
         surface = surface.child(appear_now(placed));
     }
+    if m.key == "upload-menu" {
+        surface = surface.children(s.plus_cover());
+    }
     // Esc and a press outside close it.
     // What a sidebar menu held goes once it is gone, a frame on: by then the list knows
     // whether the pointer is over it.

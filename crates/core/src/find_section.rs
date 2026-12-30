@@ -61,6 +61,7 @@ mod tests {
             vip: false,
             vip_can_change: false,
             lifted_from: None,
+            peer: None,
         }
     }
 

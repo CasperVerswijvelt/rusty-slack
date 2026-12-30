@@ -12,6 +12,7 @@ fn file_record(id: &str) -> FileRecord {
 fn channel(name: &str, kind: ChannelKind) -> ChannelRow {
     ChannelRow {
         id: "C1".into(),
+        peer: None,
         name: name.into(),
         kind,
         unread: false,

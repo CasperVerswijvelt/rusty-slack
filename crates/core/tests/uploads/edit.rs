@@ -164,7 +164,10 @@ async fn the_description_survives_a_failed_upload_and_retry() {
     run.until(|v| v.pending_files["C1"].files[0].failed.is_some())
         .await;
     let toast = run.core.view().toast.clone().expect("a toast");
-    assert_eq!(toast.text, "Couldn't upload Beach.png");
+    assert_eq!(
+        toast.text,
+        "Couldn't upload Beach.png. Couldn't read the file."
+    );
     assert_eq!(run.row("C1", 0).alt.as_deref(), Some("Waves"));
     std::fs::write(&file, b"abc").unwrap();
     run.core.send(Command::RetryPending {

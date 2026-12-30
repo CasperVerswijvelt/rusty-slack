@@ -7,10 +7,16 @@ use slack_core::{Command, WindowCommand};
 
 /// The main window on demo data, in front and past its first sync.
 pub fn launch() -> Runtime<State> {
+    launch_with(&[], true)
+}
+
+/// [`launch`], with `fonts` and in the dark theme when `dark`.
+pub fn launch_with(fonts: &'static [&'static [u8]], dark: bool) -> Runtime<State> {
     super::clean_demo_media();
     let app = App::new(AppSpec {
         poll: Some(ui::poll),
         on_key: Some(ui::on_key),
+        fonts,
         ..AppSpec::without_init("Test", (1200.0, 800.0), ui::view)
     })
     .keep_running()
@@ -26,7 +32,7 @@ pub fn launch() -> Runtime<State> {
             s.record_commands();
             s
         })
-        .headless_runtime((1200.0, 800.0), Env::new(true, 1.0));
+        .headless_runtime((1200.0, 800.0), Env::new(dark, 1.0));
     rt.window_focus(true);
     wait_synced(&mut rt);
     rt

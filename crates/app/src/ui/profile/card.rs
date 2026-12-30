@@ -99,12 +99,12 @@ pub(crate) fn popover(s: &State, t: &Theme, window_h: f32) -> Option<El> {
     Some(appear_now(placed))
 }
 
-/// Message (opens the direct message) or, on yourself, Set a status; and the full profile.
+/// Message (opens the direct message) or, on yourself, Update your status; and the full profile.
 fn buttons(p: &ProfileView, t: &Theme) -> El {
     let main = if p.is_self {
         modal::button(
             "profile-set-status",
-            "Set a status",
+            "Update your status",
             modal::Kind::Outline,
             modal::MEDIUM,
             t,
@@ -137,7 +137,13 @@ fn buttons(p: &ProfileView, t: &Theme) -> El {
         modal::Kind::Outline,
         modal::MEDIUM,
         t,
-        move |s: &mut State, tx: &mut Tx| s.open_full_profile(&user, tx),
+        move |s: &mut State, tx: &mut Tx| {
+            s.open_full_profile(&user, tx);
+            // The card goes: to the first control of the profile.
+            if tx.focus_visible() {
+                tx.focus_when_shown("full-profile-close", true);
+            }
+        },
     );
     let top = row().w_full().gap(8.0).child(main.grow(1.0));
     match vip_control("profile-vip", &p.user_id, p.vip, p.vip_can_change, t) {

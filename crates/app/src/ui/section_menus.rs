@@ -3,7 +3,9 @@
 //! `ViewState.sections_editable`); this builds the menus and sends the commands.
 
 use super::{
-    Slot, State, emoji_picker, form_modal,
+    Slot, State,
+    announce::say,
+    emoji_picker, form_modal,
     menu::{Anchor, Item, Menu},
     modal,
     notify_menu::bell_items,
@@ -14,8 +16,9 @@ use super::{
 use rune::{El, Tx, icon, row};
 use rune_kit::Placement;
 use slack_core::{
-    BellChoice, ChannelKind, ChannelRow, Command, FormKey, FormText, SectionDrop, SectionKind,
-    Show, SidebarSection, Sort, TopSlot, ViewKind, VipCommand, channel_url, drop_on,
+    BellChoice, ChannelKind, ChannelRow, Command, DetailsTab, FormKey, FormText, SectionDrop,
+    SectionKind, Show, SidebarSection, Sort, TopSlot, ViewKind, ViewState, VipCommand, channel_url,
+    drop_on, moved_to_more_said, muted_said, show_said, sort_said,
 };
 use std::sync::Arc;
 
@@ -54,15 +57,49 @@ pub(super) fn window_item(key: &str, channel: &str) -> Item {
     Item::new(key, "Open in new window").on(move |s, tx| s.open_in_window(&channel, tx))
 }
 
-/// The "Copy" submenu of a row: its name and its link.
-fn copy_menu(row: &ChannelRow, team_url: &str) -> Item {
-    let (name, link) = (row.copy_name(), channel_url(team_url, &row.id));
-    Item::new("row-menu-copy", "Copy").submenu(vec![
-        Item::new("row-menu-copy-name", "Copy name")
-            .on(move |s, tx| s.copy_confirmed(name.clone(), "Name copied", tx)),
-        Item::new("row-menu-copy-link", "Copy link")
-            .on(move |s, tx| s.copy_confirmed(link.clone(), "Link copied", tx)),
-    ])
+/// What the sidebar row's menu and the header's More both offer for a conversation.
+pub(super) struct Shared {
+    /// "Star" or "Unstar", disabled without Slack's section list.
+    pub(super) star: Item,
+    /// "Mute" or "Unmute", then "Notifications"; none without the conversation's bell.
+    pub(super) mute: Option<(Item, Item)>,
+    /// Its name and its link.
+    pub(super) copy: Item,
+}
+
+fn noun(kind: ChannelKind) -> &'static str {
+    match kind {
+        ChannelKind::Im | ChannelKind::Mpim => "conversation",
+        ChannelKind::Channel | ChannelKind::PrivateChannel => "channel",
+    }
+}
+
+/// "View channel details", "View details" or, on a direct message, "View profile".
+fn view_item(row: &ChannelRow) -> Item {
+    let id = row.id.clone();
+    let details = move |s: &mut State, _: &mut Tx| {
+        s.open_details_for(id.clone(), DetailsTab::About);
+    };
+    match row.kind {
+        ChannelKind::Im => {
+            let item = Item::new("row-menu-view", "View profile");
+            let peer = row.peer.clone();
+            match peer {
+                Some(peer) => item.on(move |s, tx| s.open_full_profile(&peer, tx)),
+                None => item,
+            }
+        }
+        ChannelKind::Mpim => Item::new("row-menu-view", "View details").on(details),
+        _ => Item::new("row-menu-view", "View channel details").on(details),
+    }
+}
+
+/// The row of conversation `id` and the section it is in.
+pub(super) fn find_row<'a>(
+    view: &'a ViewState,
+    id: &str,
+) -> Option<(&'a SidebarSection, &'a ChannelRow)> {
+    (view.sections.iter()).find_map(|sec| Some((sec, sec.rows.iter().find(|r| r.id == id)?)))
 }
 
 /// The filters in menu order, with what a label alone does not say.
@@ -84,7 +121,10 @@ fn sort_items(key: &str, current: Option<Sort>, cmd: impl Fn(Sort) -> Command) -
         let cmd = cmd(sort);
         Item::new(format!("{key}-{slug}"), label)
             .checked(current == Some(sort))
-            .on(move |s, _| s.command(cmd.clone()))
+            .on(move |s, tx| {
+                s.command(cmd.clone());
+                say(sort_said(sort), tx);
+            })
     })
     .collect()
 }
@@ -99,7 +139,10 @@ fn filter_items(key: &str, current: Option<Show>, cmd: impl Fn(Show) -> Command)
             if let Some(hint) = hint {
                 item = item.hint(hint);
             }
-            item.on(move |s, _| s.command(cmd.clone()))
+            item.on(move |s, tx| {
+                s.command(cmd.clone());
+                say(show_said(show), tx);
+            })
         })
         .collect()
 }
@@ -161,8 +204,10 @@ impl State {
         let items = vec![
             Item::new("manage-filter", "Filter").submenu(filters),
             Item::new("manage-sort", "Sort").submenu(sorts),
-            Item::new("manage-muted", label)
-                .on(move |s, _| s.command(Command::SetHideMuted { hide: !hide })),
+            Item::new("manage-muted", label).on(move |s, tx| {
+                s.command(Command::SetHideMuted { hide: !hide });
+                say(muted_said(!hide), tx);
+            }),
             bulk,
         ];
         let anchor = Anchor::Element {
@@ -195,16 +240,17 @@ impl State {
             if by_key { menu.keyed() } else { menu }
         };
         let view = self.view.clone();
-        let Some((current, row)) = view
-            .sections
-            .iter()
-            .find_map(|sec| sec.rows.iter().find(|r| r.id == id).map(|r| (sec, r)))
-        else {
+        let Some((current, row)) = find_row(&view, id) else {
             return self.open_menu(menu(vec![window_item("row-menu-window", id)]));
         };
         let editable = view.sections_editable;
         let channel = row.id.clone();
-        let mut items = vec![window_item("row-menu-window", id), Item::separator()];
+        let shared = self.shared_items("row-menu", row, &view);
+        let mut items = vec![
+            window_item("row-menu-window", id),
+            view_item(row),
+            Item::separator(),
+        ];
         if row.unread || row.mentions > 0 {
             let channel = channel.clone();
             items.push(Item::new("row-menu-read", "Mark as read").on(move |s, _| {
@@ -214,23 +260,9 @@ impl State {
             }));
             items.push(Item::separator());
         }
-        let noun = match row.kind {
-            ChannelKind::Im | ChannelKind::Mpim => "conversation",
-            ChannelKind::Channel | ChannelKind::PrivateChannel => "channel",
-        };
-        let starred = row.starred;
-        let label = if starred { "Unstar" } else { "Star" };
-        let mut star = Item::new("row-menu-star", format!("{label} {noun}"));
         let mut mv = Item::new("row-menu-move", "Move to");
         // Without Slack's section list (fallback) these have no action: they render disabled.
         if editable {
-            let c = channel.clone();
-            star = star.on(move |s, _| {
-                s.command(Command::SetStarred {
-                    channels: vec![c.clone()],
-                    starred: !starred,
-                })
-            });
             let mut sub: Vec<Item> = view
                 .sections
                 .iter()
@@ -252,7 +284,7 @@ impl State {
             );
             mv = mv.submenu(sub);
         }
-        items.push(star);
+        items.push(shared.star);
         items.push(mv);
         // Starred has Unstar for this.
         if editable && row.real_section(current).1 == SectionKind::Custom {
@@ -277,8 +309,13 @@ impl State {
                 }))
             }));
         }
-        items.extend(self.notify_items(&row.id, noun));
-        items.push(copy_menu(row, &view.workspace_url));
+        items.extend(
+            shared
+                .mute
+                .into_iter()
+                .flat_map(|(mute, levels)| [mute, levels]),
+        );
+        items.push(shared.copy);
         items.push(Item::separator());
         match leave_item(
             "row-menu-leave",
@@ -299,35 +336,55 @@ impl State {
         self.open_menu(menu(items));
     }
 
-    /// "Mute" or "Unmute" and the "Notifications" submenu of `channel`, open or not. None
-    /// without its bell.
-    fn notify_items(&self, channel: &str, noun: &str) -> Vec<Item> {
-        let Some(bell) = self.ws().and_then(|w| w.core.bell(channel)) else {
-            return Vec::new();
-        };
-        // Muted for good or for a while: Unmute ends both.
-        let muted = bell.choice() == BellChoice::MuteAndHide;
-        let label = if muted { "Unmute" } else { "Mute" };
-        let c = channel.to_string();
-        let mute =
-            Item::new("row-menu-mute", format!("{label} {noun}")).on(move |s: &mut State, _| {
-                let channel = c.clone();
-                s.command(if muted {
-                    Command::Unmute { channel }
-                } else {
-                    Command::SetMuted {
-                        channel,
-                        muted: true,
-                    }
+    /// The items of `row` that both menus have, keyed under `menu`.
+    pub(super) fn shared_items(&self, menu: &str, row: &ChannelRow, view: &ViewState) -> Shared {
+        let key = |item: &str| format!("{menu}-{item}");
+        let noun = noun(row.kind);
+        let channel = row.id.clone();
+        let starred = row.starred;
+        let label = if starred { "Unstar" } else { "Star" };
+        let star = Item::new(key("star"), format!("{label} {noun}")).on_if(
+            view.sections_editable,
+            move |s, _| {
+                s.command(Command::SetStarred {
+                    channels: vec![channel.clone()],
+                    starred: !starred,
                 })
-            });
-        let (mut sub, more) = bell_items(channel, &bell);
-        sub.push(Item::separator());
-        sub.extend(more);
-        vec![
-            mute,
-            Item::new("row-menu-notifications", "Notifications").submenu(sub),
-        ]
+            },
+        );
+        let (name, link) = (row.copy_name(), channel_url(&view.workspace_url, &row.id));
+        let copy = Item::new(key("copy"), "Copy").submenu(vec![
+            Item::new(key("copy-name"), "Copy name")
+                .on(move |s, tx| s.copy_confirmed(name.clone(), "Name copied", tx)),
+            Item::new(key("copy-link"), "Copy link")
+                .on(move |s, tx| s.copy_confirmed(link.clone(), "Link copied", tx)),
+        ]);
+        let mute = self.ws().and_then(|w| w.core.bell(&row.id)).map(|bell| {
+            // Muted for good or for a while: Unmute ends both.
+            let muted = bell.choice() == BellChoice::MuteAndHide;
+            let label = if muted { "Unmute" } else { "Mute" };
+            let c = row.id.clone();
+            let mute =
+                Item::new(key("mute"), format!("{label} {noun}")).on(move |s: &mut State, _| {
+                    let channel = c.clone();
+                    s.command(if muted {
+                        Command::Unmute { channel }
+                    } else {
+                        Command::SetMuted {
+                            channel,
+                            muted: true,
+                        }
+                    })
+                });
+            let (mut sub, more) = bell_items(&row.id, &bell);
+            sub.push(Item::separator());
+            sub.extend(more);
+            (
+                mute,
+                Item::new(key("notifications"), "Notifications").submenu(sub),
+            )
+        });
+        Shared { star, mute, copy }
     }
 
     /// The menu of a top item: hide it, or choose all of them in Preferences.
@@ -340,6 +397,7 @@ impl State {
                 s.leave_top_item(kind, tx);
             }
             s.set_choices(|set| set.set_top_hidden(slot, true));
+            say(moved_to_more_said(slot.label()), tx);
         };
         let items = vec![
             Item::new("top-menu-hide", format!("Hide {}", slot.label())).on(hide),
@@ -401,10 +459,14 @@ impl State {
             show,
         };
         let same = own(None);
+        let shared = view.show;
         let mut filters = vec![
             Item::new("section-menu-filter-same", "Same as sidebar")
                 .checked(sec.show.is_none())
-                .on(move |s, _| s.command(same.clone())),
+                .on(move |s, tx| {
+                    s.command(same.clone());
+                    say(show_said(shared), tx);
+                }),
         ];
         filters.extend(filter_items("section-menu-filter", sec.show, |show| {
             own(Some(show))
@@ -422,10 +484,14 @@ impl State {
             ticked = Some(sec.effective_sort);
         } else {
             let same = own(None);
+            let shared = view.sort;
             sorts.push(
                 Item::new("section-menu-sort-same", "Same as sidebar")
                     .checked(sec.sort.is_none())
-                    .on(move |s, _| s.command(same.clone())),
+                    .on(move |s, tx| {
+                        s.command(same.clone());
+                        say(sort_said(shared), tx);
+                    }),
             );
         }
         sorts.extend(sort_items("section-menu-sort", ticked, |sort| {

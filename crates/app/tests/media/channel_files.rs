@@ -112,6 +112,22 @@ fn edit(rt: &mut Runtime<State>, f: impl Fn(&mut slack_core::ChannelFilesView)) 
 }
 
 #[test]
+fn a_row_is_one_tab_stop_with_its_actions_behind_it() {
+    let mut rt = general_tab();
+    let first = link_key(&first_link(&rt));
+    rt.update(|_, tx| tx.focus(first.clone(), true));
+    settle(&mut rt);
+    press(&mut rt, Key::Tab, Mods::NONE);
+    let on = focused_key(&rt).expect("an action");
+    assert!(on.starts_with(&first), "{on}");
+    rt.update(|_, tx| tx.focus(first.clone(), true));
+    settle(&mut rt);
+    press(&mut rt, Key::Down, Mods::NONE);
+    let on = focused_key(&rt).expect("a row");
+    assert!(on.contains("-row-") && !on.starts_with(&first), "{on}");
+}
+
+#[test]
 fn the_messages_come_back_with_their_place_and_draft() {
     let mut rt = start();
     type_text(&mut rt, "half a thought");

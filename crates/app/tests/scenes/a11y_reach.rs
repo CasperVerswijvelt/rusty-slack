@@ -23,6 +23,8 @@ const CATCHERS: Known = &[
     ("later-actions-*", "side-later"),
     // The card moves under the pointer as its box opens: a message's toolbar, built.
     ("card-actions-*", "view-threads-reply"),
+    // A card's edit box.
+    ("body", "view-threads-edit"),
     ("viewer", "text-viewer"),
     ("viewer-panel", "text-viewer"),
     ("viewer-stage", "pdf-viewer"),
@@ -33,12 +35,16 @@ const CATCHERS: Known = &[
 
 /// A second place to press for the pointer: the keys have the control it stands for.
 const SECOND_WAYS: Known = &[
+    // The menu's "+" again, for a double click: "Upload from your computer" does the same.
+    ("upload-menu-again", "snippet-dialog-menu"),
     // The name beside it opens the same profile.
     ("author-avatar-*", "dm-notice"),
     // Play and Pause are buttons of their own.
     ("clip-frame-*", "clips"),
     // The file's name in the card's head opens the same viewer.
     ("*snippet-box-*", "snippet-expanded"),
+    // A section header's magnifier: "Find in section" in the header's menu does the same.
+    ("section-find-L*", "navigation-rail"),
     // The rail button's caption.
     ("*/rail-scroll/rail-*/#1", "compact-pictures"),
 ];
@@ -56,6 +62,11 @@ const ROW_ACTIONS: Known = &[
     ("later-complete-*", "side-later"),
     ("later-remind-*", "side-later"),
     ("later-remove-*", "side-later"),
+    ("file-row-*-download", "view-files"),
+    ("file-row-*-share", "view-files"),
+    ("file-row-*-more", "view-files"),
+    ("link-row-*-share", "tab-files-hover"),
+    ("link-row-*-more", "tab-files-hover"),
 ];
 
 /// Clears a field that keeps the focus: deleting the text does the same.
