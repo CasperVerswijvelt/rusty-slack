@@ -105,6 +105,11 @@ fn an_over_long_text_is_refused_and_the_picture_stays() {
     let image = drawer.render(0, 100).unwrap();
     assert_eq!((&*image.pixels, image.text), (&b"rgba"[..], None));
     assert!(is_gone(process));
+    // The next page starts another child, which is asked for no text.
+    let image = drawer.render(0, 100).unwrap();
+    assert_eq!((&*image.pixels, image.text), (&b"rgba"[..], None));
+    assert_ne!(drawer.process_id(), Some(process));
+    assert!(drawer.process_id().is_some());
 }
 
 #[test]

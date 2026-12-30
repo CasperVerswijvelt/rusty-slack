@@ -15,6 +15,8 @@ pub const PROTECTED: u32 = 4;
 pub const BROKEN: u32 = 5;
 /// The length in bytes, and 1 when the page has more.
 pub const TEXT: u32 = 6;
+/// To the child: [`DRAW`], with no text after the pixels.
+pub const DRAW_PICTURE: u32 = 7;
 
 pub type Message = [u8; 12];
 
