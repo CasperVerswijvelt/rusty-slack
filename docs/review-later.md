@@ -8,7 +8,6 @@ Defaults taken while you were away, for you to judge: the choice, `alt:` the alt
 - A muted conversation never notifies, DMs and mentions included; its row is dimmed, not bold, and keeps the mention badge · alt: mentions still notify.
 - Global levels are Everything, Mentions and DMs, Nothing (silences DMs too); a channel at Everything notifies thread replies only as at Mentions · alt: Slack's two levels; every reply.
 - Messages shown in Unreads, Threads, Activity and Later are never cached, so these views are empty offline · alt: cache them · cost: a schema and invalidation.
-- Drafts are stored as marked-up text, so a draft, saved ones too, loses underline, also over Save as draft and Open · alt: a blocks JSON column · cost: a migration of the drafts tables.
 - Section collapse is kept on this computer only; a collapsed section still shows its unread rows and the selected row · alt: a guessed server field; hide all rows.
 - New message finds only people already known here (the To field says so) · alt: edge `users/search`, as `@` does.
 - At first start: layout Clean, a channel opens at the newest message and is marked read (in view, at the bottom, window focused, after 1 s) · alt: Compact; mark on Esc only.
@@ -112,6 +111,7 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 ## Composer
 
 - Drafts escape literal markers behind an invisible mark; old drafts load as plain text; unknown elements are kept whole (below) · alt: read old drafts as mrkdwn.
+- A draft keeps underline as `\+` around the words, which no earlier draft can hold unread; an older build would show those two characters as text · alt: a blocks column · cost: a migration of the drafts tables.
 - Messages are sent as `rich_text` blocks with `client_msg_id` and no `text`, as the web client · alt: mrkdwn text (loses underline, lists, tones).
 - One paragraph, quote or code block per line; neighbours join on send; ordered list numbers are worked out · alt: keep blocks one to one.
 - Text form: `>` quotes, `•` and `N.` lists; `:name:` is an emoji if standard or lettered · alt: `◦` and `▪` nested bullets.

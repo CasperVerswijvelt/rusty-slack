@@ -564,7 +564,6 @@ async fn draft_round_trips_doc() {
     });
     let v = r.until(|v| v.drafts.contains_key("C1")).await;
     assert_eq!(Doc::from_draft(&v.drafts["C1"]), doc);
-    // Underline is the one thing a draft drops (D2).
     let underlined = para(vec![Inline::Text {
         text: "u".into(),
         style: Style {
@@ -572,10 +571,7 @@ async fn draft_round_trips_doc() {
             ..Style::default()
         },
     }]);
-    assert_eq!(
-        Doc::from_draft(&underlined.to_draft()),
-        para(vec![text("u")])
-    );
+    assert_eq!(Doc::from_draft(&underlined.to_draft()), underlined);
 }
 
 #[test]
