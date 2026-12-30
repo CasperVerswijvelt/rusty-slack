@@ -153,6 +153,145 @@ fn the_header_and_row_menus_share_their_items() {
 }
 
 #[test]
+fn a_row_menu_stays_when_the_conversation_picked_before_it_arrives() {
+    let mut rt = windows::launch();
+    // A core slower than the two clicks.
+    windows::hold_core(&mut rt);
+    click(&mut rt, RANDOM);
+    right_click(&mut rt, RANDOM);
+    assert_eq!(shared(&rt, "row-menu").len(), 3);
+    rt.state.core_held = false;
+    settle(&mut rt);
+    assert_eq!(support::channel(&rt), RANDOM, "the pick arrived");
+    assert_eq!(shared(&rt, "row-menu").len(), 3, "the menu is still up");
+    // The keys are still the menu's, not the new conversation's box.
+    support::press(&mut rt, rune::Key::Escape, Mods::NONE);
+    settle(&mut rt);
+    assert!(!has_key(&rt, "row-menu-view"));
+    assert_eq!(support::focused_key(&rt).as_deref(), Some("composer-input"));
+}
+
+#[test]
+fn a_row_menu_stays_through_two_picks_and_a_back() {
+    let mut rt = windows::launch();
+    click(&mut rt, RANDOM);
+    settle(&mut rt);
+    windows::hold_core(&mut rt);
+    click(&mut rt, DM);
+    settle(&mut rt);
+    // What the first pick's answer shows, taken only after the second pick and the menu.
+    let first = rt.state.core_view().expect("a core");
+    click(&mut rt, RANDOM);
+    right_click(&mut rt, RANDOM);
+    let team = first.team_id.clone();
+    rt.update(|s, _| s.publish_view_in(&team, first));
+    settle(&mut rt);
+    assert_eq!(shared(&rt, "row-menu").len(), 3, "after the first pick");
+    rt.state.core_held = false;
+    rt.state.refresh();
+    settle(&mut rt);
+    assert_eq!(support::channel(&rt), RANDOM);
+    assert_eq!(shared(&rt, "row-menu").len(), 3, "after the second");
+    support::press(&mut rt, rune::Key::Escape, Mods::NONE);
+    settle(&mut rt);
+
+    windows::hold_core(&mut rt);
+    support::press(&mut rt, rune::Key::Command('['), support::primary());
+    right_click(&mut rt, RANDOM);
+    rt.state.core_held = false;
+    settle(&mut rt);
+    assert_eq!(support::channel(&rt), DM, "Back arrived");
+    assert_eq!(shared(&rt, "row-menu").len(), 3, "after Back");
+}
+
+/// Core selects nothing when the open conversation goes and no other is there, which the demo
+/// cannot be made to do: the view says so.
+#[test]
+fn a_switch_to_nothing_that_nobody_asked_for_closes_the_menu() {
+    let mut rt = windows::launch();
+    click(&mut rt, RANDOM);
+    settle(&mut rt);
+    right_click(&mut rt, RANDOM);
+    assert!(has_key(&rt, "row-menu-view"));
+    let mut left = (*rt.state.core_view().expect("a core")).clone();
+    left.selected = None;
+    let team = left.team_id.clone();
+    rt.update(|s, _| s.publish_view_in(&team, left.into()));
+    settle(&mut rt);
+    assert!(!has_key(&rt, "row-menu-view"), "the menu closed");
+}
+
+#[test]
+fn an_outlived_menu_leaves_the_focus_to_new_message_and_search() {
+    let mut rt = windows::launch();
+    windows::hold_core(&mut rt);
+    click(&mut rt, RANDOM);
+    click(&mut rt, "rail-create");
+    rt.state.core_held = false;
+    settle(&mut rt);
+    click(&mut rt, "create-message");
+    settle(&mut rt);
+    let focus = support::focused_key(&rt);
+    assert_eq!(focus.as_deref(), Some("new-message-to"));
+
+    click(&mut rt, RANDOM);
+    settle(&mut rt);
+    windows::hold_core(&mut rt);
+    click(&mut rt, DM);
+    right_click(&mut rt, RANDOM);
+    rt.state.core_held = false;
+    settle(&mut rt);
+    support::press(&mut rt, rune::Key::Command('k'), support::primary());
+    settle(&mut rt);
+    assert_eq!(support::focused_key(&rt).as_deref(), Some("search-field"));
+}
+
+#[test]
+fn a_pick_that_moves_no_focus_in_an_outlived_menu_gives_it_to_the_box() {
+    let mut rt = windows::launch();
+    windows::hold_core(&mut rt);
+    click(&mut rt, RANDOM);
+    right_click(&mut rt, DM);
+    rt.state.core_held = false;
+    settle(&mut rt);
+    click(&mut rt, "row-menu-mute");
+    settle(&mut rt);
+    assert!(!has_key(&rt, "row-menu-view"));
+    assert_eq!(support::focused_key(&rt).as_deref(), Some("composer-input"));
+}
+
+/// The button or the list row that asked for the switch is where the menu returns the focus.
+#[test]
+fn a_menu_outliving_a_title_bar_switch_gives_the_box_the_focus() {
+    let recent = format!("nav-recent-{RANDOM}");
+    for by in ["nav-back", recent.as_str()] {
+        let mut rt = windows::launch();
+        // An entry before the one Back lands on, so the button stays enabled.
+        click(&mut rt, "CDEMOGEN");
+        settle(&mut rt);
+        click(&mut rt, RANDOM);
+        settle(&mut rt);
+        click(&mut rt, DM);
+        settle(&mut rt);
+        if by != "nav-back" {
+            click(&mut rt, "nav-recent");
+            settle(&mut rt);
+        }
+        windows::hold_core(&mut rt);
+        click(&mut rt, by);
+        right_click(&mut rt, DM);
+        rt.state.core_held = false;
+        settle(&mut rt);
+        assert_eq!(support::channel(&rt), RANDOM, "{by} arrived");
+        assert!(has_key(&rt, "row-menu-view"), "{by}");
+        support::press(&mut rt, rune::Key::Escape, Mods::NONE);
+        settle(&mut rt);
+        let focus = support::focused_key(&rt);
+        assert_eq!(focus.as_deref(), Some("composer-input"), "{by}");
+    }
+}
+
+#[test]
 fn more_without_the_rows_items_draws_one_separator() {
     let mut rt = windows::launch();
     click(&mut rt, RANDOM);

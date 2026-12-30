@@ -215,7 +215,7 @@ impl State {
             placement: Placement::BottomStart,
             gap: 4.0,
         };
-        self.open_menu(Menu::new(MANAGE_MENU, anchor, items));
+        self.open_menu(Menu::new(MANAGE_MENU, anchor, items).of_sidebar());
     }
 
     /// A click on a section header: collapses it, or expands it when it is collapsed.
@@ -236,7 +236,9 @@ impl State {
     /// sections lack, such as a closed DM of the DMs list, has only the first.
     pub(super) fn open_row_menu(&mut self, id: &str, at: (f32, f32), by_key: bool) {
         let menu = |items| {
-            let menu = Menu::new("row-menu", Anchor::Point(at.0, at.1), items).target(id);
+            let menu = Menu::new("row-menu", Anchor::Point(at.0, at.1), items)
+                .target(id)
+                .of_sidebar();
             if by_key { menu.keyed() } else { menu }
         };
         let view = self.view.clone();
@@ -408,7 +410,7 @@ impl State {
             }),
         ];
         let menu = Menu::new("top-menu", Anchor::Point(at.0, at.1), items);
-        let menu = menu.target(top_look(kind).0);
+        let menu = menu.target(top_look(kind).0).of_sidebar();
         self.open_menu(if by_key { menu.keyed() } else { menu });
     }
 
@@ -517,7 +519,9 @@ impl State {
         items.push(
             Item::new("section-menu-collapse", label).on(move |s, _| s.set_all_collapsed(!all)),
         );
-        let menu = Menu::new("section-menu", Anchor::Point(at.0, at.1), items).target(id);
+        let menu = Menu::new("section-menu", Anchor::Point(at.0, at.1), items)
+            .target(id)
+            .of_sidebar();
         self.open_menu(if by_key { menu.keyed() } else { menu });
     }
 

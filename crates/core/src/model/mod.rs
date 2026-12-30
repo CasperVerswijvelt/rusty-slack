@@ -210,6 +210,8 @@ pub(crate) struct Model {
     pub search_seq: u64,
     /// Counts the commands that go somewhere, so a late answer can tell you went elsewhere.
     pub nav_seq: u64,
+    /// The selection as last published, and the `nav_seq` it came with.
+    pub selected_by: (Option<String>, u64),
     /// The link being looked up.
     pub linking: Option<Linking>,
     /// A looked-up conversation the sidebar lacks, until it opens: the shown one stays as it
