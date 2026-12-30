@@ -16,7 +16,7 @@ impl State {
     /// The conversation `pane` shows; a thread pane that is closing still shows its own.
     fn fold_channel(&self, pane: Pane) -> &str {
         match pane.slot {
-            Slot::Channel => self.pane_channel(pane),
+            Slot::Channel | Slot::Card(_) => self.pane_channel(pane),
             Slot::Thread => self.thread_shown(pane).map(|t| t.channel.as_str()),
         }
         .unwrap_or_default()

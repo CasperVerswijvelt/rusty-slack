@@ -43,8 +43,24 @@ impl DemoSource {
         self.write(|s| s.put_messages(channel, std::slice::from_ref(&rec)))?;
         if let Some(root) = thread_ts {
             self.add_reply(channel, root, &rec.ts, rec.user.as_deref())?;
+            self.views.mark(root, true);
         }
         Ok(api_message(rec))
+    }
+
+    /// Deletes message `ts`; the root of a reply counts one less.
+    pub(super) fn remove_message(&self, channel: &str, ts: &str) -> slack_api::Result<()> {
+        let rec = self.read(|s| s.message(channel, ts))?;
+        self.write(|s| s.delete_message(channel, ts))?;
+        let Some(root) = rec.and_then(|r| r.thread_ts).filter(|t| t != ts) else {
+            return Ok(());
+        };
+        let left = self.read(|s| s.thread_messages(channel, &root))?;
+        let latest = left.last().filter(|m| m.ts != root);
+        self.change(channel, &root, |p| {
+            p.reply_count = p.reply_count.saturating_sub(1);
+            p.latest_reply = latest.map(|m| m.ts.clone());
+        })
     }
 
     pub(super) fn react_add(&self, channel: &str, ts: &str, name: &str) -> slack_api::Result<()> {

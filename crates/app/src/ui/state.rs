@@ -8,6 +8,8 @@ use super::*;
 pub struct State {
     /// Every signed-in workspace, in the rail's order; only `active` is drawn.
     pub(super) workspaces: Vec<Workspace>,
+    /// The threads that have had a card drawn, by channel and root: [`Slot::Card`] is an index.
+    pub(super) cards: std::cell::RefCell<Vec<(String, String)>>,
     pub(super) active: usize,
     /// The extra window whose turn it is, with the main window's `active` (`windows.rs`).
     pub(super) turn: Option<(WinId, usize)>,
@@ -209,6 +211,7 @@ impl State {
         let image_cache = media::SharedCache::default();
         let mut s = State {
             workspaces: Vec::new(),
+            cards: Default::default(),
             active: 0,
             turn: None,
             windows_made: 0,

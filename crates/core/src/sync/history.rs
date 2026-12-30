@@ -496,6 +496,7 @@ async fn fetch_thread_inner<S: SlackSource + 'static>(
         return Ok(());
     }
     let arrived = m.arrivals(fetch, &recs);
+    m.listed_fetched(channel, ts, fetch, &recs);
     let threads = m.conversations_mut().filter_map(|c| c.thread.as_mut());
     let threads: Vec<_> = threads.filter(|t| t.is(channel, ts)).collect();
     let answers = std::iter::repeat_n((recs, arrived), threads.len());

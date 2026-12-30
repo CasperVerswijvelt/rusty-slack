@@ -502,18 +502,21 @@ impl<S> Ctx<S> {
 
     /// Stores a message Slack confirmed a change of, then publishes.
     pub(super) fn store_message(&self, rec: Option<MessageRecord>) {
-        let stored = match &rec {
-            Some(rec) => self
-                .store
-                .lock()
-                .unwrap()
-                .put_messages(&rec.channel, std::slice::from_ref(rec)),
-            None => Ok(()),
-        };
-        match stored {
+        match rec.map_or(Ok(()), |rec| self.store_loaded(rec)) {
             Ok(()) => self.publish(),
             Err(e) => self.fail(e.into()),
         }
+    }
+
+    /// Stores a loaded row. One only the Threads view holds only takes the place of a cached
+    /// one: the cache may lack what lies around it.
+    pub fn store_loaded(&self, rec: MessageRecord) -> slack_store::Result<()> {
+        let listed = (self.model.lock().unwrap()).only_listed(&rec.channel, &rec.ts);
+        let store = self.store.lock().unwrap();
+        if listed && store.message(&rec.channel, &rec.ts)?.is_none() {
+            return Ok(());
+        }
+        store.put_messages(&rec.channel, std::slice::from_ref(&rec))
     }
 }
 

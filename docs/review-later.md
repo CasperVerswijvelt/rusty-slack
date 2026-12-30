@@ -97,9 +97,17 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - Thread pane width 400, 320 to 720 (derived) · alt: measure Slack.
 - Opening another conversation closes the thread or profile pane · alt: keep it open.
 - A group DM thread's checkbox reads "Also send to the group" · alt: Slack's wording.
-- A whole Threads card opens the thread; an Unreads message click jumps to it · alt: a Reply button per card.
-- Threads lists unread first then newest, root and 2 latest replies; opening marks it read · alt: reply inside the view.
-- A live `thread_marked` behind the newest reply counts at least 1 unread · alt: reload the view.
+- A whole Threads card opens the thread; an Unreads message click jumps to it · alt: the card does nothing.
+- Threads lists unread first then newest, root and newest replies (2 at first, up to 20 as they come); opening marks it read · alt: more replies per card.
+- A Threads card has one reply box at a time; leaving the view closes it, the draft stays · alt: keep it open across views.
+- A thread the thread pane shows has no box on its card: its line goes to the pane's box · alt: close the pane.
+- A card you cannot reply to shows the whole Join or Archived bar · alt: one short line.
+- Mention suggestions in a card's box are ranked as for the open conversation · alt: as for the card's channel · cost: core data per card.
+- A picture on a Threads card opens alone, with no gallery · alt: a gallery per card.
+- A clip on a Threads card goes to the bar when its whole card is out of sight, not the clip alone; "Go to message" opens the thread pane, where the clip goes on · alt: scroll the view back to the card.
+- A card's toolbar does not move for the top edge of the list or a stuck chip, as the channel's does · alt: report the cards' rows and place it the same way.
+- The menu key and Shift+F10 open the focused message's menu, in every pane; closing it by a key, a pick or a click outside gives the row the focus back. Remind's second menu does not.
+- A live `thread_marked` behind the newest reply counts the known replies after it as unread, hidden ones too, but not those no page named · alt: reload the view.
 
 ## Composer
 
@@ -964,3 +972,21 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 ## Saved drafts and a damaged cache
 
 - A cache damaged while the core is stalled past the quit keeps only the saved drafts the rebuild can read (the damaged file stays as `.damaged`).
+
+## Threads view: live threads
+
+- An item grows with the replies that come or are sent while it is listed, up to 20. Older ones then count as hidden. The view opened again starts from the 2 newest.
+- The order stays until the view opens again or loads more: a new reply makes an item unread where it stands. A thread that is not listed does not join.
+- Nothing is asked again after a reconnect: what was missed shows when the view or the thread opens again.
+- A reply to a thread open in a thread pane does not make its item unread, until a mark from Slack lies before it. That can be the late echo of your own mark, for a reply that came in between.
+- Counts that say no thread is unread clear the bold of the Threads row, not the numbers on the items.
+- Slack deleting a reply no page named only lowers the root's count. While a delete of yours is on its way too, the hidden count can be one too high until Slack counts that one out.
+- Slack's counts say that a thread is unread, not which. With no unread item the Threads row stays bold until the counts say otherwise, a page brings an unread thread or the whole list is loaded. With an unread item, reading it clears the bold · alt: ask for the counts again after each read · cost: a request per read.
+- Sending a reply marks a listed unread thread read with the call that opening it uses. A read or unlisted thread gets no call. A refusal is quiet.
+- A deleted root takes its item away until Slack sends the tombstone.
+- An event during the first load, for a message loaded nowhere, is lost: the page is what shows.
+- Whether you may post in a restricted channel is not known, there as in the thread pane: Slack refuses the send and the row says why.
+- Buttons and menus of app messages, and "show more" of text files, do nothing in an item: the rows come without those states.
+- A reply box that opens with less than a card's room below glides its card towards the middle. With room below it opens where the line was.
+- A command's answer or error in a card shows above the reply line while the card's box is open. Closing the box hides it until it opens again.
+- A thread open in a conversation window has no box on its card: the card's box closes (the text is kept), and Reply brings that window forward to its box · alt: two boxes that share the text, as the main window's thread pane and a window have.

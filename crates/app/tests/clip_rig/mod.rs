@@ -169,6 +169,7 @@ pub fn key(rt: &Runtime<State>, pane: Pane, file: &str) -> ClipKey {
     let rows = match pane.slot {
         ui::Slot::Channel => &v.messages,
         ui::Slot::Thread => &v.thread.as_ref().expect("a thread").rows,
+        ui::Slot::Card(_) => unreachable!("a card has no clip player"),
     };
     let has = |m: &&Arc<MessageRow>| m.files.iter().any(|f| f.id == file);
     ClipKey {

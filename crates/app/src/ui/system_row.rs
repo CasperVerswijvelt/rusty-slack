@@ -3,7 +3,7 @@
 
 use super::{
     Pane, State, compact_row, day_chip, message_parts::new_divider, message_row, motion::Motion,
-    pane_info_in, right_click, theme::*, tooltip,
+    right_click, theme::*, tooltip, views::info_in,
 };
 use rune::{Color, El, TextStyle, col, el, row, text};
 use slack_core::{JoinRun, MessageLayout, MessageRow};
@@ -12,8 +12,9 @@ use std::time::Duration;
 impl State {
     /// The focused message joined a run, or its run grew: the focus is on that row now.
     pub(super) fn follow_runs(&mut self, next: &slack_core::ViewState) {
+        let cards = self.cards.borrow().clone();
         if let Some((pane, _, ts)) = &mut self.open.msg_focus
-            && let Some(p) = pane_info_in(next, pane.slot)
+            && let Some(p) = info_in(&cards, next, pane.slot)
             && let Some(m) = p.rows.iter().find(|m| m.run.is_some() && m.holds(ts))
         {
             ts.clone_from(&m.ts);

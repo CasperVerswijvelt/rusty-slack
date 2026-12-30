@@ -454,6 +454,6 @@ pub(super) fn on_changed<S: SlackSource + 'static>(
     if !people.is_empty() {
         tokio::spawn(fetch_authors(ctx.clone(), people.into_iter().collect()));
     }
-    ctx.store.lock().unwrap().put_messages(channel, &[rec])?;
+    ctx.store_loaded(rec)?;
     Ok(true)
 }

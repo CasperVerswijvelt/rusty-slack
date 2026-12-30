@@ -255,15 +255,11 @@ impl State {
 
     /// A composer is being edited: its pane gets the focus back when a menu opened later closes.
     pub(super) fn composer_pane_focused(&mut self, id: &str) {
-        let thread = self
-            .pane_info(self.pane(Slot::Thread))
-            .is_some_and(|p| p.id == id);
-        let pane = if thread {
-            self.pane(Slot::Thread)
-        } else {
-            self.pane(Slot::Channel)
-        };
-        self.search.from = Return::Composer(pane);
+        let pane = self
+            .box_panes()
+            .into_iter()
+            .find(|p| self.pane_info(*p).is_some_and(|i| i.id == id));
+        self.search.from = Return::Composer(pane.unwrap_or_else(|| self.pane(Slot::Channel)));
     }
 
     /// Enter in the field: searches for its text, replacing the message pane (and closing the
@@ -316,6 +312,7 @@ impl State {
         let drawn = |pane: Pane| match pane.slot {
             Slot::Channel => channel,
             Slot::Thread => self.view.thread.is_some(),
+            Slot::Card(_) => self.has_box(pane),
         };
         let composer = |pane| drawn(pane) && self.composer_of(pane).is_some_and(|c| c.focused);
         // A covering thread hides whatever the main pane holds.
@@ -324,7 +321,7 @@ impl State {
         let scheduled = new_msg.is_none()
             && self.view.search.is_none()
             && (self.view.view.as_ref()).is_some_and(|d| d.kind == ViewKind::Scheduled);
-        self.panes().into_iter().any(composer)
+        self.box_panes().into_iter().any(composer)
             || (self.editing.as_ref()).is_some_and(|e| e.edit.focused && drawn(e.pane))
             || main && new_msg.is_some_and(|n| n.focused())
             || main && scheduled && self.scheduled_edit.as_ref().is_some_and(|e| e.edit.focused)

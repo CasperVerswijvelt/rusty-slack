@@ -331,7 +331,10 @@ fn handle_other<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, e: Event) -> Result
                     m.views.touch();
                 }
                 let lifted = m.vip.section.deleted(&channel, &ts);
+                let before = m.views.generation;
                 let gone = m.slash.remove(&channel, &ts) || m.remove(&channel, &ts).is_some();
+                // A reply a Threads item knows and does not show.
+                let gone = gone || m.views.generation != before;
                 gone || lifted || sent || back || clip
             };
             crate::kept_edits::forget(ctx, &channel, &ts);
@@ -695,7 +698,7 @@ fn on_reaction<S: SlackSource + 'static>(
     let Some(rec) = updated else {
         return Ok(false);
     };
-    ctx.store.lock().unwrap().put_messages(channel, &[rec])?;
+    ctx.store_loaded(rec)?;
     Ok(true)
 }
 

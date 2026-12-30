@@ -153,6 +153,22 @@ pub fn plus_target(view: &ViewState, thread: bool, name: &str) -> PlusTarget {
     }
 }
 
+/// [`plus_target`] for the box of a card of the Threads view: the newest reply it shows.
+pub fn plus_card_target(view: &ViewState, item: &crate::ThreadItem, name: &str) -> PlusTarget {
+    let Some(ts) = crate::newest_message(&item.rows) else {
+        return PlusTarget::Unknown;
+    };
+    let wanted = send_name(name, &view.custom_emoji);
+    let mine =
+        |r: &crate::ReactionRow| r.mine && send_name(&r.emoji.name, &view.custom_emoji) == wanted;
+    let held = |m: &std::sync::Arc<crate::MessageRow>| m.ts == ts && m.reactions.iter().any(mine);
+    PlusTarget::Message {
+        channel: item.channel.clone(),
+        ts: ts.to_string(),
+        already: item.rows.iter().any(held),
+    }
+}
+
 /// What is said after `+:name:`; `already`: your reaction was there.
 pub fn plus_reaction_said(name: &str, already: bool) -> String {
     let name = name.split("::").next().unwrap_or(name).replace('_', " ");

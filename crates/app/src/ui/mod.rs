@@ -225,6 +225,9 @@ pub(crate) enum Signin {
 pub enum Slot {
     Channel,
     Thread,
+    /// A card of the Threads view. The number names its thread for as long as the app runs
+    /// ([`State::card_pane`]), so it never turns into another one as the list changes.
+    Card(u32),
 }
 
 impl Slot {
@@ -232,6 +235,16 @@ impl Slot {
         match self {
             Slot::Channel => "",
             Slot::Thread => "thread-",
+            Slot::Card(_) => "card-",
+        }
+    }
+
+    /// The place of what is kept per kind of list.
+    fn at(self) -> usize {
+        match self {
+            Slot::Channel => 0,
+            Slot::Thread => 1,
+            Slot::Card(_) => 2,
         }
     }
 }
@@ -259,6 +272,20 @@ impl Pane {
         self.slot == Slot::Thread
     }
 
+    /// The conversation's own message list.
+    pub(crate) fn is_channel(self) -> bool {
+        self.slot == Slot::Channel
+    }
+
+    /// A thread's reply box: the thread pane's or a card's.
+    pub(crate) fn is_reply(self) -> bool {
+        !self.is_channel()
+    }
+
+    pub(crate) fn is_card(self) -> bool {
+        matches!(self.slot, Slot::Card(_))
+    }
+
     /// Prefix of the element keys of this pane's rows and composer. Each window has a tree of
     /// its own, so its keys need no window.
     pub(crate) fn prefix(self) -> &'static str {
@@ -278,10 +305,11 @@ struct PaneInfo<'a> {
     list_key: String,
 }
 
-/// [`State::pane_info`] of `v`, a view before or after the published one. `None` while the pane
-/// has no conversation or thread.
+/// [`State::pane_info`] of the conversation `v`. `None` while the pane has no conversation or
+/// thread, and for a card, which is not part of it ([`State::slot_info`]).
 fn pane_info_in(v: &ConvView, slot: Slot) -> Option<PaneInfo<'_>> {
     Some(match slot {
+        Slot::Card(_) => return None,
         Slot::Channel => {
             let channel = v.selected.as_deref()?;
             PaneInfo {

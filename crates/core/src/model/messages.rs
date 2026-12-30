@@ -188,6 +188,8 @@ impl Model {
             }
             parent = Some(p.clone());
         });
+        // The cache may lack what lies around one only the Threads view holds.
+        let parent = parent.filter(|_| !self.only_listed(channel, root));
         parent.map(|p| self.cached(p))
     }
 
@@ -257,7 +259,8 @@ impl Model {
             .flat_map(move |c| c.rows_of_mut(channel))
     }
 
-    /// Runs `f` on every loaded copy of message `ts` (channel rows and threads, in every window).
+    /// Runs `f` on every loaded copy of message `ts` (channel rows and threads in every window,
+    /// and the Threads view).
     /// Returns whether one was found.
     pub fn update(
         &mut self,
@@ -274,15 +277,19 @@ impl Model {
         {
             f(r);
         }
-        let mut found = false;
+        let mut found = self.views.update_listed(channel, ts, &mut f);
         for rows in self.rows_mut(channel) {
             found |= rows.update(ts, &mut f);
+        }
+        if found {
+            self.views.note_changed(channel, ts);
         }
         found
     }
 
     /// Builds the loaded rows of message `ts` again.
     pub fn redraw(&mut self, channel: &str, ts: &str) {
+        self.views.redraw_listed(channel, ts);
         self.rows_mut(channel).for_each(|rows| rows.redraw(ts));
     }
 
@@ -321,9 +328,15 @@ impl Model {
         self.copies(channel, ts).next()
     }
 
-    /// The loaded copies of message `ts`: the channel's, then the open thread's, then those in
-    /// the other windows.
+    /// The loaded copies of message `ts`: those of [`Model::open_copies`], then the listed one.
     pub fn copies(&self, channel: &str, ts: &str) -> impl Iterator<Item = &MessageRecord> {
+        let listed = self.views.threads.copy(channel, ts);
+        self.open_copies(channel, ts).chain(listed)
+    }
+
+    /// [`Model::copies`] in the open conversations: the channel's, then the open thread's, then
+    /// those in the other windows.
+    pub fn open_copies(&self, channel: &str, ts: &str) -> impl Iterator<Item = &MessageRecord> {
         self.conversations()
             .flat_map(move |c| c.rows_of(channel))
             .filter_map(move |rows| rows.iter().find(|m| m.ts == ts))
@@ -355,7 +368,7 @@ impl Model {
         for f in &mut self.fetches {
             f.arrived.retain(|r| r.channel != channel || r.ts != ts);
         }
-        let mut found = None;
+        let mut found = self.views.remove_listed(channel, ts);
         let mut from = Vec::new();
         let mut take = |rows: &mut Messages, place| {
             if let Some(at) = rows.iter().position(|m| m.ts == ts) {
@@ -383,9 +396,10 @@ impl Model {
         found.map(|rec| Removed { rec, from })
     }
 
-    /// Puts back a message [`Model::remove`] took, in the windows that had it and where it
-    /// still fits.
+    /// Puts back a message [`Model::remove`] took, in the windows and the Threads item that had
+    /// it and where it still fits.
     pub fn restore(&mut self, Removed { rec, from }: Removed) {
+        self.views.restore_listed(&rec);
         let channel = rec.channel.as_str();
         for c in self.conversations_mut() {
             if from.contains(&(c.opening, false)) && c.selected.as_deref() == Some(channel) {

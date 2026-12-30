@@ -2,7 +2,6 @@
 //! fetch stays in memory, never in the cache (P5).
 
 use super::Command;
-use super::channel_admin::refusal;
 use super::serve::{Ctx, SyncError, open_recorded, open_thread_pane, user_message};
 use super::users::{authors, records};
 use super::writes::mark;
@@ -12,7 +11,6 @@ use crate::search_state;
 use crate::source::SlackSource;
 use crate::view::ts_num;
 use crate::views::{DraftsTab, FetchedFor, UNREAD_MESSAGES, ViewKind, ViewStatus, thread_entry};
-use slack_api::ThreadCounts;
 use slack_store::ConversationKind;
 use std::future::Future;
 use std::sync::Arc;
@@ -61,6 +59,7 @@ pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) 
 /// Hides the shown pane view, if any: the selected conversation shows again. A side list
 /// stays (D21).
 pub(super) fn close(m: &mut Model) {
+    m.views.set_card(None);
     if m.views.shown.take().is_some() {
         m.views.touch();
     }
@@ -108,6 +107,9 @@ pub(super) fn show<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, kind: ViewKind) 
                 close(&mut m);
                 m.views.side = Some(kind);
             } else {
+                if m.views.shown != Some(kind) {
+                    m.views.set_card(None);
+                }
                 m.views.shown = Some(kind);
                 // The hidden conversation is not seen: no mark waits for it.
                 m.open.pending_mark = None;
@@ -368,18 +370,18 @@ fn load_more<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
     tokio::spawn(load_threads(ctx.clone(), next.0, next.1));
 }
 
-/// A followed thread's unread replies: `unread_replies` when Slack sends it, else the latest
-/// replies newer than the thread's read cursor (real `getView` threads lack the key), so at
-/// most the `latest_replies` count.
-fn thread_unread(t: &slack_api::ThreadSummary) -> u32 {
-    if let Some(unread) = &t.unread_replies {
-        return unread.len() as u32;
-    }
-    let Some(read) = t.last_read.as_deref().map(ts_num) else {
-        return 0;
+/// Where a followed thread is read up to, `None` to its end: the reply before the oldest of
+/// `unread_replies` when Slack sends them, else its read cursor (real `getView` threads lack
+/// the key).
+fn thread_read(t: &slack_api::ThreadSummary) -> Option<String> {
+    let Some(unread) = &t.unread_replies else {
+        return t.last_read.clone();
     };
-    let newer = t.latest_replies.iter().filter(|m| ts_num(&m.ts) > read);
-    newer.count() as u32
+    let first = unread.iter().map(|m| ts_num(&m.ts)).min()?;
+    let known = t.latest_replies.iter().map(|m| m.ts.as_str());
+    let before = known.filter(|ts| ts_num(ts) < first);
+    let read = before.max_by_key(|ts| ts_num(ts));
+    Some(read.unwrap_or(thread_root(t)).to_string())
 }
 
 fn thread_root(t: &slack_api::ThreadSummary) -> &str {
@@ -404,12 +406,17 @@ pub(crate) fn load_follows<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
     });
 }
 
-/// One page of followed threads: the first (`cursor` `None`) replaces the list.
+/// One page of followed threads: the first (`cursor` `None`) replaces the list. What happened
+/// while it was on its way stays ([`Model::threads_page`]).
 async fn load_threads<S: SlackSource + 'static>(
     ctx: Arc<Ctx<S>>,
     seq: u64,
     cursor: Option<String>,
 ) {
+    let (load, me) = {
+        let mut m = ctx.model.lock().unwrap();
+        (m.begin_threads(), m.self_id.clone())
+    };
     let r = async {
         let page = ctx
             .source
@@ -430,13 +437,14 @@ async fn load_threads<S: SlackSource + 'static>(
             .threads
             .into_iter()
             .filter_map(|t| {
-                let unread = thread_unread(&t);
+                let read = thread_read(&t);
                 let root = records(&t.channel, vec![t.root]).pop()?;
-                let latest = root.latest_reply.clone();
-                let replies = records(&t.channel, t.latest_replies);
+                let unread = t.unread_replies.into_iter().flatten();
+                let replies = t.latest_replies.into_iter().chain(unread).collect();
+                let replies = records(&t.channel, replies);
                 all.push(root.clone());
                 all.extend(replies.iter().cloned());
-                Some(thread_entry(t.channel, root, replies, latest, unread))
+                Some(thread_entry(t.channel, root, replies, read, me.as_deref()))
             })
             .collect();
         need_authors(&ctx, &all).await?;
@@ -445,44 +453,32 @@ async fn load_threads<S: SlackSource + 'static>(
     .await;
     let err = {
         let mut m = ctx.model.lock().unwrap();
-        let t = &mut m.views.threads;
-        if t.seq != seq {
+        if m.views.threads.seq != seq {
+            m.views.threads.end(load);
             return;
         }
-        t.loading_more = false;
+        m.views.threads.loading_more = false;
         let err = match r {
             Ok((entries, has_more, next)) => {
-                if cursor.is_none() {
-                    t.items.clear();
-                }
-                t.add(entries);
-                t.has_more = has_more && next.is_some();
+                let has_more = has_more && next.is_some();
+                m.threads_page(load, cursor.is_none(), entries, has_more);
+                let t = &mut m.views.threads;
                 t.cursor = next;
                 t.state = ViewStatus::Ready;
                 None
             }
             Err(e) => {
+                m.views.threads.end(load);
                 if cursor.is_none() {
-                    t.state = ViewStatus::Error(user_message(&e));
+                    m.views.threads.state = ViewStatus::Error(user_message(&e));
                 }
                 Some(e)
             }
         };
-        let unread = t.items.iter().any(|i| i.unread > 0);
-        refresh_thread_counts(&mut m, unread);
         m.views.touch();
         err
     };
     after(&ctx, err);
-}
-
-/// The Threads row is bold while a loaded thread is unread.
-fn refresh_thread_counts(m: &mut Model, unread: bool) {
-    let counts = m.views.thread_counts;
-    m.views.set_thread_counts(ThreadCounts {
-        has_unreads: unread,
-        ..counts
-    });
 }
 
 /// [`Command::OpenThreadFromView`]: opens the conversation and the thread, and marks the
@@ -492,48 +488,7 @@ fn open_from_view<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: String, 
         return;
     }
     open_thread_pane(ctx, channel.clone(), ts.clone());
-    let marked = {
-        let mut m = ctx.model.lock().unwrap();
-        let entry = m
-            .views
-            .threads
-            .items
-            .iter_mut()
-            .find(|e| e.channel == channel && e.root_ts == ts && e.unread > 0);
-        let marked = entry.map(|e| (e.latest.clone(), std::mem::take(&mut e.unread)));
-        if marked.is_some() {
-            let unread = m.views.threads.items.iter().any(|i| i.unread > 0);
-            refresh_thread_counts(&mut m, unread);
-            m.views.touch();
-        }
-        marked
-    };
-    let Some((latest, before)) = marked else {
-        return;
-    };
-    ctx.withdraw(|n| n.thread_read(&channel, &ts, Some(&latest)));
-    let ctx = ctx.clone();
-    tokio::spawn(async move {
-        let r = ctx.source.thread_mark(&channel, &ts, &latest, true).await;
-        let Err(e) = r else { return };
-        {
-            let mut m = ctx.model.lock().unwrap();
-            if let Some(e) = m
-                .views
-                .threads
-                .items
-                .iter_mut()
-                .find(|e| e.channel == channel && e.root_ts == ts && e.unread == 0)
-            {
-                e.unread = before;
-                refresh_thread_counts(&mut m, true);
-                m.views.touch();
-            }
-        }
-        let other = "Couldn't mark the thread as read. Try again.";
-        let text = refusal(&e, "mark this as read", other);
-        ctx.write_failed(e, Some(&text));
-    });
+    super::thread_cards::mark_read(ctx, &channel, &ts, None, true);
 }
 
 /// DM previews: the cache's last message on every open, then once per run a one-message

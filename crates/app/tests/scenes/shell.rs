@@ -499,6 +499,27 @@ pub fn view_threads(rt: &mut Runtime<State>) {
     open_view(rt, 't', threads_ready);
 }
 
+/// The reply box open on the second card and a draft left on the first.
+pub fn view_threads_reply(rt: &mut Runtime<State>) {
+    open_view(rt, 't', threads_ready);
+    let view = rt.state.view_state().view.clone().unwrap();
+    let items = &view.threads().unwrap().items;
+    let line = |n: usize| {
+        let i = &items[n];
+        format!("card-reply-line-{}-{}", i.channel, i.thread_ts)
+    };
+    let typed = |rt: &mut Runtime<State>, key: String, text: &str| {
+        rt.update(|_, tx| tx.scroll_into_view(key.clone()));
+        support::settle(rt);
+        rt.click(&key);
+        support::settle(rt);
+        support::type_text(rt, text);
+        support::settle(rt);
+    };
+    typed(rt, line(0), "I will check the numbers first");
+    typed(rt, line(1), "On it, thanks");
+}
+
 /// Threads before its first page: the placeholder rows.
 pub fn view_loading(rt: &mut Runtime<State>) {
     open_view(rt, 't', threads_ready);
