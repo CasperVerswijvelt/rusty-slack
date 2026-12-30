@@ -21,7 +21,7 @@ impl State {
     /// ([`State::edit_view`], [`State::publish_view`]): that stays until [`State::refresh`].
     pub fn has_news(&self) -> bool {
         let news = |w: &Workspace| !w.faked && w.core.wakes() != w.taken_wakes;
-        self.workspaces.iter().any(news)
+        !self.core_held && self.workspaces.iter().any(news)
     }
 
     /// The wake-up of the window, but for the views a test changed.

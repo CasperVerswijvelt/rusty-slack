@@ -70,7 +70,8 @@ impl State {
             .box_panes()
             .into_iter()
             .find(|p| info_in(&cards, view, p.slot).is_some_and(|i| i.id == open.key));
-        if let Some(pane) = pane.filter(|_| !self.taking_hidden) {
+        let asked = self.takes_slash(open.window.as_deref());
+        if let Some(pane) = pane.filter(|_| asked && !(self.taking_hidden && self.in_main())) {
             let anchor = format!("{}composer-emoji", pane.prefix());
             self.open_gif_picker(pane, anchor, open.query.clone());
         }

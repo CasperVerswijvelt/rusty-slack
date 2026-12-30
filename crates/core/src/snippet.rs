@@ -123,6 +123,8 @@ pub fn snippet_file_name(title: &str, kind: &SnippetType) -> String {
 pub struct SnippetSend {
     /// Larger than every earlier send's.
     pub seq: u64,
+    /// The number the app gave it ([`crate::SnippetCommand::Send`]).
+    pub from: u64,
     pub phase: SnippetPhase,
 }
 
@@ -197,7 +199,7 @@ pub(crate) struct Snippets {
 impl Snippets {
     /// Starts a send from `key` and returns its `seq`; `None` while one runs, or ended sent
     /// and the app has not looked yet: a second one would post twice.
-    pub fn start(&mut self, key: &str) -> Option<u64> {
+    pub fn start(&mut self, key: &str, from: u64) -> Option<u64> {
         let slot = self.slots.entry(key.to_string()).or_default();
         if let Some(SnippetPhase::Sending { .. } | SnippetPhase::Sent) =
             slot.send.as_ref().map(|s| &s.phase)
@@ -207,6 +209,7 @@ impl Snippets {
         self.seq += 1;
         slot.send = Some(SnippetSend {
             seq: self.seq,
+            from,
             phase: SnippetPhase::Sending { can_cancel: true },
         });
         Some(self.seq)
@@ -229,7 +232,9 @@ impl Snippets {
             slot.uploaded = None;
             slot.lost.clear();
         }
-        slot.send = Some(SnippetSend { seq, phase });
+        if let Some(send) = &mut slot.send {
+            send.phase = phase;
+        }
         true
     }
 

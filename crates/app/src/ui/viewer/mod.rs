@@ -173,6 +173,14 @@ impl State {
 
     /// Asks core for the text or the PDF of the large view (also to retry).
     fn load_document(&mut self, v: &ImageViewer) {
+        // Core holds one text and one PDF for the workspace: another window's view of one would
+        // wait for ever, so it closes.
+        for w in &mut self.others {
+            if w.viewer.take_if(|o| o.kind == v.kind).is_some() {
+                w.viewer_return = None;
+                w.steps = None;
+            }
+        }
         match v.kind {
             ViewerKind::Text => self.load_text(v),
             ViewerKind::Pdf => self.load_pdf(v),

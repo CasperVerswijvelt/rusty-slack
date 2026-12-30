@@ -109,6 +109,9 @@ impl State {
 
     /// Opens Preferences on `section`.
     pub(super) fn open_prefs_at(&mut self, section: Section) {
+        if !self.in_main() {
+            return self.hand_to_main(move |s, _| s.open_prefs_at(section));
+        }
         // The details' bell menu opens it on top of the details.
         let Some(from) = self.begin_stacked_modal() else {
             return;

@@ -66,10 +66,11 @@ pub enum CloseAction {
     Quit,
 }
 
-/// Closing keeps the app running only with an account (the sign-in screen has nothing to keep
-/// alive) and a way back to the window (`can_reopen`: the Dock on macOS, the tray elsewhere).
-pub fn close_action(has_account: bool, can_reopen: bool) -> CloseAction {
-    if has_account && can_reopen {
+/// Closing a window keeps the app running while another one is open. After the last one it runs on
+/// only with an account (the sign-in screen has nothing to keep alive) and a way back to the
+/// window (`can_reopen`: the Dock on macOS, the tray elsewhere).
+pub fn close_action(another_open: bool, has_account: bool, can_reopen: bool) -> CloseAction {
+    if another_open || has_account && can_reopen {
         CloseAction::KeepRunning
     } else {
         CloseAction::Quit
@@ -146,9 +147,11 @@ mod tests {
 
     #[test]
     fn closing_keeps_running_only_with_an_account_and_a_way_back() {
-        assert_eq!(close_action(true, true), CloseAction::KeepRunning);
-        assert_eq!(close_action(false, true), CloseAction::Quit);
-        assert_eq!(close_action(true, false), CloseAction::Quit);
-        assert_eq!(close_action(false, false), CloseAction::Quit);
+        let last = |account, reopen| close_action(false, account, reopen);
+        assert_eq!(last(true, true), CloseAction::KeepRunning);
+        assert_eq!(last(false, true), CloseAction::Quit);
+        assert_eq!(last(true, false), CloseAction::Quit);
+        assert_eq!(last(false, false), CloseAction::Quit);
+        assert_eq!(close_action(true, true, false), CloseAction::KeepRunning);
     }
 }

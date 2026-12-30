@@ -371,6 +371,7 @@ fn the_composers_picker_stops_and_keeps() {
         seq: 1,
         key: support::channel(&rt),
         query: "ship it".into(),
+        window: None,
     });
     rt.state.publish_view(Arc::new(view));
     rt.invalidate();

@@ -3,6 +3,7 @@
 
 pub mod dialog;
 pub mod folds;
+pub mod windows;
 
 use rune::text::TextSystem;
 use rune::{Env, Key, KeyEvent, Mods, PresentedOutcome, Runtime};

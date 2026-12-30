@@ -93,6 +93,10 @@ impl State {
 
     /// The toast's "Open": the composer of `target`, in its workspace.
     pub(in crate::ui) fn open_recording(&mut self, target: &RecordTarget) {
+        if !self.in_main() {
+            let target = target.clone();
+            return self.hand_to_main(move |s, _| s.open_recording(&target));
+        }
         let (_, thread) = split_composer_key(&target.composer);
         self.notification_clicked_in(&target.team, target.channel(), thread);
     }

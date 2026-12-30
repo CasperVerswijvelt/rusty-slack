@@ -416,6 +416,16 @@ fn row(p: Platform, enter: EnterKey, label: &str) -> Vec<String> {
 }
 
 #[test]
+fn a_click_that_opens_a_window_is_listed() {
+    let label = "Open a conversation in its own window";
+    assert_eq!(
+        row(Platform::Mac, EnterKey::Sends, label),
+        ["\u{2318}Click"]
+    );
+    assert_eq!(row(Platform::Other, EnterKey::Sends, label), ["Ctrl+Click"]);
+}
+
+#[test]
 fn the_enter_rows_follow_the_setting() {
     let p = Platform::Other;
     assert_eq!(

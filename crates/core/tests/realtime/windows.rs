@@ -307,3 +307,47 @@ async fn a_windows_view_shows_its_conversation_only() {
     assert!(own.view.is_none() && own.extra.is_empty());
     assert_eq!(own.team_id, v.team_id);
 }
+
+fn slash(channel: &str, text: &str) -> Command {
+    Command::RunSlash {
+        conversation: channel.into(),
+        thread: None,
+        doc: slack_core::Doc::from_mrkdwn(text),
+    }
+}
+
+/// `/msg` opens its conversation in the main window, which is then to come forward. A command
+/// says which window it was sent from.
+#[tokio::test(start_paused = true)]
+async fn a_command_from_a_window_says_so_and_what_it_opens_brings_the_main_one_forward() {
+    let (f, gw) = three();
+    let r = start(f, gw).await;
+    r.open("C1", 2).await;
+    r.send(open("C2"));
+    r.until(|v| extra(v, "C2").is_some_and(|c| c.len() == 2))
+        .await;
+    let opened = |v: &ViewState| {
+        let o = v.slash_open.clone();
+        o.map(|o| (o.seq, o.open, o.window))
+    };
+
+    // Its own conversation: nothing opens.
+    send_in(&r, "C2", slash("C2", "/msg #news here"));
+    r.until(|v| extra(v, "C2").unwrap().contains(&"here".into()))
+        .await;
+    let v = r.core.view();
+    assert_eq!((opened(&v), v.selected.as_deref()), (None, Some("C1")));
+
+    // Another view in the main window meanwhile cancels nothing.
+    send_in(&r, "C2", slash("C2", "/browse"));
+    let from = Some("C2".to_string());
+    let v = r.until(|v| v.slash_open.is_some()).await;
+    assert_eq!(opened(&v), Some((1, SlashOpen::Channels, from.clone())));
+    r.open("G1", 1).await;
+    send_in(&r, "C2", slash("C2", "/msg #general there"));
+    let v = r.until(|v| v.selected.as_deref() == Some("C1")).await;
+    assert_eq!(opened(&v), Some((2, SlashOpen::MainWindow, from)));
+    r.send(slash("C1", "/browse"));
+    let v = r.until(|v| opened(v).is_some_and(|o| o.0 == 3)).await;
+    assert_eq!(opened(&v), Some((3, SlashOpen::Channels, None)));
+}

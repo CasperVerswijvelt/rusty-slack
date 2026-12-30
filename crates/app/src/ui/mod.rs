@@ -32,6 +32,7 @@ mod composer_parts;
 mod composer_room;
 mod controls;
 mod conv_ui;
+mod conv_window;
 mod copy_image;
 mod day_chip;
 mod day_jump;
@@ -136,8 +137,6 @@ mod tabs;
 mod take_back;
 #[cfg(feature = "test-support")]
 mod test_hooks;
-#[cfg(feature = "test-support")]
-pub use test_hooks::{extra_poll, extra_view};
 mod text_files;
 pub mod theme;
 mod theme_offer;

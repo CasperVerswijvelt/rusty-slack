@@ -170,6 +170,22 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - Cmd+Shift+H runs the Undo of the notice shown. In Slack it is the huddle key, which this app does not have · alt: another chord · cost: one table row, and it has to move if huddles are built.
 - Not taken from Slack's list: huddles, canvas, reopening a closed window, resizing the sidebar with arrows; Ctrl+Shift+K stays Direct messages, not compose.
 
+## Conversation windows
+
+- Windows are not restored after a restart, and their place and size are not remembered: each opens 800 by 720 points, a step off the main one · alt: restore them; per conversation.
+- A window has the header, messages, composer and thread. Profiles, groups, details, search, Preferences and app dialogs show in the main window, which comes forward · alt: draw them in place.
+- A link to another conversation, or a jump from "Files and links", goes to the main window · alt: a window per link.
+- Cmd or Ctrl click on a conversation already in a window brings it forward · alt: a second one. A channel mention has no such click · alt: as a link in a browser.
+- A notification stays away when the window in front shows the conversation, also scrolled up · alt: only at its latest messages.
+- The notification sound also plays with the app in front, as before · alt: silent then.
+- Coming back to a window does not end "Mark unread", only opening the conversation again does · alt: focus ends it.
+- A clip's bar is in the window it was started in, and closing that window stops it · alt: move it to the main one.
+- The quit question is in the main window, also when only others are open · alt: in the window in front.
+- Closing a window with a form, a forward note or a schedule open drops what is in it, as Cancel does (a snippet's text is kept) · alt: ask first.
+- While a snippet is being sent, the dialog for the same box in another window can be written in but not sent · alt: send several at once.
+- "Reopen last closed window" (Slack: Cmd+Shift+W) is not built.
+- When a newer history request fails, the page of an older one is dropped all the same · alt: use it.
+
 ## Sending files and GIFs
 
 - One upload flow (`files.getUploadURLExternal`), one send at a time per composer · alt: the web client's flow; a send queue · cost: a second flow or a queue.

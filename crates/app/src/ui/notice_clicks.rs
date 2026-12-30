@@ -55,7 +55,7 @@ impl State {
         let posted: Vec<_> = notes.iter().filter(|n| !n.quiet).collect();
         posted.iter().for_each(|n| self.notifier.post(n));
         let wanted = self.settings.notifications.flash_taskbar;
-        if slack_core::flash(wanted, !posted.is_empty(), self.frame.focused) {
+        if slack_core::flash(wanted, !posted.is_empty(), self.front.is_some()) {
             self.badge_sink.flash();
         }
         if let Some(sound) = sound {
@@ -111,7 +111,7 @@ impl State {
     }
 
     /// Makes `team` the active workspace; false for one that is none any more.
-    fn enter_workspace(&mut self, team: &str) -> bool {
+    pub(super) fn enter_workspace(&mut self, team: &str) -> bool {
         let Some(i) = self.workspaces.iter().position(|w| w.view.team_id == team) else {
             return false;
         };

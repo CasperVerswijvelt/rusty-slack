@@ -5,7 +5,7 @@
 
 use super::edit_flow::Return;
 use super::time_field::{select_field, time_label, time_menu};
-use super::{Pane, Slot, State, clickable::clickable, icons, menu, modal, theme::*};
+use super::{Pane, State, clickable::clickable, icons, menu, modal, theme::*};
 use rune::{
     El, HasPopup, Key, KeyEvent, Mods, TextEdit, TextStyle, Tx, col, edit_access_opt, icon, row,
     spacer, text, text_input,
@@ -128,13 +128,14 @@ impl State {
     /// while scheduling is unavailable (#70).
     #[cfg(feature = "test-support")]
     pub fn channel_schedulable(&self) -> bool {
-        self.schedule_target(self.pane(Slot::Channel)).is_some()
+        self.schedule_target(self.pane(super::Slot::Channel))
+            .is_some()
     }
 
     /// What the channel composer would schedule. For tests: scheduling is off (#70).
     #[cfg(feature = "test-support")]
     pub fn channel_schedule_doc(&self) -> Option<slack_core::Doc> {
-        match self.schedule_target(self.pane(Slot::Channel))? {
+        match self.schedule_target(self.pane(super::Slot::Channel))? {
             Target::Message { doc, .. } => Some(doc),
             _ => None,
         }

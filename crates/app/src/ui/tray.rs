@@ -36,7 +36,8 @@ impl State {
 
     /// Whether the tray's going leaves a closed window nothing can bring back.
     pub fn tray_lost_window(&self, macos: bool, tray_live: bool) -> bool {
-        !self.background.awaits_tray && must_reopen(macos, tray_live, self.closed)
+        let closed = self.closed && !self.another_open();
+        !self.background.awaits_tray && must_reopen(macos, tray_live, closed)
     }
 
     /// Starts with the window closed: call it once the tray sink is set.
@@ -80,10 +81,7 @@ impl State {
         #[cfg(target_os = "macos")]
         self.update_app_menu();
         if self.background.hidden && self.start_wants_window() {
-            self.window_reopened();
-            if let Some(app) = &self.app {
-                app.open();
-            }
+            self.open_main();
         }
         let wanted = self.tray_wanted();
         if wanted != self.tray_shown {

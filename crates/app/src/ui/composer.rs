@@ -164,6 +164,7 @@ fn build(
             .on_input_change(|s: &mut State, tx: &mut Tx| {
                 s.typed_markdown(&Field::New, tx);
                 s.ac_changed(NEW_KEY, s.pane(Slot::Channel), true, tx);
+                tx.local_only();
             })
             .on_key_preview(|s: &mut State, ev: &KeyEvent, tx: &mut Tx| {
                 if s.ac_key(NEW_KEY, ev, tx) {
@@ -220,6 +221,10 @@ fn build(
                 s.draft_edited(&draft_key);
                 s.typing_edited(pane, &draft_key);
                 s.ac_changed(&ac_change, pane, false, tx);
+                // What core makes of the draft reaches the other windows with its view.
+                if !s.composer_beside(&draft_key) {
+                    tx.local_only();
+                }
             })
     };
     let field = enter_key::field(s, field, move |s, tx| {

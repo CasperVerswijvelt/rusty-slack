@@ -32,8 +32,9 @@ pub(super) fn seen(m: &Model) -> Seen {
     (m.open.selected.clone(), m.views.shown)
 }
 
+/// A window of its own keeps its conversation, whatever the main one shows.
 fn switched<S>(ctx: &Ctx<S>, at: &Place) -> bool {
-    seen(&ctx.model.lock().unwrap()) != at.seen
+    at.window.is_none() && seen(&ctx.model.lock().unwrap()) != at.seen
 }
 
 /// Cancelled: the text goes back and nothing is said.
@@ -74,6 +75,7 @@ pub(super) fn opening(m: &mut Model, at: &Place, open: SlashOpen) -> u64 {
         open,
         conversation: at.conversation.clone(),
         thread: at.thread.clone(),
+        window: at.window.clone(),
     });
     seq
 }
@@ -511,8 +513,15 @@ pub(super) fn arrived<S: SlackSource + 'static>(
         // In the first view that shows `id`, so the app takes what is typed since along.
         opening(&mut m, &at, SlashOpen::LeavePane(id.clone()));
     }
-    // A New message page left for `id`: see [`open_recorded_now`].
-    open_recorded_now(ctx, id.clone());
+    // Its own window shows it already.
+    if at.window.as_ref() != Some(&id) {
+        // A New message page left for `id`: see [`open_recorded_now`].
+        open_recorded_now(ctx, id.clone());
+        if at.window.is_some() {
+            let mut m = ctx.model.lock().unwrap();
+            opening(&mut m, &at, SlashOpen::MainWindow);
+        }
+    }
     if !text.is_empty() {
         send_local(ctx, id, None, Outgoing::Doc(text), false, None, Vec::new());
     }

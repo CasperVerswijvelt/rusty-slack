@@ -26,6 +26,7 @@ impl Run {
         self.snippet(SnippetCommand::Send {
             key: key.into(),
             draft: draft(text),
+            from: 1,
         });
     }
 

@@ -244,7 +244,6 @@ impl Model {
         ViewState {
             audiences,
             files_bar: self.files_bar(),
-            absent_invite: self.details.invite.clone(),
             failed_load: self.failed_load.clone(),
             status: self.status.clone(),
             team_id: self.team_key(),

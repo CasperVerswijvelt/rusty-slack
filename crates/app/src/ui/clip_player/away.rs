@@ -28,17 +28,14 @@ impl State {
     }
 
     /// Whether the message of the clip under way is off screen. `None` while its list has not
-    /// yet said which rows it shows. A recording's preview is never away, nor a clip of an
-    /// extra window, which has no column for the bar. Ask in the main window's turn.
+    /// yet said which rows it shows. A recording's preview is never away. Ask in the turn of the
+    /// clip's window.
     pub(super) fn clip_away(&self) -> Option<bool> {
         let p = self.clips.playing.as_ref()?;
         let ClipSource::Message(key) = &p.at.source else {
             return Some(false);
         };
         let pane = p.at.pane;
-        if pane.win != WinId::MAIN {
-            return Some(false);
-        }
         if p.at.team != self.view.team_id {
             return Some(true);
         }
@@ -79,7 +76,8 @@ impl State {
     /// True when it flips.
     pub(in crate::ui) fn check_clip_away(&mut self) -> bool {
         // By the clip's window, whichever one has the turn.
-        self.in_window(WinId::MAIN, State::check_clip_away_here)
+        let win = self.clip_window();
+        win.is_some_and(|win| self.in_turn_of(win, State::check_clip_away_here))
     }
 
     fn check_clip_away_here(&mut self) -> bool {
@@ -115,7 +113,7 @@ impl State {
         let Some(win) = self.clip_window() else {
             return;
         };
-        self.in_window(win, |s| {
+        self.in_turn_of(win, |s| {
             let playing = s.clips.playing.as_ref();
             if let Some(p) = playing
                 && let Some(key) = p.at.source.message()
@@ -184,7 +182,7 @@ impl State {
             Some(ClipLoadState::Failed) => {
                 self.free_clip();
                 let text = "Couldn't load the clip".to_string();
-                self.in_window(win, |s| s.toast_on_screen(text));
+                self.in_turn_of(win, |s| s.toast_on_screen(text));
             }
             Some(ClipLoadState::TooLarge) => self.cant_play(),
             Some(ClipLoadState::Gone | ClipLoadState::Loading) | None => {}
@@ -197,6 +195,14 @@ impl State {
         let here = self.win.id;
         let playing = self.clips.playing.as_ref();
         if playing.is_some_and(|p| p.at.pane.win == here && !p.stays()) {
+            self.free_clip();
+        }
+    }
+
+    /// The window in turn closes: its clip stops, one in another window goes on.
+    pub(in crate::ui) fn stop_own_clip(&mut self) {
+        self.close_clip_viewer();
+        if self.clip_window() == Some(self.win.id) {
             self.free_clip();
         }
     }
@@ -238,9 +244,10 @@ impl State {
         self.clips.kept.retain(|at, _| !of(at));
     }
 
-    /// What the bar shows, `Some` only while it is to be open.
+    /// What the bar of the window in turn shows, `Some` only while it is to be open.
     pub fn clip_bar(&self) -> Option<ClipBar> {
-        let p = self.clips.playing.as_ref().filter(|p| p.bar)?;
+        let own = |p: &&super::Playing| p.bar && p.at.pane.win == self.win.id;
+        let p = self.clips.playing.as_ref().filter(own)?;
         let info = p.info.as_ref()?;
         Some(ClipBar {
             team: p.at.team.clone(),
@@ -348,6 +355,10 @@ impl State {
         if !self.card_gone(kind, pane, &key) {
             self.keep_bar_focus(key);
         }
-        self.notice_clicked(&team, target);
+        if self.in_main() {
+            self.notice_clicked(&team, target);
+        } else {
+            self.show_target_here(target);
+        }
     }
 }

@@ -11,10 +11,14 @@ pub struct WinUi {
     pub(super) id: WinId,
     /// The conversation of an extra window; `None` for the main one.
     pub(super) channel: Option<String>,
+    /// The native window of an extra one.
+    pub(super) native: super::conv_window::Native,
     /// The workspace's view as last published, until this extra window takes it.
     pub(super) next: Option<Arc<ViewState>>,
     /// While another window has its turn: the composers with the focus here.
     pub(super) focused_boxes: Vec<String>,
+    /// What this window has a screen reader say at its next poll.
+    pub(super) says: Vec<String>,
     /// The [`State::frame`] of an extra window between its turns, else the main one's.
     pub(super) frame: Frame,
     /// The `/collapse` or `/expand` this window last eased its rows for ([`Folds::seq`]).
@@ -177,8 +181,10 @@ impl WinUi {
         WinUi {
             id,
             channel,
+            native: Default::default(),
             next: None,
             focused_boxes: Vec::new(),
+            says: Vec::new(),
             frame: Frame::extra(),
             folds_eased: 0,
             view: Arc::new(ViewState::default()),

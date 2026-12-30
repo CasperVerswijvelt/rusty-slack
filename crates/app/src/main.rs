@@ -129,6 +129,14 @@ fn main() {
         if let Some(id) = std::env::var("RUSTY_SLACK_DEMO_OPEN").ok().filter(|_| demo) {
             state.open_channel(&id);
         }
+        // Demo only: `RUSTY_SLACK_DEMO_WINDOW=<id>` opens a conversation in its own window too, for
+        // `--snap <file> --window conversation-1`.
+        if let Some(id) = std::env::var("RUSTY_SLACK_DEMO_WINDOW")
+            .ok()
+            .filter(|_| demo)
+        {
+            state.demo_window(&id);
+        }
         // Demo only (snaps): `RUSTY_SLACK_FORCE_CONTRAST=1` draws with Increase Contrast on.
         if demo && std::env::var_os("RUSTY_SLACK_FORCE_CONTRAST").is_some_and(|v| v == "1") {
             state.force_increased_contrast();

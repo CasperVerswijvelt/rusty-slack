@@ -1,6 +1,6 @@
 //! The clip under way: what was last read of its player and what it keeps once that is gone.
 
-use super::{At, ClipPhase, ClipPlayer, ClipView, STARTED, WinId};
+use super::{At, ClipPhase, ClipPlayer, ClipView, STARTED};
 use rune::PlayerState;
 use slack_core::ClipKind;
 use slack_core::clip::ClipInfo;
@@ -120,10 +120,8 @@ impl Playing {
     }
 
     /// Whether leaving the message keeps it: a message's clip that plays, loads or has the bar.
-    /// Only the main window has a bar, so elsewhere leaving stops the clip.
     pub(super) fn stays(&self) -> bool {
-        let barred = self.at.pane.win == WinId::MAIN && self.at.source.message().is_some();
-        barred && (self.bar || !self.paused)
+        self.at.source.message().is_some() && (self.bar || !self.paused)
     }
 
     /// The player's own position once it moved, else the one kept by the clock.
@@ -183,4 +181,20 @@ impl Playing {
             _ => at_end.then_some(false),
         }
     }
+}
+
+/// How a window last drew the clip that plays in it.
+#[derive(Default)]
+pub(in crate::ui) struct Shown {
+    /// The clock of the next tick, while one is armed.
+    pub(super) tick: Option<f64>,
+    pub(super) drawn: Option<Drawn>,
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Drawn {
+    pub(super) clock: f64,
+    pub(super) position: f64,
+    pub(super) duration: Option<f64>,
+    pub(super) loaded: bool,
 }

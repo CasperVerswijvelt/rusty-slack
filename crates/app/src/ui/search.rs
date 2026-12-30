@@ -100,6 +100,22 @@ impl State {
     /// `MenuOpen::Shortcut`): opens the menu with the field focused. Cmd+K on the open menu closes
     /// it. Not over a modal or the sign-in screen.
     pub(super) fn focus_search(&mut self, prefill: bool, open: MenuOpen, tx: &mut Tx) -> bool {
+        let text = if prefill {
+            self.view.search_prefill()
+        } else {
+            String::new()
+        };
+        self.focus_search_with(text, open, tx)
+    }
+
+    /// The same with `text` in the field, in the main window.
+    fn focus_search_with(&mut self, text: String, open: MenuOpen, tx: &mut Tx) -> bool {
+        if !self.in_main() {
+            self.hand_to_main(move |s, tx| {
+                s.focus_search_with(text, open, tx);
+            });
+            return true;
+        }
         if open == MenuOpen::Shortcut && self.search_menu_open() {
             self.close_menu(tx);
             return true;
@@ -116,11 +132,6 @@ impl State {
         if !was_open {
             self.search.from = from;
         }
-        let text = if prefill {
-            self.view.search_prefill()
-        } else {
-            String::new()
-        };
         self.menu_opened(open, text);
         // An open menu keeps the focus, so no focus change sets this again.
         self.search.live = was_live;

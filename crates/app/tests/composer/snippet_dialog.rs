@@ -65,7 +65,7 @@ fn snippets(rt: &Runtime<State>) -> Vec<SnippetCommand> {
 fn sent(rt: &Runtime<State>) -> Vec<(String, SnippetDraft)> {
     let all = snippets(rt).into_iter();
     all.filter_map(|c| match c {
-        SnippetCommand::Send { key, draft } => Some((key, draft)),
+        SnippetCommand::Send { key, draft, .. } => Some((key, draft)),
         _ => None,
     })
     .collect()
@@ -80,10 +80,17 @@ fn disabled(rt: &Runtime<State>, key: &str) -> bool {
     info(rt, key).unwrap_or_else(|| panic!("{key}")).disabled
 }
 
-/// The core says so of #general's snippet. The demo's own core is out of it: nothing was sent.
+/// Presses Create; only [`publish`] answers.
+fn create(rt: &mut Runtime<State>) {
+    support::windows::hold_core(rt);
+    press(rt, Key::Enter, primary());
+}
+
+/// The core says so of the last snippet sent, from #general. The demo's own core is out of it.
 fn publish(rt: &mut Runtime<State>, seq: u64, phase: SnippetPhase) {
     let mut v = rt.state.view_state().clone();
-    let send = SnippetSend { seq, phase };
+    let from = sent(rt).len() as u64;
+    let send = SnippetSend { seq, from, phase };
     v.snippets = Arc::new([(GENERAL.to_string(), send)].into());
     rt.state.publish_view(Arc::new(v));
     rt.invalidate();
@@ -142,6 +149,8 @@ fn a_box_changed_meanwhile_keeps_its_text() {
     let mut rt = general();
     type_text(&mut rt, "one");
     shortcut(&mut rt);
+    create(&mut rt);
+    // Too late: it was posted.
     press(&mut rt, Key::Escape, Mods::NONE);
     settle(&mut rt);
     type_text(&mut rt, " two");
@@ -157,6 +166,7 @@ fn a_box_whose_text_was_rewritten_here_keeps_it() {
     press(&mut rt, Key::Command('a'), primary());
     type_text(&mut rt, "other");
     assert_eq!(content(&rt), "other");
+    create(&mut rt);
     publish(&mut rt, 1, SnippetPhase::Sent);
     assert!(!has_key(&rt, DIALOG));
     assert_eq!(rt.state.composer_text(), "one", "it was posted nowhere");
@@ -205,6 +215,7 @@ fn a_failure_or_no_answer_keeps_the_text_and_can_be_tried_again() {
         (1, failed, "Slack is not reachable."),
         (2, SnippetPhase::Unknown, UNKNOWN),
     ] {
+        create(&mut rt);
         publish(&mut rt, seq, SnippetPhase::Sending { can_cancel: true });
         assert!(disabled(&rt, "snippet-create"));
         type_text(&mut rt, "locked");
@@ -232,6 +243,7 @@ fn a_failure_after_closing_is_told_in_a_toast() {
     let mut rt = general();
     type_text(&mut rt, "text");
     shortcut(&mut rt);
+    create(&mut rt);
     publish(&mut rt, 1, SnippetPhase::Sending { can_cancel: false });
     assert!(disabled(&rt, "snippet-cancel"));
     press(&mut rt, Key::Escape, Mods::NONE);
@@ -249,6 +261,7 @@ fn cancel_stops_a_send_that_can_be_stopped() {
     let mut rt = general();
     type_text(&mut rt, "text");
     shortcut(&mut rt);
+    create(&mut rt);
     publish(&mut rt, 1, SnippetPhase::Sending { can_cancel: true });
     click(&mut rt, "snippet-cancel");
     settle(&mut rt);

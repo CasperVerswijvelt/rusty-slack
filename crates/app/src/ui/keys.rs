@@ -49,6 +49,9 @@ pub(super) fn chord(ev: &KeyEvent) -> Option<Chord> {
     Some(Chord::pressed(m.cmd, m.ctrl, m.alt, m.shift, m.logo, key))
 }
 
+/// Held in a click that opens a conversation in its own window: Cmd, off macOS Ctrl.
+pub(super) const NEW_WINDOW_CLICK: Mods = Mods::CMD;
+
 /// The digit of a number row key; the numpad has its own.
 fn row_digit(key: PhysicalKeyCode) -> Option<u8> {
     use PhysicalKeyCode as P;
@@ -482,22 +485,41 @@ fn global_keys_inner(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if tx.text_focused() && pressed.is_some_and(|c| shortcuts::field_takes(Platform::here(), c)) {
         return false;
     }
+    let digit = match pressed.map(|c| c.key) {
+        Some(shortcuts::Key::Char(c)) => c.to_digit(10).and_then(|d| u8::try_from(d).ok()),
+        _ => None,
+    };
+    if s.in_main() || action.in_conversation_window() {
+        return run(s, action, digit, tx);
+    }
+    // There is no sidebar here.
+    if action == W::ToggleSidebar || s.modal_open() {
+        return false;
+    }
+    let act = move |s: &mut State, tx: &mut Tx| {
+        run(s, action, digit, tx);
+    };
+    if action.picks_workspace() {
+        s.raise_main(act);
+    } else {
+        s.hand_to_main(act);
+    }
+    true
+}
+
+/// Does `action`, with the `digit` of its key.
+fn run(s: &mut State, action: WindowAction, digit: Option<u8>, tx: &mut Tx) -> bool {
+    use WindowAction as W;
     if acts_behind_list(action) {
         s.close_list_for_key();
     }
     match action {
         W::NextWorkspace => !s.modal_open() && s.rail_key(RailKey::Next, tx),
         W::PreviousWorkspace => !s.modal_open() && s.rail_key(RailKey::Prev, tx),
-        W::Workspace => {
-            let digit = match pressed.map(|c| c.key) {
-                Some(shortcuts::Key::Char(c)) => c.to_digit(10),
-                _ => None,
-            };
-            match digit.and_then(|d| u8::try_from(d).ok()) {
-                Some(n) => !s.modal_open() && s.rail_key(RailKey::Number(n), tx),
-                None => false,
-            }
-        }
+        W::Workspace => match digit {
+            Some(n) => !s.modal_open() && s.rail_key(RailKey::Number(n), tx),
+            None => false,
+        },
         // Home changes something only while a view or a side list shows.
         W::Home => unless_modal(s, |s| {
             if s.view_shown() || s.side_kind().is_some() {
@@ -612,7 +634,7 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if hide_right_sidebar(s, ev) || global_keys(s, ev, tx) {
         return true;
     }
-    if window_action(ev) == Some(WindowAction::ToggleSidebar) {
+    if s.in_main() && window_action(ev) == Some(WindowAction::ToggleSidebar) {
         s.toggle_list();
         return true;
     }

@@ -31,6 +31,23 @@ impl Win {
         }
     }
 
+    /// Whether `cmd`, sent from this window, puts something else on screen in the main one,
+    /// which then has to be seen.
+    pub fn shows_in_main(&self, cmd: &Command) -> bool {
+        let Win::Conv(own) = self else { return false };
+        match cmd {
+            Command::Files(FilesCommand::Jump { channel, .. }) => channel.as_ref() != Some(own),
+            Command::OpenThread { channel, .. } | Command::JumpToMessage { channel, .. } => {
+                channel != own
+            }
+            Command::OpenLinked { .. }
+            | Command::OpenChannel(_)
+            | Command::OpenDm { .. }
+            | Command::OpenView(_) => true,
+            _ => false,
+        }
+    }
+
     /// `cmd`, sent from this window, as the core gets it.
     pub fn address(&self, cmd: Command) -> Command {
         match self {
@@ -179,6 +196,11 @@ pub(super) fn acts_in(cmd: &Command, channel: &str) -> bool {
             conversation: channel,
             ..
         }
+        // So its answer goes to the window it was sent from.
+        | Command::RunSlash {
+            conversation: channel,
+            ..
+        }
         | Command::Edit { channel, .. }
         | Command::EditDoc {
             conversation: channel,
@@ -189,6 +211,10 @@ pub(super) fn acts_in(cmd: &Command, channel: &str) -> bool {
         | Command::ToggleReaction { channel, .. }
         | Command::AddReaction(channel, ..)
         | Command::NameReactors { channel, .. }
+        | Command::InviteAbsent {
+            conversation: channel,
+            ..
+        }
         | Command::TogglePin { channel, .. }
         | Command::ChannelAdmin(ChannelAdminCommand::Close { channel })
         | Command::LoadClip(ClipKey { channel, .. })

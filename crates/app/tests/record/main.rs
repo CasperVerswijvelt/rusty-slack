@@ -13,6 +13,7 @@ mod stops;
 mod support;
 mod video;
 mod video_preview;
+mod windows;
 
 use devices::Denied;
 use rune::{FakeMicrophone, Key, KeyEvent, Mods, PhysicalInput, PhysicalKeyCode, Runtime};
