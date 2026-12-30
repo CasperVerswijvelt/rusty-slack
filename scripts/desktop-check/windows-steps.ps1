@@ -1,8 +1,28 @@
 # The steps, run by windows.ps1 in this order.
+(New-Object -ComObject Shell.Application).MinimizeAll() # The runner's consoles.
 $screen = [System.Windows.Forms.SystemInformation]::VirtualScreen
 
 Step 'launch' {
     Note "screen $($screen.Width)x$($screen.Height), system dpi $([W]::GetDpiForSystem())"
+    Launch 'small-screen'
+    Record-Rects
+}
+# On the runner's own small screen.
+Step 'start-fits-screen' {
+    Alive
+    $area = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+    $r = Rect
+    Note "work area $($area.Width)x$($area.Height), window $(Show-Rect $r)"
+    if ($r.Right - $r.Left -gt $area.Width + 16 -or $r.Bottom -gt $area.Bottom + 8) {
+        throw "the window $(Show-Rect $r) does not fit the work area $($area.Width)x$($area.Height)"
+    }
+}
+# The rest on a usual desktop size.
+Stop-App
+Set-Resolution 1920 1080
+$screen = [System.Windows.Forms.SystemInformation]::VirtualScreen
+Step 'launch-1920' {
+    Note "screen $($screen.Width)x$($screen.Height)"
     Launch 'main'
     Record-Rects
 }
@@ -46,7 +66,7 @@ Step 'tree' {
 }
 Step 'context-menu' {
     Alive; Focus
-    $message = Find '.' 'Morning everyone|release|standup'
+    $message = Find 'Group' ', [0-9]+:[0-9]+, '
     if (-not $message) { throw 'no message found' }
     Click-Node $message -Right
     if (-not (Find 'MenuItem' '.')) { throw 'no menu item in the tree' }
@@ -160,12 +180,6 @@ Step 'ctrl-q' {
 Stop-App
 # Last: it changes the display for good.
 Step 'scale-150' {
-    $mode = [W+DEVMODE]::new()
-    $mode.Size = [System.Runtime.InteropServices.Marshal]::SizeOf($mode)
-    [void][W]::EnumDisplaySettings($null, -1, [ref]$mode)
-    $mode.PelsWidth = 1920; $mode.PelsHeight = 1080; $mode.Fields = 0x180000
-    Note "ChangeDisplaySettings 1920x1080: $([W]::ChangeDisplaySettings([ref]$mode, 0)) (0 is done)"
-    Start-Sleep 3
     $set = [W]::SystemParametersInfo(0x9F, 2, [IntPtr]::Zero, 1)
     Note "SPI_SETLOGICALDPIOVERRIDE +2 steps: $set, error $([System.Runtime.InteropServices.Marshal]::GetLastWin32Error())"
     Start-Sleep 5

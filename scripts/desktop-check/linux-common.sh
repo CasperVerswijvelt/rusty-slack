@@ -32,6 +32,17 @@ until_ok() {
 alive() { [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; }
 dead() { ! alive; }
 
+# Accessibility on, as a screen reader would set it.
+enable_a11y() {
+  local prop
+  for prop in IsEnabled ScreenReaderEnabled; do
+    dbus-send --session --print-reply --dest=org.a11y.Bus /org/a11y/bus \
+      org.freedesktop.DBus.Properties.Set string:org.a11y.Status "string:$prop" \
+      variant:boolean:true >/dev/null
+  done
+}
+a11y() { /usr/bin/python3 "$here/atspi.py" "$@"; }
+
 start_app() {
   "$APP" >>"$OUT/app-$1.log" 2>&1 &
   pid=$!

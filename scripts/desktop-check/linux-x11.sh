@@ -10,11 +10,7 @@ openbox >"$OUT/openbox.log" 2>&1 &
 openbox=$!
 # An unlocked keyring and accessibility, as a desktop session has them.
 printf '\n' | gnome-keyring-daemon --unlock --components=secrets >/dev/null
-for prop in IsEnabled ScreenReaderEnabled; do
-  dbus-send --session --print-reply --dest=org.a11y.Bus /org/a11y/bus \
-    org.freedesktop.DBus.Properties.Set string:org.a11y.Status "string:$prop" \
-    variant:boolean:true >/dev/null
-done
+enable_a11y
 until_ok 5 xprop -root _NET_SUPPORTING_WM_CHECK
 
 host=''
@@ -29,7 +25,6 @@ host_stop() {
 }
 
 shot() { import -window root "$OUT/$1.png"; }
-a11y() { /usr/bin/python3 "$here/atspi.py" "$@"; }
 # The app's windows, oldest first; the first is the main one.
 windows() { xdotool search --onlyvisible --name 'Rusty Slack$' 2>/dev/null; }
 window_count() { [ "$(windows | wc -l)" -eq "$1" ]; }
@@ -94,9 +89,13 @@ s_tile_left() {
   wmctrl -i -r "$wid" -b add,maximized_vert
   wmctrl -i -r "$wid" -e 0,0,-1,700,-1
   sleep 2
+  local half
+  read -r half _ <<<"$(min_size)"
+  [ "$half" -gt 700 ] && note "the minimum width $half is more than half the screen, 700"
+  [ "$half" -gt 700 ] || half=700
   note "left half: $(size)"
   geometry "$wid"
-  alive && [ "$x" -le 10 ] && [ "$width" -le 700 ] && [ "$height" -ge 800 ] ||
+  alive && [ "$x" -le 10 ] && [ "$width" -le "$half" ] && [ "$height" -ge 800 ] ||
     { why="not on the left half: ${width}x$height at $x,$y"; return 1; }
 }
 s_maximise() {
@@ -125,7 +124,7 @@ s_preferences() {
     { why="no Preferences in the accessibility tree"; return 1; }
 }
 s_context_menu() {
-  click_node 3 '.' 'Morning everyone|release|standup' || { why="no message found"; return 1; }
+  click_node 3 'article' ', [0-9]+:[0-9]+, ' || { why="no message found"; return 1; }
   a11y find 'menu item' '.' >/dev/null || { why="no menu item in the tree"; return 1; }
 }
 s_conversation_window() {

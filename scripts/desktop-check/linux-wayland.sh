@@ -9,6 +9,7 @@ weston --backend=headless --renderer=pixman --socket=wayland-check --width=1400 
 weston=$!
 until_ok 10 test -S "$XDG_RUNTIME_DIR/wayland-check"
 export WAYLAND_DISPLAY=wayland-check
+enable_a11y
 
 # weston-screenshooter writes wayland-screenshot-<time>.png in its working directory.
 shot() {
@@ -33,7 +34,21 @@ s_launch() {
   note "server side decoration asked: $(grep -c 'zxdg_toplevel_decoration_v1.*set_mode' "$OUT/app-wayland.log")"
 }
 
+# Positions are the window's own on Wayland. Two bars: the close button and the search field are
+# not on one line. Weston draws no title bar itself, so a second bar is the app's toolkit's.
+s_one_title_bar() {
+  a11y dump >"$OUT/a11y.txt" || { why="no application on the accessibility bus"; return 1; }
+  local close search
+  search=$(a11y find 'entry' '^Search') || { why="no search field in the tree"; return 1; }
+  close=$(a11y find 'button' '^Close') || { why="no close button in the tree"; return 1; }
+  note "close button at ${close%% #*}, search field at ${search%% #*}"
+  local cy sy
+  cy=$(echo "$close" | awk '{print $2}') sy=$(echo "$search" | awk '{print $2}')
+  [ $((sy - cy)) -le 10 ] || { why="the close button is in a bar of its own above the app's bar"; return 1; }
+}
+
 step wayland-launch s_launch
+alive && step wayland-one-title-bar s_one_title_bar
 stop_app
 # The protocol trace is long: keep what says something.
 grep -vE '^\[[ 0-9.]+\]' "$OUT/app-wayland.log" >"$OUT/app-wayland-messages.log"

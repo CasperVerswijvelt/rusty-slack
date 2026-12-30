@@ -44,6 +44,14 @@ function WaitFor($seconds, [scriptblock]$test) {
 function AppWindows {
     [W]::Windows($proc.Id) | Where-Object { [W]::IsWindowVisible($_) -and [W]::Title($_) -match 'Rusty Slack$' }
 }
+function Set-Resolution($width, $height) {
+    $mode = [W+DEVMODE]::new()
+    $mode.Size = [System.Runtime.InteropServices.Marshal]::SizeOf($mode)
+    [void][W]::EnumDisplaySettings($null, -1, [ref]$mode)
+    $mode.PelsWidth = $width; $mode.PelsHeight = $height; $mode.Fields = 0x180000
+    Note "ChangeDisplaySettings ${width}x${height}: $([W]::ChangeDisplaySettings([ref]$mode, 0)) (0 is done)"
+    Start-Sleep 3
+}
 function Launch($label) {
     $script:proc = Start-Process $App -PassThru -RedirectStandardOutput "$Out/app-$label.out.log" `
         -RedirectStandardError "$Out/app-$label.err.log"
@@ -102,8 +110,9 @@ function Nodes($handle = $hwnd, $seconds = 60) {
     Walk ([System.Windows.Automation.AutomationElement]::FromHandle($handle)) 0 (Get-Date).AddSeconds($seconds)
 }
 function Find($type, $name, $handle = $hwnd) {
+    # The last one: of the messages, the newest.
     Nodes $handle | Where-Object { $_.Type -match $type -and $_.Name -match $name -and -not $_.Offscreen -and
-        $_.Box.Width -gt 0 } | Select-Object -First 1
+        $_.Box.Width -gt 0 } | Select-Object -Last 1
 }
 function Click-Node($node, [switch]$Right, [switch]$Ctrl) {
     $x = [int]($node.Box.X + $node.Box.Width / 2); $y = [int]($node.Box.Y + $node.Box.Height / 2)

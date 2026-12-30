@@ -1,8 +1,8 @@
 """Reads the app's accessibility tree over AT-SPI.
 
 dump                prints every node: role, name, states, bounds on screen.
-find ROLE NAME      prints "x y # role name", the middle of the first showing node whose role
-                    and name match the two regexes; exit 1 when none does.
+find ROLE NAME      prints "x y # role name", the middle of the last showing node whose role
+                    and name match the two regexes (the newest message); exit 1 when none does.
 """
 import re
 import sys
@@ -48,6 +48,7 @@ def main(args):
     found = list(apps())
     if not found:
         sys.exit("the app is not on the accessibility bus")
+    match = None
     for app in found:
         for depth, node in walk(app):
             try:
@@ -60,10 +61,11 @@ def main(args):
                 print(f"{'  ' * depth}{role} {name!r} {','.join(on)} {box}{bare}")
             elif (box and box[2] > 0 and box[3] > 0 and "showing" in on
                   and re.search(args[1], role) and re.search(args[2], name)):
-                print(box[0] + box[2] // 2, box[1] + box[3] // 2, "#", role, repr(name))
-                return
+                match = (box[0] + box[2] // 2, box[1] + box[3] // 2, "#", role, repr(name))
     if args[0] == "find":
-        sys.exit(1)
+        if not match:
+            sys.exit(1)
+        print(*match)
 
 
 main(sys.argv[1:])
