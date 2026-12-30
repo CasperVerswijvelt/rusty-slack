@@ -370,6 +370,7 @@ const SCENES: &[(&str, Scene)] = &[
     ("viewer-sequence", pictures::viewer_sequence),
     ("download-all", pictures::download_all),
     ("clips", pictures::clips),
+    ("clips-one-name", pictures::clips_one_name),
     ("clip-player-voice", pictures::voice_away),
     ("clip-player-video", pictures::video_away),
     ("text-cards", viewer_text::cards),

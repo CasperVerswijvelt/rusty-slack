@@ -155,6 +155,7 @@ impl State {
         let menu_was_open = self.menu_closed();
         // Its pill goes with the panes, and would clear the new workspace's.
         self.reaction_tip = None;
+        self.reaction_due = None;
         let list = self.side_list_name();
         self.active = i;
         self.folding.clear();

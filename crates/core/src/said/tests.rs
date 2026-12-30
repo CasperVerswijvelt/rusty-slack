@@ -600,3 +600,25 @@ fn a_message_is_only_called_removed_while_the_list_around_it_stays() {
     waiting[1].send_state = crate::view::SendState::Pending;
     assert!(!crate::message_removed(&waiting, &[at("1")], "2"));
 }
+
+#[test]
+fn the_only_row_and_one_between_two_gone_rows_are_still_called_removed() {
+    let at = |ts: &str| {
+        let mut m = row(json!({"text": "x"}));
+        m.ts = ts.into();
+        m
+    };
+    assert!(crate::message_removed(&[at("1")], &[], "1"));
+    let old = [at("1"), at("2"), at("3"), at("4")];
+    assert!(crate::message_removed(&old, &[at("4")], "2"));
+}
+
+#[test]
+fn a_table_or_card_after_the_text_is_told_of() {
+    let label = |m: serde_json::Value| row(m).a11y_label(Default::default());
+    let table = json!({"type": "table", "rows": [[{"type": "raw_text", "text": "a"}]]});
+    let said = label(json!({"text": "Results:", "attachments": [{"blocks": [table]}]}));
+    assert!(said.ends_with("Results: with a table"), "{said}");
+    let said = label(json!({"text": "Results:", "attachments": [{"text": "All green"}]}));
+    assert!(said.ends_with("Results: with an attachment"), "{said}");
+}

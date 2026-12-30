@@ -6,7 +6,7 @@
 
 use super::super::{SCENES, Scene, scene_with};
 use super::matches;
-use crate::support::{press, settle, space, step};
+use crate::support::{click, has_key, press, settle, space, step, wait};
 use rune::a11y::Role;
 use rune::{Key, Mods, Runtime};
 use rusty_slack::ui::{self, State};
@@ -358,4 +358,21 @@ fn a_toast_under_a_dialog_is_said_once() {
     crate::cmd(&mut rt, ',');
     settle(&mut rt);
     assert_eq!(role(&rt), Some("group"));
+}
+
+/// Another view builds the pill anew too.
+#[test]
+fn a_toast_that_moves_with_the_view_is_said_once() {
+    let mut rt = on("toast-undo", "composer");
+    click(&mut rt, "rail-tile-Files");
+    wait(&mut rt, "the Files view", |s| s.view_state().view.is_some());
+    // The view came from core, without the scene's toast.
+    crate::shell::toast_undo(&mut rt);
+    rt.invalidate();
+    settle(&mut rt);
+    let pill =
+        (rt.elements().into_iter()).find(|e| !e.exiting && e.label.is_some() && e.role == "status");
+    let again = pill.and_then(|e| e.key).filter(|k| k.starts_with("toast-"));
+    assert_eq!(again, None);
+    assert!(has_key(&rt, "toast-undo"), "the pill is there");
 }

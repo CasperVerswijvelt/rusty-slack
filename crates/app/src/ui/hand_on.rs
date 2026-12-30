@@ -32,10 +32,14 @@ impl State {
         // "Try again" and "Sign in again", gone with their banner.
         if key.starts_with("banner-") && before.status != self.view.status {
             let now = match self.view.status {
+                // It stands over every other banner.
+                _ if self.signin_failed => Some("banner-signin-retry"),
                 Status::Offline => Some("banner-offline-retry"),
                 Status::Error(_) => Some("banner-error-retry"),
                 Status::SignedOut { by_user: false } => Some("banner-ended-retry"),
-                _ => None,
+                // The update notice stands while nothing else wants the slot.
+                _ => (key.starts_with("banner-update-") && !self.view.connecting_banner)
+                    .then_some(key.as_str()),
             };
             match now {
                 Some(now) if now != key => tx.focus_when_shown(now, tx.focus_visible()),

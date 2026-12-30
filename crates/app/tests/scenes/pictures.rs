@@ -6,7 +6,7 @@ use super::shell::{design_images, hover_key, image_viewer, settle_images};
 use super::{clip_rig, open_channel, support, type_text, wait};
 use rune::{ImageCache, Key, KeyEvent, Mods, Runtime};
 use rusty_slack::ui::State;
-use slack_core::MessageRow;
+use slack_core::{FileRow, MessageRow};
 use std::sync::Arc;
 
 /// Draws until every preview and avatar asked for is decoded, then lets the motion finish.
@@ -45,6 +45,26 @@ pub fn clips(rt: &mut Runtime<State>) {
     rt.state.set_image_cache(ImageCache::new(Arc::new(|| {})));
     open_channel(rt, "CDEMOHLP");
     settle(rt);
+}
+
+/// One message holding two voice messages of one name.
+pub fn clips_one_name(rt: &mut Runtime<State>) {
+    clips(rt);
+    rt.state.edit_view(|v| {
+        let voice = |f: &FileRow| f.id == "FDEMOCLIP2";
+        let m = (v.messages.iter_mut().rev())
+            .find(|m| m.files.iter().any(voice))
+            .expect("the voice message");
+        let m = Arc::make_mut(m);
+        let mut twin = m.files.iter().find(|f| voice(f)).expect("it").clone();
+        twin.id = "FTWIN".into();
+        m.files.push(twin);
+    });
+    // Not `settle`: it takes core's view again, which has one voice message.
+    rt.invalidate();
+    for _ in 0..3 {
+        rt.frame(0.05);
+    }
 }
 
 /// The GIF of #links, the last message.

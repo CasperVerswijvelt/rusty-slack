@@ -2,6 +2,7 @@
 //! filtered, a file sent. Politely, once, and never beside a toast of the same.
 
 use super::{plural, spoken_emoji};
+use crate::uploads::PendingFileRow;
 use crate::view::FileRow;
 use crate::view_sidebar::{Show, Sort};
 use crate::views::{UnreadFilter, UnreadSort};
@@ -116,28 +117,34 @@ pub fn upload_failed_words(title: &str, why: &str) -> String {
 /// The name of `file` in the names of its buttons: "report.pdf, 2 of 3" when its message holds
 /// several files of that name.
 pub fn file_said_name(files: &[FileRow], file: &FileRow) -> String {
-    let mut same = files.iter().filter(|f| f.name == file.name);
-    let total = same.clone().count();
-    match same.position(|f| f.id == file.id) {
-        Some(at) if total > 1 => format!("{}, {} of {total}", file.name, at + 1),
-        _ => file.name.clone(),
+    let named = files.iter().map(|f| (&f.id, f.name.as_str()));
+    numbered(named, &file.id, &file.name)
+}
+
+/// As [`file_said_name`], among the files waiting to be sent.
+pub fn pending_said_name(files: &[PendingFileRow], file: &PendingFileRow) -> String {
+    let named = files.iter().map(|f| (&f.local_id, f.title.as_str()));
+    numbered(named, &file.local_id, &file.title)
+}
+
+fn numbered<'a, I: PartialEq + 'a>(
+    files: impl Iterator<Item = (&'a I, &'a str)>,
+    id: &I,
+    name: &str,
+) -> String {
+    let same: Vec<&I> = files.filter(|f| f.1 == name).map(|f| f.0).collect();
+    match same.iter().position(|i| *i == id) {
+        Some(at) if same.len() > 1 => format!("{name}, {} of {}", at + 1, same.len()),
+        _ => name.to_string(),
     }
 }
 
-/// From this many characters an address that is no link is told, though not asked for yet.
-const ADDRESS_TOLD_FROM: usize = 10;
-
-/// Why the link dialog's Save is disabled. Nothing for an empty field, nor while the address is
-/// still short or only its scheme, unless it was submitted (`tried`).
-pub fn link_problem(address: &str, tried: bool) -> Option<&'static str> {
+/// Why the link dialog's Save is disabled, told once the address was submitted or its field
+/// left (`done`): a host still being typed is not wrong. Nothing for an empty field.
+pub fn link_problem(address: &str, done: bool) -> Option<&'static str> {
     let typed = address.trim();
-    if typed.is_empty() || crate::link_url(typed).is_some() {
-        return None;
-    }
-    let schemes = ["https://", "http://", "mailto:", "tel:"];
-    let starting = schemes.iter().any(|s| s.starts_with(typed));
-    let early = starting || typed.chars().count() < ADDRESS_TOLD_FROM;
-    (tried || !early).then_some("Enter a web address, such as example.com.")
+    let wrong = done && !typed.is_empty() && crate::link_url(typed).is_none();
+    wrong.then_some("Enter a web address, such as example.com.")
 }
 
 #[cfg(test)]
@@ -187,13 +194,12 @@ mod tests {
     }
 
     #[test]
-    fn a_link_problem_waits_for_more_than_the_first_keys() {
-        for early in ["", "  ", "exa", "https://", "not an"] {
-            assert_eq!(link_problem(early, false), None, "{early:?}");
+    fn a_link_problem_waits_until_the_address_is_submitted_or_left() {
+        for typing in ["wikipedia.", "not an address", "exa"] {
+            assert_eq!(link_problem(typing, false), None, "{typing:?}");
+            assert!(link_problem(typing, true).is_some(), "{typing:?}");
         }
-        assert_eq!(link_problem("example.com", false), None);
-        assert!(link_problem("not an address", false).is_some());
-        assert!(link_problem("exa", true).is_some());
-        assert_eq!(link_problem("", true), None);
+        assert_eq!(link_problem("example.com", true), None);
+        assert_eq!(link_problem("  ", true), None);
     }
 }

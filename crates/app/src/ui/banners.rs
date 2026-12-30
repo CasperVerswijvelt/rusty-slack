@@ -221,6 +221,28 @@ mod tests {
         els.find(|e| e.key.as_deref() == Some(key) && !e.exiting)
     }
 
+    /// The banner that stays keeps the focus on its button when the status changes under it.
+    #[test]
+    fn a_banner_button_still_on_screen_keeps_the_focus() {
+        let mut s = State::demo(None, false, chrono_tz::Tz::UTC, None);
+        s.signin_failed = true;
+        s.edit_view(|v| v.status = Status::Offline);
+        let mut rt = Runtime::new(s, view, (1200.0, 800.0), Env::new(true, 1.0));
+        rt.frame(0.0);
+        rt.frame(0.5);
+        rt.update(|_, tx| tx.focus("banner-signin-retry", true));
+        rt.frame(0.1);
+        rt.update(|s, tx| {
+            let mut v = s.view_state().clone();
+            v.status = Status::Ready;
+            s.wake_with(v, tx);
+        });
+        rt.frame(0.1);
+        rt.frame(0.5);
+        let dismiss = find(&rt, "banner-signin-retry").expect("the banner stays");
+        assert!(dismiss.focused);
+    }
+
     /// One of two workspaces ended: the banner names it and its button starts the sign-in.
     #[test]
     fn an_ended_session_offers_to_sign_in_again() {

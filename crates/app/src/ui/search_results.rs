@@ -32,7 +32,7 @@ pub(super) const LIST_KEY: &str = "search-list";
 /// Where the results list is in its paging: one request per answer and tab.
 #[derive(Default)]
 pub(super) struct Paging {
-    /// The search each tab last said its count of.
+    /// The search (and toggle) each tab last said its count of.
     said: [Option<String>; 4],
     /// The shown list reaches its end, as the list last reported it.
     pub(super) at_end: bool,
@@ -45,7 +45,9 @@ impl State {
     pub(super) fn announce_search(&mut self, tx: &mut Tx) {
         let Some(v) = &self.view.search else { return };
         let Some(said) = v.settled_said() else { return };
-        let search = format!("{}\n{}\n{:?}", self.view.team_id, v.query, v.sort);
+        // The Channels tab's toggle changes its count.
+        let mine = v.tab == SearchTab::Channels && search_controls::only_mine(v);
+        let search = format!("{}\n{}\n{:?}\n{mine}", self.view.team_id, v.query, v.sort);
         let tab = index(v.tab);
         let last = &mut self.search.paging.said[tab];
         if last.as_ref() != Some(&search) {

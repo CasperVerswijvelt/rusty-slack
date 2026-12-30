@@ -37,6 +37,8 @@ pub struct WinUi {
     pub(super) emoji_add: Option<super::emoji_add::EmojiAddUi>,
     /// The reaction pill under the pointer, for its tooltip.
     pub(super) reaction_tip: Option<super::reaction_tip::Hovered>,
+    /// The pill the keys came onto, and when: its tip waits.
+    pub(super) reaction_due: Option<(super::reaction_tip::Hovered, f64)>,
     /// The open popover menu (a message's More menu, later the row menus).
     pub(super) menu: Option<menu::Menu>,
     /// The open form modal: one text field, an optional toggle.
@@ -192,6 +194,7 @@ impl WinUi {
             picker: None,
             emoji_add: None,
             reaction_tip: None,
+            reaction_due: None,
             menu: None,
             form: None,
             snippet: Default::default(),

@@ -255,6 +255,10 @@ impl MessageRow {
         let (text, cut) = read_text(&self.spans);
         // A `/me` message is one sentence, "10:42, Ana waves".
         let me = self.me && !text.is_empty();
+        // What stands after a text and is not read with it.
+        let holds = (!text.is_empty())
+            .then(|| message::after_text(self))
+            .flatten();
         // Blocks, a table or attachments stand where no text does.
         let (text, cut) = match text.is_empty() {
             true => message::read_body(self),
@@ -278,6 +282,10 @@ impl MessageRow {
         }
         if cut {
             s.push_str("… message continues");
+        }
+        if let Some(holds) = holds {
+            s.push_str(if s.ends_with(':') { " " } else { ". " });
+            s.push_str(holds);
         }
         let mut part = |p: &str| {
             s.push_str(". ");

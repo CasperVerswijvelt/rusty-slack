@@ -5,7 +5,7 @@
 
 use super::{
     State,
-    clickable::{clickable, hover_action},
+    clickable::{clickable, hover_action, waiting},
     file_delete::{self, AskedAt},
     files::REVEAL_LABEL,
     icons,
@@ -44,6 +44,8 @@ struct Actions {
     /// The download button's label and glyph; `None` for a link, which has no download items.
     download_look: Option<(&'static str, &'static rune::Icon)>,
     download: Option<Run>,
+    /// The download runs: what starts it waits, and keeps the focus.
+    waits: bool,
     /// The download button once there is a file: opens it.
     button_open: Option<Run>,
     reveal: Option<Run>,
@@ -134,6 +136,7 @@ fn file_actions(s: &State, f: &FileItem, channel: Option<&str>, row_key: &str) -
         }))
     });
     Actions {
+        waits: can && matches!(state, Some(DownloadState::Running)),
         label: f.a11y_label(channel.is_none(), says),
         press,
         open: open_saved(false).or(here),
@@ -161,6 +164,7 @@ fn link_actions(l: &LinkItem, row_key: &str) -> Actions {
         open: Some(follow),
         download_look: None,
         download: None,
+        waits: false,
         button_open: None,
         reveal: None,
         share: Some(share("Share this link", &l.url, &l.title, row_key)),
@@ -308,6 +312,11 @@ pub(in crate::ui) fn row_with_actions(
         press.map(|run| move |s: &mut State, tx: &mut Tx| run(s, tx)),
     )
     .w_full();
+    // A row whose press is its download.
+    let main = match a.waits && a.press.is_none() {
+        true => waiting(main.disabled(false)),
+        false => main,
+    };
     // The list is one Tab stop: Tab goes on from the focused row into its own actions.
     let here = s.row_actions_at.as_deref() == Some(row_key);
     let stop = move |b: El| {
@@ -339,7 +348,11 @@ pub(in crate::ui) fn row_with_actions(
     };
     let download = a.download_look.map(|(label, glyph)| {
         let run = a.button_open.as_ref().or(a.download.as_ref());
-        button("download", label, glyph, &run.cloned())
+        let button = button("download", label, glyph, &run.cloned());
+        match a.waits {
+            true => waiting(button.disabled(false)),
+            false => button,
+        }
     });
     let fade = Motion::fade(Motion::SHORT, Duration::ZERO);
     let mut bar = row()

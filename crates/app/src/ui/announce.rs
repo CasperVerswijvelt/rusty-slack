@@ -5,13 +5,17 @@ use super::State;
 use rune::{LiveRegion, Tx};
 
 impl State {
+    /// The focused message of the window in turn was deleted. Not an arrival: said whatever
+    /// the switch says.
+    pub(super) fn announce_deleted(&mut self, tx: &mut Tx) {
+        if std::mem::take(&mut self.open.deleted_unsaid) {
+            say("Message deleted", tx);
+        }
+    }
+
     /// Takes what every workspace's core has to say and says the one on screen's. The rest is
     /// dropped, as are arriving messages with the switch off: nothing is said later.
     pub(super) fn announce_messages(&mut self, tx: &mut Tx) {
-        // Not an arrival: said whatever the switch says.
-        if std::mem::take(&mut self.open.deleted_unsaid) {
-            tx.announce("Message deleted", LiveRegion::Polite);
-        }
         for (i, w) in self.workspaces.iter().enumerate() {
             let failed = w.core.take_send_failure();
             if let Some(text) = failed.filter(|_| i == self.active) {

@@ -448,3 +448,32 @@ fn enter_clears_from_a_chip_and_the_clear_button() {
         assert_eq!(refined_to(&mut rt), "the", "{key}");
     }
 }
+
+#[test]
+fn a_count_is_said_once_per_search_tab_and_toggle() {
+    let mut rt = search_for("e");
+    let counts = |rt: &mut Runtime<State>| {
+        settle(rt);
+        let said = rt.take_announcements().into_iter().map(|a| a.0);
+        said.filter(|s| s.ends_with("results") || s.ends_with("result"))
+            .count()
+    };
+    let channels = |rt: &mut Runtime<State>| {
+        click(rt, "search-tab-Channels");
+        wait(rt, "channels", |s| {
+            let v = s.view_state().search.as_ref();
+            done(s) && v.is_some_and(|v| v.tab == SearchTab::Channels)
+        });
+    };
+    assert_eq!(counts(&mut rt), 1, "messages");
+    channels(&mut rt);
+    assert_eq!(counts(&mut rt), 1, "channels");
+    click(&mut rt, "search-chip-mine-open");
+    wait(&mut rt, "only mine", |s| {
+        let v = s.view_state().search.as_ref();
+        v.is_some_and(|v| v.chips.iter().any(|c| c.active))
+    });
+    assert_eq!(counts(&mut rt), 1, "the toggle's count");
+    click(&mut rt, "search-tab-Messages");
+    assert_eq!(counts(&mut rt), 0, "said before");
+}

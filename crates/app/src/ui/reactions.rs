@@ -144,7 +144,7 @@ fn pill(s: &State, m: &MessageRow, rr: &ReactionRow, t: &Theme, pane: Pane, at: 
         .key(hovered.key())
         // By the keys, as the pointer resting on it; a press must not bring it back.
         .on_focus_change(move |s: &mut State, on: bool, tx: &mut Tx| {
-            s.hover_reaction(&focused, on && tx.focus_visible())
+            s.focus_reaction(&focused, on && tx.focus_visible(), tx)
         })
         .hover_delays(Motion::TOOLTIP_DELAY, Duration::ZERO)
         .on_hover_change(move |s: &mut State, inside: bool, _: &mut Tx| {
@@ -157,6 +157,7 @@ fn pill(s: &State, m: &MessageRow, rr: &ReactionRow, t: &Theme, pane: Pane, at: 
         s.messages_change(pane).then_some(move |s: &mut State| {
             // A press hides a tooltip.
             s.reaction_tip = None;
+            s.reaction_due = None;
             s.toggle_reaction(pane, &ts, &name)
         }),
     )

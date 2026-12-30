@@ -4,6 +4,7 @@
 use crate::support;
 use rune::{Key, Mods, Runtime};
 use rusty_slack::ui::{self, State};
+use slack_core::Loadable;
 use support::{click, demo_runtime_keys, hover, press, settle, type_text, wait, wait_synced};
 
 type Step = fn(&mut Runtime<State>);
@@ -61,6 +62,20 @@ const TABLE: &[(&str, Step, Step, &str)] = &[
         section_recent,
         "Sorted by recent activity",
     ),
+    (
+        "section filter back to the sidebar's",
+        section_filter,
+        same_filter_item,
+        "Showing all conversations",
+    ),
+    (
+        "section sort back to the sidebar's",
+        section_sort,
+        same_sort_item,
+        "Sorted alphabetically",
+    ),
+    ("add a person", member_found, pick_member, " added"),
+    ("remove a person", member_picked, unpick_member, " removed"),
     ("hide a top item", top_menu, hide_item, " moved to More"),
     (
         "Unreads filter",
@@ -265,4 +280,52 @@ fn unreads_sort_menu(rt: &mut Runtime<State>) {
 
 fn unreads_sort_item(rt: &mut Runtime<State>) {
     click(rt, "unreads-sort-1");
+}
+
+fn same_filter_item(rt: &mut Runtime<State>) {
+    click(rt, "section-menu-filter-same");
+}
+
+fn same_sort_item(rt: &mut Runtime<State>) {
+    click(rt, "section-menu-sort-same");
+}
+
+fn member_found(rt: &mut Runtime<State>) {
+    open(rt, "CDEMORND");
+    wait(rt, "the channel", |s| {
+        s.view_state().selected.as_deref() == Some("CDEMORND")
+    });
+    open(rt, "header-name");
+    wait(rt, "the details", |s| {
+        s.view_state().details.as_ref().is_some_and(|d| d.loaded)
+    });
+    open(rt, "details-tab-members");
+    wait(rt, "the members", |s| {
+        let d = s.view_state().details.as_ref();
+        d.is_some_and(|d| matches!(d.members, Loadable::Ready(_)))
+    });
+    open(rt, "details-add-people");
+    type_text(rt, "a");
+    wait(rt, "the people", |s| {
+        s.view_state().add_people.iter().any(|p| !p.already_member)
+    });
+    settle(rt);
+}
+
+fn pick_member(rt: &mut Runtime<State>) {
+    let people = &rt.state.view_state().add_people;
+    let person = people.iter().find(|p| !p.already_member).unwrap();
+    let id = person.person.id.clone();
+    click(rt, &format!("add-people-person-{id}"));
+}
+
+fn member_picked(rt: &mut Runtime<State>) {
+    member_found(rt);
+    pick_member(rt);
+    settle(rt);
+}
+
+fn unpick_member(rt: &mut Runtime<State>) {
+    let picked = rt.state.add_people_picked().unwrap_or_default();
+    click(rt, &format!("add-people-chip-remove-{}", picked[0]));
 }

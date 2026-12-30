@@ -15,6 +15,7 @@ use super::{
 use rune::{El, TextStyle, Tx, el, row, text};
 use rune_kit::{FloatingPlacement, Placement};
 use slack_core::Command;
+use std::hash::{DefaultHasher, Hash, Hasher};
 
 /// The action button's least width and its height: 24 pt.
 const TOAST_ACTION_MIN: f32 = 24.0;
@@ -29,26 +30,27 @@ pub(super) struct Hold {
     focus: bool,
 }
 
-/// Where the pill of toast `seq` was first placed, and whether it has moved from there.
+/// Where the pill of toast `seq` was first placed ([`State::toast_place`]), and whether it has
+/// moved from there.
 #[derive(Default, Clone, Copy)]
 pub(super) struct Said {
     seq: u64,
-    over: bool,
+    place: u64,
     moved: bool,
 }
 
 impl Said {
-    /// Whether the pill of toast `seq`, over a dialog or not, is still to be said: not once it
-    /// was built elsewhere, which a screen reader would take for news.
-    fn live(&mut self, seq: u64, over: bool) -> bool {
+    /// Whether the pill of toast `seq`, built at `place`, is still to be said: not once it was
+    /// built elsewhere, which a screen reader would take for news.
+    fn live(&mut self, seq: u64, place: u64) -> bool {
         if self.seq != seq {
             *self = Said {
                 seq,
-                over,
+                place,
                 moved: false,
             };
         }
-        self.moved |= self.over != over;
+        self.moved |= self.place != place;
         !self.moved
     }
 }
@@ -87,6 +89,17 @@ impl Hold {
 }
 
 impl State {
+    /// What decides which slot holds the pill, and whether that slot is built anew: over a
+    /// dialog, the conversation, a view, the search results or New message.
+    fn toast_place(&self, over: bool) -> u64 {
+        let v = &self.view;
+        let view = v.view.as_ref().map(|d| std::mem::discriminant(&d.kind));
+        let mut hash = DefaultHasher::new();
+        (over, &v.team_id, &v.selected, view).hash(&mut hash);
+        (v.search.is_some(), self.new_msg.is_some()).hash(&mut hash);
+        hash.finish()
+    }
+
     fn hold_toast(&mut self, seq: u64, what: On, on: bool) {
         if let Some(over) = self.frame.toast_hold.set(seq, what, on) {
             self.command(Command::ToastOver { seq, over });
@@ -186,7 +199,7 @@ fn strip(s: &State, action: bool, t: &Theme) -> El {
     let pill = s.view_state().toast.as_ref().map(|toast| {
         let seq = toast.seq;
         let mut said = s.frame.toast_said.get();
-        let live = said.live(seq, !action);
+        let live = said.live(seq, s.toast_place(!action));
         s.frame.toast_said.set(said);
         let mut pill = row()
             .key(format!("toast-{}", toast.seq))

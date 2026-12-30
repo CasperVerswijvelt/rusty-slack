@@ -397,10 +397,14 @@ impl State {
             show,
         };
         let same = own(None);
+        let shared = view.show;
         let mut filters = vec![
             Item::new("section-menu-filter-same", "Same as sidebar")
                 .checked(sec.show.is_none())
-                .on(move |s, _| s.command(same.clone())),
+                .on(move |s, tx| {
+                    s.command(same.clone());
+                    say(show_said(shared), tx);
+                }),
         ];
         filters.extend(filter_items("section-menu-filter", sec.show, |show| {
             own(Some(show))
@@ -418,10 +422,14 @@ impl State {
             ticked = Some(sec.effective_sort);
         } else {
             let same = own(None);
+            let shared = view.sort;
             sorts.push(
                 Item::new("section-menu-sort-same", "Same as sidebar")
                     .checked(sec.sort.is_none())
-                    .on(move |s, _| s.command(same.clone())),
+                    .on(move |s, tx| {
+                        s.command(same.clone());
+                        say(sort_said(shared), tx);
+                    }),
             );
         }
         sorts.extend(sort_items("section-menu-sort", ticked, |sort| {

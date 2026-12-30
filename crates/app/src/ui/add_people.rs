@@ -3,16 +3,17 @@
 //! them (`Command::Invite`) and closes. It stacks on the details modal, shows at once and fades
 //! out over `Motion::SHORT`, like every modal.
 
+use super::announce::say;
 use super::pick_list::{self, CHIP_AVATAR, ROW_AVATAR, ROW_H, TEXT_SIZE};
 use super::{State, avatar, bounds, icons, list_counts, modal, switcher::appear_now, theme::*};
 use rune::{
     El, Key, KeyEvent, Mods, TextEdit, TextStyle, Tx, col, edit_access_opt, el, row, spacer, text,
     text_input,
 };
-use slack_core::person_label;
 use slack_core::{
     ADD_PEOPLE_LIMIT, AddPersonRow, Command, FormKey, FormText, MediaKey, PersonRow, initial,
 };
+use slack_core::{person_label, recipient_said};
 
 /// Key of the field: focused on open.
 pub(super) const FIELD_KEY: &str = "add-people-field";
@@ -144,7 +145,7 @@ impl State {
     }
 
     /// Makes a pill of `person` and empties the field.
-    fn add_people_pick(&mut self, person: &PersonRow) {
+    fn add_people_pick(&mut self, person: &PersonRow, tx: &mut Tx) {
         let Some(a) = &mut self.add_people else {
             return;
         };
@@ -157,22 +158,25 @@ impl State {
             avatar: person.avatar.clone(),
         });
         a.query.clear();
+        say(recipient_said(&person.name, true), tx);
         self.add_people_search();
     }
 
-    fn add_people_unpick(&mut self, id: &str) {
-        if let Some(a) = &mut self.add_people {
-            a.chips.retain(|c| c.id != id);
+    fn add_people_unpick(&mut self, id: &str, tx: &mut Tx) {
+        if let Some(a) = &mut self.add_people
+            && let Some(at) = a.chips.iter().position(|c| c.id == id)
+        {
+            say(recipient_said(&a.chips.remove(at).name, false), tx);
         }
         self.add_people_search();
     }
 
     /// Enter: picks the highlighted person, else (an empty field) adds the pills.
-    fn add_people_enter(&mut self) {
+    fn add_people_enter(&mut self, tx: &mut Tx) {
         let at = self.add_people.as_ref().map_or(0, |a| a.selected);
         let pick = AddPersonRow::pick_at(self.add_people_rows(), at).cloned();
         match pick {
-            Some(p) => self.add_people_pick(&p),
+            Some(p) => self.add_people_pick(&p, tx),
             None if self
                 .add_people
                 .as_ref()
@@ -269,14 +273,14 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
                         .and_then(|a| a.chips.last())
                         .map(|c| c.id.clone());
                     if let Some(id) = last {
-                        s.add_people_unpick(&id);
+                        s.add_people_unpick(&id, tx);
                     }
                     true
                 }
                 _ => false,
             }
         })
-        .on_submit(|s: &mut State, _: &mut Tx| s.add_people_enter());
+        .on_submit(|s: &mut State, tx: &mut Tx| s.add_people_enter(tx));
     let input = list_counts::counted(input, |s, _| s.add_people_search());
     let field_box = row()
         .key("add-people-box")
@@ -372,7 +376,7 @@ fn chip(s: &State, c: &Chip, t: &Theme) -> El {
         name,
         Some(lead),
         pick_list::plain,
-        move |s: &mut State| s.add_people_unpick(&id),
+        move |s: &mut State, tx: &mut Tx| s.add_people_unpick(&id, tx),
         t,
     )
 }
@@ -439,7 +443,7 @@ fn dropdown(s: &State, t: &Theme) -> Option<El> {
         // A member has no action: it renders disabled.
         let action = (!r.already_member).then(|| {
             let person = p.clone();
-            move |s: &mut State| s.add_people_pick(&person)
+            move |s: &mut State, tx: &mut Tx| s.add_people_pick(&person, tx)
         });
         list = list.child(pick_list::option(line, current, a.query.focused, action, t));
     }

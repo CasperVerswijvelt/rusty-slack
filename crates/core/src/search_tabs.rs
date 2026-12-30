@@ -160,14 +160,7 @@ impl SearchView {
             SearchTab::Channels => self.tabs.channels.rows.len(),
             SearchTab::People => self.tabs.people.rows.len(),
         };
-        // A total may still be unknown, or count what is not loaded yet.
-        let total = state.total.unwrap_or(loaded as u32);
-        Some(match total {
-            0 if state.partial => "Nothing found in part of the list".into(),
-            0 => self.tab.empty_text().into(),
-            1 => "1 result".into(),
-            n => format!("{} results", grouped(n)),
-        })
+        Some(count_said(self.tab, state, loaded))
     }
 
     pub fn state(&self, tab: SearchTab) -> &TabState {
@@ -206,6 +199,22 @@ impl SearchView {
 /// The title bar field's placeholder: "Search Acme", or "Search" without a workspace name.
 pub fn search_placeholder(workspace: &str) -> String {
     format!("Search {workspace}").trim_end().to_owned()
+}
+
+/// The count of an answered tab that holds `loaded` rows.
+fn count_said(tab: SearchTab, state: &TabState, loaded: usize) -> String {
+    // A total may still be unknown, or count what is not loaded yet.
+    let total = state.total.unwrap_or(loaded as u32);
+    let so_far = match state.total.is_none() && state.has_more {
+        true => " so far",
+        false => "",
+    };
+    match total {
+        0 if state.partial => "Nothing found in part of the list".into(),
+        0 => tab.empty_text().into(),
+        1 => format!("1 result{so_far}"),
+        n => format!("{} results{so_far}", grouped(n)),
+    }
 }
 
 /// `n` with thousands separated by commas (en-US).
@@ -316,5 +325,16 @@ mod tests {
         assert_eq!(SearchView::default().title(), "Search");
         assert_eq!(search_placeholder("Acme"), "Search Acme");
         assert_eq!(search_placeholder(""), "Search");
+    }
+
+    fn said_of(total: Option<u32>, loaded: usize, has_more: bool) -> String {
+        count_said(SearchTab::Messages, &done(total, has_more), loaded)
+    }
+
+    #[test]
+    fn an_unknown_total_is_not_said_as_the_loaded_count() {
+        assert_eq!(said_of(None, 20, true), "20 results so far");
+        assert_eq!(said_of(None, 1, true), "1 result so far");
+        assert_eq!(said_of(None, 20, false), "20 results");
     }
 }

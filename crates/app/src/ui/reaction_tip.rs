@@ -5,11 +5,12 @@
 use super::{
     Pane, State,
     emoji_picker::glyph,
+    motion::Motion,
     reactions::{custom_pixels, emoji},
     switcher::appear_now,
     theme::*,
 };
-use rune::{Align, El, Side, Span as Run, TextStyle, col, el, memo, rich};
+use rune::{Align, El, Side, Span as Run, TextStyle, Tx, col, el, memo, rich};
 use rune_kit::{FloatingPlacement, Placement};
 use slack_core::{Command, ReactionRow};
 
@@ -37,6 +38,19 @@ impl Hovered {
 }
 
 impl State {
+    /// The keys came onto a pill or left it: they wait as the resting pointer does, so tabbing
+    /// along flashes nothing.
+    pub(super) fn focus_reaction(&mut self, pill: &Hovered, on: bool, tx: &mut Tx) {
+        if !on {
+            self.reaction_due.take_if(|(h, _)| h == pill);
+            return self.hover_reaction(pill, false);
+        }
+        let waiting = self.reaction_due.replace((pill.clone(), tx.clock()));
+        if waiting.is_none() {
+            await_tip(tx);
+        }
+    }
+
     /// The pointer rested on a pill, or left it. Resting asks for the names core lacks.
     pub(super) fn hover_reaction(&mut self, pill: &Hovered, inside: bool) {
         if !inside {
@@ -55,8 +69,23 @@ impl State {
     }
 }
 
-/// The tooltip and its arrow, while the pointer is on a pill and no menu or modal is open. It
-/// shows at once and fades out, as every tooltip (`docs/motion.md`).
+/// Shows the tip of [`State::reaction_due`] once it has waited `TOOLTIP_DELAY`.
+fn await_tip(tx: &mut Tx) {
+    tx.after_presented(|s: &mut State, _, tx: &mut Tx| {
+        let Some((pill, since)) = s.reaction_due.clone() else {
+            return;
+        };
+        if tx.clock() - since < Motion::TOOLTIP_DELAY.as_secs_f64() {
+            return await_tip(tx);
+        }
+        s.reaction_due = None;
+        s.hover_reaction(&pill, true);
+    });
+}
+
+/// The tooltip and its arrow, while the pointer or the keys are on a pill and no menu or modal
+/// is open. It comes after `TOOLTIP_DELAY` for either and fades out, as every tooltip
+/// (`docs/motion.md`).
 pub(super) fn view(s: &State, t: &Theme) -> Vec<El> {
     let Some((pill, r)) = s
         .reaction_tip

@@ -68,6 +68,16 @@ pub(super) fn read_body(m: &MessageRow) -> (String, bool) {
     (read.text, read.cut)
 }
 
+/// The short word for what `m` shows after its text: a table, or a card.
+pub(super) fn after_text(m: &MessageRow) -> Option<&'static str> {
+    let table = |b: &[BlockRow]| b.iter().any(|b| matches!(b, BlockRow::Table(_)));
+    if table(&m.blocks) || m.attachments.iter().any(|a| table(&a.blocks)) {
+        Some("with a table")
+    } else {
+        (!m.attachments.is_empty()).then_some("with an attachment")
+    }
+}
+
 impl ReactionRow {
     /// The pill's name, "sweat smile 2". Its pressed state says whether it is yours.
     pub fn a11y_label(&self) -> String {
@@ -104,8 +114,8 @@ pub fn file_button_label(button: FileButton, file: &str) -> String {
 }
 
 /// Whether message `ts`, a sent row of `old`, was taken out of the list: `new` lacks it and
-/// still has a row that was next to it. A list that shows another part of the conversation has
-/// neither.
+/// still has another row of `old`, or it was the only one and nothing is left. A list that shows
+/// another part of the conversation has none of them.
 pub fn message_removed<'a>(
     old: impl IntoIterator<Item = &'a MessageRow>,
     new: impl IntoIterator<Item = &'a MessageRow> + Clone,
@@ -116,7 +126,9 @@ pub fn message_removed<'a>(
     let Some(at) = old.iter().position(|m| m.ts == ts) else {
         return false;
     };
-    let near = [at.checked_sub(1), Some(at + 1)];
-    let near = near.into_iter().filter_map(|i| old.get(i?));
-    old[at].send_state == SendState::Sent && !held(ts) && near.into_iter().any(|m| held(&m.ts))
+    let kept = match old.len() {
+        1 => new.clone().into_iter().next().is_none(),
+        _ => old.iter().any(|m| m.ts != ts && held(&m.ts)),
+    };
+    old[at].send_state == SendState::Sent && !held(ts) && kept
 }

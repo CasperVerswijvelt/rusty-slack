@@ -155,8 +155,8 @@ pub use a11y::message::{FileButton, file_button_label, message_removed};
 pub use a11y::rows::{failed_action_label, has_links};
 pub use a11y::said::{
     DRAFT_OPENED, DRAFT_SAVED, LimitSaid, chars_left_label, chosen_said, emoji_button_label,
-    file_said_name, link_problem, moved_to_more_said, muted_said, recipient_said, show_said,
-    sort_said, unreads_filter_said, unreads_sort_said,
+    file_said_name, link_problem, moved_to_more_said, muted_said, pending_said_name,
+    recipient_said, show_said, sort_said, unreads_filter_said, unreads_sort_said,
 };
 pub use a11y::{
     ListCount, ListNoun, OPENS_CONVERSATION, SEND_FAILED, TAB_IS_TEXT, bell_label, bell_name,

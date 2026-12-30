@@ -18,6 +18,7 @@ mod format_bar_motion;
 mod gif_picker;
 mod join_bar;
 mod join_bar_focus;
+mod link_dialog;
 mod list_focus;
 mod low_pane;
 mod pending_edit;

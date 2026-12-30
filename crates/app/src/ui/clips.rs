@@ -116,7 +116,7 @@ fn new_clip<'a>(
         file_id: f.id.clone(),
     };
     let source = ClipSource::Message(key.clone());
-    let name = f.name.clone();
+    let name = slack_core::file_said_name(&m.files, f);
     let mut transport = Transport::new(s, t, pane, source, name, c.duration);
     transport.place = place;
     Clip {
@@ -390,7 +390,7 @@ impl Clip<'_> {
                         t,
                         Some(self.act(State::next_clip_speed)),
                     )
-                    .label(speed_name(self.view.speed, &self.f.name)),
+                    .label(speed_name(self.view.speed, &self.name)),
                     self.id("speed"),
                 ),
             )

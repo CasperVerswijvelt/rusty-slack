@@ -122,9 +122,9 @@ fn tile_of(key: &str) -> Option<u64> {
 }
 
 /// The pencil at the tile's bottom right, under Remove and shown with it.
-pub(super) fn edit_button(t: &Theme, pre: &str, f: &PendingFileRow) -> El {
+pub(super) fn edit_button(t: &Theme, pre: &str, f: &PendingFileRow, said: &str) -> El {
     let (key, local_id) = (format!("{pre}pending-edit-{}", f.local_id), f.local_id);
-    let label = format!("Edit {}", f.title);
+    let label = format!("Edit {said}");
     let inset = ring_room(t);
     let fade = super::motion::Motion::fade(super::motion::Motion::SHORT, std::time::Duration::ZERO);
     let target = row()

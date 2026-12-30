@@ -502,6 +502,7 @@ impl State {
         self.recheck_top(self.pane(Slot::Channel), tx);
         self.announce_emoji_picture(&before_view, tx);
         self.answer_rows_asked(tx);
+        self.announce_deleted(tx);
         // Also with no window to draw: what was sent must not come back at the next launch.
         // The app's part of the news is the main window's.
         if self.in_main() {
