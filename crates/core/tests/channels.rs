@@ -1,6 +1,7 @@
 //! Channel browser (D14), join, leave, create (D18) and new message (D13): a fake source and a
 //! channel-fed gateway; paused tokio time, no network.
 
+use people::{PEOPLE, record, user};
 use slack_api::{
     AuthTest, ChannelInfo, ChannelsPage, Conversation, ConversationCounts,
     ConversationKind as ConvKind, Counts, Event, GatewayEvent, HistoryPage, Message, Team,
@@ -18,48 +19,11 @@ use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 mod browse;
 #[path = "channels/cleanup.rs"]
 mod cleanup;
+#[path = "channels/people.rs"]
+mod people;
 
 const ME: &str = "U0";
 const NAME_TAKEN: &str = "That name is already taken by a channel, username, or user group.";
-
-/// (id, handle, real name, display name, bot, deleted)
-const PEOPLE: [(&str, &str, &str, &str, bool, bool); 6] = [
-    (ME, "me", "Hope Me", "", false, false),
-    ("U1", "ada", "Ada Lovelace", "ada", false, false),
-    ("U2", "grace", "Grace Hopper", "", false, false),
-    ("U3", "hopkins", "Johns Hopkins", "Hop", false, false),
-    ("U4", "hopbot", "Hop Bot", "", true, false),
-    ("U5", "hopeless", "Hope Less", "", false, true),
-];
-
-fn record(id: &str) -> UserRecord {
-    let p = PEOPLE.iter().find(|p| p.0 == id).expect("known user");
-    UserRecord {
-        id: p.0.into(),
-        name: p.1.into(),
-        real_name: p.2.into(),
-        display_name: p.3.into(),
-        avatar_url: None,
-        is_bot: p.4,
-        deleted: p.5,
-        ..Default::default()
-    }
-}
-
-fn user(id: &str) -> User {
-    let r = record(id);
-    let some = |s: String| Some(s).filter(|s| !s.is_empty());
-    User {
-        id: r.id,
-        name: r.name,
-        real_name: some(r.real_name),
-        display_name: some(r.display_name),
-        is_bot: r.is_bot,
-        deleted: r.deleted,
-        avatar_url: None,
-        ..Default::default()
-    }
-}
 
 fn conv(id: &str, name: &str, kind: ConvKind, user: Option<&str>) -> Conversation {
     Conversation {
@@ -113,6 +77,8 @@ struct Shared {
     /// This many leaves are rate limited first.
     limited_leaves: AtomicUsize,
     mutes: cleanup::Mutes,
+    /// Where the cache is, for a test that reads it; else in memory.
+    cache: Option<std::path::PathBuf>,
     creates: Mutex<Vec<(String, bool)>>,
     opens: Mutex<Vec<Vec<String>>>,
     /// (channel, text) of each `chat.postMessage`.
@@ -341,6 +307,12 @@ impl SlackSource for Fake {
     ) -> slack_api::Result<()> {
         self.s.mutes.take(value, target)
     }
+    async fn users_prefs_get(
+        &self,
+        _: &[&str],
+    ) -> slack_api::Result<serde_json::Map<String, serde_json::Value>> {
+        Ok(self.s.mutes.prefs())
+    }
     async fn create_channel(&self, name: &str, private: bool) -> slack_api::Result<ChannelInfo> {
         self.s.creates.lock().unwrap().push((name.into(), private));
         if name == "taken" {
@@ -443,7 +415,10 @@ async fn start_with(s: Shared) -> Run {
         .map(|id| conv(id, &id.to_lowercase(), ConvKind::Channel, None))
         .collect();
     s.convs.lock().unwrap().extend(extra);
-    let store = Store::open_in_memory().unwrap();
+    let store = match &s.cache {
+        Some(path) => Store::open(path).unwrap(),
+        None => Store::open_in_memory().unwrap(),
+    };
     store
         .put_workspace(&WorkspaceRecord {
             team_id: "T1".into(),

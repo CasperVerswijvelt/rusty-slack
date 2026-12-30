@@ -1,6 +1,7 @@
 //! "Clean up your channel list": what a confirm sends.
 
 use super::*;
+use std::collections::BTreeSet;
 
 /// The mute writes the fake took.
 #[derive(Default)]
@@ -10,6 +11,8 @@ pub(super) struct Mutes {
     refused: Mutex<Option<&'static str>>,
     /// This many are rate limited first.
     limited: AtomicUsize,
+    /// What Slack has muted.
+    muted: Mutex<BTreeSet<String>>,
 }
 
 impl Mutes {
@@ -30,7 +33,25 @@ impl Mutes {
         if *self.refused.lock().unwrap() == Some(id) {
             return Err(slack("internal_error"));
         }
+        let mut muted = self.muted.lock().unwrap();
+        match value {
+            "true" => muted.insert(id.clone()),
+            _ => muted.remove(id),
+        };
         Ok(())
+    }
+
+    /// The mute lists a `users.prefs.get` answers.
+    pub(super) fn prefs(&self) -> serde_json::Map<String, serde_json::Value> {
+        let muted = self.muted.lock().unwrap();
+        let channels: serde_json::Map<_, _> = (muted.iter())
+            .map(|id| (id.clone(), serde_json::json!({ "muted": true })))
+            .collect();
+        let mut prefs = serde_json::Map::new();
+        let all = serde_json::json!({ "channels": channels });
+        prefs.insert("all_notifications_prefs".into(), all);
+        prefs.insert("muted_channels".into(), "".into());
+        prefs
     }
 
     fn sent(&self) -> Vec<String> {
@@ -69,7 +90,13 @@ async fn mutes_in_turn_and_puts_back_what_slack_refused() {
 
 #[tokio::test(start_paused = true)]
 async fn a_rate_limit_wait_holds_up_no_change_of_yours() {
-    let r = start_with(with(&["C3"])).await;
+    let dir = tempfile::tempdir().unwrap();
+    let cache = dir.path().join("cache.db");
+    let r = start_with(Shared {
+        cache: Some(cache.clone()),
+        ..with(&["C3"])
+    })
+    .await;
     r.s.mutes.limited.store(1, Ordering::SeqCst);
     r.send(mute(&["C2", "C3"]));
     r.settle().await;
@@ -81,9 +108,25 @@ async fn a_rate_limit_wait_holds_up_no_change_of_yours() {
     r.settle().await;
     let yours = ["C2 true", "C3 false", "C2 true", "C2 false"];
     assert_eq!(r.s.mutes.sent(), yours);
+    // The mute still waiting is not drawn over your unmute.
+    assert!(!muted(&r.core.view(), "C2"));
     let v = r.until(|v| v.cleanup_run.is_none()).await;
     assert_eq!(r.s.mutes.sent()[4..], ["C3 true"]);
     assert!(!muted(&v, "C2"));
+    let stored = Store::open(&cache).unwrap().muted().unwrap();
+    assert_eq!(stored, ["C3"]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_stop_ends_a_rate_limit_wait_at_once() {
+    let r = start_with(with(&["C3"])).await;
+    r.s.mutes.limited.store(1, Ordering::SeqCst);
+    r.send(mute(&["C2"]));
+    r.settle().await;
+    assert!(muted(&r.core.view(), "C2"));
+    r.send(Command::Cleanup(CleanupCommand::Stop));
+    r.settle().await;
+    assert!(!muted(&r.core.view(), "C2"));
 }
 
 #[tokio::test(start_paused = true)]

@@ -54,6 +54,7 @@ pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) 
             m.cleanup.run += 1;
             m.cleanup.progress = None;
             drop(m);
+            ctx.cleanup_stopped.notify_waiters();
             ctx.publish();
         }
         CleanupCommand::Stopped(progress) => ctx.toast(progress.stopped_line(), None),
@@ -100,6 +101,16 @@ fn count<S: SlackSource + 'static>(ctx: &Ctx<S>, run: u64, by: isize) {
     ctx.publish();
 }
 
+/// Sleeps `time`, or until run `run` is stopped.
+async fn wait<S>(ctx: &Ctx<S>, run: u64, time: Duration) {
+    let mut woken = std::pin::pin!(ctx.cleanup_stopped.notified());
+    // Listening before the look, so that no stop falls between them.
+    woken.as_mut().enable();
+    if !stopped(ctx, run) {
+        let _ = tokio::time::timeout(time, woken).await;
+    }
+}
+
 /// `call`, again after each rate limit's `Retry-After`, until the run stops.
 pub(super) async fn patiently<S: SlackSource + 'static, T, F>(
     ctx: &Ctx<S>,
@@ -113,7 +124,7 @@ where
         match call().await {
             Err(slack_api::Error::RateLimited { retry_after }) => {
                 count(ctx, run, -1);
-                tokio::time::sleep(retry_after.max(SPACING)).await;
+                wait(ctx, run, retry_after.max(SPACING)).await;
                 if stopped(ctx, run) {
                     return Err(slack_api::Error::RateLimited { retry_after });
                 }

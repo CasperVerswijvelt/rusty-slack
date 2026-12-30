@@ -166,8 +166,9 @@ pub(crate) struct LocalChanges {
     /// When a boot without a mute list emptied it. Older reads are dropped as by `since`, but
     /// the boot did not carry the pref: only an unmute is confirmed by it.
     emptied: HashMap<String, u64>,
-    /// In the order made, which is the order they are sent in. Kept once taken, until a read
-    /// asked for later confirms it.
+    /// In the order made, which is the order they are sent in, but for a mute that waits out a
+    /// rate limit: later changes pass it, and one of the same mute overtakes it. Kept once
+    /// taken, until a read asked for later confirms it.
     made: Vec<Made>,
     clock: u64,
 }
@@ -277,7 +278,10 @@ impl LocalChanges {
     fn with(&self, on_their_way: bool) -> Held {
         let mut held = self.slack.clone();
         for m in &self.made {
-            if on_their_way || m.taken.is_some() {
+            // One overtaken before Slack took it is not drawn: the later one may be confirmed
+            // and forgotten while this one still waits.
+            let over = m.overtaken && m.taken.is_none();
+            if (on_their_way && !over) || m.taken.is_some() {
                 let since = |name: &str| self.since.get(name).copied().unwrap_or(0);
                 held.apply(&m.change, |name| m.taken.is_none_or(|at| at > since(name)));
             }
