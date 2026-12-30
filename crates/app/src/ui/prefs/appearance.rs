@@ -7,9 +7,9 @@ use super::{
     rows::{radio_group, radio_row, switch_row},
 };
 use crate::ui::{State, clickable::clickable, font_families, icons, theme::*, window};
-use rune::{Color, El, Icon, TextStyle, Tx, col, el, icon, row, text};
+use rune::{Color, El, Icon, LiveRegion, TextStyle, Tx, col, el, icon, row, text};
 use slack_core::{
-    Appearance, PRESETS, Palette, Settings, ThemeId, UiFont, effective_theme, palette,
+    Appearance, PRESETS, Palette, Settings, ThemeId, UiFont, effective_theme, palette, zoom_said,
 };
 
 pub(super) const SECTION: Section = Section {
@@ -217,6 +217,24 @@ fn zoom(settings: &Settings, t: &Theme) -> El {
         ))
 }
 
+impl State {
+    /// Says the zoom a button set. A button with no step left is disabled: the one that goes
+    /// back takes the focus.
+    fn zoomed(&mut self, button: &str, tx: &mut Tx) {
+        let set = &self.settings;
+        tx.announce(zoom_said(set.zoom_percent), LiveRegion::Polite);
+        let other = match button {
+            "prefs-zoom-out" if !set.can_zoom_out() => "prefs-zoom-in",
+            "prefs-zoom-in" if !set.can_zoom_in() => "prefs-zoom-out",
+            "prefs-zoom-reset" => "prefs-zoom-in",
+            _ => return,
+        };
+        if tx.by_keys() {
+            tx.focus(other, true);
+        }
+    }
+}
+
 fn glyph(g: &'static Icon, t: &Theme) -> El {
     icon(g, GLYPH).color(t.toolbar_glyph)
 }
@@ -242,7 +260,12 @@ fn zoom_button(
             .center()
             .child(face),
         t.hover_pane,
-        step.map(|step| move |s: &mut State, tx: &mut Tx| window::zoom(s, tx, step)),
+        step.map(|step| {
+            move |s: &mut State, tx: &mut Tx| {
+                window::zoom(s, tx, step);
+                s.zoomed(key, tx);
+            }
+        }),
     )
 }
 

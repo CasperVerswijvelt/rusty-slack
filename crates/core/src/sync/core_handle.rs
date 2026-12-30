@@ -300,6 +300,14 @@ impl Core {
         waiting.take_send_failure().then_some(crate::SEND_FAILED)
     }
 
+    /// What to say for a send with files that went since the last call, if one did.
+    pub fn take_files_sent(&self) -> Option<&'static str> {
+        let mut waiting = self.shared.announcements.lock().unwrap();
+        waiting
+            .take_files_sent()
+            .map(crate::a11y::said::files_sent_said)
+    }
+
     /// The chosen download folder changed: publishes [`ViewState::can_download`] anew.
     pub fn downloads_folder_changed(&self) {
         self.shared.republish(|_| {});

@@ -536,7 +536,11 @@ fn plus_button(pane: Pane, content: El, t: &Theme) -> El {
             .center()
             .child(content),
         t.hover_pane,
-        Some(move |s: &mut State, tx: &mut Tx| s.open_upload_menu(pane, tx.by_keys())),
+        // The first click opens the menu at once.
+        Some(move |s: &mut State, tx: &mut Tx| {
+            s.plus_clicked(pane, tx);
+            s.open_upload_menu(pane, tx.by_keys());
+        }),
     );
     plus.press_on_return()
 }

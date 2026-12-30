@@ -194,3 +194,32 @@ fn arrows_move_over_the_rows_of_every_card() {
         "{opened:?}"
     );
 }
+
+#[test]
+fn a_card_row_deleted_under_the_focus_is_said() {
+    let mut rt = open_threads();
+    let found = items(&rt).into_iter().find_map(|i| {
+        let row = i.rows.iter().find(|m| m.is_own && m.ts != i.thread_ts);
+        row.map(|m| (i.channel.clone(), m.ts.clone()))
+    });
+    let (channel, ts) = found.expect("an own reply on a card");
+    for _ in 0..60 {
+        if rt.state.focused_message() == Some(ts.as_str()) {
+            break;
+        }
+        press(&mut rt, Key::Down, Mods::NONE);
+        settle(&mut rt);
+    }
+    assert_eq!(rt.state.focused_message(), Some(ts.as_str()));
+    rt.take_announcements();
+    rt.state.send(Command::Delete {
+        channel,
+        ts: ts.clone(),
+    });
+    // As the window takes it: `wait` takes a view without saying anything.
+    settle(&mut rt);
+    let gone = |i: &ThreadItem| !i.rows.iter().any(|m| m.ts == ts);
+    assert!(items(&rt).iter().all(gone));
+    let said = rt.take_announcements();
+    assert!(said.iter().any(|a| a.0 == "Message deleted"), "{said:?}");
+}

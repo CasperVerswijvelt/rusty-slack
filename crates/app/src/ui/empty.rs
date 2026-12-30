@@ -64,7 +64,7 @@ pub(super) fn failed<M>(
         let line = row().key(key.to_string()).w_full().min_w(0.0).flex_wrap();
         (line.center_y(), SECONDARY_FONT)
     };
-    let words = line(msg, TextStyle::new(font, 400.0), t.text_tertiary);
+    let words = line(msg, TextStyle::new(font, 400.0), t.text_tertiary).role("alert");
     e.gap(SEARCH_HEADER_GAP)
         .child(words)
         .child(retry_button(retry_key, t, again))

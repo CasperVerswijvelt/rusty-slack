@@ -142,6 +142,18 @@ pub fn press(rt: &mut Runtime<State>, key: Key, mods: Mods) {
     rt.frame(1.0 / 60.0);
 }
 
+/// Space, down and up: what presses a focused button. Return presses only rows and links.
+pub fn space(rt: &mut Runtime<State>) {
+    let ev = KeyEvent {
+        key: Key::Text(" ".into()),
+        mods: Mods::NONE,
+    };
+    rt.key(ev.clone());
+    rt.frame(1.0 / 60.0);
+    rt.key_up(ev);
+    rt.frame(1.0 / 60.0);
+}
+
 pub fn type_text(rt: &mut Runtime<State>, s: &str) {
     press(rt, Key::Text(s.into()), Mods::NONE);
 }

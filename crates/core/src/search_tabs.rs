@@ -147,6 +147,22 @@ pub struct SearchView {
 }
 
 impl SearchView {
+    /// What to say once the shown tab has its first answer: "12 results", "No files found".
+    /// Nothing while it loads or with no query; an error is an alert on screen.
+    pub fn settled_said(&self) -> Option<String> {
+        let state = self.current();
+        if self.query.is_empty() || state.status != SearchStatus::Done {
+            return None;
+        }
+        let loaded = match self.tab {
+            SearchTab::Messages => self.tabs.messages.rows.len(),
+            SearchTab::Files => self.tabs.files.rows.len(),
+            SearchTab::Channels => self.tabs.channels.rows.len(),
+            SearchTab::People => self.tabs.people.rows.len(),
+        };
+        Some(count_said(self.tab, state, loaded))
+    }
+
     pub fn state(&self, tab: SearchTab) -> &TabState {
         match tab {
             SearchTab::Messages => &self.tabs.messages.state,
@@ -183,6 +199,23 @@ impl SearchView {
 /// The title bar field's placeholder: "Search Acme", or "Search" without a workspace name.
 pub fn search_placeholder(workspace: &str) -> String {
     format!("Search {workspace}").trim_end().to_owned()
+}
+
+/// The count of an answered tab that holds `loaded` rows.
+fn count_said(tab: SearchTab, state: &TabState, loaded: usize) -> String {
+    // A total may still be unknown, or count what is not loaded yet.
+    let total = state.total.unwrap_or(loaded as u32);
+    let part = state.has_more || state.partial;
+    let so_far = match state.total.is_none() && part {
+        true => " so far",
+        false => "",
+    };
+    match total {
+        0 if state.partial => "Nothing found in part of the list".into(),
+        0 => tab.empty_text().into(),
+        1 => format!("1 result{so_far}"),
+        n => format!("{} results{so_far}", grouped(n)),
+    }
 }
 
 /// `n` with thousands separated by commas (en-US).
@@ -244,6 +277,32 @@ mod tests {
     }
 
     #[test]
+    fn a_settled_search_says_its_count() {
+        let mut v = SearchView {
+            query: "ship".into(),
+            ..SearchView::default()
+        };
+        v.tabs.messages.state = done(Some(1469), false);
+        assert_eq!(v.settled_said().as_deref(), Some("1,469 results"));
+        v.tabs.messages.state.total = Some(1);
+        assert_eq!(v.settled_said().as_deref(), Some("1 result"));
+        v.tabs.messages.state.total = Some(0);
+        assert_eq!(v.settled_said().as_deref(), Some("No messages found"));
+        v.tabs.messages.state.partial = true;
+        assert_eq!(
+            v.settled_said().as_deref(),
+            Some("Nothing found in part of the list")
+        );
+        for status in [SearchStatus::Loading, SearchStatus::Error("no".into())] {
+            v.tabs.messages.state.status = status;
+            assert_eq!(v.settled_said(), None);
+        }
+        v.tabs.messages.state = done(Some(3), false);
+        v.query.clear();
+        assert_eq!(v.settled_said(), None, "nothing was asked");
+    }
+
+    #[test]
     fn each_tab_has_its_own_empty_text() {
         let texts: Vec<_> = SearchTab::ALL.iter().map(|t| t.empty_text()).collect();
         assert_eq!(
@@ -267,5 +326,28 @@ mod tests {
         assert_eq!(SearchView::default().title(), "Search");
         assert_eq!(search_placeholder("Acme"), "Search Acme");
         assert_eq!(search_placeholder(""), "Search");
+    }
+
+    fn said_of(total: Option<u32>, loaded: usize, has_more: bool) -> String {
+        count_said(SearchTab::Messages, &done(total, has_more), loaded)
+    }
+
+    #[test]
+    fn a_partly_loaded_list_is_counted_so_far() {
+        let part = TabState {
+            partial: true,
+            ..done(None, false)
+        };
+        assert_eq!(
+            count_said(SearchTab::Channels, &part, 3),
+            "3 results so far"
+        );
+    }
+
+    #[test]
+    fn an_unknown_total_is_not_said_as_the_loaded_count() {
+        assert_eq!(said_of(None, 20, true), "20 results so far");
+        assert_eq!(said_of(None, 1, true), "1 result so far");
+        assert_eq!(said_of(None, 20, false), "20 results");
     }
 }

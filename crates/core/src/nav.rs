@@ -336,6 +336,7 @@ mod tests {
 
     fn row(id: &str, unread: bool, mentions: u32, hidden: bool) -> ChannelRow {
         ChannelRow {
+            peer: None,
             id: id.into(),
             name: id.into(),
             kind: ChannelKind::Channel,

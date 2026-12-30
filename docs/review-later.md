@@ -31,7 +31,7 @@ Defaults taken while you were away, for you to judge: the choice, `alt:` the alt
 - Preferences > Navigation rows move at once · alt: glide them.
 - Hidden rail tabs are listed on top of More, and Activity's badge moves to More · alt: no badge while hidden.
 - "Create section" from bulk manage closes that dialog first · alt: name it inside.
-- A row menu has Mark as read, Star, Move to, Mute, Notifications, Copy, Leave or Close; a header menu has Rename, Delete, Create section, Filter, Sort, Collapse all · alt: Slack's full menus.
+- A row menu has Open in new window, View channel details or View profile, Mark as read, Star, Move to, Mute, Notifications, Copy, Leave or Close; a section header menu has Rename, Delete, Create section, Filter, Sort, Collapse all · alt: Slack's full menus.
 - Section collapse animates its height; views swap at once · alt: no animation.
 - A draft pencil marks channel rows only, not threads; a mention badge wins · alt: thread drafts too.
 - "Add channels" is the last row of Channels and hides when it collapses · alt: always visible.
@@ -372,7 +372,7 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - Message opens the DM and closes the card; the card fetches the person at most once a run · alt: refetch after 10 minutes.
 - Local time ticks each minute in 24 h; status "until" uses the person's zone · alt: yours.
 - The card opens to the right, photo full width; it shows status, local time, presence (email and phone are in the full profile).
-- The avatar menu shows Set a status, or the status above "Clear status".
+- The avatar menu shows Update your status, or the status above "Clear status".
 - Rows carry the author id to open profiles.
 - Status modal: opens with the current status, 100 characters, no counter, presets while empty.
 - Disabled primary buttons are grey; the status modal names the workspace.
@@ -973,6 +973,14 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 
 - A cache damaged while the core is stalled past the quit keeps only the saved drafts the rebuild can read (the damaged file stays as `.damaged`).
 
+## Menus
+
+- The menu bar has no "Check for Updates...": the app only checks at launch and daily · alt: add a check on demand · cost: a command in core and a result message.
+- With a conversation window in front, Preferences and the Go picks go to the main window, and Hide sidebar and Open in new window are disabled · alt: let them act on the main window · cost: none.
+- The header's More has Star, Mute and Copy of the row menu, not Move to, and Notifications only where the header has no bell · alt: the whole row menu · cost: two ways to the same in one header.
+- A conversation the sidebar lacks has no Star, Mute or Copy under More · alt: build them from the header · cost: a second source for the items.
+- A second click on "+" closes its menu and opens the file chooser · alt: one click only, as before · cost: none.
+
 ## Threads view: live threads
 
 - An item grows with the replies that come or are sent while it is listed, up to 20. Older ones then count as hidden. The view opened again starts from the 2 newest.
@@ -990,3 +998,12 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - A reply box that opens with less than a card's room below glides its card towards the middle. With room below it opens where the line was.
 - A command's answer or error in a card shows above the reply line while the card's box is open. Closing the box hides it until it opens again.
 - A thread open in a conversation window has no box on its card: the card's box closes (the text is kept), and Reply brings that window forward to its box · alt: two boxes that share the text, as the main window's thread pane and a window have.
+
+## Accessibility
+
+- PDF pages have no text for screen readers, only their number · alt: read out the page's text · cost: text extraction and its sentences.
+- Time zone, contact sharing and discoverability settings are left out: they need undocumented Slack writes · alt: add them for demo only, or record the calls first · cost: probe work per setting.
+- A dialog a conversation window opened goes back there when dismissed; a pick that shows something stays in the main window · alt: always stay there.
+- The search menu a conversation window opens stays in the main window on Esc · alt: go back · cost: it is a popover, so a rule of its own.
+- A Threads card that goes with the focus in its box hands it to the card below, never the one above · alt: the nearest one.
+

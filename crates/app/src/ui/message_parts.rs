@@ -197,7 +197,13 @@ pub(super) fn edit_frame(s: &State, edit: &TextEdit, spec: EditSpec, t: &Theme) 
 
 /// "Not sent" with Retry and Remove under a message that failed to send (D7), and why when
 /// Slack said.
-pub(super) fn failed_line(local_id: u64, why: Option<&str>, place: &str, t: &Theme) -> El {
+pub(super) fn failed_line(
+    local_id: u64,
+    why: Option<&str>,
+    place: &str,
+    pane: Pane,
+    t: &Theme,
+) -> El {
     let font = TextStyle::new(SECONDARY_FONT, 600.0);
     let action = |label: &'static str, key: String, cmd: Command| {
         roomy_line(
@@ -209,7 +215,13 @@ pub(super) fn failed_line(local_id: u64, why: Option<&str>, place: &str, t: &The
             tall_below(),
             z(3.0),
             t.hover_pane,
-            Some(move |s: &mut State| s.command(cmd.clone())),
+            Some(move |s: &mut State, tx: &mut Tx| {
+                // The line goes, and a failed or waiting message takes no focus: the box does.
+                if matches!(cmd, Command::DiscardFailed { .. }) || tx.focus_visible() {
+                    s.focus_composer(pane);
+                }
+                s.command(cmd.clone())
+            }),
         )
     };
     let line = row()

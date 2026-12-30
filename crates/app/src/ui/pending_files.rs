@@ -20,7 +20,7 @@ use rune::{
     ClipboardContent, Color, El, FileDialogOptions, ScrollSpec, SurfaceFit, TextStyle, Tx, col, el,
     icon, row, text,
 };
-use rune_kit::Placement;
+use rune_kit::{FloatingPlacement, Placement};
 use slack_core::record::{RECORD_AUDIO_LABEL, RECORD_VIDEO_LABEL, RecordKind};
 use slack_core::{
     Command, Doc, FileClass, NEW_MESSAGE_KEY, PendingFileRow, PendingGif, PendingStrip, ViewState,
@@ -106,6 +106,34 @@ impl State {
             return false;
         }
         self.open_upload_dialog(pane, tx)
+    }
+
+    /// "+" was clicked: another click there, as soon as a double click's, opens the file
+    /// chooser.
+    pub(super) fn plus_clicked(&mut self, pane: Pane, tx: &Tx) {
+        self.plus_click = (!tx.by_keys()).then(|| (pane, tx.clock()));
+    }
+
+    /// The part of the open upload menu that lies over its "+": the menu takes every press, so
+    /// the box's own button cannot hear a second click.
+    pub(super) fn plus_cover(&self) -> Option<El> {
+        let (pane, then) = self.plus_click?;
+        let cover = col()
+            .key("upload-menu-again")
+            .size(COMPOSER_PLUS_W, COMPOSER_PLUS_H)
+            // For the pointer alone: the menu's own items do the same by the keys.
+            .a11y_hidden()
+            .on_press(move |s: &mut State, tx: &mut Tx| {
+                s.menu = None;
+                if tx.clock() - then <= tx.double_click_interval() {
+                    s.open_upload_dialog(pane, tx);
+                }
+            })
+            .focusable(false);
+        // Over the button itself: below it, pulled up by its height.
+        let anchor = format!("{}composer-plus", pane.prefix());
+        let placed = FloatingPlacement::new(Placement::BottomStart).gap(-COMPOSER_PLUS_H);
+        Some(placed.apply(cover, &anchor))
     }
 
     /// Opens the file dialog; the files chosen go to `pane`'s composer as of now.
@@ -337,7 +365,8 @@ fn tiles(s: &State, t: &Theme, pre: &str, id: &str, p: &PendingStrip) -> El {
         .flex_wrap()
         .items_center();
     for f in &p.files {
-        r = r.child(tile(s, t, pre, id, f, p.sending));
+        let said = slack_core::pending_said_name(&p.files, f);
+        r = r.child(tile(s, t, pre, id, f, &said, p.sending));
     }
     for g in &p.gifs {
         r = r.child(gif_tile(s, t, pre, id, g));
@@ -376,7 +405,15 @@ fn gif_tile(s: &State, t: &Theme, pre: &str, id: &str, g: &PendingGif) -> El {
 
 /// One file: a square thumbnail for a picture, else a horizontal card. Both are `TILE` tall, with
 /// the progress bar along the bottom edge inside.
-fn tile(s: &State, t: &Theme, pre: &str, id: &str, f: &PendingFileRow, sending: bool) -> El {
+fn tile(
+    s: &State,
+    t: &Theme,
+    pre: &str,
+    id: &str,
+    f: &PendingFileRow,
+    said: &str,
+    sending: bool,
+) -> El {
     let key = format!("{pre}pending-{}", f.local_id);
     let uploading = f.progress.is_some();
     let failed = f.failed.is_some();
@@ -397,18 +434,20 @@ fn tile(s: &State, t: &Theme, pre: &str, id: &str, f: &PendingFileRow, sending: 
         let opacity = if uploading { PENDING_OPACITY } else { 1.0 };
         face = face.children(preview(s, f).map(|img| img.opacity(opacity)));
     } else {
-        face = face.child(card_body(t, pre, id, &key, f));
+        face = face.child(card_body(t, pre, id, &key, f, said));
     }
     if failed && picture {
         face = face.child(error_mark(t));
         // Over a picture: the ring of the other controls over one.
         // Half way down, left of Remove and the pencil and above ALT.
-        face = face.child(retry(t, pre, id, f, |b| dark_ring(b, RETRY_RADIUS, t)).pin(
-            Some(ring_room(t)),
-            None,
-            None,
-            Some((TILE - RETRY_H) / 2.0),
-        ));
+        face = face.child(
+            retry(t, pre, id, f, said, |b| dark_ring(b, RETRY_RADIUS, t)).pin(
+                Some(ring_room(t)),
+                None,
+                None,
+                Some((TILE - RETRY_H) / 2.0),
+            ),
+        );
     }
     // Over the picture, so the edge shows on a dark one too.
     let color = if failed { t.danger } else { t.composer_border };
@@ -434,28 +473,29 @@ fn tile(s: &State, t: &Theme, pre: &str, id: &str, f: &PendingFileRow, sending: 
                 .radius(BAR_H / 2.0)
                 .fill(t.accent_blue)
                 .role("progressbar")
-                .label(slack_core::upload_bar_label(&f.title))
+                .label(slack_core::upload_bar_label(said))
                 .range_value(f64::from(fraction), 0.0, 1.0),
         );
     }
     // While sending, Remove cancels the upload (core refuses once the post is on its way).
     // Hover-only, but always there on a failed file.
-    let named = (f.local_id, f.title.as_str());
+    let named = (f.local_id, said);
     face = face
         .children(f.alt.is_some().then(|| pending_edit::alt_mark(&key)))
         .child(remove(t, pre, id, named, failed, !f.completing))
-        .child(pending_edit::edit_button(t, pre, f));
+        .child(pending_edit::edit_button(t, pre, f, said));
     let outer = el()
         .key(key)
         .role("listitem")
         .radius(radius)
         .focusable(true)
         .label(slack_core::upload_label(
-            &f.title,
+            said,
             f.progress,
             failed,
             f.completing,
             sending,
+            f.alt.is_some(),
         ))
         .hover_group()
         .opacity(if sending { PENDING_OPACITY } else { 1.0 })
@@ -503,18 +543,24 @@ pub(super) fn type_badge(t: &Theme, class: FileClass) -> El {
 }
 
 /// A file card's inside: the type icon on the left, the name over the kind (or Retry).
-fn card_body(t: &Theme, pre: &str, id: &str, key: &str, f: &PendingFileRow) -> El {
+fn card_body(t: &Theme, pre: &str, id: &str, key: &str, f: &PendingFileRow, said: &str) -> El {
     let badge = type_badge(t, f.class);
     let second = match &f.failed {
-        Some(_) => row()
+        Some(why) => row()
             .items_center()
             .gap(6.0)
             .child(
-                text("Failed")
+                text(why.clone())
+                    .key(format!("{key}-why"))
                     .font(TextStyle::new(12.0, 400.0))
-                    .color(t.danger),
+                    .color(t.danger)
+                    .wrap()
+                    .max_lines(2)
+                    .min_w(0.0)
+                    .grow(1.0)
+                    .shrink(),
             )
-            .child(retry(t, pre, id, f, |b| t.off_fill(b))),
+            .child(retry(t, pre, id, f, said, |b| t.off_fill(b))),
         None => row().child(
             text(f.kind_label.clone())
                 .font(TextStyle::new(12.0, 400.0))
@@ -540,7 +586,7 @@ fn card_body(t: &Theme, pre: &str, id: &str, key: &str, f: &PendingFileRow) -> E
 }
 
 /// The small red mark of a failed picture upload, on its corner. A file card has no mark: its
-/// outline, "Failed" and Retry say it.
+/// outline, the reason and Retry say it.
 fn error_mark(t: &Theme) -> El {
     row()
         .pin(Some(4.0), Some(4.0), None, None)
@@ -607,7 +653,8 @@ fn remove(
         REMOVE / 2.0,
         Color::srgba(0xffffff28),
         // Core refuses while the post completes: the button is disabled then.
-        enabled.then_some(move |s: &mut State| {
+        enabled.then_some(move |s: &mut State, tx: &mut Tx| {
+            s.pass_pending_focus(&key, local_id, tx);
             s.command(Command::RemovePending {
                 key: key.clone(),
                 local_id,
@@ -616,14 +663,44 @@ fn remove(
     )
 }
 
+impl State {
+    /// Pressed by the keys, a tile's Remove goes with its tile: the next one's takes the focus,
+    /// else the message box.
+    fn pass_pending_focus(&mut self, id: &str, local_id: u64, tx: &mut Tx) {
+        if !tx.by_keys() {
+            return;
+        }
+        let Some(p) = self.view_state().pending_files.get(id) else {
+            return;
+        };
+        let files = p.files.iter().map(|f| f.local_id);
+        let mut tiles = files.chain(p.gifs.iter().map(|g| g.local_id));
+        tiles.find(|t| *t == local_id);
+        let next = tiles.next();
+        let slot = (tx.focused_path()).is_some_and(|p| p.contains("/side-thread/"));
+        let pane = self.pane(if slot { Slot::Thread } else { Slot::Channel });
+        match next {
+            Some(next) => tx.focus(format!("{}pending-remove-{next}", pane.prefix()), true),
+            None => self.focus_rest(pane, tx),
+        }
+    }
+}
+
 /// A small "Retry" button, placed by the caller where it covers nothing. `ring` draws its focus
 /// ring, on the button.
-fn retry(t: &Theme, pre: &str, id: &str, f: &PendingFileRow, ring: impl FnOnce(El) -> El) -> El {
+fn retry(
+    t: &Theme,
+    pre: &str,
+    id: &str,
+    f: &PendingFileRow,
+    said: &str,
+    ring: impl FnOnce(El) -> El,
+) -> El {
     let (key, local_id) = (id.to_string(), f.local_id);
     let target = row()
         .key(format!("{pre}pending-retry-{local_id}"))
         .role("button")
-        .label(format!("Retry {}", f.title))
+        .label(format!("Retry {said}"))
         .help(f.failed.clone().unwrap_or_default());
     let button = row().px(6.0).h(RETRY_H).center().fill(t.danger_fill).child(
         text("Retry")

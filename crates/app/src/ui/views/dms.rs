@@ -10,7 +10,7 @@ use crate::ui::{
     sidebar::{conversation_row, opens_on},
     theme::*,
 };
-use rune::{El, GrowthSpec, Spring, col, el, text};
+use rune::{El, GrowthSpec, Spring, Tx, col, el, text};
 use slack_core::{ChannelKind, Command, DmList, DmRow, SideEmpty, ViewData, ViewKind, initial};
 use std::borrow::Cow;
 
@@ -59,12 +59,18 @@ fn nothing(s: &State, list: &DmList, why: SideEmpty, t: &Theme) -> El {
         let query = s.dm_query.text.trim();
         let unread = if list.unreads { "unread " } else { "" };
         let line = format!("No {unread}DMs match \u{201c}{query}\u{201d}");
-        let clear = |s: &mut State| s.clear_dm_query();
-        return side_controls::filtered(line, "Clear search", clear, None, t);
+        let clear = |s: &mut State, tx: &mut Tx| {
+            s.clear_dm_query();
+            tx.focus(side_controls::FIELD_KEY, tx.focus_visible());
+        };
+        return side_controls::filtered_to(line, "Clear search", clear, None, t);
     }
-    let all = |s: &mut State| s.set_side_unreads(true, false);
+    let all = |s: &mut State, tx: &mut Tx| {
+        s.set_side_unreads(true, false);
+        tx.focus("side-unreads", tx.focus_visible());
+    };
     let line = "No unread messages".to_string();
-    side_controls::filtered(line, "Show all messages", all, None, t)
+    side_controls::filtered_to(line, "Show all messages", all, None, t)
 }
 
 /// Row `i` of the shown DMs list.

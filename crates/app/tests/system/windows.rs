@@ -283,3 +283,28 @@ fn an_invite_waits_for_its_own_answer_in_each_window() {
     // With the number of the first, its answer would send the second message at once.
     assert_eq!(asked, [1, 2]);
 }
+
+#[test]
+fn a_message_deleted_under_the_focus_is_said_by_its_window() {
+    let (mut rt, key) = two_windows();
+    let ts = edit_in(&mut rt, &key);
+    in_window(&mut rt, &key, |w| {
+        press(w, Key::Escape, Mods::NONE);
+        press(w, Key::Up, Mods::SHIFT);
+        settle(w);
+        w.take_announcements();
+    });
+    rt.state.send(Command::Delete {
+        channel: OTHER.into(),
+        ts: ts.clone(),
+    });
+    wait(&mut rt, "the delete", |s| {
+        let extra = &s.view_state().extra[OTHER];
+        !extra.messages.iter().any(|m| m.ts == ts)
+    });
+    let said = in_window(&mut rt, &key, |w| {
+        settle_frames(w);
+        w.take_announcements()
+    });
+    assert!(said.iter().any(|a| a.0 == "Message deleted"), "{said:?}");
+}

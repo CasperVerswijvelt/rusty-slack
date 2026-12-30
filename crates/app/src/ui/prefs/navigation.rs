@@ -11,9 +11,9 @@ use crate::ui::{
     rail,
     theme::*,
 };
-use rune::{Color, El, Icon, TextStyle, col, icon, row, spacer, text};
+use rune::{Color, El, Icon, LiveRegion, TextStyle, Tx, col, icon, row, spacer, text};
 use slack_core::arrange::Side;
-use slack_core::{NavRow, RailTab, nav_rows, set_tab_shown};
+use slack_core::{NavRow, RailTab, nav_rows, place_said, set_tab_shown};
 
 pub(super) const SECTION: Section = Section {
     label: "Navigation",
@@ -38,6 +38,21 @@ impl State {
     /// Puts `tab` next to `anchor`.
     fn move_tab(&mut self, tab: RailTab, anchor: RailTab, side: Side) {
         self.change_settings(|s| slack_core::move_tab(s, tab, anchor, side));
+    }
+
+    /// Says where a button put `tab`. At the end of its way the button is disabled: the other
+    /// one takes the focus.
+    fn tab_moved(&mut self, tab: RailTab, up: bool, tx: &mut Tx) {
+        let rows = nav_rows(&self.settings);
+        let Some(at) = rows.iter().position(|r| r.tab == tab) else {
+            return;
+        };
+        tx.announce(place_said(tab.label(), at, rows.len()), LiveRegion::Polite);
+        let done = if up { rows[at].up } else { rows[at].down };
+        if done.is_none() && tx.by_keys() {
+            let other = if up { "down" } else { "up" };
+            tx.focus(format!("nav-{other}-{}", tab.id()), true);
+        }
     }
 }
 
@@ -155,7 +170,13 @@ fn tab_row(s: &State, r: NavRow, t: &Theme) -> El {
             .center()
             .child(icon(glyph, 16.0).color(t.toolbar_glyph))
             .press_on_return();
-        let press = to.map(|(anchor, side)| move |s: &mut State| s.move_tab(tab, anchor, side));
+        let up = way == "up";
+        let press = to.map(|(anchor, side)| {
+            move |s: &mut State, tx: &mut Tx| {
+                s.move_tab(tab, anchor, side);
+                s.tab_moved(tab, up, tx);
+            }
+        });
         clickable(button, t.hover_pane, press)
     };
     row()

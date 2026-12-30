@@ -393,12 +393,16 @@ impl Model {
         for reply in quoting {
             self.update(channel, &reply, |r| r.root = Some(RootRecord::default()));
         }
+        if found.is_some() {
+            std::sync::Arc::make_mut(&mut self.deleted_messages).insert(ts.into());
+        }
         found.map(|rec| Removed { rec, from })
     }
 
     /// Puts back a message [`Model::remove`] took, in the windows and the Threads item that had
     /// it and where it still fits.
     pub fn restore(&mut self, Removed { rec, from }: Removed) {
+        std::sync::Arc::make_mut(&mut self.deleted_messages).remove(&rec.ts);
         self.views.restore_listed(&rec);
         let channel = rec.channel.as_str();
         for c in self.conversations_mut() {

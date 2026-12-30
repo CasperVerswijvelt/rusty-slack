@@ -360,7 +360,8 @@ fn download_button_sends_command() {
         ),
         "sent: {sent:?}"
     );
-    // Running: disabled. Done: disabled and says so.
+    // Running: waits, and keeps the focus. Done: the same button opens.
+    rt.update(|_, tx| tx.focus(key.clone(), true));
     rt.state
         .edit_view(|v| _ = v.downloads.insert(id.clone(), DownloadState::Running));
     rt.invalidate();
@@ -370,12 +371,11 @@ fn download_button_sends_command() {
         .edit_view(|v| _ = v.downloads.insert(id.clone(), DownloadState::Done));
     rt.invalidate();
     rt.frame(1.0 / 60.0);
-    // Done: Open and Show in the file manager replace Download.
-    assert!(info(&rt, &key).is_none());
+    // Done: Download says Open, and Show in the file manager joins it.
     assert!(info(&rt, &format!("reveal-{id}")).is_some());
-    let open = format!("open-{id}");
-    assert!(!info(&rt, &open).expect("Open").disabled);
-    let r = find(&mut rt, &ts, &open).rect;
+    let open = info(&rt, &key).expect("Open");
+    assert!(!open.disabled && open.focused);
+    let r = find(&mut rt, &ts, &key).rect;
     let (x, y) = (r[0] + r[2] / 2.0, r[1] + r[3] / 2.0);
     rt.pointer_move(x, y);
     rt.pointer_down(x, y);
@@ -386,6 +386,21 @@ fn download_button_sends_command() {
             |c| matches!(c, Command::Files(FilesCommand::OpenDownload { file_id, reveal: false }) if *file_id == id)
         )
     );
+}
+
+#[test]
+fn mark_as_read_hands_the_focus_to_the_message_box() {
+    let mut rt = runtime();
+    rt.state.open_channel("CDEMOFIRE");
+    wait(&mut rt, "the bar", |s| {
+        s.view_state().selected.as_deref() == Some("CDEMOFIRE")
+            && s.view_state().unread_bar.is_some()
+    });
+    rt.update(|_, tx| tx.focus("unread-bar-mark", true));
+    rt.frame(1.0 / 60.0);
+    crate::support::space(&mut rt);
+    let focused = crate::support::focused_key(&rt);
+    assert_eq!(focused.as_deref(), Some("composer-input"));
 }
 
 #[test]

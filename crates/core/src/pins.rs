@@ -224,6 +224,7 @@ mod tests {
     fn pin_label_names_channel_or_conversation() {
         let row = |id: &str, kind| ChannelRow {
             id: id.into(),
+            peer: None,
             name: id.into(),
             kind,
             unread: false,

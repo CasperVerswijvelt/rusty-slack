@@ -13,7 +13,7 @@ use crate::ui::{
     motion::Motion,
     theme::*,
 };
-use rune::{Color, El, GrowthSpec, Spring, TextStyle, col, el, icon, row, text};
+use rune::{Color, El, FocusGroupAxis, GrowthSpec, Spring, TextStyle, col, el, icon, row, text};
 use slack_core::{
     Command, DownloadState, FileClass, FileItem, FilesCommand, ViewData, ViewKind, ViewStatus,
 };
@@ -66,6 +66,10 @@ pub(super) fn body(s: &State, data: &ViewData, t: &Theme) -> (&'static str, El) 
         .key("file-rows")
         .w_full()
         .pb(LIST_BOTTOM_PAD)
+        .focus_group()
+        .focus_group_axis(FocusGroupAxis::Vertical)
+        .focus_group_wrap(false)
+        .focus_group_memory(true)
         .growth(growth)
         .virtual_rows(
             files.len(),

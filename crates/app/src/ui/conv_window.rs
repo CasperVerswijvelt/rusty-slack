@@ -296,8 +296,9 @@ impl State {
             } else {
                 tx.focus_window("main");
             }
-            s.came_from(from);
+            s.asked_from(from);
             act(s, tx);
+            s.asked_from(None);
             s.dialog_focus(tx);
         });
     }

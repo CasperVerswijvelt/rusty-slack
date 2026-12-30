@@ -4,7 +4,7 @@ use crate::support;
 use rune::{Key, Mods, Runtime};
 use rusty_slack::ui::State;
 use support::windows::{self, handed, in_window, read};
-use support::{focused_key, has_key, press, settle, settle_frames, step, wait};
+use support::{focused_key, has_key, press, settle, settle_frames, wait};
 
 const RANDOM: &str = "CDEMORND";
 
@@ -68,6 +68,18 @@ fn a_window_that_closed_meanwhile_is_not_gone_back_to() {
     assert_eq!(rt.focused_window_key(), Some("main"));
 }
 
+#[test]
+fn return_on_a_windows_header_name_opens_the_details() {
+    let mut rt = windows::launch();
+    let key = windows::open(&mut rt, RANDOM);
+    in_window(&mut rt, &key, |w| {
+        tab_to(w, "header-name");
+        press(w, Key::Enter, Mods::NONE);
+    });
+    handed(&mut rt);
+    wait(&mut rt, "the details", |s| s.view_state().details.is_some());
+}
+
 /// What a window hands over that is no dialog is not waited on: a later dialog of the main
 /// window keeps the person there.
 #[test]
@@ -84,11 +96,34 @@ fn a_dialog_opened_later_in_the_main_window_stays_there() {
     handed(&mut rt);
     wait(&mut rt, "Threads", |s| s.view_state().view.is_some());
     settle(&mut rt);
-    step(&mut rt, 6.0);
     press(&mut rt, Key::Command(','), support::primary());
     settle(&mut rt);
     assert!(has_key(&rt, "prefs"));
     press(&mut rt, Key::Escape, Mods::NONE);
+    settle(&mut rt);
+    assert_eq!(rt.focused_window_key(), Some("main"));
+}
+
+/// Also when the pick is what the main window shows already.
+#[test]
+fn a_pick_in_a_dialog_a_window_opened_stays_in_main() {
+    const GENERAL: &str = "CDEMOGEN";
+    let mut rt = windows::launch();
+    support::click(&mut rt, GENERAL);
+    let key = windows::open(&mut rt, RANDOM);
+    in_window(&mut rt, &key, |w| {
+        let mods = Mods {
+            shift: true,
+            ..support::primary()
+        };
+        press(w, Key::Command('l'), mods);
+    });
+    handed(&mut rt);
+    let row = format!("browse-{GENERAL}");
+    wait(&mut rt, "the browser", |s| s.view_state().browser.is_some());
+    settle(&mut rt);
+    support::click(&mut rt, &row);
+    wait(&mut rt, "no browser", |s| s.view_state().browser.is_none());
     settle(&mut rt);
     assert_eq!(rt.focused_window_key(), Some("main"));
 }

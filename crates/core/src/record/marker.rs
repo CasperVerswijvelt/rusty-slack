@@ -99,6 +99,7 @@ mod tests {
     #[test]
     fn the_label_says_draft_and_unsent_recording() {
         let mut row = ChannelRow {
+            peer: None,
             id: "C1".into(),
             name: "general".into(),
             kind: crate::ChannelKind::Channel,

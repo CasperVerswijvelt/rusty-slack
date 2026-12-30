@@ -301,6 +301,7 @@ impl Model {
             text_view: self.texts.view(),
             pdf_view: self.pdf.view(),
             deleted_files: self.hidden_files.deleted.clone(),
+            deleted_messages: self.deleted_messages.clone(),
             // Set when published, as `can_download`.
             can_view_pdf: false,
             composer_restores: self.uploads.restores.list(),

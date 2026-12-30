@@ -58,6 +58,7 @@ pub(super) struct Frame {
     pub(super) opener: super::dialog_focus::Opener,
     /// The pointer and the focus on the toast.
     pub(super) toast_hold: super::toast::Hold,
+    pub(super) toast_said: std::cell::Cell<super::toast::Said>,
     /// The title last set.
     pub(super) title: String,
     /// The zoom and the screen area (None inside: unknown) the minimum size was last set for;
@@ -92,6 +93,7 @@ impl Frame {
             focus_in_row: false,
             opener: Default::default(),
             toast_hold: Default::default(),
+            toast_said: Default::default(),
             title: String::new(),
             min_zoom: None,
             min_screen: None,
@@ -234,8 +236,10 @@ impl State {
     }
 
     /// Core opened something only the main window has, asked for in another: it comes forward.
-    pub(super) fn come_forward(&self) {
+    pub(super) fn come_forward(&mut self) {
         if self.asked_beside() {
+            // The dialog opens at once, before the hand over runs.
+            self.asked_from(self.coming_from());
             self.hand_to_main(|_, _| {});
         }
     }

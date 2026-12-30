@@ -8,6 +8,7 @@
 
 mod handover;
 
+use super::announce::say;
 use super::{
     Slot, State, avatar,
     clickable::{clickable, roomy},
@@ -22,6 +23,7 @@ use rune::{
     text_input,
 };
 use rune_kit::{FloatingPlacement, Placement};
+use slack_core::recipient_said;
 use slack_core::{
     Command, Doc, FilesCommand, MPIM_MAX, MediaKey, NEW_MESSAGE_KEY, PaneCommand, PersonRow,
     Status, ViewState, initial, new_message_can_send,
@@ -340,7 +342,7 @@ impl State {
     }
 
     /// Makes a chip of `person` and empties the query.
-    fn add_chip(&mut self, person: &PersonRow) {
+    fn add_chip(&mut self, person: &PersonRow, tx: &mut Tx) {
         let Some(n) = &mut self.new_msg else {
             return;
         };
@@ -354,14 +356,18 @@ impl State {
         });
         n.to.clear();
         n.selected = 0;
+        say(recipient_said(&person.name, true), tx);
         self.command(Command::PeopleSearch {
             query: String::new(),
         });
     }
 
-    fn remove_chip(&mut self, id: &str) {
-        if let Some(n) = &mut self.new_msg {
-            n.chips.retain(|c| c.id != id);
+    fn remove_chip(&mut self, id: &str, tx: &mut Tx) {
+        let Some(n) = &mut self.new_msg else {
+            return;
+        };
+        if let Some(at) = n.chips.iter().position(|c| c.id == id) {
+            say(recipient_said(&n.chips.remove(at).name, false), tx);
         }
     }
 
@@ -374,7 +380,7 @@ impl State {
             .and_then(|n| rows.get(n.selected.min(rows.len().saturating_sub(1))))
             .map(|p| (*p).clone());
         match pick {
-            Some(p) => self.add_chip(&p),
+            Some(p) => self.add_chip(&p, tx),
             // A query with no match does nothing.
             None if self
                 .new_msg
@@ -519,7 +525,7 @@ pub(super) fn pane(s: &State, t: &Theme) -> Option<El> {
                 s.search.from = Return::To;
             }
         })
-        .on_key_preview(|s: &mut State, ev: &KeyEvent, _: &mut Tx| {
+        .on_key_preview(|s: &mut State, ev: &KeyEvent, tx: &mut Tx| {
             if ev.mods != Mods::NONE {
                 return false;
             }
@@ -531,7 +537,7 @@ pub(super) fn pane(s: &State, t: &Theme) -> Option<El> {
                     let last = s.new_msg.as_ref().and_then(|n| n.chips.last());
                     let id = last.map(|c| c.id.clone());
                     if let Some(id) = id {
-                        s.remove_chip(&id);
+                        s.remove_chip(&id, tx);
                     }
                 }
                 _ => return false,
@@ -657,7 +663,7 @@ fn chip(s: &State, c: &Chip, t: &Theme) -> El {
                     .child(icon(&icons::CLOSE_11, z(9.0)).color(t.text_secondary)),
                 (z(4.0), z(4.0)),
                 t.hover_pane,
-                Some(move |s: &mut State| s.remove_chip(&id)),
+                Some(move |s: &mut State, tx: &mut Tx| s.remove_chip(&id, tx)),
             )
             // A press leaves the focus in the field; Tab still comes here.
             .keyboard_focus_only(),
@@ -761,7 +767,7 @@ fn person_row(s: &State, p: &PersonRow, (selected, field_focused): (bool, bool),
         } else {
             t.hover_pane
         },
-        Some(move |s: &mut State| s.add_chip(&person)),
+        Some(move |s: &mut State, tx: &mut Tx| s.add_chip(&person, tx)),
     )
     .focusable(false)
 }

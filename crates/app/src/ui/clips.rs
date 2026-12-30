@@ -116,7 +116,7 @@ fn new_clip<'a>(
         file_id: f.id.clone(),
     };
     let source = ClipSource::Message(key.clone());
-    let name = f.name.clone();
+    let name = slack_core::file_said_name(&m.files, f);
     let mut transport = Transport::new(s, t, pane, source, name, c.duration);
     transport.place = place;
     Clip {
@@ -137,7 +137,9 @@ impl Clip<'_> {
     /// The title line with its fold caret, and unless folded the video.
     fn video(&self, c: &ClipRow) -> Vec<El> {
         let fold = fold_key(&self.m.ts, &self.f.id);
-        let title = file_title(self.s, self.pane, &fold, &self.f.name, self.t);
+        let said = slack_core::file_said_name(&self.m.files, self.f);
+        let words = (self.f.name.as_str(), said.as_str());
+        let title = file_title(self.s, self.pane, &fold, words, self.t);
         if self.s.is_folded(&fold, self.pane) {
             return vec![title];
         }
@@ -303,9 +305,8 @@ impl Clip<'_> {
         let button = overlay_download(
             self.s,
             format!("{key}-{}", self.f.id),
-            &self.key.channel,
-            &self.m.ts,
-            &self.f.id,
+            (&self.key.channel, &self.m.ts, &self.f.id),
+            &slack_core::file_said_name(&self.m.files, self.f),
             self.t,
         );
         let button = if on_pane {
@@ -391,7 +392,7 @@ impl Clip<'_> {
                         t,
                         Some(self.act(State::next_clip_speed)),
                     )
-                    .label(speed_name(self.view.speed, &self.f.name)),
+                    .label(speed_name(self.view.speed, &self.name)),
                     self.id("speed"),
                 ),
             )

@@ -62,7 +62,7 @@ fn modals(rt: &Runtime<State>) -> Vec<Option<String>> {
 }
 
 /// The modal dialog on top: the last one drawn.
-fn top_dialog(rt: &Runtime<State>) -> Option<ElementInfo> {
+pub(super) fn top_dialog(rt: &Runtime<State>) -> Option<ElementInfo> {
     let modals = modals(rt);
     let all = rt.elements().into_iter().rev();
     all.filter(|e| matches!(e.role, "dialog" | "alertdialog") && !e.exiting)

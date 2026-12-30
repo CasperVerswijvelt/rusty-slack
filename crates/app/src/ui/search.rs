@@ -297,7 +297,7 @@ impl State {
     }
 
     /// The channel's messages and composer are on screen: nothing covers the main pane.
-    fn channel_drawn(&self) -> bool {
+    pub(super) fn channel_drawn(&self) -> bool {
         !self.pane_full()
             && self.new_msg.is_none()
             && self.view.search.is_none()

@@ -47,6 +47,8 @@ pub(super) struct ConvUi {
     /// The message with keyboard focus: `(pane, composer id of the pane's conversation, ts)`.
     /// See [`State::focused_message`].
     pub(super) msg_focus: Option<(Pane, String, String)>,
+    /// The focused message was deleted, and that is still to be said.
+    pub(super) deleted_unsaid: bool,
     /// The row whose menu a key opened: it has the focus again when a key or a pick closes it.
     pub(super) menu_return: Option<(Pane, String, String)>,
     /// The conversation and ts of the channel message focused last: where F6 goes back to.
@@ -63,11 +65,12 @@ pub(super) struct ConvUi {
     pub(super) hover_prev: Option<(Pane, String)>,
     /// Where those two rows and the message lists are on screen: what places a compact toolbar.
     pub(super) toolbar_room: message_actions::Room,
+    /// The card whose box an update took with the focus in it, and the key of the card after it
+    /// (`thread_reply.rs`).
+    pub(super) box_lost: Option<(Pane, Option<String>)>,
     /// The composer the focus is inside of (its box, any control in it), kept by the box's
     /// focus-within change: a click on one of its controls moves the focus off the text field
     /// for a moment, but not out of the box.
-    /// The card whose box an update took with the focus in it (`thread_reply.rs`).
-    pub(super) box_lost: Option<Pane>,
     pub(super) composer_within: Option<Pane>,
     /// The edit box the focus is inside of, as `composer_within` for the composer.
     pub(super) edit_within: Option<super::format_strip::Field>,
@@ -170,6 +173,7 @@ impl ConvUi {
             edit_reveal: None,
             edit_glide: None,
             msg_focus: None,
+            deleted_unsaid: false,
             menu_return: None,
             last_message: None,
             bar_wait: None,

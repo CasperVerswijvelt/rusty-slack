@@ -1,7 +1,7 @@
 //! Which live messages are said aloud to a screen reader, and as what. Only one that needs no
 //! notification: it lands where the user is looking.
 
-use crate::model::{Names, Thread, written};
+use crate::model::{Model, Names, Thread, written};
 use crate::notify::{author, plain, truncate};
 use crate::said::attributed;
 use crate::stand_in::{StandIn, stand_in};
@@ -46,6 +46,32 @@ pub(crate) fn announcement(msg: &MessageRecord, ctx: &AnnounceCtx) -> Option<Str
     Some(truncate(&said))
 }
 
+impl Model {
+    /// [`crate::slash::State::add`], and what to say of it: a new one in the conversation or
+    /// thread on screen, as its row reads.
+    pub(crate) fn add_ephemeral(
+        &mut self,
+        conversation: &str,
+        message: slack_api::Message,
+        feedback: bool,
+        tz: chrono_tz::Tz,
+    ) -> Option<String> {
+        if !self.slash.add(conversation, message, feedback) {
+            return None;
+        }
+        let added = self.slash.rows.last()?;
+        let front = self.front_conv()?;
+        let root = added.rec.thread_ts.as_deref();
+        let shown = match root.filter(|t| *t != added.rec.ts) {
+            Some(r) => front.thread.as_ref().is_some_and(|t| t.is(conversation, r)),
+            None => front.seen.as_deref() == Some(conversation) && front.shows_latest(conversation),
+        };
+        let today = chrono::Utc::now().with_timezone(&tz).date_naive();
+        let row = || added.row(&self.slash.bots, &self.names(), tz);
+        shown.then(|| row().a11y_label(today))
+    }
+}
+
 /// What waits to be said: the last message and how many came, however many do.
 #[derive(Default)]
 pub(crate) struct Announcements {
@@ -53,6 +79,8 @@ pub(crate) struct Announcements {
     last: String,
     /// A send failed since the last take.
     send_failed: bool,
+    /// How many files a send that went since the last take held.
+    files_sent: Option<usize>,
 }
 
 impl Announcements {
@@ -68,6 +96,15 @@ impl Announcements {
     /// Whether a send failed; it is said once.
     pub fn take_send_failure(&mut self) -> bool {
         std::mem::take(&mut self.send_failed)
+    }
+
+    pub fn push_files_sent(&mut self, count: usize) {
+        self.files_sent = Some(count);
+    }
+
+    /// How many files the send that went held; it is said once.
+    pub fn take_files_sent(&mut self) -> Option<usize> {
+        self.files_sent.take()
     }
 
     /// The one message, or how many there are; no message is left.

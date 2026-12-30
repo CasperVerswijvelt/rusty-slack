@@ -124,6 +124,10 @@ impl State {
 
     /// Opens the main window, or brings it forward.
     pub(super) fn open_main(&mut self) {
+        #[cfg(feature = "test-support")]
+        {
+            self.raised += 1;
+        }
         self.window_reopened();
         if let Some(app) = &self.app {
             app.open();
@@ -184,6 +188,12 @@ impl State {
         self.badge_sink = sink;
         self.badge_shown = None;
         self.update_badge();
+    }
+
+    /// How often the main window was opened or brought forward. For tests.
+    #[cfg(feature = "test-support")]
+    pub fn raise_count(&self) -> u32 {
+        self.raised
     }
 
     /// How many times the drafts were flushed. For tests.

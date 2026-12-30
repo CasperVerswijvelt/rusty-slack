@@ -1,16 +1,15 @@
 //! A dialog opened by keyboard gives the focus back to its control, here for all dialogs. One
 //! opened by mouse, or whose control is gone, leaves it where its own close put it: the message
 //! box. Run by `poll`, which sees each open and close. A dialog that a conversation window
-//! opened here goes back there as it closes ([`CameFrom`]).
+//! opened here goes back there as it is dismissed ([`CameFrom`]): not after a pick that leads
+//! elsewhere.
 
-use super::{Pane, Slot, State, WinId};
+use super::{Pane, Slot, State, WinId, new_message};
 use rune::Tx;
+use slack_core::Command;
 
 /// How many frames the control under a closed dialog is waited for.
 const INERT_FRAMES: u8 = 8;
-
-/// Seconds a dialog is waited for after a window handed something over: core opens some.
-const DIALOG_WAIT: f64 = 5.0;
 
 /// What the keyboard can be on.
 #[derive(Clone)]
@@ -26,8 +25,11 @@ pub(super) struct Opener {
     /// Where the keyboard is, and the conversation shown then.
     at: Option<(At, Option<String>)>,
     open: bool,
-    /// The main window's: the conversation window it was sent here from.
-    came: Option<Came>,
+    /// The main window's, while it does what a conversation window handed over.
+    asker: Option<CameFrom>,
+    /// The main window's: the window that asked for its dialog, and whether that has shown,
+    /// which for one that core opens is later.
+    came: Option<(CameFrom, bool)>,
     /// A conversation window's: it is in front again, and this is where it was.
     back: Option<CameFrom>,
 }
@@ -39,24 +41,6 @@ pub(super) struct CameFrom {
     on: Option<At>,
     /// The message box that takes the focus when `on` is `None`.
     slot: Slot,
-}
-
-struct Came {
-    from: CameFrom,
-    /// The dialogs open before what was handed over was done.
-    before: u64,
-    /// The frame clock by which a new one has to be there.
-    until: Option<f64>,
-    /// The main window as the dialog opened: one that leads elsewhere stays.
-    place: Option<Place>,
-}
-
-#[derive(PartialEq)]
-struct Place {
-    team: String,
-    selected: Option<String>,
-    view: Option<slack_core::ViewKind>,
-    profile: bool,
 }
 
 impl State {
@@ -83,52 +67,54 @@ impl State {
         })
     }
 
-    /// In the main window, before what was handed over is done.
-    pub(super) fn came_from(&mut self, from: Option<CameFrom>) {
-        let before = self.modal_kinds();
-        self.frame.opener.came = from.map(|from| Came {
-            from,
-            before,
-            until: None,
-            place: None,
-        });
+    /// In the main window, around what was handed over: a dialog it opens is that window's.
+    pub(super) fn asked_from(&mut self, from: Option<CameFrom>) {
+        self.frame.opener.asker = from;
     }
 
-    fn place(&self) -> Place {
-        Place {
-            team: self.view.team_id.clone(),
-            selected: self.view.selected.clone(),
-            view: self.view_kind(),
-            profile: self.view.full_profile.is_some(),
+    /// A dialog is about to open. One over another stays with whoever asked for that.
+    pub(super) fn dialog_opens(&mut self) {
+        if self.in_main() && !self.modal_open() {
+            let from = self.frame.opener.asker.take();
+            self.frame.opener.came = from.map(|from| (from, false));
+        }
+    }
+
+    /// The open dialog closes because what it did takes the person somewhere: they stay.
+    pub(super) fn dialog_leads_away(&mut self) {
+        self.frame.opener.came = None;
+    }
+
+    /// `cmd` shows something else: a pick, when a dialog sends it.
+    pub(super) fn leave_dialog_for(&mut self, cmd: &Command) {
+        let elsewhere = new_message::replaces_pane(cmd)
+            || matches!(
+                cmd,
+                Command::OpenDm { .. } | Command::OpenFullProfile { .. }
+            );
+        if elsewhere && self.in_main() {
+            self.dialog_leads_away();
         }
     }
 
     /// The main window's part of the way back. True when a window was sent its focus.
     fn poll_came(&mut self, dialog: bool, tx: &mut Tx) -> bool {
-        let Some(mut came) = self.frame.opener.came.take() else {
+        if dialog {
+            if let Some((_, shown)) = &mut self.frame.opener.came {
+                *shown = true;
+            }
+            return false;
+        }
+        let Some((from, _)) = self.frame.opener.came.take_if(|(_, shown)| *shown) else {
             return false;
         };
-        if came.place.is_none() {
-            if dialog && self.modal_kinds() & !came.before != 0 {
-                came.place = Some(self.place());
-            } else if tx.clock() > *came.until.get_or_insert(tx.clock() + DIALOG_WAIT) {
-                return false;
-            }
-        } else if !dialog {
-            let id = came.from.window;
-            let stays = came.place != Some(self.place())
-                || self.shows_signin()
-                || !self.has_window(id)
-                || !self.win_ui(id).native.is_open();
-            if stays {
-                return false;
-            }
-            self.win_ui_mut(id).frame.opener.back = Some(came.from);
-            tx.focus_window(id.key());
-            return true;
+        let id = from.window;
+        if self.shows_signin() || !self.has_window(id) || !self.win_ui(id).native.is_open() {
+            return false;
         }
-        self.frame.opener.came = Some(came);
-        false
+        self.win_ui_mut(id).frame.opener.back = Some(from);
+        tx.focus_window(id.key());
+        true
     }
 
     /// True when another window has something to draw.
@@ -141,6 +127,10 @@ impl State {
             || self.search.controls.is_open()
             || self.files_picker_open();
         let dialog = self.modal_open() && !popover;
+        // The search menu, asked from a window, is no dialog to go back from.
+        if popover {
+            self.frame.opener.came.take_if(|(_, shown)| !*shown);
+        }
         if let Some(back) = self.frame.opener.back.take() {
             let selected = self.view.selected.clone();
             match back.on {

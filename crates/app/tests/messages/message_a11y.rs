@@ -5,6 +5,7 @@ use rune::Runtime;
 use rune::a11y::{Node, Role};
 use rusty_slack::ui::State;
 use slack_core::SendState;
+use std::collections::HashMap;
 use std::sync::Arc;
 use support::{demo_runtime, has_key, hover, info, step};
 
@@ -53,7 +54,12 @@ fn the_list_is_a_named_feed_with_headings_and_a_named_toolbar() {
         .filter_map(|m| m.day_label(today))
         .collect();
     let headings = nodes(&rt, Role::Heading);
-    let said = |d: &String| headings.iter().any(|n| n.label() == Some(d));
+    // The day is its button's name, which the heading holds.
+    let all: HashMap<_, _> = rt.accessibility_tree().nodes.into_iter().collect();
+    let said = |d: &String| {
+        let mut under = headings.iter().flat_map(|n| n.children());
+        under.any(|c| all[c].label().is_some_and(|l| l.starts_with(d.as_str())))
+    };
     assert!(days.iter().any(said), "no day heading for {days:?}");
 
     let key = format!("line-{}", newest_ts(&rt));
