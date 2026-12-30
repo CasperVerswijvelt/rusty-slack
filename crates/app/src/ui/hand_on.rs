@@ -7,9 +7,10 @@ use slack_core::{Status, ViewState, page_said};
 
 impl State {
     /// The message box (New message's field while that shows). Where there is none (a view, the
-    /// search results, the "Files and links" tab), the first control of what stands there.
+    /// search results, the "Files and links" tab), the first control of what stands there. A
+    /// thread's reply box, the pane's or a card's, is its own.
     pub(super) fn focus_rest(&mut self, pane: Pane, tx: &mut Tx) {
-        let channel = !pane.is_thread() && self.new_msg.is_none();
+        let channel = pane.is_channel() && self.new_msg.is_none();
         if channel && (self.view_shown() || self.view.search.is_some() || self.files_tab(pane)) {
             tx.focus_next_in("main-slot", tx.focus_visible());
         } else {

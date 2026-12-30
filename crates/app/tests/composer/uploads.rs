@@ -256,6 +256,34 @@ fn typing_after_removing_a_file_lands_in_the_box() {
     pend(&mut rt, &key, strip(Vec::new(), false));
     support::type_text(&mut rt, "typed");
     assert_eq!(rt.state.composer_text(), format!("{draft}typed"));
+
+    // A Threads card: its own box takes the focus back.
+    let shift_cmd = Mods {
+        cmd: true,
+        shift: true,
+        ..Mods::NONE
+    };
+    press(&mut rt, Key::Command('t'), shift_cmd);
+    wait(&mut rt, "threads", |s| {
+        let view = s.view_state().view.as_ref();
+        view.is_some_and(|d| d.threads().is_some_and(|t| !t.items.is_empty()))
+    });
+    settle(&mut rt);
+    let view = rt.state.view_state().view.as_ref().unwrap();
+    let mut items = view.threads().unwrap().items.iter();
+    let card = items.find(|i| i.can_reply).expect("a card to answer");
+    let (channel, root) = (card.channel.clone(), card.thread_ts.clone());
+    rt.click(&format!("card-reply-line-{channel}-{root}"));
+    settle(&mut rt);
+    let key = composer_key(&channel, Some(&root));
+    pend(&mut rt, &key, strip(vec![row(8, "plan.pdf")], true));
+    let (x, y) = center(&rt, "card-pending-8");
+    rt.pointer_move(x, y);
+    rt.frame(1.0 / 60.0);
+    rt.click("card-pending-remove-8");
+    rt.frame(1.0 / 60.0);
+    pend(&mut rt, &key, strip(Vec::new(), false));
+    assert_eq!(focused_key(&rt).as_deref(), Some("card-composer-input"));
 }
 
 #[test]

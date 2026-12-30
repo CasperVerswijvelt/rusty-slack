@@ -137,3 +137,37 @@ async fn an_unlisted_unread_thread_keeps_the_row_bold_after_a_gap_reply_is_read(
     r.settle().await;
     assert!(r.core.view().top_items[1].bold);
 }
+
+/// The answer names an unread thread the list does not hold, with more pages or none: the row
+/// stays bold once the listed one is read, until that thread is read too.
+#[tokio::test(start_paused = true)]
+async fn an_unlisted_unread_thread_of_the_gap_keeps_the_row_bold() {
+    for whole in [false, true] {
+        let s = Shared::default();
+        s.whole.store(whole, Ordering::SeqCst);
+        *s.read_threads.lock().unwrap() = [R2.into(), R3.into()].into();
+        let r = listing(s).await;
+        let bold = |v: &ViewState| v.top_items[1].bold;
+        assert!(!bold(&r.core.view()));
+        r.s.threads_unread.store(true, Ordering::SeqCst);
+        missed(&r, R1, reply(NEWS, R1, "U1", "gap"));
+        missed(&r, R4, reply(NEWS, R4, "U1", "new"));
+        reconnect(&r);
+        r.until(|v| replies(v, R1).iter().any(|t| t == "gap")).await;
+        marked(&r, R1, NEWS);
+        r.settle().await;
+        assert!(item(&r.core.view(), R4).is_none());
+        assert!(bold(&r.core.view()), "whole list: {whole}");
+        if whole {
+            // Read elsewhere: the view opened again has all threads, and none is unread.
+            for root in [R1, R4] {
+                r.s.read_to.lock().unwrap().insert(root.into(), NEWS.into());
+            }
+            r.open("C2").await;
+            r.show(ViewKind::Threads).await;
+            r.until(|v| item(v, R4).is_some()).await;
+            r.settle().await;
+            assert!(!bold(&r.core.view()));
+        }
+    }
+}

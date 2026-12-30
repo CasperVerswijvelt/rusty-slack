@@ -71,6 +71,8 @@ struct Shared {
     mark_gate: Gate,
     /// Replies posted while nobody listened, by root: `getView` names them too.
     gap: Mutex<HashMap<String, Vec<Message>>>,
+    /// The first page of `getView` is the whole list. A gap reply to R4 adds it to that page.
+    whole: AtomicBool,
     /// Read cursors moved elsewhere meanwhile, by root.
     read_to: Mutex<HashMap<String, String>>,
     /// What `replies` answers, by root.
@@ -426,10 +428,13 @@ impl SlackSource for Fake {
         };
         // Slack's order: newest latest reply first.
         let (threads, has_more) = match current_ts {
-            None => (
-                vec![t(R3, T6, true), t(R1, T5, false), t(R2, T4, true)],
-                true,
-            ),
+            None => {
+                let mut page = vec![t(R3, T6, true), t(R1, T5, false), t(R2, T4, true)];
+                if self.s.gap.lock().unwrap().contains_key(R4) {
+                    page.insert(0, t(R4, T3, true));
+                }
+                (page, !self.s.whole.load(Ordering::SeqCst))
+            }
             Some(_) => (vec![t(R4, T3, false)], false),
         };
         pass(&self.s.threads_gate).await;

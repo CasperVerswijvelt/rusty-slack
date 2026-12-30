@@ -1,6 +1,6 @@
 //! What a reconnect brings the listed threads: the replies of the gap, in place.
 
-use super::{Kind, Threads, has};
+use super::{Kind, Load, Threads, has, thread_entry};
 use crate::model::Model;
 use crate::view::ts_num;
 use slack_store::MessageRecord;
@@ -18,18 +18,21 @@ pub(crate) struct GapThread {
 impl Model {
     /// Answer `id`, the first page asked again after a reconnect, landed. Each listed thread on
     /// it takes what it lacks; the list keeps its order and its threads. What an item shows
-    /// stays, and a mark only moves forward.
+    /// stays, and a mark only moves forward. An unread thread on it that is not listed keeps the
+    /// Threads row bold.
     pub(crate) fn threads_gap(&mut self, id: u64, page: Vec<GapThread>) {
         let load = self.views.threads.take_load(id);
         let listed = &self.views.threads;
         let had = !listed.unplaced || listed.any_bold();
+        let mut elsewhere = false;
         for t in page {
             let (channel, root) = (t.channel.as_str(), t.root.ts.as_str());
-            if self.views.threads.entry(channel, root).is_none() {
-                continue;
-            }
             let open = self.front_conv().and_then(|c| c.thread.as_ref());
             let open = open.is_some_and(|o| o.is(channel, root));
+            if self.views.threads.entry(channel, root).is_none() {
+                elsewhere |= !open && self.unread_unlisted(&load, &t);
+                continue;
+            }
             let same = |r: &&MessageRecord| {
                 !self.moved_on(&load, channel, &r.ts) && !has(&load.removed, channel, &r.ts)
             };
@@ -72,6 +75,29 @@ impl Model {
             }
         }
         self.views.threads.place_others(had);
+        self.views.threads.others_unread |= elsewhere;
         self.views.touch();
+    }
+
+    /// Whether `t`, which the list does not hold, has a reply you have not read.
+    fn unread_unlisted(&self, load: &Load, t: &GapThread) -> bool {
+        let (channel, root) = (t.channel.as_str(), t.root.ts.as_str());
+        let gone = |ts: &str| has(&load.removed, channel, ts);
+        if gone(root) {
+            return false;
+        }
+        let replies = t.replies.iter().filter(|r| !gone(&r.ts)).cloned();
+        let mut e = thread_entry(
+            channel.into(),
+            t.root.clone(),
+            replies.collect(),
+            t.read.clone(),
+            self.self_id.as_deref(),
+        );
+        for (_, _, read) in (load.read.iter()).filter(|(c, r, _)| c == channel && r == root) {
+            let read = read.as_deref().unwrap_or(e.latest()).to_string();
+            e.state.read_to(&read);
+        }
+        e.state.bold()
     }
 }
