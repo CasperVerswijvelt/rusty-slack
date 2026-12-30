@@ -50,7 +50,10 @@ pub(super) fn body(s: &State, data: &ViewData, t: &Theme) -> (&'static str, El) 
                 None => el(),
             },
         );
-    ("list", side::scroll("side-list").child(rows))
+    (
+        "list",
+        crate::ui::places::keep_view(s, side::scroll("side-list").child(rows), "dm-rows"),
+    )
 }
 
 /// No row to draw: the query first, else the Unreads switch.

@@ -18,7 +18,7 @@ Out: a real account, a Rune bump, accessibility of menus, lists, focus and Threa
 - [ ] T3 core: Enter while a file is uploading says what happens to the text. Check first.
 - [x] T4 app: an older page lands without the 58 pt jump. Test: the row in view holds its place in every frame.
 - [x] T5 app: "Sending..." does not cover the last line.
-- [ ] T6 app: Back to search results (and other views where the same mechanism does it) keeps the place; a fresh open starts at the top. Test on search results.
+- [x] T6 app: Back to search results (and other views where the same mechanism does it) keeps the place; a fresh open starts at the top. Test on search results.
 - [ ] T7 walk again: picture viewer, thread in a narrow window, side lists, 200%, light, toolbar at the right edge.
 
 ## Rulings and defaults

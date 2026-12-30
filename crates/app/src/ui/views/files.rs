@@ -92,6 +92,7 @@ pub(super) fn body(s: &State, data: &ViewData, t: &Theme) -> (&'static str, El) 
         .key("view-list")
         .child(rows)
         .children(footer);
+    let list = crate::ui::places::keep_view(s, list, "file-rows");
     // The fade re-keys its content: the scroller keeps its own key inside it.
     ("list", col().w_full().grow(1.0).min_h(0.0).child(list))
 }

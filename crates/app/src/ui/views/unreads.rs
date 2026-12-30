@@ -250,6 +250,7 @@ pub(super) fn body(s: &State, data: &ViewData, t: &Theme) -> (&'static str, El) 
         });
     }
     let list = super::list_scroll().child(rows);
+    let list = crate::ui::places::keep_view(s, list, "unread-rows");
     ("list", list)
 }
 
