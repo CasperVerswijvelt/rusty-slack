@@ -349,6 +349,7 @@ pub(super) fn view(s: &State, t: &Theme, size: (f32, f32)) -> Option<El> {
     } else if s.image_failed(&v.key) {
         image = image.child(
             text("Couldn't load the full image.")
+                .role("alert")
                 .font(TextStyle::new(SECONDARY_FONT, 600.0))
                 .color(Color::WHITE)
                 .px(z(10.0))

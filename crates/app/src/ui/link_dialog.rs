@@ -6,7 +6,7 @@
 use super::{
     State,
     clickable::clickable,
-    form_modal::field_frame,
+    form_modal::{error_line, field_frame},
     format_strip::Field,
     icons,
     modal::{self, Kind},
@@ -16,7 +16,7 @@ use rune::{
     El, Key, KeyEvent, Mark, Mods, TextEdit, TextStyle, Tx, col, edit_access_opt, icon, row,
     spacer, text, text_input,
 };
-use slack_core::link_url;
+use slack_core::{link_problem, link_url};
 use std::ops::Range;
 
 const TEXT_KEY: &str = "link-text";
@@ -35,6 +35,8 @@ pub(super) struct LinkDialog {
     locked: bool,
     text: TextEdit,
     url: TextEdit,
+    /// Enter was pressed on an address that is no link.
+    tried: bool,
 }
 
 impl LinkDialog {
@@ -79,6 +81,7 @@ impl State {
             original,
             text,
             url,
+            tried: false,
         };
         // The field loses its focus to the modal; closing gives it back.
         let focus_text = dialog.original.is_empty();
@@ -101,10 +104,11 @@ impl State {
     /// Save: puts the link on the range. Changed text replaces the range's (its marks go with
     /// it); an empty Text field takes the address as its text.
     fn save_link(&mut self) {
-        let Some(d) = self.link_dialog.as_ref() else {
+        let Some(d) = self.link_dialog.as_mut() else {
             return;
         };
         let Some(url) = d.address() else {
+            d.tried = true;
             return;
         };
         let typed = d.text.text.trim();
@@ -172,6 +176,9 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
     let url_field = input("Link", URL_KEY, &d.url, false, t, |s| {
         s.link_dialog.as_mut().map(|d| &mut d.url)
     });
+    let problem = link_problem(&d.url.text, d.tried);
+    let problem = problem.map(|words| error_line("link-error", words, t));
+    let url_field = url_field.children(problem);
     let save = d
         .address()
         .is_some()

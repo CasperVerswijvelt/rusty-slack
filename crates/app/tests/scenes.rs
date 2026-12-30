@@ -47,6 +47,8 @@ mod details;
 mod drafts;
 #[path = "scenes/emoji.rs"]
 mod emoji;
+#[path = "scenes/failures.rs"]
+mod failures;
 #[path = "scenes/files.rs"]
 mod files;
 #[path = "scenes/forward.rs"]
@@ -469,6 +471,19 @@ const SCENES: &[(&str, Scene)] = &[
     ("schedule-modal", app_dialogs::schedule),
     ("toast-info", app_dialogs::toast),
     ("sign-in", app_dialogs::sign_in),
+    ("record-refused", failures::record_refused),
+    ("record-preview", failures::record_preview),
+    ("gif-picker-empty", failures::gif_none),
+    ("gif-picker-failed", failures::gif_failed),
+    ("link-dialog-invalid", failures::link_invalid),
+    ("banner-offline", failures::offline),
+    ("banner-session-ended", failures::session_ended),
+    ("search-results-files", failures::search_files),
+    ("search-results-channels", failures::search_channels),
+    ("search-results-people", failures::search_people),
+    ("prefs-general", failures::prefs_general),
+    ("prefs-accessibility", failures::prefs_accessibility),
+    ("status-emoji", failures::status_emoji),
 ];
 
 /// Scenes shot in a 700 px wide window.
@@ -663,6 +678,14 @@ const WHOLE_WINDOW: &[&str] = &[
     "menu-submenu",
     "form-modal-error",
     "link_dialog",
+    "link-dialog-invalid",
+    "gif-picker-empty",
+    "gif-picker-failed",
+    "prefs-general",
+    "prefs-accessibility",
+    "banner-offline",
+    "banner-session-ended",
+    "status-emoji",
     "sidebar-sections",
     "sidebar-collapsed",
     "sidebar-manage-menu",

@@ -79,6 +79,8 @@ pub(crate) struct Announcements {
     last: String,
     /// A send failed since the last take.
     send_failed: bool,
+    /// How many files a send that went since the last take held.
+    files_sent: Option<usize>,
 }
 
 impl Announcements {
@@ -94,6 +96,15 @@ impl Announcements {
     /// Whether a send failed; it is said once.
     pub fn take_send_failure(&mut self) -> bool {
         std::mem::take(&mut self.send_failed)
+    }
+
+    pub fn push_files_sent(&mut self, count: usize) {
+        self.files_sent = Some(count);
+    }
+
+    /// How many files the send that went held; it is said once.
+    pub fn take_files_sent(&mut self) -> Option<usize> {
+        self.files_sent.take()
     }
 
     /// The one message, or how many there are; no message is left.

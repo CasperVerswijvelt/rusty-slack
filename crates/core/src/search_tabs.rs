@@ -147,6 +147,29 @@ pub struct SearchView {
 }
 
 impl SearchView {
+    /// What to say once the shown tab has its first answer: "12 results", "No files found".
+    /// Nothing while it loads or with no query; an error is an alert on screen.
+    pub fn settled_said(&self) -> Option<String> {
+        let state = self.current();
+        if self.query.is_empty() || state.status != SearchStatus::Done {
+            return None;
+        }
+        let loaded = match self.tab {
+            SearchTab::Messages => self.tabs.messages.rows.len(),
+            SearchTab::Files => self.tabs.files.rows.len(),
+            SearchTab::Channels => self.tabs.channels.rows.len(),
+            SearchTab::People => self.tabs.people.rows.len(),
+        };
+        // A total may still be unknown, or count what is not loaded yet.
+        let total = state.total.unwrap_or(loaded as u32);
+        Some(match total {
+            0 if state.partial => "Nothing found in part of the list".into(),
+            0 => self.tab.empty_text().into(),
+            1 => "1 result".into(),
+            n => format!("{} results", grouped(n)),
+        })
+    }
+
     pub fn state(&self, tab: SearchTab) -> &TabState {
         match tab {
             SearchTab::Messages => &self.tabs.messages.state,
@@ -241,6 +264,32 @@ mod tests {
         v.status = SearchStatus::Done;
         v.has_more = false;
         assert!(!v.wants_more(true, None));
+    }
+
+    #[test]
+    fn a_settled_search_says_its_count() {
+        let mut v = SearchView {
+            query: "ship".into(),
+            ..SearchView::default()
+        };
+        v.tabs.messages.state = done(Some(1469), false);
+        assert_eq!(v.settled_said().as_deref(), Some("1,469 results"));
+        v.tabs.messages.state.total = Some(1);
+        assert_eq!(v.settled_said().as_deref(), Some("1 result"));
+        v.tabs.messages.state.total = Some(0);
+        assert_eq!(v.settled_said().as_deref(), Some("No messages found"));
+        v.tabs.messages.state.partial = true;
+        assert_eq!(
+            v.settled_said().as_deref(),
+            Some("Nothing found in part of the list")
+        );
+        for status in [SearchStatus::Loading, SearchStatus::Error("no".into())] {
+            v.tabs.messages.state.status = status;
+            assert_eq!(v.settled_said(), None);
+        }
+        v.tabs.messages.state = done(Some(3), false);
+        v.query.clear();
+        assert_eq!(v.settled_said(), None, "nothing was asked");
     }
 
     #[test]

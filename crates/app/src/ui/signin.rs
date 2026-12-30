@@ -7,6 +7,7 @@ use super::{
     switcher::{fade_through, fade_through_slot},
     theme::{Theme, z},
 };
+use super::{clickable::waiting, theme::DISABLED_OPACITY};
 use rune::{El, TextStyle, Tx, col, row, text};
 use slack_auth::{
     Error, KeychainStore, SessionStore, StoredSession, failure_text, helper_path, run_signin_helper,
@@ -114,8 +115,15 @@ pub(super) fn screen(s: &State, t: &Theme) -> El {
                 .font(TextStyle::new(z(13.0), 600.0))
                 .color(t.on_accent),
         ));
-    let action = (!running).then_some(|s: &mut State| s.sign_in());
-    button = clickable(t.off_fill(button), t.hover_on_accent, action);
+    // While it waits it keeps the focus it was pressed with.
+    button = match running {
+        true => waiting(t.off_fill(button)).opacity(DISABLED_OPACITY),
+        false => clickable(
+            t.off_fill(button),
+            t.hover_on_accent,
+            Some(|s: &mut State| s.sign_in()),
+        ),
+    };
     let note = match &s.signin {
         Signin::Cancelled => Some((
             "note-cancelled",

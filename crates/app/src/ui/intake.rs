@@ -513,6 +513,7 @@ impl State {
         self.browser_more_taken(&before_view, tx);
         self.announce_ac_counts(tx);
         self.say_list_count(tx);
+        self.announce_search(tx);
         let placed = self.dialog_focus(tx);
         let dialog_moved = self.dialog_moved(&before_view, placed, tx);
         let mut sidebar_moved = false;

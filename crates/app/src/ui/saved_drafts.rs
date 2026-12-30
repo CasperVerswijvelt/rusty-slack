@@ -4,6 +4,7 @@
 use super::richtext_edit::{doc_from_edit, edit_from_doc};
 use super::{
     Pane, State,
+    announce::say,
     clickable::clickable,
     icons,
     menu::{Anchor, Item, Menu},
@@ -13,7 +14,8 @@ use super::{
 use rune::{El, HasPopup, TextStyle, col, row, text};
 use rune_kit::Placement;
 use slack_core::{
-    Command, Doc, DraftsCommand, NEW_MESSAGE_KEY, SavedDraftCommand, Span, ViewState,
+    Command, DRAFT_OPENED, DRAFT_SAVED, Doc, DraftsCommand, NEW_MESSAGE_KEY, SavedDraftCommand,
+    Span, ViewState,
 };
 
 const MENU_KEY: &str = "saved-drafts-menu";
@@ -35,8 +37,9 @@ impl State {
         let text = !doc_from_edit(self.composer_with(&key, &view)).is_empty();
         let save = Item::new("save-draft", "Save as draft")
             .icon(&icons::PENCIL)
-            .on_if(text, move |s, _| {
+            .on_if(text, move |s, tx| {
                 s.swap_draft(&key, None);
+                say(DRAFT_SAVED, tx);
                 s.focus_composer(pane);
             });
         vec![Item::separator(), save]
@@ -148,8 +151,9 @@ impl State {
             // The time under the line: beside it, the line gets half the width.
             Item::new(format!("saved-draft-{id}"), d.line.clone())
                 .rich(words(&d.line), Some(words(&d.time)))
-                .on(move |s, _| {
+                .on(move |s, tx| {
                     s.swap_draft(&key, Some(id));
+                    say(DRAFT_OPENED, tx);
                     s.focus_composer(pane);
                 })
         });

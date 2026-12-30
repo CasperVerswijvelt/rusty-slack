@@ -1,6 +1,12 @@
 //! The status banners under the channel header: one slot, the most important notice.
 
-use super::{Slot, State, clickable::clickable, icons, switcher::fade_through_slot, theme::*};
+use super::{
+    Slot, State,
+    clickable::{clickable, roomy_inner, tall},
+    icons,
+    switcher::fade_through_slot,
+    theme::*,
+};
 use rune::{Color, El, TextStyle, Tx, icon, row, spacer, text};
 use slack_core::{Status, UpdateNotice, ViewState, session_ended_text};
 
@@ -136,20 +142,22 @@ fn banner(
     } else {
         (t.focus_ring, t.ring_offset)
     };
-    bar.child(clickable(
-        row()
-            .key(format!("{key}-retry"))
-            .role("button")
-            .focus_ring(RING_W, offset, ring)
-            .px(z(8.0))
-            .py(z(2.0))
-            .radius(z(4.0))
-            .fill(t.pane_bg)
-            .child(
-                text(label)
-                    .font(TextStyle::new(SECONDARY_FONT, 600.0))
-                    .color(t.text_strong),
-            ),
+    let drawn = row().px(z(8.0)).py(z(2.0)).fill(t.pane_bg).child(
+        text(label)
+            .font(TextStyle::new(SECONDARY_FONT, 600.0))
+            .color(t.text_strong)
+            .a11y_hidden(),
+    );
+    let target = row()
+        .key(format!("{key}-retry"))
+        .role("button")
+        .label(label)
+        .focus_ring(RING_W, offset, ring);
+    bar.child(roomy_inner(
+        target,
+        drawn,
+        tall(),
+        z(4.0),
         t.hover_pane,
         action,
     ))

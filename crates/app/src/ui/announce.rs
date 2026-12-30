@@ -17,6 +17,10 @@ impl State {
             if let Some(text) = failed.filter(|_| i == self.active) {
                 tx.announce(text, LiveRegion::Polite);
             }
+            let sent = w.core.take_files_sent();
+            if let Some(text) = sent.filter(|_| i == self.active) {
+                say(text, tx);
+            }
             let said = w.core.take_announcement();
             if let Some(text) = said.filter(|_| i == self.active && self.settings.announce_messages)
             {
@@ -24,6 +28,11 @@ impl State {
             }
         }
     }
+}
+
+/// Says `text` after what is being read.
+pub(super) fn say(text: impl Into<String>, tx: &mut Tx) {
+    tx.announce(text.into(), LiveRegion::Polite);
 }
 
 /// Says what [`slack_core::ListCount::say`] answered, after what is being read.

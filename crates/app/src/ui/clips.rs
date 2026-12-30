@@ -304,7 +304,7 @@ impl Clip<'_> {
             self.s,
             format!("{key}-{}", self.f.id),
             (&self.key.channel, &self.m.ts, &self.f.id),
-            &self.f.name,
+            &slack_core::file_said_name(&self.m.files, self.f),
             self.t,
         );
         let button = if on_pane {

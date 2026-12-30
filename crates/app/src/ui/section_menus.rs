@@ -3,7 +3,9 @@
 //! `ViewState.sections_editable`); this builds the menus and sends the commands.
 
 use super::{
-    Slot, State, emoji_picker, form_modal,
+    Slot, State,
+    announce::say,
+    emoji_picker, form_modal,
     menu::{Anchor, Item, Menu},
     modal,
     notify_menu::bell_items,
@@ -16,6 +18,7 @@ use rune_kit::Placement;
 use slack_core::{
     BellChoice, ChannelKind, ChannelRow, Command, FormKey, FormText, SectionDrop, SectionKind,
     Show, SidebarSection, Sort, TopSlot, ViewKind, VipCommand, channel_url, drop_on,
+    moved_to_more_said, muted_said, show_said, sort_said,
 };
 use std::sync::Arc;
 
@@ -77,7 +80,10 @@ fn sort_items(key: &str, current: Option<Sort>, cmd: impl Fn(Sort) -> Command) -
         let cmd = cmd(sort);
         Item::new(format!("{key}-{slug}"), label)
             .checked(current == Some(sort))
-            .on(move |s, _| s.command(cmd.clone()))
+            .on(move |s, tx| {
+                s.command(cmd.clone());
+                say(sort_said(sort), tx);
+            })
     })
     .collect()
 }
@@ -92,7 +98,10 @@ fn filter_items(key: &str, current: Option<Show>, cmd: impl Fn(Show) -> Command)
             if let Some(hint) = hint {
                 item = item.hint(hint);
             }
-            item.on(move |s, _| s.command(cmd.clone()))
+            item.on(move |s, tx| {
+                s.command(cmd.clone());
+                say(show_said(show), tx);
+            })
         })
         .collect()
 }
@@ -154,8 +163,10 @@ impl State {
         let items = vec![
             Item::new("manage-filter", "Filter").submenu(filters),
             Item::new("manage-sort", "Sort").submenu(sorts),
-            Item::new("manage-muted", label)
-                .on(move |s, _| s.command(Command::SetHideMuted { hide: !hide })),
+            Item::new("manage-muted", label).on(move |s, tx| {
+                s.command(Command::SetHideMuted { hide: !hide });
+                say(muted_said(!hide), tx);
+            }),
             bulk,
         ];
         let anchor = Anchor::Element {
@@ -329,6 +340,7 @@ impl State {
                 s.leave_top_item(kind, tx);
             }
             s.set_choices(|set| set.set_top_hidden(slot, true));
+            say(moved_to_more_said(slot.label()), tx);
         };
         let items = vec![
             Item::new("top-menu-hide", format!("Hide {}", slot.label())).on(hide),

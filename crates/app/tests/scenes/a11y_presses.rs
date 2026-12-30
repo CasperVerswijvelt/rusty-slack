@@ -15,14 +15,9 @@ use std::collections::HashSet;
 use std::time::Duration;
 
 /// Buttons whose press may leave the focus on nothing shown, each with why.
-pub(super) const KNOWN: &[(&str, &str)] = &[
-    // signin.rs: the button waits for the sign-in window, which has the keyboard meanwhile.
-    (
-        "sign-in",
-        "The sign-in window takes the keyboard while it is open",
-    ),
-    ("quit-confirm-anyway", "It quits the app"),
-];
+/// Each entry: the key, why, and a scene that shows it, where its going is noticed.
+pub(super) const KNOWN: &[(&str, &str, &str)] =
+    &[("quit-confirm-anyway", "It quits the app", "quit-unsaved")];
 
 /// Scenes set up again in each part for kinds not pressed yet: each costs most of a second.
 const FRESH: usize = 5;
@@ -80,7 +75,28 @@ fn keeps(rt: &mut Runtime<State>, key: &str) -> bool {
     for _ in 0..3 {
         step(rt, 0.4);
     }
-    has_focus(rt) || KNOWN.iter().any(|(k, _)| matches(k, key))
+    has_focus(rt) || KNOWN.iter().any(|(k, ..)| matches(k, key))
+}
+
+/// The entries of [`KNOWN`] seen in scene `name` that lose nothing there now.
+fn gone(name: &str, setup: Scene) -> Vec<String> {
+    let mut found = Vec::new();
+    // Where a press lands differs elsewhere: the list is measured on macOS, as the others.
+    let seen = KNOWN.iter().filter(|k| k.2 == name);
+    for (key, ..) in seen.filter(|_| cfg!(target_os = "macos")) {
+        let mut rt = scene_with(name, setup, false, true, |_| ());
+        rt.on_key = Some(ui::on_key);
+        let lost = focus(&mut rt, key) && {
+            keeps(&mut rt, key);
+            !has_focus(&rt)
+        };
+        if !lost {
+            found.push(format!(
+                "{name}: {key}: listed as known and gone, remove the entry"
+            ));
+        }
+    }
+    found
 }
 
 #[derive(Default)]
@@ -90,6 +106,8 @@ pub(super) struct Presses {
     left: Vec<(&'static str, Scene, String)>,
     /// Those whose press lost the focus there, after whatever was pressed before them.
     lost: Vec<(&'static str, Scene, String)>,
+    /// Entries of [`KNOWN`] that no longer match.
+    stale: Vec<String>,
 }
 
 impl Presses {
@@ -102,6 +120,7 @@ impl Presses {
         keys: Vec<String>,
         mut rt: Option<Runtime<State>>,
     ) {
+        self.stale.extend(gone(name, setup));
         if let Some(rt) = &mut rt {
             rt.on_key = Some(ui::on_key);
         }
@@ -126,7 +145,7 @@ impl Presses {
 
     /// The presses left over, each on its scene as set up. Returns what lost the focus.
     pub(super) fn finish(mut self) -> Vec<String> {
-        let mut failures = Vec::new();
+        let mut failures = self.stale;
         for (name, setup, key) in self.lost {
             if fresh(name, setup, &key) == Some(false) {
                 failures.push(format!("{name}: {key}: its press leaves the focus nowhere"));

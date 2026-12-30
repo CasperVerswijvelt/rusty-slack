@@ -446,6 +446,7 @@ fn tile(s: &State, t: &Theme, pre: &str, id: &str, f: &PendingFileRow, sending: 
             failed,
             f.completing,
             sending,
+            f.alt.is_some(),
         ))
         .hover_group()
         .opacity(if sending { PENDING_OPACITY } else { 1.0 })
@@ -496,13 +497,16 @@ pub(super) fn type_badge(t: &Theme, class: FileClass) -> El {
 fn card_body(t: &Theme, pre: &str, id: &str, key: &str, f: &PendingFileRow) -> El {
     let badge = type_badge(t, f.class);
     let second = match &f.failed {
-        Some(_) => row()
+        Some(why) => row()
             .items_center()
             .gap(6.0)
             .child(
-                text("Failed")
+                text(why.clone())
+                    .key(format!("{key}-why"))
                     .font(TextStyle::new(12.0, 400.0))
-                    .color(t.danger),
+                    .color(t.danger)
+                    .truncate()
+                    .shrink(),
             )
             .child(retry(t, pre, id, f, |b| t.off_fill(b))),
         None => row().child(

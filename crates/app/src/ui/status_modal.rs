@@ -12,6 +12,7 @@ use super::motion::Motion;
 use super::switcher::fade_through_slot;
 use super::time_field::select_field;
 use super::{State, clickable::clickable, emoji_picker, icons, menu, modal, theme::*};
+use super::{announce::say, form_modal};
 use custom::Custom;
 pub(super) use custom::calendar;
 use rune::{
@@ -24,9 +25,11 @@ use slack_core::{
     Availability, ClearAfter, Command, EmojiRef, FormKey, FormText, StatusDialog, StatusSuggestion,
     ViewState,
 };
+use slack_core::{LimitSaid, emoji_button_label};
 
 /// Key of the text field: focused on open.
 pub(super) const INPUT_KEY: &str = "status-input";
+const STATUS_COUNT_FROM: i64 = 20;
 const EMOJI_BUTTON_KEY: &str = "status-emoji-button";
 const CLEAR_AFTER_KEY: &str = "status-clear-after";
 
@@ -54,6 +57,8 @@ pub(super) struct StatusModal {
     pause: bool,
     /// The field that had the focus: it gets it back on close.
     from: Return,
+    /// What was said of the text's limit.
+    limit_said: LimitSaid,
 }
 
 impl StatusModal {
@@ -121,6 +126,7 @@ impl State {
             custom: None,
             pause: self.view.status_dialog.paused_by_status,
             from,
+            limit_said: LimitSaid::default(),
         };
         if let Some(FormText::Status {
             text,
@@ -203,11 +209,14 @@ impl State {
         self.close_status_modal();
     }
 
-    /// The field was edited: the text is cut to what Slack takes.
-    fn status_input_changed(&mut self) {
+    /// The field was edited: the text is cut to what Slack takes, and the limit is said.
+    fn status_input_changed(&mut self, tx: &mut Tx) {
         let Some(m) = &mut self.status_modal else {
             return;
         };
+        if let Some(said) = m.limit_said.typed(m.field.text.chars().count(), MAX_TEXT) {
+            say(said, tx);
+        }
         if m.field.text.chars().count() > MAX_TEXT {
             let cut: String = m.field.text.chars().take(MAX_TEXT).collect();
             m.field.replace_text(cut);
@@ -250,6 +259,12 @@ impl State {
             items,
         ));
     }
+}
+
+/// The characters left of the status, shown from near its limit.
+fn status_left(text: &str) -> Option<i64> {
+    let left = MAX_TEXT as i64 - text.chars().count() as i64;
+    (left <= STATUS_COUNT_FROM).then_some(left)
 }
 
 /// An emoji as the modal draws it: at `size` in a box of that size.
@@ -340,7 +355,9 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
         row()
             .key(EMOJI_BUTTON_KEY)
             .role("button")
-            .label("Choose an emoji")
+            .label(emoji_button_label(
+                m.emoji.as_ref().map_or("", |e| e.name.as_str()),
+            ))
             .help("Choose an emoji")
             .size(EMOJI_BUTTON, EMOJI_BUTTON)
             .radius(TOOLBAR_BUTTON_RADIUS)
@@ -363,7 +380,7 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
         .on_edit_opt(edit_access_opt(|s: &mut State| {
             s.status_modal.as_mut().map(|m| &mut m.field)
         }))
-        .on_input_change(|s: &mut State, _: &mut Tx| s.status_input_changed())
+        .on_input_change(|s: &mut State, tx: &mut Tx| s.status_input_changed(tx))
         .on_key_preview(|s: &mut State, ev: &KeyEvent, _: &mut Tx| {
             if ev.key == Key::Escape && ev.mods == Mods::NONE {
                 s.escape_status();
@@ -382,7 +399,8 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
         .center_y()
         .focus_within_ring(z(0.8), 0.0, t.focus_ring)
         .child(emoji_button)
-        .child(field);
+        .child(field)
+        .children(status_left(&m.field.text).map(|n| form_modal::counter("status-counter", n, t)));
     let dialog = &s.view.status_dialog;
     let mut body = col().w_full().gap(z(8.0)).child(input);
     // The suggestions give way to what is typed.

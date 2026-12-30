@@ -1,6 +1,7 @@
 //! The app around the window: startup, background, tray, notifications, keys and accessibility.
 
 mod a11y;
+mod announced;
 mod background;
 mod demo_snaps;
 mod dialog_names;

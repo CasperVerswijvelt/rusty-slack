@@ -241,6 +241,35 @@ fn loose_tabs(rt: &Runtime<State>) -> Vec<String> {
     found
 }
 
+/// "Try again" buttons of failures the app announces itself (`list_counts`, the recorder).
+const SAID_FAILURES: &[&str] = &["gif-note-button", "record-retry"];
+
+/// A shown load failure is an alert or a status: beside every "Try again" there is one, or
+/// around it.
+fn silent_failures(rt: &Runtime<State>) -> Vec<String> {
+    let all = rt.elements();
+    let parent = |p: &str| p.rsplit_once('/').map_or("", |p| p.0).to_string();
+    let said: Vec<&ElementInfo> = (all.iter())
+        .filter(|e| matches!(e.role, "alert" | "status" | "alertdialog") && !e.exiting)
+        .collect();
+    let retries = (all.iter()).filter(|e| {
+        let key = e.key.as_deref().unwrap_or("");
+        e.role == "button"
+            && !e.exiting
+            && e.label.as_deref() == Some("Try again")
+            && !SAID_FAILURES.iter().any(|k| key.ends_with(k))
+    });
+    retries
+        .filter(|b| {
+            let near = parent(&b.path);
+            !said
+                .iter()
+                .any(|s| parent(&s.path) == near || b.path.starts_with(&format!("{}/", s.path)))
+        })
+        .map(|b| format!("a failure nobody is told of: {:?}", b.key))
+        .collect()
+}
+
 /// The buttons of dialog title lines (`modal::glyph_button`).
 const TITLE_BUTTONS: &[&str] = &[
     "add-people-close",
@@ -290,7 +319,8 @@ fn audit(wanted: impl Fn(usize, &str) -> bool) {
         let found = found
             .chain(loose_radios(&rt))
             .chain(shared_names(&rt))
-            .chain(loose_tabs(&rt));
+            .chain(loose_tabs(&rt))
+            .chain(silent_failures(&rt));
         failures.extend(found.map(|c| format!("{name}: {c}")));
         failures.extend(reach::check(name, &rt));
         if let Some(key) = opened_on_title_button(&rt) {
@@ -368,6 +398,7 @@ fn every_known_issue_names_a_scene() {
     let lost: Vec<&str> = audit
         .chain(reach)
         .chain(on_top)
+        .chain(presses::KNOWN.iter().map(|k| k.2))
         .filter(|seen| !SCENES.iter().any(|(name, _)| name == seen))
         .collect();
     // The PDF scenes exist on macOS only.

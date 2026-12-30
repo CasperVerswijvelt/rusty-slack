@@ -13,7 +13,7 @@ use rune::{Color, El, SurfaceFit, TextStyle, Tx, col, el, icon, row, row_reverse
 use slack_core::{
     Command, DownloadState, FILES_FOLD_ID, FileButton, FileLook, FileRow, FilesCommand,
     ImagePreview, ImageViewer, MessageRow, SendState, card_open_label, file_button_label,
-    image_fold, picture_name,
+    file_said_name, image_fold, picture_name,
 };
 use std::time::Duration;
 
@@ -166,7 +166,10 @@ fn preview(
         .mt(z(if after_image { 7.0 } else { 4.0 }))
         .child(super::picture::openable(
             b,
-            format!("Open {}", picture_name(f.alt.as_deref(), Some(&f.name))),
+            format!(
+                "Open {}",
+                picture_name(f.alt.as_deref(), Some(&file_said_name(&m.files, f)))
+            ),
             open,
         ))
         .child(
@@ -182,7 +185,7 @@ fn preview(
                     s,
                     format!("preview-download-{}", f.id),
                     (channel.unwrap_or_default(), &m.ts, &f.id),
-                    &f.name,
+                    &file_said_name(&m.files, f),
                     t,
                 )),
         )
@@ -395,6 +398,7 @@ pub(super) fn head(s: &State, m: &MessageRow, f: &FileRow, t: &Theme, pane: Pane
         .or_else(|| pdf_viewer(s, m, f, pane))
         .or(picture);
     let open_key = format!("{}file-open-{}", pane.prefix(), f.id);
+    let said = file_said_name(&m.files, f);
     let name = text(f.name.clone())
         .font(TextStyle::new(BODY_FONT, 700.0))
         .color(t.text_strong)
@@ -428,7 +432,7 @@ pub(super) fn head(s: &State, m: &MessageRow, f: &FileRow, t: &Theme, pane: Pane
                     card_face(body, t)
                         .key(key)
                         .role("button")
-                        .label(card_open_label(&f.name, f.alt.as_deref()))
+                        .label(card_open_label(&said, f.alt.as_deref()))
                         .append_control_description(f.info.clone())
                         .radius(CARD_TILE_RADIUS),
                     t.row_hover,
@@ -486,19 +490,20 @@ pub(super) fn fallback_buttons(
 ) -> El {
     let channel = s.pane_channel(pane).unwrap_or_default();
     let plan = Plan::new(s, channel, &m.ts, &f.id);
+    let said = file_said_name(&m.files, f);
     let second = if plan.phase == Phase::Done {
-        reveal_button(f, t, plan.can)
+        reveal_button(f, &said, t, plan.can)
     } else {
         card_button(format!("open-{}", f.id), "Open", t, DISABLED)
-            .label(file_button_label(FileButton::Open, &f.name))
+            .label(file_button_label(FileButton::Open, &said))
     };
     row()
         .gap(z(6.0))
-        .child(file_button(&plan, f, t))
+        .child(file_button(&plan, f, &said, t))
         .child(second)
 }
 
-fn reveal_button(f: &FileRow, t: &Theme, can: bool) -> El {
+fn reveal_button(f: &FileRow, said: &str, t: &Theme, can: bool) -> El {
     let id = f.id.clone();
     let reveal = can.then_some(move |s: &mut State| {
         s.command(Command::Files(FilesCommand::OpenDownload {
@@ -507,7 +512,7 @@ fn reveal_button(f: &FileRow, t: &Theme, can: bool) -> El {
         }))
     });
     card_button(format!("reveal-{}", f.id), REVEAL_LABEL, t, reveal)
-        .label(file_button_label(FileButton::Reveal(REVEAL_LABEL), &f.name))
+        .label(file_button_label(FileButton::Reveal(REVEAL_LABEL), said))
 }
 
 /// The key of the first of [`fallback_buttons`] and of the card's button.
@@ -516,13 +521,13 @@ pub(super) fn fallback_key(file_id: &str) -> String {
 }
 
 /// Download, Retry or Open: one button under one key, so the focus stays on it.
-fn file_button(plan: &Plan, f: &FileRow, t: &Theme) -> El {
+fn file_button(plan: &Plan, f: &FileRow, said: &str, t: &Theme) -> El {
     let words = match plan.phase {
         Phase::Done => "Open",
         Phase::Failed => "Retry",
         Phase::Idle | Phase::Running => "Download",
     };
-    let button = card_look(fallback_key(&f.id), words, t).label(plan.label(&f.name));
+    let button = card_look(fallback_key(&f.id), words, t).label(plan.label(said));
     match plan.waits() {
         true => dimmed(button),
         false => clickable(button, t.hover_pane, plan.action()),
@@ -533,10 +538,11 @@ fn file_button(plan: &Plan, f: &FileRow, t: &Theme) -> El {
 fn download_button(s: &State, m: &MessageRow, f: &FileRow, t: &Theme, pane: Pane) -> El {
     let channel = s.pane_channel(pane).unwrap_or_default();
     let plan = Plan::new(s, channel, &m.ts, &f.id);
-    let reveal = (plan.phase == Phase::Done).then(|| reveal_button(f, t, plan.can));
+    let said = file_said_name(&m.files, f);
+    let reveal = (plan.phase == Phase::Done).then(|| reveal_button(f, &said, t, plan.can));
     col()
         .gap(z(4.0))
-        .child(file_button(&plan, f, t))
+        .child(file_button(&plan, f, &said, t))
         .children(reveal)
 }
 

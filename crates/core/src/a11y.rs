@@ -2,6 +2,7 @@
 
 pub(crate) mod message;
 pub(crate) mod rows;
+pub(crate) mod said;
 
 use crate::GifStatus;
 use crate::mrkdwn::Span;
@@ -179,13 +180,14 @@ impl ChannelRow {
 pub const SEND_FAILED: &str = "Message not sent";
 
 /// An upload tile: "plan.pdf, uploading, 40%", "plan.pdf, sending", "plan.pdf, uploaded",
-/// "plan.pdf, upload failed". `progress` is 0 to 1 while bytes are still to go.
+/// "plan.pdf, upload failed", "photo.png, has a description, uploaded". `progress` is 0 to 1 while bytes are still to go.
 pub fn upload_label(
     name: &str,
     progress: Option<f32>,
     failed: bool,
     completing: bool,
     sending: bool,
+    described: bool,
 ) -> String {
     let state = match progress {
         _ if failed => "upload failed".to_owned(),
@@ -194,7 +196,8 @@ pub fn upload_label(
         None if completing || sending => "sending".to_owned(),
         None => "uploaded".to_owned(),
     };
-    format!("{name}, {state}")
+    let described = if described { ", has a description" } else { "" };
+    format!("{name}{described}, {state}")
 }
 
 /// The name of an upload's progress bar; its number is the progress.
@@ -571,7 +574,7 @@ mod tests {
     #[test]
     fn an_upload_says_its_state() {
         let said = |progress, failed, completing, sending| {
-            upload_label("plan.pdf", progress, failed, completing, sending)
+            upload_label("plan.pdf", progress, failed, completing, sending, false)
         };
         assert_eq!(
             said(Some(0.0), false, false, false),
@@ -586,6 +589,10 @@ mod tests {
         assert_eq!(said(None, false, false, true), "plan.pdf, sending");
         assert_eq!(said(None, false, true, false), "plan.pdf, sending");
         assert_eq!(said(None, true, false, false), "plan.pdf, upload failed");
+        assert_eq!(
+            upload_label("cat.png", None, false, false, false, true),
+            "cat.png, has a description, uploaded"
+        );
     }
 
     #[test]
