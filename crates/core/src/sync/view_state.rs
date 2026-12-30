@@ -137,6 +137,9 @@ pub struct ViewState {
     /// [`Command::Back`] and [`Command::Forward`] have somewhere to go (D15).
     pub can_back: bool,
     pub can_forward: bool,
+    /// Which navigation selected the open conversation, as [`crate::Core::navigations`] counts
+    /// them. A selection nobody asked for keeps the number of the last navigation.
+    pub selected_by: u64,
     /// The pane view shown in place of the conversation; `None` shows the conversation. The
     /// same `Arc` until what it shows changes (P4).
     pub view: Option<Arc<crate::views::ViewData>>,

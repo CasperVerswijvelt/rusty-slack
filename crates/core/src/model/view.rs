@@ -253,7 +253,11 @@ impl Model {
                 self.self_tz(tz),
             ))
         });
+        if self.selected_by.0 != self.open.selected {
+            self.selected_by = (self.open.selected.clone(), self.nav_seq);
+        }
         ViewState {
+            selected_by: self.selected_by.1,
             audiences,
             cleanup,
             cleanup_run: self.cleanup.progress,

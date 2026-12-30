@@ -69,11 +69,11 @@ impl State {
             }
             self.open.saved_glide.clear();
             // An edit, menu or confirm belongs to the conversation it was opened in. The
-            // edit waits there.
+            // edit waits there. The sidebar's menus belong to none.
             self.park_edit(true);
             self.open.edit_glide = None;
             self.drop_app_popups();
-            self.menu = None;
+            self.menu_under_switch(view.selected_by);
             self.picker = None;
             self.close_day_calendar(self.pane(Slot::Channel));
             self.day_scroll_dropped();
