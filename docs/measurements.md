@@ -373,7 +373,7 @@ The pressure relief probe is not kept. To repeat it, call the function after `re
 | 4 | 76.9 to 77.6 MB | 61.1 MB |
 | 1, the extra ones closed again | 75.5 MB | 47.6 MB |
 
-About 5 MB of footprint and 6 MB of live heap a window. After closing, 5 MB of heap stays, and two more rounds of opening and closing add 0.4 MB. The footprint of one run started at 97 MB and fell to 67 MB after closing.
+About 6 MB of footprint (4 to 8) and 6 MB of live heap a window. After closing, 5 MB of heap stays, and two more rounds of opening and closing add 0.4 MB. The footprint of one run started at 97 MB and fell to 67 MB after closing.
 
 Instructions of the whole process, median of 5 (`window_bench::costs_alone`, `costs_beside`):
 
