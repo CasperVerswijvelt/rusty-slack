@@ -61,6 +61,7 @@ mod kept_edits;
 mod left_off;
 mod link_route;
 mod login_start;
+mod markdown;
 mod media;
 mod menu_fit;
 mod min_window;

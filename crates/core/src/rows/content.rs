@@ -357,80 +357,90 @@ pub(crate) fn block_rows(
     };
     let rows = blocks
         .iter()
-        .filter_map(|b| match b {
-            BlockRecord::Section {
-                text,
-                fields,
-                accessory_image,
-                accessory: element,
-            } => {
-                let spans = text.as_ref().map(|t| text_spans(t, names));
-                let fields: Vec<Vec<Span>> = fields.iter().map(|f| text_spans(f, names)).collect();
-                let image = accessory_image.as_ref().and_then(accessory);
-                if spans.is_none() && fields.is_empty() && image.is_none() && element.is_none() {
-                    return None;
-                }
-                Some(BlockRow::Section {
-                    spans: spans.unwrap_or_default(),
-                    fields,
-                    image,
-                    accessory: element.as_ref().map(|e| control((0, e))),
-                })
-            }
-            BlockRecord::Actions { elements, .. } => Some(BlockRow::Actions(
-                elements.iter().enumerate().map(control).collect(),
-            )),
-            BlockRecord::Header { text } => Some(BlockRow::Header(plain_spans(text, names))),
-            BlockRecord::Context { elements } => {
-                let items: Vec<ContextItem> = elements
-                    .iter()
-                    .filter_map(|e| match e {
-                        ContextElementRecord::Image { url, alt } => match media_key(url) {
-                            Some(key) => Some(ContextItem::Image {
-                                key,
-                                alt: alt.clone(),
-                            }),
-                            None => non_empty(alt).map(|a| ContextItem::Text(parse_literal(a))),
-                        },
-                        ContextElementRecord::Text(t) => {
-                            Some(ContextItem::Text(text_spans(t, names)))
-                        }
-                    })
-                    .collect();
-                (!items.is_empty()).then_some(BlockRow::Context(items))
-            }
-            BlockRecord::Divider => Some(BlockRow::Divider),
-            BlockRecord::Table(t) => Some(BlockRow::Table(Arc::new(table_view(t, names)))),
-            BlockRecord::Image {
-                url,
-                alt,
-                title,
-                width,
-                height,
-            } => {
-                let title = title.as_ref().map(|t| plain_spans(t, names));
-                match preview(url, *width, *height) {
-                    Some(preview) => Some(BlockRow::Image {
-                        preview,
-                        natural: sized(*width, *height),
-                        title,
-                        alt: alt.clone(),
-                    }),
-                    None => (title.or_else(|| non_empty(alt).map(parse_literal))).map(said),
-                }
-            }
-            BlockRecord::RichText(v) => {
-                let spans = rich_spans(v, names);
-                (!spans.is_empty()).then(|| said(spans))
-            }
-            BlockRecord::Other => None,
+        .flat_map(|b| match b {
+            BlockRecord::Markdown(text) => crate::markdown::rows(text, names),
+            other => block_row(other, names, &control).into_iter().collect(),
         })
         .collect();
     named(rows)
 }
 
+fn block_row(
+    block: &BlockRecord,
+    names: &impl NameLookup,
+    control: &impl Fn((usize, &ElementRecord)) -> ControlRow,
+) -> Option<BlockRow> {
+    match block {
+        BlockRecord::Section {
+            text,
+            fields,
+            accessory_image,
+            accessory: element,
+        } => {
+            let spans = text.as_ref().map(|t| text_spans(t, names));
+            let fields: Vec<Vec<Span>> = fields.iter().map(|f| text_spans(f, names)).collect();
+            let image = accessory_image.as_ref().and_then(accessory);
+            if spans.is_none() && fields.is_empty() && image.is_none() && element.is_none() {
+                return None;
+            }
+            Some(BlockRow::Section {
+                spans: spans.unwrap_or_default(),
+                fields,
+                image,
+                accessory: element.as_ref().map(|e| control((0, e))),
+            })
+        }
+        BlockRecord::Actions { elements, .. } => Some(BlockRow::Actions(
+            elements.iter().enumerate().map(control).collect(),
+        )),
+        BlockRecord::Header { text } => Some(BlockRow::Header(plain_spans(text, names))),
+        BlockRecord::Context { elements } => {
+            let items: Vec<ContextItem> = elements
+                .iter()
+                .filter_map(|e| match e {
+                    ContextElementRecord::Image { url, alt } => match media_key(url) {
+                        Some(key) => Some(ContextItem::Image {
+                            key,
+                            alt: alt.clone(),
+                        }),
+                        None => non_empty(alt).map(|a| ContextItem::Text(parse_literal(a))),
+                    },
+                    ContextElementRecord::Text(t) => Some(ContextItem::Text(text_spans(t, names))),
+                })
+                .collect();
+            (!items.is_empty()).then_some(BlockRow::Context(items))
+        }
+        BlockRecord::Divider => Some(BlockRow::Divider),
+        BlockRecord::Table(t) => Some(BlockRow::Table(Arc::new(table_view(t, names)))),
+        BlockRecord::Image {
+            url,
+            alt,
+            title,
+            width,
+            height,
+        } => {
+            let title = title.as_ref().map(|t| plain_spans(t, names));
+            match preview(url, *width, *height) {
+                Some(preview) => Some(BlockRow::Image {
+                    preview,
+                    natural: sized(*width, *height),
+                    title,
+                    alt: alt.clone(),
+                }),
+                None => (title.or_else(|| non_empty(alt).map(parse_literal))).map(said),
+            }
+        }
+        BlockRecord::RichText(v) => {
+            let spans = rich_spans(v, names);
+            (!spans.is_empty()).then(|| said(spans))
+        }
+        // Many rows: [`block_rows`].
+        BlockRecord::Markdown(_) | BlockRecord::Other => None,
+    }
+}
+
 /// Words as a block of their own.
-pub(super) fn said(spans: Vec<Span>) -> BlockRow {
+pub(crate) fn said(spans: Vec<Span>) -> BlockRow {
     BlockRow::Section {
         spans,
         fields: Vec::new(),

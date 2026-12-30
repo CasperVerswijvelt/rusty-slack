@@ -161,7 +161,17 @@ fn unknown_blocks_show_their_words() {
         {"type": "video", "title": {"type": "plain_text", "text": "Demo"},
          "title_url": "https://e.com/v", "description": {"type": "plain_text", "text": "Short"}},
     ]});
-    assert_eq!(shown(m), ["# Plan", "a | b", "Demo Short"]);
+    assert_eq!(shown(m), ["Plan", "a | b", "Demo Short"]);
+}
+
+#[test]
+fn a_lone_markdown_block_gives_rows_and_words() {
+    let m = json!({"blocks": [{"type": "markdown", "text": "# Plan\n**go** <b>"}]});
+    assert_eq!(shown(m.clone()), ["Plan", "go <b>"]);
+    assert_eq!(record(m).text, "Plan\n*go* &lt;b&gt;");
+    // An empty one leaves the message's text.
+    let m = json!({"text": "fallback", "blocks": [{"type": "markdown", "text": " "}]});
+    assert_eq!(shown(m), ["fallback"]);
 }
 
 #[test]

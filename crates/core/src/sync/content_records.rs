@@ -124,6 +124,7 @@ fn block_record(b: Block) -> BlockRecord {
                 .collect(),
         },
         Block::Divider => BlockRecord::Divider,
+        Block::Markdown(t) => BlockRecord::Markdown(t),
         Block::Table(t) => BlockRecord::Table(Box::new(table_record(*t))),
         Block::Image {
             url,

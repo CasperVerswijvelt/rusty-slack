@@ -693,3 +693,21 @@ Recorded with slack-live against one real workspace (non-enterprise), session to
 - `emoji.list`: an image URL or `alias:<name>` per name.
 - Adding emoji: no upload call is documented. `admin.emoji.add` is for Enterprise admins only and takes a URL, so it is not used.
 - `emoji_changed` (`https://docs.slack.dev/reference/events/emoji_changed/`): `subtype` `add` {`name`, `value`}, `remove` {`names[]`}, `rename` {`old_name`, `new_name`, `value`}. Absent or unknown: read `emoji.list` again.
+
+## `markdown` block (documented)
+
+https://docs.slack.dev/reference/block-kit/blocks/markdown-block
+
+`{"type":"markdown","text":"..."}`, standard Markdown, mostly from apps and AI replies. All
+markdown blocks of a payload share a 12,000 character limit. `block_id` is not kept.
+
+Listed syntax: bold (`**`, `__`), italic (`*`, `_`), both nested and `***`, links (a link to a
+Slack channel shows as the channel), unordered and ordered lists, task lists, strikethrough
+(`~~`), headers (all levels one size), inline code, block quotes, code blocks with a language
+(highlighted), `---` dividers, tables, images (shown as a link with the alt text) and backslash
+escapes of punctuation.
+
+The app parses it itself (`slack-core/src/markdown`): code is not highlighted, line breaks in a
+paragraph are kept, and Slack's `<...>` tokens and `:emoji:` resolve as elsewhere. Whether
+Slack sends a received message back as `markdown` or already turned into other blocks ("may
+become several blocks after translation") is not documented.

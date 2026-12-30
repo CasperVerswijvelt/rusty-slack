@@ -613,7 +613,7 @@ pub(crate) fn parse_plain(text: &str, names: &impl NameLookup) -> Vec<Span> {
     out.spans
 }
 
-fn emoji(rest: &[char], names: &impl NameLookup) -> Option<(Span, usize)> {
+pub(crate) fn emoji(rest: &[char], names: &impl NameLookup) -> Option<(Span, usize)> {
     let name_len = rest[1..]
         .iter()
         .take_while(|c| c.is_alphanumeric() || matches!(c, '_' | '+' | '-'))

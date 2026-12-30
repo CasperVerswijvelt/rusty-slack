@@ -42,6 +42,9 @@ pub(super) fn forward_spans(a: &AttachmentRecord, names: &impl NameLookup) -> Ve
             }
             BlockRecord::RichText(v) => lines.push(rich_spans(v, names)),
             BlockRecord::Table(t) => lines.push(parse_mrkdwn(&t.words, names)),
+            BlockRecord::Markdown(t) => {
+                lines.push(parse_mrkdwn(&crate::markdown::mrkdwn(t), names));
+            }
             BlockRecord::Actions { .. } | BlockRecord::Divider | BlockRecord::Other => {}
         }
     }
