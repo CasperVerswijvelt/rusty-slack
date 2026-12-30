@@ -209,6 +209,19 @@ impl Core {
         self.shared.media.decoded(key);
     }
 
+    /// Forgets the failed media at once, as a retry tick does when they are due. For tests.
+    #[cfg(feature = "test-support")]
+    #[doc(hidden)]
+    pub fn retry_media_failures(&self) {
+        self.shared.media.retry_failed(std::time::Duration::ZERO);
+    }
+
+    /// Changes when failed media were forgotten: whatever drew a placeholder for one asks again
+    /// only when drawn again.
+    pub fn media_retries(&self) -> u64 {
+        self.shared.media.retries()
+    }
+
     /// Makes failed media due a retry. For tests.
     #[cfg(feature = "test-support")]
     #[doc(hidden)]

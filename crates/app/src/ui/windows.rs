@@ -341,6 +341,7 @@ impl State {
         for mut w in ws.ui.others.extract_if(.., |w| gone.contains(&w.id)) {
             held.extend(w.frame.toast_hold.release());
             dropped |= !w.native.is_closing();
+            ws.ui.media.window_gone(w.id);
             again.extend(w.channel.clone().filter(|_| w.native.again && !over));
             // Its open edit is kept, as when a conversation is left.
             if let Some((key, e)) = w.take_edit(true) {

@@ -346,6 +346,13 @@ mod tests {
 
     #[test]
     fn tooling_flags_cover_rune() {
+        // Some file flags are of features this build lacks: known here, and Rune's take a value.
+        for file in FILE_FLAGS {
+            assert!(TOOLING_FLAGS.contains(file), "{file}");
+            let mut rune = rune::tooling::flags().iter();
+            let switch = rune.any(|f| f.name == *file && f.value == rune::tooling::FlagValue::None);
+            assert!(!switch, "{file} takes no value");
+        }
         for f in rune::tooling::flags() {
             assert!(TOOLING_FLAGS.contains(&f.name), "{}", f.name);
             if let Some(short) = f.short {

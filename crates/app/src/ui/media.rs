@@ -8,8 +8,9 @@
 //! placeholder while core says `Failed`; core forgets the failure once its retry interval has
 //! passed, and the next build that draws the key asks again. The app keeps no clock. Handles not drawn for a while go once their decoded size passes a budget; the next
 //! draw loads them again from the bytes core still holds, in the same build, and only asks core
-//! when it has none. A handle drawn in the last two draw epochs is never evicted: if the visible
-//! set alone is over the budget, it stays over.
+//! when it has none. A handle a window drew in its last two draw epochs is never evicted (one that
+//! is not drawn, covered or unchanged, keeps what it shows): if the visible sets alone are over
+//! the budget, it stays over.
 //!
 //! A draw may give the size it needs in device pixels (`px`; 0 is the source's own size, as the
 //! large view and the icons ask). The decode is downscaled to the largest `px` asked for so far,
@@ -21,6 +22,7 @@
 //! A still draw holds the first frame alone, as its own handle beside the full one. It shows
 //! until the full one has landed, and a full decode that turns out not to move serves both.
 
+use super::windows::WinId;
 use rune::{GpuBudget, Image, ImageCache, ImageLimits, Pixels};
 use slack_core::{Core, MediaKey, MediaState};
 use std::cell::{Cell, RefCell};
@@ -59,8 +61,8 @@ struct Loaded {
     img: Image,
     /// The draw tick it was last asked for: the LRU order.
     used: u64,
-    /// The draw epoch it was last asked for.
-    epoch: u64,
+    /// The windows that asked for it, each with its draw epoch then.
+    seen: Vec<(WinId, u64)>,
     /// The longest side `img` was decoded for, in pixels; 0 is the source's size.
     px: u32,
     /// The previous, smaller decode, shown until `img` has landed after a larger ask.
@@ -68,13 +70,20 @@ struct Loaded {
 }
 
 impl Loaded {
-    fn new(img: Image, used: u64, epoch: u64, px: u32) -> Self {
+    fn new(img: Image, used: u64, px: u32) -> Self {
         Loaded {
             img,
             used,
-            epoch,
+            seen: Vec::new(),
             px,
             prev: None,
+        }
+    }
+
+    fn see(&mut self, (win, epoch): (WinId, u64)) {
+        match self.seen.iter_mut().find(|s| s.0 == win) {
+            Some(seen) => seen.1 = epoch,
+            None => self.seen.push((win, epoch)),
         }
     }
 
@@ -159,9 +168,12 @@ pub(super) struct Media {
     generation: Cell<u64>,
     /// Counts draws: stamps `Loaded::used`.
     tick: Cell<u64>,
-    /// Counts the wakes that followed a draw: a handle drawn in this or the previous one stays.
-    epoch: Cell<u64>,
-    drawn: Cell<bool>,
+    /// The window that draws now.
+    win: Cell<WinId>,
+    /// Per window, the wakes that followed a draw of it, and whether one has not been counted.
+    draws: RefCell<HashMap<WinId, (u64, bool)>>,
+    /// Core's count of forgotten failures, as last seen.
+    retries: Cell<u64>,
     budget: Cell<usize>,
 }
 
@@ -176,8 +188,9 @@ impl Media {
             struck: RefCell::default(),
             generation: Cell::new(0),
             tick: Cell::new(0),
-            epoch: Cell::new(0),
-            drawn: Cell::new(false),
+            win: Cell::default(),
+            draws: RefCell::default(),
+            retries: Cell::new(0),
             budget: Cell::new(IMAGE_BUDGET),
         }
     }
@@ -197,6 +210,23 @@ impl Media {
     /// The shared cache was replaced: bytes that arrived before it existed are taken next refresh.
     pub(super) fn cache_changed(&self) {
         self.generation.set(u64::MAX);
+    }
+
+    /// The draws from here on are window `win`'s.
+    pub(super) fn drawn_in(&self, win: WinId) -> &Self {
+        self.win.set(win);
+        self
+    }
+
+    /// Window `win` closed: what it showed may go.
+    pub(super) fn window_gone(&self, win: WinId) {
+        self.draws.borrow_mut().remove(&win);
+    }
+
+    /// The window that draws and its epoch.
+    fn stamp(&self) -> (WinId, u64) {
+        let win = self.win.get();
+        (win, self.draws.borrow_mut().entry(win).or_default().0)
     }
 
     /// `key` is drawn playing in a message.
@@ -254,11 +284,11 @@ impl Media {
         let key = &slot.0;
         let tick = self.tick.get() + 1;
         self.tick.set(tick);
-        self.drawn.set(true);
-        let epoch = self.epoch.get();
+        let stamp = self.stamp();
+        self.draws.borrow_mut().entry(stamp.0).or_default().1 = true;
         if let Some(l) = self.images.borrow_mut().get_mut(&slot) {
             l.used = tick;
-            l.epoch = epoch;
+            l.see(stamp);
             if l.too_small_for(px) {
                 match state() {
                     Some(MediaState::Ready(bytes)) => {
@@ -285,9 +315,9 @@ impl Media {
             {
                 let (img, px) = self.decode(cache, &slot, bytes, px);
                 self.failed.borrow_mut().remove(key);
-                self.images
-                    .borrow_mut()
-                    .insert(slot.clone(), Loaded::new(img, tick, epoch, px));
+                let mut l = Loaded::new(img, tick, px);
+                l.see(stamp);
+                self.images.borrow_mut().insert(slot.clone(), l);
                 self.evict();
                 return None;
             }
@@ -331,7 +361,7 @@ impl Media {
                 let cache = self.cache.borrow();
                 let Some(cache) = &*cache else { return true };
                 self.failed.borrow_mut().remove(key);
-                let (used, epoch) = (self.tick.get(), self.epoch.get());
+                let (used, stamp) = (self.tick.get(), self.stamp());
                 let mut images = self.images.borrow_mut();
                 let decode = || self.decode(cache, slot, bytes, px);
                 match images.get_mut(slot) {
@@ -342,7 +372,9 @@ impl Media {
                     Some(_) => {}
                     None => {
                         let (img, px) = decode();
-                        images.insert(slot.clone(), Loaded::new(img, used, epoch, px));
+                        let mut l = Loaded::new(img, used, px);
+                        l.see(stamp);
+                        images.insert(slot.clone(), l);
                     }
                 }
                 false
@@ -377,7 +409,7 @@ impl Media {
         let mut images = self.images.borrow_mut();
         let l = images.get_mut(slot)?;
         l.used = tick;
-        l.epoch = self.epoch.get();
+        l.see(self.stamp());
         l.shown()
     }
 
@@ -393,12 +425,15 @@ impl Media {
         });
     }
 
-    /// Takes what core has finished since the last call. True when an image changed.
+    /// Takes what core has finished since the last call. True when a window may draw something
+    /// else for it: a picture came, one waited for ended without, or failures were forgotten.
     pub(super) fn refresh(&self, core: &Core) -> bool {
         let mut changed = self.reap_decode_errors(core);
-        if self.drawn.replace(false) {
-            self.epoch.set(self.epoch.get() + 1);
+        for (epoch, drawn) in self.draws.borrow_mut().values_mut() {
+            *epoch += u64::from(std::mem::take(drawn));
         }
+        let retries = core.media_retries();
+        changed |= self.retries.replace(retries) != retries;
         let generation = core.media_generation();
         if self.pending.borrow().is_empty() && generation == self.generation.get() {
             self.evict();
@@ -407,10 +442,8 @@ impl Media {
         self.generation.set(generation);
         let mut pending = self.pending.borrow_mut();
         pending.retain(|slot, px| {
-            let state = core.media(&slot.0);
-            let done = matches!(state, Some(MediaState::Ready(_) | MediaState::Failed));
-            let waiting = self.arrived(slot, *px, state);
-            changed |= done && !waiting;
+            let waiting = self.arrived(slot, *px, core.media(&slot.0));
+            changed |= !waiting;
             waiting
         });
         drop(pending);
@@ -446,16 +479,22 @@ impl Media {
     }
 
     /// Drops the least recently drawn handles while the decoded total is over the budget. A
-    /// handle drawn in this or the previous draw epoch stays, even over the budget.
+    /// handle a window drew in this or its previous draw epoch stays, even over the budget.
     fn evict(&self) {
-        let keep_from = self.epoch.get().saturating_sub(1);
+        let draws = self.draws.borrow();
+        let kept = |l: &Loaded| {
+            l.seen.iter().any(|(win, seen)| {
+                let now = draws.get(win).and_then(|d| d.0.checked_sub(*seen));
+                now.is_some_and(|age| age <= 1)
+            })
+        };
         let mut images = self.images.borrow_mut();
         let mut total = held(&images);
         let held_before = images.len();
         while total > self.budget.get() {
             let Some(key) = images
                 .iter()
-                .filter(|(_, l)| l.epoch < keep_from)
+                .filter(|(_, l)| !kept(l))
                 .min_by_key(|(_, l)| l.used)
                 .map(|(k, _)| k.clone())
             else {

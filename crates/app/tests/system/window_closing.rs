@@ -171,3 +171,50 @@ fn the_reopen_shortcut_brings_back_the_windows_closed_last() {
     settle(&mut rt);
     assert!(!rt.state.can_reopen_window());
 }
+
+#[test]
+fn a_reopen_right_after_a_close_takes_the_window_just_closed() {
+    let mut rt = windows::launch();
+    let first = windows::open(&mut rt, RANDOM);
+    let second = windows::open(&mut rt, DESIGN);
+    assert!(rt.request_close_window(&first));
+    wait(&mut rt, "it to go", |s| {
+        !s.view_state().extra.contains_key(RANDOM)
+    });
+    rt.window_focus(true);
+    // Core has not answered the second close yet.
+    windows::hold_core(&mut rt);
+    assert!(rt.request_close_window(&second));
+    reopen(&mut rt);
+    rt.state.core_held = false;
+    wait(&mut rt, "that one again", |s| {
+        s.window_of(DESIGN).is_some_and(|k| k != second)
+    });
+    assert!(rt.state.window_of(RANDOM).is_none(), "not the older one");
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn the_reopen_menu_entry_follows_the_window_and_workspace_in_front() {
+    let mut rt = windows::launch();
+    rt.state.tray_ready();
+    let closed = windows::open(&mut rt, RANDOM);
+    let other = windows::open(&mut rt, DESIGN);
+    assert!(rt.request_close_window(&closed));
+    wait(&mut rt, "it to go", |s| {
+        !s.view_state().extra.contains_key(RANDOM)
+    });
+    rt.window_focus(true);
+    rt.update(|s, _| s.add_second_demo());
+    wait(&mut rt, "the second workspace", |s| {
+        s.view_in("TDEMO2").is_some_and(|v| !v.sections.is_empty())
+    });
+    assert!(rt.state.app_menu_enabled().1);
+
+    press(&mut rt, Key::Command('2'), Mods::CMD);
+    assert_eq!(rt.state.view_state().team_id, "TDEMO2");
+    assert!(!rt.state.app_menu_enabled().1, "nothing closed here");
+
+    windows::to_front(&mut rt, &other);
+    assert!(rt.state.app_menu_enabled().1, "that window's has one");
+}

@@ -165,6 +165,8 @@ impl State {
         self.recent_open = false;
         self.confirm_sign_out = None;
         self.sync_focus();
+        #[cfg(target_os = "macos")]
+        self.update_app_menu();
         self.tell_held();
         // Its panes mount as the window is now: nothing to swap.
         self.fit_panes();
