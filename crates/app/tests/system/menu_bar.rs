@@ -153,6 +153,25 @@ fn the_header_and_row_menus_share_their_items() {
 }
 
 #[test]
+fn a_row_menu_stays_when_the_conversation_picked_before_it_arrives() {
+    let mut rt = windows::launch();
+    // A core slower than the two clicks.
+    windows::hold_core(&mut rt);
+    click(&mut rt, RANDOM);
+    right_click(&mut rt, RANDOM);
+    assert_eq!(shared(&rt, "row-menu").len(), 3);
+    rt.state.core_held = false;
+    settle(&mut rt);
+    assert_eq!(support::channel(&rt), RANDOM, "the pick arrived");
+    assert_eq!(shared(&rt, "row-menu").len(), 3, "the menu is still up");
+    // The keys are still the menu's, not the new conversation's box.
+    support::press(&mut rt, rune::Key::Escape, Mods::NONE);
+    settle(&mut rt);
+    assert!(!has_key(&rt, "row-menu-view"));
+    assert_eq!(support::focused_key(&rt).as_deref(), Some("composer-input"));
+}
+
+#[test]
 fn more_without_the_rows_items_draws_one_separator() {
     let mut rt = windows::launch();
     click(&mut rt, RANDOM);

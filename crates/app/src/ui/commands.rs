@@ -2,6 +2,7 @@
 
 use super::richtext_edit::{doc_from_edit, edit_from_doc, empty_edit};
 use super::side_pane::right_pane_open;
+use super::workspace::Workspace;
 use super::*;
 use slack_core::{Sending, ThemeChoice, VipCommand};
 
@@ -24,6 +25,9 @@ impl State {
         }
         self.arrange.sent(&cmd);
         self.drafts.sent_command(&cmd);
+        if let Command::OpenChannel(id) = &cmd {
+            self.note_requested(id);
+        }
         if let Some(w) = self.ws() {
             w.core.send_in(&win, cmd.clone());
         }
@@ -681,12 +685,17 @@ impl State {
     pub fn open_channel(&self, id: &str) {
         self.drafts.drop_intent();
         if let Some(w) = self.ws() {
-            // Only a row core will open: an unknown id is refused, nothing to wait for.
-            // A demo dialog id opens its dialog instead (`demo/dialogs.rs`).
-            if id.starts_with("dialog-") || w.view.jump_items().iter().any(|j| j.id == id) {
-                *self.open_requested.borrow_mut() = Some(id.to_string());
-            }
+            self.note_requested(id);
             w.core.send(Command::OpenChannel(id.to_string()));
+        }
+    }
+
+    /// Sets `open_requested`. Only a row core will open: an unknown id is refused, nothing to
+    /// wait for. A demo dialog id opens its dialog instead (`demo/dialogs.rs`).
+    fn note_requested(&self, id: &str) {
+        let known = |w: &Workspace| w.view.jump_items().iter().any(|j| j.id == id);
+        if id.starts_with("dialog-") || self.ws().is_some_and(known) {
+            *self.open_requested.borrow_mut() = Some(id.to_string());
         }
     }
 }

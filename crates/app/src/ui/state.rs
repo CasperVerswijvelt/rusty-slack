@@ -32,6 +32,8 @@ pub struct State {
     pub(super) login: super::login::Login,
     /// The rail menu that is open: the active tile's or your avatar's.
     pub(super) rail_menu: Option<WhichMenu>,
+    /// The open sidebar menu outlived a switch of conversations ([`State::menu_under_switch`]).
+    pub(super) menu_outlived: bool,
     /// The list of shortcuts, while open.
     pub(super) shortcut_list: Option<shortcuts::ShortcutsUi>,
     /// The title bar's Recent list is open.
@@ -235,6 +237,7 @@ impl State {
             }),
             login: Default::default(),
             rail_menu: None,
+            menu_outlived: false,
             shortcut_list: None,
             recent_open: false,
             late_toasts: Vec::new(),

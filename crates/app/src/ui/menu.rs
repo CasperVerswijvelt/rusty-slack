@@ -13,6 +13,7 @@ use super::{
     clickable::{DISABLED, clickable},
     icons,
     rail::count_pill,
+    sidebar,
     switcher::appear_now,
     theme::*,
 };
@@ -194,6 +195,9 @@ pub(super) struct Menu {
     max_h: Option<f32>,
     /// A letter moves to the next item that starts with it.
     letters: bool,
+    by_key: bool,
+    /// The conversation picked before it opened, not shown yet.
+    awaits: Option<String>,
     /// What a screen reader calls it.
     name: Option<&'static str>,
     /// Where it scrolls: the height that shows half a row at its end.
@@ -224,6 +228,8 @@ impl Menu {
             width: None,
             max_h: None,
             letters: false,
+            by_key: false,
+            awaits: None,
             name: None,
             peek: Peek::default(),
         }
@@ -258,6 +264,7 @@ impl Menu {
 
     /// Opened by a key: the first enabled item starts highlighted, so Enter runs it.
     pub(super) fn keyed(mut self) -> Menu {
+        self.by_key = true;
         self.step(true);
         self
     }
@@ -289,6 +296,21 @@ impl Menu {
 
     pub(super) fn stamp(&self) -> Option<slack_core::interact::Stamp> {
         self.stamp
+    }
+
+    /// A menu of the sidebar or the rail, which is about none of the conversations.
+    fn is_sidebars(&self) -> bool {
+        const KEYS: [&str; 8] = [
+            "row-menu",
+            "section-menu",
+            "top-menu",
+            sidebar::MANAGE_MENU,
+            "add-channels-menu",
+            "rail-menu",
+            "rail-more-menu",
+            "rail-create-menu",
+        ];
+        KEYS.contains(&self.key.as_str())
     }
 
     /// An overflow menu of an app message.
@@ -386,8 +408,10 @@ impl Menu {
 
 impl State {
     /// Opens `menu`, replacing any open one.
-    pub(super) fn open_menu(&mut self, menu: Menu) {
+    pub(super) fn open_menu(&mut self, mut menu: Menu) {
+        menu.awaits = self.open_requested.borrow().clone();
         self.open.menu_return = None;
+        self.menu_outlived = false;
         self.menu = Some(menu);
     }
 
@@ -408,6 +432,22 @@ impl State {
     pub(super) fn close_menu_keyed(&mut self, key: &str) {
         if self.menu.as_ref().is_some_and(|m| m.key == key) {
             self.menu = None;
+        }
+    }
+
+    /// `selected` arrived under the open menu, which closes. But the switch a click asked for
+    /// can arrive after the next right click opened a sidebar menu: that one stays. One a click
+    /// opened hands the focus to the message box when it closes, as the switch would have:
+    /// else it goes back to the row the click before it was on.
+    pub(super) fn menu_under_switch(&mut self, selected: Option<&str>) {
+        self.menu
+            .take_if(|m| !m.is_sidebars() || m.awaits.as_deref() != selected);
+        self.menu_outlived = self.menu.as_ref().is_some_and(|m| !m.by_key);
+    }
+
+    fn give_box_the_focus(&mut self, tx: &mut Tx) {
+        if self.menu.is_none() && std::mem::take(&mut self.menu_outlived) && !self.modal_open() {
+            tx.focus("composer-input", false);
         }
     }
 
@@ -590,6 +630,7 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
         })
         .on_unmount(|_: &mut State, tx: &mut Tx| {
             tx.after_presented(|s: &mut State, _, tx: &mut Tx| {
+                s.give_box_the_focus(tx);
                 s.sidebar_menu_closed(tx);
                 s.release_hold(tx);
                 s.release_side_hold(tx);
