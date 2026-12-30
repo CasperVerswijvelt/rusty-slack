@@ -15,6 +15,7 @@ mod forward;
 mod group;
 mod join_runs;
 mod late_bar_save;
+mod loading;
 mod lost_text;
 mod me_message;
 mod message_a11y;

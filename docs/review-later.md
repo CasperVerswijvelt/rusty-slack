@@ -991,3 +991,5 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - A reply box that opens with less than a card's room below glides its card towards the middle. With room below it opens where the line was.
 - A command's answer or error in a card shows above the reply line while the card's box is open. Closing the box hides it until it opens again.
 - A thread open in a conversation window has no box on its card: the card's box closes (the text is kept), and Reply brings that window forward to its box · alt: two boxes that share the text, as the main window's thread pane and a window have.
+- A first sync that fails with nothing cached: the DMs list and the sidebar still read as empty under the error banner · alt: an error line with a Try again that syncs · cost: a retry command and a failed state in each list.
+- Offline or after an error, a conversation with nothing cached is blank while it is asked for, not placeholders: nothing may ever answer · alt: placeholders while a request is out · cost: a publish when each request starts.

@@ -407,6 +407,9 @@ impl SlackSource for Fake {
         if let Some(all) = self.full.get(channel) {
             return Ok(range_of(all, None, None, false, limit));
         }
+        if self.set("history") {
+            return Err(internal_error());
+        }
         if let Some(code) = self.history_errors.get(channel) {
             return Err(slack_api::Error::Slack { code: code.clone() });
         }

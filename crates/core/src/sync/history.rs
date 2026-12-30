@@ -151,6 +151,7 @@ impl<S> Landing<S> {
         if self.current(&m, id) && m.open.selected.as_deref() == Some(id) {
             m.left_off_page(false);
             m.open_mark_page(false);
+            m.open.window.history_failed = true;
         }
     }
 }

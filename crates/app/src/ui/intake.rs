@@ -610,6 +610,7 @@ impl State {
             || notice_swapped
             || self.modal_kinds() != modals
             || self.status_ended(&before_view)
+            || history_landed(&before_view, &self.view)
             || self.channel_files_turned(&before_view)
             || list_swapped
             || menu_swapped
@@ -734,6 +735,12 @@ impl State {
 /// Whether a list's content changed under a surface that stayed open: both ids exist and differ.
 fn list_swap(before: Option<&str>, after: Option<&str>) -> bool {
     matches!((before, after), (Some(a), Some(b)) if a != b)
+}
+
+/// The open conversation's placeholders give way to what Slack answered.
+fn history_landed(before: &ViewState, after: &ViewState) -> bool {
+    let same = before.selected == after.selected;
+    same && before.messages.is_empty() && before.history_pending && !after.history_pending
 }
 
 /// What the right pane shows, when it shows something.

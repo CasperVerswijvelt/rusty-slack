@@ -106,7 +106,8 @@ fn body(s: &State, pane: Pane, t: &Theme) -> El {
 
 fn body_content(s: &State, pane: Pane, t: &Theme) -> (&'static str, El) {
     let (v, status) = (s.conv(pane), &s.view_state().status);
-    if v.messages.is_empty() && *status == Status::Loading {
+    let own_reply = v.ephemerals.iter().any(|r| r.thread.is_none());
+    if v.messages.is_empty() && (*status == Status::Loading || v.history_pending && !own_reply) {
         return ("loading", compact_row::placeholders(s, t));
     }
     if v.selected.is_none() {
@@ -115,8 +116,7 @@ fn body_content(s: &State, pane: Pane, t: &Theme) -> (&'static str, El) {
             empty::message("select-channel", "Select a channel", t),
         );
     }
-    let own_reply = v.ephemerals.iter().any(|r| r.thread.is_none());
-    if v.messages.is_empty() && *status == Status::Ready && !own_reply {
+    if v.messages.is_empty() && *status == Status::Ready && v.latest_known && !own_reply {
         return (
             "no-messages",
             empty::message("no-messages-text", "No messages yet", t),

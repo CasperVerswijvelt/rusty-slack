@@ -60,6 +60,8 @@ pub(crate) struct Group {
 /// What a built view depends on: another value builds it again.
 #[derive(PartialEq)]
 pub(super) struct BuildKey {
+    /// The conversations are still on their way.
+    pub(super) arriving: bool,
     pub(super) generation: u64,
     pub(super) kind: ViewKind,
     pub(super) names: (u64, u64),
