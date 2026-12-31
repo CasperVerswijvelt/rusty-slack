@@ -220,6 +220,7 @@ icon!("rs-headset", r#"<path d="M3.5 15.5V12a8.5 8.5 0 0 1 17 0v3.5"/><rect x="3
 icon!("rs-people", r#"<circle cx="9" cy="7.9" r="3.7"/><path d="M3.5 18.2a5.5 5.5 0 0 1 11 0 1.6 1.6 0 0 1-1.6 1.6H5.1a1.6 1.6 0 0 1-1.6-1.6zM15.4 4.4a3.7 3.7 0 0 1 0 7M17.4 13.4a5.5 5.5 0 0 1 3.1 4.8 1.6 1.6 0 0 1-1.6 1.6h-1"/>"#; PEOPLE_16 = 16, PEOPLE = 18, PEOPLE_20 = 20);
 icon!("rs-pin", r#"<path d="M8.2 3.5h7.6M9.4 3.5v5.7l-2.8 2.6a1.5 1.5 0 0 0-.5 1.1v1.3h11.8v-1.3a1.5 1.5 0 0 0-.5-1.1l-2.8-2.6V3.5M12 14.2v6.3"/>"#; PIN_14 = 14, PIN_16 = 16, PIN = 18);
 icon!("rs-link-line", chain!(); LINK_LINE_14 = 14, LINK_LINE_16 = 16, LINK_LINE = 18);
+icon!("rs-arrow-down", r#"<path d="M12 4v16M5.5 13.5 12 20l6.5-6.5"/>"#; ARROW_DOWN_14 = 14);
 icon!("rs-arrow-left", r#"<path d="M20 12H4M10.5 5.5 4 12l6.5 6.5"/>"#; ARROW_LEFT_16 = 16, ARROW_LEFT_20 = 20);
 icon!("rs-arrow-right", r#"<path d="M4 12h16M13.5 5.5 20 12l-6.5 6.5"/>"#; ARROW_RIGHT_16 = 16, ARROW_RIGHT_20 = 20);
 icon!("rs-plus", r#"<path d="M12 4.5v15M4.5 12h15"/>"#; PLUS_14 = 14, PLUS = 18);

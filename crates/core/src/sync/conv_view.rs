@@ -49,6 +49,8 @@ pub struct ConvView {
     /// The open conversation shows a jumped window with newer messages on Slack:
     /// [`Command::LoadNewer`] at the end of the list.
     pub has_newer: bool,
+    /// What [`crate::pill`] counts from over `messages`.
+    pub pill: crate::PillList,
     /// The paging after the last of `messages`.
     pub newer: crate::PageState,
     /// The message to scroll to and flash: (channel, ts), until [`Command::HighlightSeen`].

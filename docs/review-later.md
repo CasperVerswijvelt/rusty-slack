@@ -89,6 +89,12 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - One-click reactions start as your most used · alt: three of your own, or none.
 - Skin tone is your account's until picked here; it applies to picker, `:` and one-click inserts · alt: per emoji.
 - In a narrow pane the hover toolbar drops below the stuck day chip, and the next day's chip on its way up · alt: over the chip.
+- Scrolled up, a pill above the box says "N new messages" (accent, "99+" above 99) or "Latest messages" (neutral), in the day chip's look with a down arrow. Built without a mockup · alt: other words or look.
+- It is centred, 8 above the box (over a toast while one shows), 28 high and as wide as its words (all at 125%) · alt: at the right; a taller press target.
+- A toolbar that would lie over the pill sits just above it, off its row · alt: the pill steps aside (it then cannot be reached from the rows under it).
+- "Latest messages" shows only more than a view height from the bottom. The count starts at the newest message known when the list opened: what was unread then belongs to the New line and the bar · alt: count the unread too.
+- A window jumped into history always offers it, counting what arrived since the jump. End on a focused message there loads the latest page and focuses the newest message; in any other window End goes to the newest loaded one as before · alt: End leaves a jumped window alone.
+- Not counted: arrivals missed during a reconnect while jumped, or in a conversation the sidebar lacks, and a reply sent to the channel after its post in a jumped window. A jumped channel does not announce new messages · alt: count and say them · cost: a request after each reconnect.
 - Beside an open edit box the row below keeps its toolbar at its own row's top, over its own first line, and the row above keeps it from reaching past the box's top · alt: no toolbar on those rows.
 
 ## Threads

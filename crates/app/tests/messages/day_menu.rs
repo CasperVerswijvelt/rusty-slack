@@ -388,6 +388,7 @@ fn a_day_scroll_waiting_for_its_page_is_dropped_when_the_channel_changes() {
         seq: 9,
         to: None,
         row: false,
+        focus: false,
     });
     rt.state.publish_view(std::sync::Arc::new(view));
     assert!(rt.state.day_scroll_pending());

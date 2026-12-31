@@ -155,6 +155,7 @@ impl Model {
         // Another conversation closes the right pane (D38), none does too.
         self.close_right_pane();
         self.open.messages.clear();
+        self.open.counted = Default::default();
         self.open.divider_cursor = None;
         self.open.missed = None;
         self.open.older = Older::default();

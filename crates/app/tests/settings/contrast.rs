@@ -243,6 +243,15 @@ fn table(t: &Theme) -> Vec<Line> {
         let (fg, bg) = on(t.accent_blue, &under, t.on_accent, 1.0);
         add(format!("{name}unread bar label"), fg, bg, 4.5);
     }
+    // The latest pill, with new messages and without.
+    for (name, under) in [("", vec![]), ("hovered ", vec![(t.hover_pane, 1.0)])] {
+        let (fg, bg) = on(t.pane_bg, &under, t.text_strong, 1.0);
+        add(format!("{name}latest pill"), fg, bg, 4.5);
+    }
+    for (name, under) in [("", vec![]), ("hovered ", vec![(t.hover_on_accent, 1.0)])] {
+        let (fg, bg) = on(t.accent_blue, &under, t.on_accent, 1.0);
+        add(format!("{name}new messages pill"), fg, bg, 4.5);
+    }
     // The bar of an upload over a picture, on its own opaque track.
     let (fg, bg) = on(t.pane_bg, &[], t.accent_blue, 1.0);
     add("upload bar on its track".into(), fg, bg, 3.0);

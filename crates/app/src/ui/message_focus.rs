@@ -1,7 +1,7 @@
 //! The focused message and the real keyboard focus: which one a screen reader is on, the Tab
 //! into the row and when the message is let go.
 
-use super::{Pane, Slot, State, keys, message_actions, right_click};
+use super::{Pane, Slot, State, keys, right_click, toolbar_room};
 use rune::{KeyEvent, Tx};
 use slack_core::shortcuts::{Chord, Key};
 
@@ -119,7 +119,7 @@ impl State {
         }
         let toolbar = self
             .message_in(pane, ts)
-            .and_then(|m| message_actions::toolbar_top(self, m, pane));
+            .and_then(|m| toolbar_room::toolbar_top(self, m, pane));
         let scope = match toolbar {
             Some(_) => format!("{}actions-{ts}", pane.prefix()),
             None => right_click::line_key(pane, ts),

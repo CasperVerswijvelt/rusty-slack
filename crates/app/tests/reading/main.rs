@@ -2,6 +2,7 @@
 
 mod jump;
 mod later;
+mod latest_pill;
 mod nav_history;
 mod on_view;
 mod opening_a_channel;

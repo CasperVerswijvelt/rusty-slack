@@ -102,7 +102,7 @@ impl State {
     }
 
     /// The toast, in the one window that shows it.
-    fn toast(&self) -> Option<&slack_core::Toast> {
+    pub(super) fn toast(&self) -> Option<&slack_core::Toast> {
         (self.view.toast.as_ref()).filter(|_| self.toast_in == self.win.id)
     }
 

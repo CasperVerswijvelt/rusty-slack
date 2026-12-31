@@ -385,6 +385,7 @@ fn a_thread_steps_through_its_own_rows() {
         root_ts: "20.000100".into(),
         messages: Default::default(),
         complete: true,
+        counted: Default::default(),
     });
     v.thread = m.view(chrono_tz::UTC).open.thread.map(|t| ThreadView {
         rows: replies.messages.clone(),

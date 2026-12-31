@@ -12,6 +12,7 @@ mod connection;
 mod dm_list;
 mod emoji;
 mod ended;
+mod latest_pill;
 mod left;
 mod left_off;
 mod messages;

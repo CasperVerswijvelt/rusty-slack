@@ -127,6 +127,12 @@ impl Model {
             let seq = self.seqs.next();
             (self.open.channel_files).reset(String::new(), false, seq);
         }
+        // What Slack counted by now, and the rows, were there before this list.
+        let listed = self.convs.iter().find(|c| c.id == id);
+        let listed = listed.or(self.open.window.visiting.as_ref());
+        let latest = listed.and_then(|c| c.latest_ts.as_deref());
+        let known = latest.into_iter().chain(msgs.last().map(|m| m.ts.as_str()));
+        self.open.counted = crate::latest_pill::Counted::opened(self.seqs.next(), known);
         self.open.selected = Some(id);
         self.open.opened_fetch = self.next_fetch;
         self.open.messages.set(msgs);

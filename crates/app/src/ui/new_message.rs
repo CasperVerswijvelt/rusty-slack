@@ -127,6 +127,7 @@ pub(super) fn replaces_pane(cmd: &Command) -> bool {
             // Later pages load by themselves, also while the pane covers the results.
             | Command::Search { page: 1, .. }
             | Command::JumpToMessage { .. }
+            | Command::JumpToLatest(_)
             | Command::OpenLinked { .. }
             | Command::OpenThreadFromView { .. }
             | Command::OpenSavedItem { .. }

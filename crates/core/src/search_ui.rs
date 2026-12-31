@@ -449,6 +449,7 @@ mod tests {
             notes: Vec::new(),
             me: false,
             is_own: false,
+            countable: false,
             edit_text: None,
             edit_doc: None,
             broadcast: false,

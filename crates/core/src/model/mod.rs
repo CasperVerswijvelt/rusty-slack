@@ -399,6 +399,7 @@ pub(crate) struct Thread {
     pub messages: Messages,
     /// The replies came from Slack, so the newest one is known.
     pub complete: bool,
+    pub counted: crate::latest_pill::Counted,
 }
 
 impl Thread {
@@ -433,12 +434,15 @@ fn editable(m: &MessageRecord) -> bool {
         && !(m.text.trim().is_empty() && m.rich_text.is_empty())
 }
 
+/// A post a person or an app wrote.
+pub(crate) fn chat(subtype: Option<&str>) -> bool {
+    written(subtype) || subtype == Some("bot_message")
+}
+
 /// The newest message among `msgs` (oldest first) that `+:emoji:` reacts to: one someone or
 /// an app wrote, not a join or topic line.
 fn newest_said(msgs: &[MessageRecord]) -> Option<String> {
-    let said = |m: &&MessageRecord| {
-        written(m.subtype.as_deref()) || m.subtype.as_deref() == Some("bot_message")
-    };
+    let said = |m: &&MessageRecord| chat(m.subtype.as_deref());
     msgs.iter().rev().find(said).map(|m| m.ts.clone())
 }
 

@@ -77,6 +77,7 @@ impl Head {
                 broadcast_target: self.broadcast.1.clone(),
                 last_own_ts: last_own(&t.messages, p.ctx.self_id),
                 latest_ts: t.complete.then(|| newest_said(&t.messages)).flatten(),
+                pill: t.counted.publish(None, false),
             }
         });
         let pins = selected.filter(|c| p.pins.shown(c)).map(|c| {
@@ -154,6 +155,9 @@ impl Model {
     pub(super) fn conv_view(&self, s: &Shared, head: Head, rows: Rows, first: First) -> ConvView {
         let open = &self.open;
         let selected = open.selected.as_deref();
+        let listed = selected.and_then(|id| self.convs.iter().find(|c| c.id == id));
+        let cursor = listed.or(open.window.visiting.as_ref());
+        let cursor = cursor.and_then(|c| c.last_read.as_deref());
         let title = head.title;
         let facts = selected.and_then(|c| self.details.facts.get(c));
         let peer = selected.and_then(|id| s.peers.get(id).copied());
@@ -194,6 +198,7 @@ impl Model {
             selected_peer: peer.map(str::to_string),
             selected_presence: peer.and_then(|p| self.presence.get(p)).copied(),
             has_newer: open.window.newer,
+            pill: open.counted.publish(cursor, open.window.newer),
             newer: crate::PageState {
                 loading: open.window.newer && open.window.loading,
                 failed: open.window.newer_failed,
