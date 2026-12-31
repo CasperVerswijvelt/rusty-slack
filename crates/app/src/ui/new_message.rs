@@ -330,7 +330,7 @@ impl State {
     }
 
     /// Up or Down in the dropdown, wrapping.
-    fn field_move(&mut self, down: bool) {
+    fn field_move(&mut self, down: bool, tx: &mut Tx) {
         let count = self.person_rows().len();
         if let (Some(n), true) = (&mut self.new_msg, count > 0) {
             let at = n.selected.min(count - 1);
@@ -339,6 +339,10 @@ impl State {
             } else {
                 (at + count - 1) % count
             };
+            let at = n.selected;
+            if let Some(p) = self.person_rows().get(at) {
+                tx.scroll_into_view(person_key(&p.id));
+            }
         }
     }
 
@@ -531,8 +535,8 @@ pub(super) fn pane(s: &State, t: &Theme) -> Option<El> {
                 return false;
             }
             match ev.key {
-                Key::Down => s.field_move(true),
-                Key::Up => s.field_move(false),
+                Key::Down => s.field_move(true, tx),
+                Key::Up => s.field_move(false, tx),
                 Key::Escape => s.dismiss_new_message(),
                 Key::Backspace if s.new_msg.as_ref().is_some_and(|n| n.to.text.is_empty()) => {
                     let last = s.new_msg.as_ref().and_then(|n| n.chips.last());
@@ -681,8 +685,7 @@ pub(super) fn dropdown(s: &State, t: &Theme) -> Option<El> {
     let selected = n.selected.min(rows.len() - 1);
     // As wide as the field, which is laid out in window points; the overlay is in zoomed ones.
     let width = s.new_msg.as_ref().map_or(0.0, |n| n.field_w) / s.zoom_factor();
-    let mut surface = col()
-        .key("new-message-dropdown")
+    let surface = bounds::surface(col().key("new-message-dropdown"))
         .role("listbox")
         .label("People")
         .w(width)
@@ -691,13 +694,20 @@ pub(super) fn dropdown(s: &State, t: &Theme) -> Option<El> {
         .fill(t.popup_bg)
         .border(TOOLBAR_RING, t.popup_ring)
         .shadow(6.0, 18.0, t.modal_shadow);
-    for (i, p) in rows.into_iter().enumerate() {
-        surface = surface.child(person_row(s, p, (i == selected, n.to.focused), t));
-    }
+    let list = col().w_full().children(
+        rows.into_iter()
+            .enumerate()
+            .map(|(i, p)| person_row(s, p, (i == selected, n.to.focused), t)),
+    );
+    let surface = surface.child(bounds::scrolling(list));
     let placed = bounds::placed(Placement::BottomStart)
         .gap(4.0)
         .apply(surface, BOX_KEY);
     Some(appear_now(placed))
+}
+
+fn person_key(id: &str) -> String {
+    format!("new-person-{id}")
 }
 
 fn person_row(s: &State, p: &PersonRow, (selected, field_focused): (bool, bool), t: &Theme) -> El {
@@ -718,7 +728,7 @@ fn person_row(s: &State, p: &PersonRow, (selected, field_focused): (bool, bool),
         away_ink: t.text_secondary,
     };
     let mut line = row()
-        .key(format!("new-person-{}", p.id))
+        .key(person_key(&p.id))
         .role("option")
         .label(p.a11y_label())
         .w_full()

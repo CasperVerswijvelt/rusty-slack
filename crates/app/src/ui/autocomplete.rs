@@ -19,8 +19,8 @@ use super::{
     theme::{HAIRLINE, PRESENCE_DOT_LARGE, Theme},
 };
 use rune::{
-    Block, El, Key, KeyEvent, Mark, Mods, ScrollSpec, SurfaceFit, TextEdit, TextStyle, Tx, col, el,
-    icon, row, text,
+    Block, El, Key, KeyEvent, Mark, Mods, SurfaceFit, TextEdit, TextStyle, Tx, col, el, icon, row,
+    text,
 };
 use rune_kit::Placement;
 use slack_core::autocomplete::{
@@ -364,25 +364,19 @@ pub(super) fn popover(s: &State, t: &Theme) -> Option<El> {
     });
     let head_h = if command { 42.0 } else { BODY_PAD };
     let body_h = (head_h + rows.len() as f32 * row_h + BODY_PAD).min(max_h);
-    let list = col()
-        .key("autocomplete-list")
-        .w_full()
-        .h(body_h)
-        .scroll(ScrollSpec::default())
-        .child(
-            col()
-                .w_full()
-                .pt(if command { 0.0 } else { BODY_PAD })
-                .pb(BODY_PAD)
-                .children(heading)
-                .children(
-                    rows.iter()
-                        .enumerate()
-                        .map(|(i, r)| row_view(s, t, i, r, i == selected, field_focused)),
-                ),
-        );
-    let surface = col()
-        .key("autocomplete")
+    let list = col().key("autocomplete-list").w_full().h(body_h).child(
+        col()
+            .w_full()
+            .pt(if command { 0.0 } else { BODY_PAD })
+            .pb(BODY_PAD)
+            .children(heading)
+            .children(
+                rows.iter()
+                    .enumerate()
+                    .map(|(i, r)| row_view(s, t, i, r, i == selected, field_focused)),
+            ),
+    );
+    let surface = bounds::surface(col().key("autocomplete"))
         .role("listbox")
         .label("Suggestions")
         .w(width)
@@ -394,7 +388,7 @@ pub(super) fn popover(s: &State, t: &Theme) -> Option<El> {
         .shadow(4.0, 12.0, t.modal_shadow)
         .clip_soft(0.0)
         .child(help_bar(s, t))
-        .child(list);
+        .child(bounds::scrolling(list));
     let anchor = format!("{}composer", u.pane.prefix());
     let placed = bounds::placed(Placement::TopStart)
         .gap(ANCHOR_GAP)
