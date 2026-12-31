@@ -11,7 +11,7 @@ use crate::rows::content::{attachment_rows, block_rows, body_spans};
 use crate::rows::notes::{Gone, file_notes, note_nothing};
 use crate::said::sender;
 use crate::view::{FileRow, Membership, MessageRow, ReactionRow, RowContext, SendState, file_row};
-use chrono::{DateTime, TimeZone, Timelike};
+use chrono::{DateTime, NaiveDate, TimeZone, Timelike};
 use slack_store::{BotRecord, FileRecord, MessageRecord};
 use std::borrow::Borrow;
 
@@ -150,6 +150,7 @@ pub(crate) fn rows_with_local(
 ) -> Vec<MessageRow> {
     let mut rows = Vec::with_capacity(msgs.len() + local.len());
     let mut prev: Option<&MessageRecord> = None;
+    let mut newest = msgs.last().map(|m| local_time(&m.ts, tz).date_naive());
     // The first message after the cursor that is not your own; none once found.
     let mut divider_after = ctx.read_cursor.map(ts_num);
     let all = msgs
@@ -163,10 +164,36 @@ pub(crate) fn rows_with_local(
         if new_divider {
             divider_after = None;
         }
-        rows.push(build_row(m, prev, names, tz, ctx, new_divider, pending));
+        let mut row = build_row(m, prev, names, tz, ctx, new_divider, pending);
+        if pending.is_some() {
+            settle_local(&mut row, &m.ts, &mut newest, tz);
+        }
+        rows.push(row);
         prev = Some(m);
     }
     rows
+}
+
+/// A row not sent yet stays at the bottom whatever its age, so it gets a day line only for a
+/// day after every one above it (`newest`, which this moves on). One of an earlier day has its
+/// own header, whose time says the day.
+pub(crate) fn settle_local(
+    row: &mut MessageRow,
+    ts: &str,
+    newest: &mut Option<NaiveDate>,
+    tz: chrono_tz::Tz,
+) {
+    let date = local_time(ts, tz).date_naive();
+    if newest.is_none_or(|n| date > n) {
+        row.day = Some(date);
+        *newest = Some(date);
+        return;
+    }
+    row.day = None;
+    if newest.is_some_and(|n| date < n) {
+        row.show_header = true;
+        row.dated_time = Some(format!("{} at {}", row.date_label, row.time_label));
+    }
 }
 
 fn is_own(m: &MessageRecord, ctx: RowContext) -> bool {
@@ -309,6 +336,7 @@ pub(crate) fn build_row(
         ts: m.ts.clone(),
         author: sender(m, names),
         time_label,
+        dated_time: None,
         full_time: crate::search_state::full_stamp(&local, names.clock()),
         date_label: crate::interact::time::date_text(local.date_naive(), tz),
         day: new_day.then_some(date),

@@ -16,7 +16,7 @@ pub(in crate::ui) fn column(s: &State, t: &Theme) -> Option<El> {
     let (key, title, (id, body)) = match data.kind {
         ViewKind::Dms => (DMS, "Direct messages", dms::body(s, data, t)),
         ViewKind::Activity(_) => (ACTIVITY, "Activity", activity::body(s, data, t)),
-        ViewKind::Later(tab) => (LATER, "Later", later::body(data, tab, t)),
+        ViewKind::Later(tab) => (LATER, "Later", later::body(s, data, tab, t)),
         _ => return None,
     };
     // Under the header: the DMs search field, or the tabs of Activity and Later.

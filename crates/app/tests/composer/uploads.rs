@@ -239,6 +239,53 @@ fn strip_remove_button_sends_remove() {
     );
 }
 
+/// The clicked X goes with its tile: what is typed next lands in the message box.
+#[test]
+fn typing_after_removing_a_file_lands_in_the_box() {
+    let mut rt = demo_runtime_keys();
+    open_channel(&mut rt);
+    let key = composer_key("CDEMOGEN", None);
+    pend(&mut rt, &key, strip(vec![row(7, "plan.pdf")], true));
+    rt.click("composer-input");
+    let draft = rt.state.composer_text().to_string();
+    let (x, y) = center(&rt, "pending-7");
+    rt.pointer_move(x, y);
+    rt.frame(1.0 / 60.0);
+    rt.click("pending-remove-7");
+    rt.frame(1.0 / 60.0);
+    pend(&mut rt, &key, strip(Vec::new(), false));
+    support::type_text(&mut rt, "typed");
+    assert_eq!(rt.state.composer_text(), format!("{draft}typed"));
+
+    // A Threads card: its own box takes the focus back.
+    let shift_cmd = Mods {
+        cmd: true,
+        shift: true,
+        ..Mods::NONE
+    };
+    press(&mut rt, Key::Command('t'), shift_cmd);
+    wait(&mut rt, "threads", |s| {
+        let view = s.view_state().view.as_ref();
+        view.is_some_and(|d| d.threads().is_some_and(|t| !t.items.is_empty()))
+    });
+    settle(&mut rt);
+    let view = rt.state.view_state().view.as_ref().unwrap();
+    let mut items = view.threads().unwrap().items.iter();
+    let card = items.find(|i| i.can_reply).expect("a card to answer");
+    let (channel, root) = (card.channel.clone(), card.thread_ts.clone());
+    rt.click(&format!("card-reply-line-{channel}-{root}"));
+    settle(&mut rt);
+    let key = composer_key(&channel, Some(&root));
+    pend(&mut rt, &key, strip(vec![row(8, "plan.pdf")], true));
+    let (x, y) = center(&rt, "card-pending-8");
+    rt.pointer_move(x, y);
+    rt.frame(1.0 / 60.0);
+    rt.click("card-pending-remove-8");
+    rt.frame(1.0 / 60.0);
+    pend(&mut rt, &key, strip(Vec::new(), false));
+    assert_eq!(focused_key(&rt).as_deref(), Some("card-composer-input"));
+}
+
 #[test]
 fn failed_tile_keeps_name_visible() {
     let mut rt = demo_runtime_keys();
@@ -377,6 +424,35 @@ fn a_failed_described_picture_keeps_its_controls_apart() {
             );
         }
     }
+}
+
+/// While a Send waits for its uploads, a second one is not on offer and keeps what was typed.
+#[test]
+fn enter_while_a_send_waits_for_uploads_keeps_the_text() {
+    let mut rt = demo_runtime_keys();
+    open_channel(&mut rt);
+    let key = composer_key("CDEMOGEN", None);
+    let waiting = PendingStrip {
+        sending: true,
+        ..strip(vec![row(1, "a.pdf")], false)
+    };
+    pend(&mut rt, &key, waiting);
+    rt.click("composer-input");
+    press(&mut rt, Key::Text(" next one".into()), Mods::NONE);
+    let typed = rt.state.composer_text().to_string();
+    let sent = rt.state.sent_commands().len();
+    press(&mut rt, Key::Enter, Mods::NONE);
+    settle(&mut rt);
+
+    assert!(typed.contains("next one"));
+    assert_eq!(rt.state.composer_text(), typed);
+    let sends = &rt.state.sent_commands()[sent..];
+    assert!(!sends.iter().any(|c| matches!(c, Command::SendDoc { .. })));
+    let button = rt
+        .elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some("composer-send"));
+    assert!(button.expect("the Send button").disabled);
 }
 
 #[test]

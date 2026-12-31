@@ -168,3 +168,29 @@ fn link_schemes_allow_list() {
         .collect();
     assert!(plain.contains("click"), "{plain:?}");
 }
+
+fn plain(t: &str) -> Doc {
+    let line = DocBlock::Paragraph(vec![text(t, Style::default())]);
+    Doc { blocks: vec![line] }
+}
+
+/// Underline is `\+` in a draft. No older draft has that unread: a typed backslash was always
+/// written twice.
+#[test]
+fn a_draft_from_before_underline_reads_as_it_did() {
+    let literal = "a \\+b\\+ + \u{2}c";
+    assert_eq!(
+        Doc::from_draft(&format!("\u{1}{}", literal.replace('\\', "\\\\"))),
+        plain(literal)
+    );
+    assert_eq!(Doc::from_draft(literal), plain(literal));
+    let underline = Style {
+        underline: true,
+        ..Style::default()
+    };
+    let line = vec![text(literal, Style::default()), text(literal, underline)];
+    let typed = Doc {
+        blocks: vec![DocBlock::Paragraph(line)],
+    };
+    assert_eq!(Doc::from_draft(&typed.to_draft()), typed);
+}

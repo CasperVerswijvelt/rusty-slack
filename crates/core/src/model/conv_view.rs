@@ -171,6 +171,12 @@ impl Model {
             },
             last_own_ts: rows.last_own_ts,
             latest_known: open.window.latest_known,
+            // Offline or after an error nothing may ever answer, so there is no wait to show.
+            history_pending: self.status == Status::Ready
+                && selected.is_some()
+                && !open.window.latest_known
+                && !open.window.history_failed
+                && !(open.window.active && !open.window.loading),
             latest_ts: (open.window.latest_known)
                 .then(|| newest_said(&open.messages))
                 .flatten(),

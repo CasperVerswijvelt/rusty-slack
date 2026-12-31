@@ -82,7 +82,10 @@ pub(super) fn body(s: &State, data: &ViewData, t: &Theme) -> (&'static str, El) 
             let pane = s.pane(Slot::Card(0));
             move |s: &mut State, range| s.cards_shown(pane, range)
         });
-    ("list", super::list_scroll().child(rows))
+    (
+        "list",
+        crate::ui::places::keep_view(s, super::list_scroll().child(rows), "thread-rows", ()),
+    )
 }
 
 /// The height guessed for a card not drawn yet; compact: its title and three lines.

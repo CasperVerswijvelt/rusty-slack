@@ -138,6 +138,7 @@ pub(crate) use reread::{List, on_connect as reread_on_connect, trigger as reread
 pub use scheduled::SCHEDULING_AVAILABLE;
 pub use scheduled_command::ScheduledCommand;
 pub(crate) use sent::Sent;
+pub(crate) use views::threads_reconnected;
 mod files_command;
 mod share_command;
 pub(crate) use attach::local_media;

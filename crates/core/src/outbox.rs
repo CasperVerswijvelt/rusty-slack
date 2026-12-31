@@ -445,6 +445,12 @@ impl Model {
             && !self.is_recent_post(&l.rec.channel, &msg.ts)
     }
 
+    /// Whether `msg` of `channel` is a send that has no answer yet.
+    pub(crate) fn still_sending(&self, channel: &str, msg: &slack_api::Message) -> bool {
+        let mut waiting = (self.local.iter()).filter(|l| l.echo.is_none() && !l.failed);
+        waiting.any(|l| l.rec.channel == channel && self.is_sent_as(l.id, msg))
+    }
+
     /// Whether `msg` of its conversation is local message `id`: by its id, else by its text.
     pub(crate) fn is_sent_as(&self, id: u64, msg: &slack_api::Message) -> bool {
         let local = self.local.iter().find(|l| l.id == id);

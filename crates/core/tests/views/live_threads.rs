@@ -688,3 +688,5 @@ async fn a_page_older_than_a_delete_and_its_count_keeps_the_hidden_count() {
     let v = r.core.view();
     assert_eq!((replies(&v, R3).len(), hidden(&v, R3)), (1, Some(1)));
 }
+
+mod gap;

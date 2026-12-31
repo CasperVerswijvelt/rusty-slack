@@ -149,6 +149,8 @@ pub struct MessageRow {
     pub ts: String,
     pub author: String,
     pub time_label: String,
+    /// "Nov 14th, 2023 at 22:13", on a row not sent that no day line dates.
+    pub dated_time: Option<String>,
     /// "Monday, 14 December 2026 at 16:28:05": the time's tooltip.
     pub full_time: String,
     /// "Nov 14th, 2023": the forward modal's "Posted in #channel | date" line.
@@ -225,6 +227,11 @@ pub struct MessageRow {
 }
 
 impl MessageRow {
+    /// The time where a line has room for its day, when the row says it.
+    pub fn header_time(&self) -> &str {
+        self.dated_time.as_deref().unwrap_or(&self.time_label)
+    }
+
     /// The time as the avatar's column has room for it: without AM or PM, as Slack shows it.
     pub fn lead_time(&self) -> &str {
         let t = self.time_label.as_str();

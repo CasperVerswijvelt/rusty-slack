@@ -23,6 +23,7 @@ impl State {
             });
         }
         self.arrange.sent(&cmd);
+        self.places.sent(&cmd);
         self.drafts.sent_command(&cmd);
         if let Some(w) = self.ws() {
             w.core.send_in(&win, cmd.clone());
@@ -680,6 +681,7 @@ impl State {
     /// Asks `Core` to open a channel; the result arrives through the wake-up.
     pub fn open_channel(&self, id: &str) {
         self.drafts.drop_intent();
+        self.places.opened();
         if let Some(w) = self.ws() {
             // Only a row core will open: an unknown id is refused, nothing to wait for.
             // A demo dialog id opens its dialog instead (`demo/dialogs.rs`).

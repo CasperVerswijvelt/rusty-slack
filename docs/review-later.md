@@ -8,7 +8,6 @@ Defaults taken while you were away, for you to judge: the choice, `alt:` the alt
 - A muted conversation never notifies, DMs and mentions included; its row is dimmed, not bold, and keeps the mention badge · alt: mentions still notify.
 - Global levels are Everything, Mentions and DMs, Nothing (silences DMs too); a channel at Everything notifies thread replies only as at Mentions · alt: Slack's two levels; every reply.
 - Messages shown in Unreads, Threads, Activity and Later are never cached, so these views are empty offline · alt: cache them · cost: a schema and invalidation.
-- Drafts are stored as marked-up text, so a draft, saved ones too, loses underline, also over Save as draft and Open · alt: a blocks JSON column · cost: a migration of the drafts tables.
 - Section collapse is kept on this computer only; a collapsed section still shows its unread rows and the selected row · alt: a guessed server field; hide all rows.
 - New message finds only people already known here (the To field says so) · alt: edge `users/search`, as `@` does.
 - At first start: layout Clean, a channel opens at the newest message and is marked read (in view, at the bottom, window focused, after 1 s) · alt: Compact; mark on Esc only.
@@ -38,7 +37,7 @@ Defaults taken while you were away, for you to judge: the choice, `alt:` the alt
 - A move or star removes the channel from every section that lists it, and still inserts into a target that already has it · alt: only the shown one; skip the insert.
 - Option+Up/Down walk visible rows (Shift: unread only) from the shown place, without wrapping; from the composer too, not under menus · alt: wrap.
 - Beside a DMs, Activity or Later list, Option+Up/Down walk its conversations once each and open the channel, not the item · alt: open the item as a click does.
-- Back and Forward keep 50 places per workspace (not thread panes) with their side list; views keep no scroll position; the sidebar row is not selected under a view · alt: unbounded, restore scroll.
+- Back and Forward keep 50 places per workspace (not thread panes) with their side list, and the search results, Unreads, Threads, Files, Sent and side lists return to their scroll place (a row and an offset; any other open starts at the top; Drafts, Scheduled and People do not); the sidebar row is not selected under a view or the search results · alt: unbounded, restore on every open.
 - Back and Forward skip conversations you left; Recent lists the same visits as Cmd+K · alt: a full history list.
 - The rail has Later; More opens Unreads, Threads and Browse channels beside its item, and the sidebar's hidden top items (below).
 - DMs, Activity and Later list in the sidebar column with the pick beside it; Unreads, Threads and Files take the pane (the rail then selects nothing) · alt: all in the pane.
@@ -113,6 +112,7 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 ## Composer
 
 - Drafts escape literal markers behind an invisible mark; old drafts load as plain text; unknown elements are kept whole (below) · alt: read old drafts as mrkdwn.
+- A draft keeps underline as `\+` around the words, which no earlier draft can hold unread; an older build would show those two characters as text · alt: a blocks column · cost: a migration of the drafts tables.
 - Messages are sent as `rich_text` blocks with `client_msg_id` and no `text`, as the web client · alt: mrkdwn text (loses underline, lists, tones).
 - One paragraph, quote or code block per line; neighbours join on send; ordered list numbers are worked out · alt: keep blocks one to one.
 - Text form: `>` quotes, `•` and `N.` lists; `:name:` is an emoji if standard or lettered · alt: `◦` and `▪` nested bullets.
@@ -222,6 +222,7 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - Remind me on an unsaved message saves it; Save on a completed item reopens it; Complete has Undo.
 - Due labels follow your clock setting and tick each minute while shown.
 - A Later item shows conversation, due label (red when overdue), author and two lines; hover has Complete, Remind me, Remove · alt: a More menu.
+- A Later item's hover buttons are 24 pt and sit high in the corner, so a click in the middle of a short row opens it · alt: full size buttons · cost: that click completes the item.
 - Later and star lists that cross a local change are reread, so another client's change can lag a minute · alt: merge.
 - Live `saved_*` and `star_*` events only trigger a reread, at most one a minute · alt: apply their fields.
 - The app, not core, refuses an out-of-range reminder time.
@@ -1005,11 +1006,13 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 
 - An item grows with the replies that come or are sent while it is listed, up to 20. Older ones then count as hidden. The view opened again starts from the 2 newest.
 - The order stays until the view opens again or loads more: a new reply makes an item unread where it stands. A thread that is not listed does not join.
-- Nothing is asked again after a reconnect: what was missed shows when the view or the thread opens again.
+- After a reconnect the view, while shown, asks for its first page once. A listed thread outside that page (more than 20 active since) shows what was missed when the view or the thread opens again · alt: page through, or read each thread · cost: a request per page or thread.
+- That page names only a thread's newest replies: earlier ones of the gap count as hidden and not as unread. A reply deleted in the gap stays shown, and a thread marked unread elsewhere in it stays read, until the view opens again · alt: read each changed thread · cost: a request per thread.
 - A reply to a thread open in a thread pane does not make its item unread, until a mark from Slack lies before it. That can be the late echo of your own mark, for a reply that came in between.
 - Counts that say no thread is unread clear the bold of the Threads row, not the numbers on the items.
 - Slack deleting a reply no page named only lowers the root's count. While a delete of yours is on its way too, the hidden count can be one too high until Slack counts that one out.
-- Slack's counts say that a thread is unread, not which. With no unread item the Threads row stays bold until the counts say otherwise, a page brings an unread thread or the whole list is loaded. With an unread item, reading it clears the bold · alt: ask for the counts again after each read · cost: a request per read.
+- Slack's counts say that a thread is unread, not which. With no unread item the Threads row stays bold until the counts say otherwise, a page brings an unread thread, a reconnect names it or the whole list is loaded. With an unread item, reading it clears the bold · alt: ask for the counts again after each read · cost: a request per read.
+- An unread thread a reconnect names outside the list keeps the Threads row bold until a page lists it, a first page that is the whole list lacks it, you read it or a mark says so, its root or kept newest reply is deleted (an earlier unread reply then shows no bold until the next counts) or you leave its channel. Unfollowing it elsewhere clears it only with such a whole list. Reading it in its pane sends no mark, so Slack and the next counts can still call it unread. More than 20 such threads fall back to the counts' rule · alt: mark it read in Slack · cost: a request per thread opened.
 - Sending a reply marks a listed unread thread read with the call that opening it uses. A read or unlisted thread gets no call. A refusal is quiet.
 - A deleted root takes its item away until Slack sends the tombstone.
 - An event during the first load, for a message loaded nowhere, is lost: the page is what shows.
@@ -1018,6 +1021,10 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - A reply box that opens with less than a card's room below glides its card towards the middle. With room below it opens where the line was.
 - A command's answer or error in a card shows above the reply line while the card's box is open. Closing the box hides it until it opens again.
 - A thread open in a conversation window has no box on its card: the card's box closes (the text is kept), and Reply brings that window forward to its box · alt: two boxes that share the text, as the main window's thread pane and a window have.
+- A first sync that fails with nothing cached: the DMs list and the sidebar still read as empty under the error banner · alt: an error line with a Try again that syncs · cost: a retry command and a failed state in each list.
+- Offline or after an error, a conversation with nothing cached is blank while it is asked for, not placeholders: nothing may ever answer · alt: placeholders while a request is out · cost: a publish when each request starts.
+- A message not sent stays at the bottom; one of an earlier day gets its own header with the day in its time, not a day line · alt: keep it under its own day · cost: it moves up, out of sight.
+- In the compact layout an unsent message of an earlier day shows its clock time only; the date is in the time's tooltip and spoken label · alt: a day beside the name · cost: a wider text line for one rare row.
 
 ## Accessibility
 

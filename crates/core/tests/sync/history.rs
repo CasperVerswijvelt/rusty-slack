@@ -621,3 +621,82 @@ fn broadcast_label_for_channel_and_dm() {
     });
     assert_eq!(v.thread.as_ref().map(|t| t.channel.as_str()), Some("G1"));
 }
+
+/// The empty text waits for Slack: held, then an answer with nothing in it.
+#[test]
+fn an_uncached_conversation_is_pending_until_its_history_answers() {
+    let gate = Arc::new(Semaphore::new(0));
+    let mut f = fake(AuthResult::Ok);
+    f.history_gate = Some(gate.clone());
+    let asked = f.history_asked.clone();
+    let (core, rx) = start(Store::open_in_memory().unwrap(), f);
+    wait_for(&core, &rx, |v| v.status == Status::Ready);
+    core.send(Command::OpenChannel("C1".into()));
+    let v = wait_for(&core, &rx, |v| {
+        v.selected.as_deref() == Some("C1") && asked.lock().unwrap().iter().any(|c| c == "C1")
+    });
+    assert!(v.history_pending && !v.latest_known);
+
+    gate.add_permits(100);
+    let v = wait_for(&core, &rx, |v| !v.history_pending);
+    assert!(v.latest_known && v.messages.is_empty());
+}
+
+/// A failure ends the wait without saying the conversation is empty, and a later sync loads it.
+#[test]
+fn a_failed_history_ends_the_wait_and_a_refresh_loads_it() {
+    let mut f = fake(AuthResult::Ok);
+    f.history.insert(
+        "C1".into(),
+        page(&[("1700000200.000100", "U1", "late")], false),
+    );
+    let errors = f.write_errors.clone();
+    errors.lock().unwrap().insert("history");
+    let (core, rx) = start(Store::open_in_memory().unwrap(), f);
+    wait_for(&core, &rx, |v| v.status == Status::Ready);
+    core.send(Command::OpenChannel("C1".into()));
+    let v = wait_for(&core, &rx, |v| {
+        v.selected.as_deref() == Some("C1") && matches!(v.status, Status::Error(_))
+    });
+    assert!(!v.history_pending && !v.latest_known);
+
+    errors.lock().unwrap().clear();
+    core.send(Command::Refresh);
+    let v = wait_for(&core, &rx, |v| !v.messages.is_empty());
+    assert_eq!(texts(&v), ["late"]);
+    assert!(v.latest_known && !v.history_pending);
+}
+
+#[test]
+fn an_offline_start_without_cached_messages_does_not_wait_forever() {
+    let f = fake(AuthResult::Unreachable);
+    f.write_errors.lock().unwrap().insert("history");
+    let (core, rx) = start(cached_store(), f);
+    wait_for(&core, &rx, |v| v.status == Status::Offline);
+    core.send(Command::OpenChannel("C1".into()));
+    core.send(Command::OpenChannel("C1".into()));
+    let v = wait_for(&core, &rx, |v| v.selected.as_deref() == Some("C1"));
+    assert!(!v.history_pending && !v.latest_known && v.messages.is_empty());
+}
+
+/// Before the first sync there is no conversation to list yet, which is not "none".
+#[test]
+fn dms_and_unreads_load_until_the_first_sync() {
+    let gate = Arc::new(Semaphore::new(0));
+    let mut f = fake(AuthResult::Ok);
+    f.auth_gate = Some(gate.clone());
+    let (core, rx) = start(Store::open_in_memory().unwrap(), f);
+    let shown = |v: &ViewState, kind| {
+        let mut shown = v.view.iter().chain(&v.side);
+        shown.find(|d| d.kind == kind).map(|d| d.state.clone())
+    };
+    for kind in [ViewKind::Dms, ViewKind::Unreads] {
+        core.send(Command::OpenView(kind));
+        let v = wait_for(&core, &rx, |v| shown(v, kind).is_some());
+        assert_eq!(shown(&v, kind), Some(ViewStatus::Loading), "{kind:?}");
+    }
+    gate.add_permits(1);
+    wait_for(&core, &rx, |v| {
+        shown(v, ViewKind::Unreads) == Some(ViewStatus::Ready)
+    });
+}

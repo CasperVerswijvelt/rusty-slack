@@ -642,16 +642,9 @@ fn draft_keeps_mention_and_emoji_tokens() {
     let draft = d.to_draft();
     assert!(draft.contains("<@U1>"), "{draft}");
     assert!(draft.contains(":wave::skin-tone-5:"), "{draft}");
-    let mut expected = d.clone();
-    if let DocBlock::Paragraph(inlines) = &mut expected.blocks[0] {
-        inlines.truncate(inlines.len() - 3);
-        inlines.push(t(" under"));
-        inlines.push(Inline::Text {
-            text: "lined".into(),
-            style: bold(),
-        });
-    }
-    assert_eq!(Doc::from_draft(&draft), expected, "draft was {draft:?}");
+    assert_eq!(Doc::from_draft(&draft), d, "draft was {draft:?}");
+    // Mrkdwn has no underline.
+    assert!(d.to_mrkdwn().contains("under*lined*\n"), "{draft}");
 }
 
 #[test]

@@ -5,6 +5,7 @@ use super::{
     DmList, DmRow, DraftsTab, LaterTab, TopItem, UnreadGroup, UnreadList, ViewBody, ViewData,
     ViewKind, ViewStatus,
 };
+use crate::Status;
 use crate::display::HourClock;
 use crate::model::{Model, Names, OpenConv};
 use crate::mrkdwn::NameLookup;
@@ -214,7 +215,9 @@ impl Model {
         let unread_empty = (kind == ViewKind::Unreads)
             .then(|| self.unread_empty(&unread))
             .flatten();
+        let arriving = self.arriving();
         let key = BuildKey {
+            arriving,
             generation: self.views.generation,
             kind,
             names: (self.users.generation, self.channel_names.1),
@@ -297,7 +300,16 @@ impl Model {
         self.presence.get(peer).copied()
     }
 
+    /// Before the first sync with nothing cached: no conversations is not yet "none".
+    fn arriving(&self) -> bool {
+        self.convs.is_empty() && self.status == Status::Loading
+    }
+
     fn build_view(&mut self, kind: ViewKind, now: i64, tz: chrono_tz::Tz) -> ViewData {
+        let listed = match self.arriving() {
+            true => ViewStatus::Loading,
+            false => ViewStatus::Ready,
+        };
         let (state, body) = match kind {
             ViewKind::Unreads => {
                 let groups = self.unread_rows(tz);
@@ -308,13 +320,13 @@ impl Model {
                     filter: self.side_choices.unread_filter,
                     groups,
                 };
-                (ViewStatus::Ready, ViewBody::Unreads(list))
+                (listed, ViewBody::Unreads(list))
             }
             ViewKind::Threads => (
                 self.views.threads.state.clone(),
                 ViewBody::Threads(self.thread_rows(tz)),
             ),
-            ViewKind::Dms => (ViewStatus::Ready, ViewBody::Dms(self.dm_rows(now, tz))),
+            ViewKind::Dms => (listed, ViewBody::Dms(self.dm_rows(now, tz))),
             ViewKind::Activity(f) => (
                 self.activity_state(f),
                 ViewBody::Activity(self.activity_rows(f, now, tz)),
