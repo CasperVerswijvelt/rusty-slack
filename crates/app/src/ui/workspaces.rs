@@ -156,6 +156,7 @@ impl State {
         // As on leaving the channel: nothing waits to be sent on the way back.
         self.confirm_absent = None;
         self.confirm_alt = None;
+        self.tabs_dialog = None;
         self.drafts.switched();
         self.close_document_viewer();
         // Menus and pickers are the old workspace's: they do not wait for the way back.

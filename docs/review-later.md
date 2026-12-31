@@ -1068,3 +1068,12 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - A profile link's address (`/team/<id>`) is Slack's known one, not one its help pages give. A query after it is ignored · alt: send such links to the browser.
 - A profile link opens the full profile in the main window, also from a conversation window. A mention still opens its card · alt: the card for links too · cost: a card with no name to hang from after a workspace switch.
 - "Copy link" on a thread's first message names the thread only in that thread's own window · alt: everywhere in the thread pane · cost: two links for one message there.
+
+## Header tabs
+
+- Tabs are yours, per conversation, on this computer · alt: Slack's own tabs, which change for everybody · cost: an undocumented write.
+- Tabs are not dragged in the header, only in "Edit tabs" · alt: drag there too · cost: a drag on buttons that press on release.
+- Hiding Files also takes a window of the same conversation that shows it back to Messages · alt: leave that window on Files · cost: a tab kept per window.
+- "Edit tabs" is in the header's "+" and the header menu, not in the bookmarks bar's "+" · alt: both.
+- A hidden tab can still be moved in the dialog · alt: only shown ones move.
+- The dialog has "Done" and no close cross · alt: add one.

@@ -5,6 +5,7 @@ mod channels;
 mod cleanup;
 mod details;
 mod full_profile;
+mod header_tabs;
 mod list_fades;
 mod load_more;
 mod new_message;

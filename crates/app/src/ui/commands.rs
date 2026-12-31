@@ -6,7 +6,7 @@ use super::*;
 use slack_core::{Sending, ThemeChoice, VipCommand};
 
 /// How many modals `State::modal_kinds` has a bit for; the details are bit 0, their confirm the last.
-const MODAL_KINDS: usize = 37;
+const MODAL_KINDS: usize = 38;
 
 impl State {
     /// Sends `cmd` to `Core`, from the window in turn.
@@ -501,6 +501,7 @@ impl State {
             self.open.bookmark_bar.confirm.is_some(),
             self.form.is_some(),
             self.link_dialog.is_some(),
+            self.tabs_dialog.is_some(),
             self.viewer.is_some(),
             self.status_modal.is_some(),
             self.schedule_modal.is_some(),

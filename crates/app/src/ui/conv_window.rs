@@ -171,6 +171,7 @@ fn popups(s: &State, t: &Theme, dark: bool, size: Option<(f32, f32)>) -> Vec<El>
     over.extend(form_modal::view(s, t));
     over.extend(snippet_modal::view(s, t));
     over.extend(link_dialog::view(s, t));
+    over.extend(edit_tabs::view(s, t));
     over.extend(details::confirm(s, t));
     over.extend(emoji_add::view(s, t));
     over.extend(emoji_picker::popover(s, t, true));

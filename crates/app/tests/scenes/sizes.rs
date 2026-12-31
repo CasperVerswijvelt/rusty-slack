@@ -17,6 +17,7 @@ pub const HELD: &[&str] = &["jump-channel", "jump-thread", "jump-mention"];
 /// Scenes with a layer above the pane (menu, modal) or a change outside it (the sidebar) are shot
 /// as the whole window.
 pub const WHOLE_WINDOW: &[&str] = &[
+    "edit-tabs",
     "clip-player-voice",
     "clip-player-video",
     "list-over",

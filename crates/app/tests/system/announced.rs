@@ -11,6 +11,8 @@ type Step = fn(&mut Runtime<State>);
 
 /// (command, what leads up to it, the press that does it, what is said then: the words end so).
 const TABLE: &[(&str, Step, Step, &str)] = &[
+    ("hide a header tab", tabs_dialog, hide_pins, "Pins hidden"),
+    ("move a header tab", tabs_dialog, move_files, ", 3 of 3"),
     ("save as draft", draft_typed, save_draft, "Draft saved"),
     (
         "open a saved draft",
@@ -188,6 +190,19 @@ fn picked(rt: &mut Runtime<State>) {
 
 fn unpick(rt: &mut Runtime<State>) {
     click(rt, "forward-chip-remove");
+}
+
+fn tabs_dialog(rt: &mut Runtime<State>) {
+    open(rt, "header-tab-add");
+    open(rt, "header-edit-tabs");
+}
+
+fn hide_pins(rt: &mut Runtime<State>) {
+    click(rt, "tabs-eye-pins");
+}
+
+fn move_files(rt: &mut Runtime<State>) {
+    click(rt, "tabs-down-files");
 }
 
 fn manage(rt: &mut Runtime<State>) {

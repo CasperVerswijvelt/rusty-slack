@@ -173,6 +173,11 @@ line_icon!(
     "rs-eye",
     r#"<path d="M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>"#
 );
+line_icon!(
+    EYE_OFF,
+    "rs-eye-off",
+    r#"<path d="M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="3"/><path d="M4 4l16 16"/>"#
+);
 /// The small solid triangle after a picture's title: the fold caret, pointing down.
 pub static CARET_DOWN: Icon = Icon {
     name: "rs-caret-down",

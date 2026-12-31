@@ -410,6 +410,8 @@ const SCENES: &[(&str, Scene)] = &[
     ("t10-channel", pins::channel),
     ("t10-pins", pins::list),
     ("t10-add", pins::add),
+    ("edit-tabs", pins::edit_tabs),
+    ("tabs-pins-hidden", pins::pins_hidden),
     ("bookmark-chip-menu", pins::chip_menu),
     ("bookmark-folder-menu", pins::folder_menu),
     ("bookmark-folder-link-menu", pins::folder_link_menu),

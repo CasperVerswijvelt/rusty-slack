@@ -232,6 +232,8 @@ impl State {
             }
         }
         self.drop_stale_absent(next);
+        self.tabs_dialog
+            .take_if(|d| next.selected.as_ref() != Some(&d.channel));
         // As those: the question goes with its box.
         let new_message = self.new_msg.is_some();
         let cards_box_gone = |p: &mut super::alt_confirm::PendingAlt| match &*p.composer {

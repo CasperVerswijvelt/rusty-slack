@@ -1,5 +1,6 @@
 //! The header's tabs row (Messages, Files and links, Pins, "+") and what of it moves into the
-//! header menu in a narrow pane.
+//! header menu in a narrow pane. Which tabs, and their order, is the conversation's
+//! `slack_core::TabLayout`.
 
 use super::{
     Pane, State,
@@ -14,7 +15,7 @@ use super::{
 };
 use rune::{El, Icon, IntoPressHandler, TextStyle, Tx, el, icon, row, text};
 use rune_kit::Placement;
-use slack_core::ChannelTab;
+use slack_core::{ChannelTab, HeaderTab};
 use std::time::Duration;
 
 pub(super) const TABS_ROW_H: f32 = 41.0;
@@ -29,16 +30,30 @@ const UNDERLINE: f32 = 2.0;
 const TAB_ADD_KEY: &str = "header-tab-add";
 const TABS_ROW_KEY: &str = "header-tabs-row";
 
-const TAB_KEYS: [&str; 4] = [
-    "header-tab-messages",
-    "header-tab-files",
-    pins::BUTTON_KEY,
-    TAB_ADD_KEY,
-];
+fn tab_key(tab: HeaderTab) -> &'static str {
+    match tab {
+        HeaderTab::Messages => "header-tab-messages",
+        HeaderTab::Files => "header-tab-files",
+        HeaderTab::Pins => pins::BUTTON_KEY,
+    }
+}
+
+pub(super) fn tab_glyph(tab: HeaderTab) -> &'static Icon {
+    match tab {
+        HeaderTab::Messages => &icons::REPLY_16,
+        HeaderTab::Files => &icons::FILES_16,
+        HeaderTab::Pins => &icons::PIN_16,
+    }
+}
 
 impl State {
-    /// How many of the tabs (Messages, Files and links, Pins, "+") fit the pane: the rest are in
-    /// the header menu. Messages always shows.
+    /// The tabs of the conversation, in its order.
+    fn header_tabs(&self, pane: Pane) -> Vec<HeaderTab> {
+        self.conv(pane).tabs.shown(self.files_tab(pane))
+    }
+
+    /// How many of those tabs, and "+" after them, fit the pane: the rest are in the header
+    /// menu. Messages always shows.
     fn tabs_shown(&self, pane: Pane) -> usize {
         if self.tabs_folded(pane) {
             return 0;
@@ -49,7 +64,9 @@ impl State {
         } else {
             0.0
         };
-        self.fit.leading(&TAB_KEYS, TAB_GAP, avail).max(1)
+        let tabs = self.header_tabs(pane).into_iter();
+        let keys: Vec<&str> = tabs.map(tab_key).chain([TAB_ADD_KEY]).collect();
+        self.fit.leading(&keys, TAB_GAP, avail).max(1)
     }
 
     /// A low window folds the tabs row and the bookmarks bar, and the header menu holds what
@@ -67,7 +84,9 @@ impl State {
 
     /// Where the Pins popover hangs: from the tab, else from the menu button.
     pub(super) fn pins_anchor(&self, pane: Pane) -> (&'static str, Placement) {
-        if self.tabs_shown(pane) > 2 {
+        let tabs = self.header_tabs(pane);
+        let at = tabs.iter().position(|t| *t == HeaderTab::Pins);
+        if at.is_some_and(|i| i < self.tabs_shown(pane)) {
             (pins::BUTTON_KEY, Placement::BottomStart)
         } else {
             (KEBAB_KEY, Placement::BottomEnd)
@@ -78,25 +97,29 @@ impl State {
     pub(super) fn hidden_tab_items(&self, pane: Pane) -> Vec<Item> {
         let mut items = Vec::new();
         // What the narrow tabs row left out.
+        let tabs = self.header_tabs(pane);
         let shown = self.tabs_shown(pane);
-        if shown <= 1 {
-            items.push(
-                Item::new("header-menu-files", "Files and links")
-                    .icon(&icons::FILES_16)
-                    .on(move |s: &mut State, _: &mut Tx| {
-                        s.show_channel_tab(pane, ChannelTab::Files)
-                    }),
-            );
+        // Messages is what shows without a tab.
+        for tab in tabs.iter().skip(shown.max(1)) {
+            match tab {
+                HeaderTab::Messages => {}
+                HeaderTab::Files => items.push(
+                    Item::new("header-menu-files", tab.label())
+                        .icon(&icons::FILES_16)
+                        .on(move |s: &mut State, _: &mut Tx| {
+                            s.show_channel_tab(pane, ChannelTab::Files)
+                        }),
+                ),
+                HeaderTab::Pins => items.push(
+                    Item::new("header-menu-pins", tab.label())
+                        .icon(&icons::PIN)
+                        .on(move |s: &mut State, tx: &mut Tx| s.toggle_pins_popover(pane, tx)),
+                ),
+            }
         }
-        if shown <= 2 {
-            items.push(
-                Item::new("header-menu-pins", "Pins")
-                    .icon(&icons::PIN)
-                    .on(move |s: &mut State, tx: &mut Tx| s.toggle_pins_popover(pane, tx)),
-            );
-        }
-        if shown <= 3 {
-            items.extend(add_bookmark_items(pane, self.bookmarks_change(pane)));
+        // "+" is after the tabs.
+        if shown <= tabs.len() {
+            items.extend(add_items(pane, self.bookmarks_change(pane)));
         }
         if self.tabs_folded(pane) {
             items.extend(self.folded_bookmarks_item(pane));
@@ -108,49 +131,52 @@ impl State {
 pub(super) fn tabs_row(s: &State, pane: Pane, t: &Theme) -> El {
     let files = s.files_tab(pane);
     let pins_open = s.conv_ui(pane).pins_open.is_some();
-    let pins = tab(
-        pins::BUTTON_KEY,
-        "Pins",
-        &icons::PIN_16,
-        None,
-        Some(move |s: &mut State, tx: &mut Tx| s.toggle_pins_popover(pane, tx)),
-        t,
-    )
-    .has_popup(rune::HasPopup::Dialog);
-    let mut tabs = [
-        tab(
-            TAB_KEYS[0],
-            "Messages",
-            &icons::REPLY_16,
-            Some(!files),
-            Some(move |s: &mut State| s.show_channel_tab(pane, ChannelTab::Messages)),
-            t,
-        ),
-        tab(
-            TAB_KEYS[1],
-            "Files and links",
-            &icons::FILES_16,
-            Some(files),
-            Some(move |s: &mut State| s.show_channel_tab(pane, ChannelTab::Files)),
-            t,
-        ),
-        if pins_open {
-            pins.fill(t.hover_pane)
-        } else {
-            pins
-        },
-        add_tab(s, pane, t),
-    ]
-    .into_iter()
-    .zip(TAB_KEYS)
-    .take(s.tabs_shown(pane))
-    .map(|(e, k)| measured(e, k));
-    // The two that swap what the pane shows are the tab list; Pins and "+" open something over it.
+    let order = s.header_tabs(pane);
+    let build = |which: HeaderTab| {
+        let (key, label, glyph) = (tab_key(which), which.label(), tab_glyph(which));
+        match which {
+            HeaderTab::Messages => tab(
+                key,
+                label,
+                glyph,
+                Some(!files),
+                Some(move |s: &mut State| s.show_channel_tab(pane, ChannelTab::Messages)),
+                t,
+            ),
+            HeaderTab::Files => tab(
+                key,
+                label,
+                glyph,
+                Some(files),
+                Some(move |s: &mut State| s.show_channel_tab(pane, ChannelTab::Files)),
+                t,
+            ),
+            HeaderTab::Pins => {
+                let press = move |s: &mut State, tx: &mut Tx| s.toggle_pins_popover(pane, tx);
+                let pins =
+                    tab(key, label, glyph, None, Some(press), t).has_popup(rune::HasPopup::Dialog);
+                if pins_open {
+                    pins.fill(t.hover_pane)
+                } else {
+                    pins
+                }
+            }
+        }
+    };
+    // The two that swap what the pane shows are the tab list, with what stands between them; the
+    // rest open something over it.
+    let swaps = order.iter().rposition(|t| *t != HeaderTab::Pins);
+    let in_list = swaps.map_or(0, |i| i + 1);
+    let mut tabs = (order.iter())
+        .map(|&which| (build(which), tab_key(which)))
+        .chain([(add_tab(pane, t), TAB_ADD_KEY)])
+        .take(s.tabs_shown(pane))
+        .map(|(e, k)| measured(e, k));
     let list = row()
         .key("header-tablist")
         .role("tablist")
         .gap(TAB_GAP)
-        .children(tabs.by_ref().take(2));
+        .children(tabs.by_ref().take(in_list));
     // A narrow pane builds only the tabs that fit; Pins and "+" are then in the header menu.
     measured(row(), TABS_ROW_KEY)
         .w_full()
@@ -213,8 +239,8 @@ fn underline(key: &str, on: bool, t: &Theme) -> El {
         .pin(Some(0.0), None, Some(0.0), Some(0.0))
 }
 
-/// The "+" tab: its menu holds what can be added here, a bookmark or a folder.
-fn add_tab(s: &State, pane: Pane, t: &Theme) -> El {
+/// The "+" tab: its menu holds what can be added here, a bookmark or a folder, and "Edit tabs".
+fn add_tab(pane: Pane, t: &Theme) -> El {
     let add = clickable(
         row()
             .key(TAB_ADD_KEY)
@@ -227,10 +253,17 @@ fn add_tab(s: &State, pane: Pane, t: &Theme) -> El {
             .center()
             .child(icon(&icons::PLUS_14, PLUS_GLYPH).color(t.text_secondary)),
         t.hover_pane,
-        (s.bookmarks_change(pane))
-            .then_some(move |s: &mut State, tx: &mut Tx| s.open_tab_add_menu(pane, tx.by_keys())),
+        Some(move |s: &mut State, tx: &mut Tx| s.open_tab_add_menu(pane, tx.by_keys())),
     );
     add.press_on_return()
+}
+
+/// The items of "+": [`add_bookmark_items`], then "Edit tabs".
+fn add_items(pane: Pane, live: bool) -> impl Iterator<Item = Item> {
+    let edit = Item::new("header-edit-tabs", "Edit tabs")
+        .icon(&icons::PENCIL)
+        .on(move |s: &mut State, tx: &mut Tx| s.open_tabs_dialog(pane, tx));
+    add_bookmark_items(pane, live).into_iter().chain([edit])
 }
 
 /// What can be added to the bookmarks bar; disabled unless `live`.
@@ -252,7 +285,7 @@ impl State {
             placement: Placement::BottomStart,
             gap: MENU_GAP,
         };
-        let items = add_bookmark_items(pane, self.bookmarks_change(pane)).into();
+        let items = add_items(pane, self.bookmarks_change(pane)).collect();
         let menu = Menu::new("header-tab-add-menu", anchor, items);
         self.open_menu(if by_key { menu.keyed() } else { menu });
     }

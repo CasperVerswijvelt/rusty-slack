@@ -41,11 +41,11 @@ Tests: core permalink and route (bad ids, other host, signed out, trailing slash
 
 Source: help 32562841868307. Slack's tabs belong to the conversation and changing them changes them for everybody, by an undocumented write. Default: ours are per conversation, for you, on this computer; the dialog says "Only you see these changes."
 
-- [ ] "+" menu: "Edit tabs" after the bookmark items, opening a dialog "Edit tabs" with the tabs in order, each with an eye toggle ("Hide Pins" / "Show Pins") and a way to move it by drag and by keyboard (follow Preferences > Navigation, reuse its component). Changes apply at once; "Done" closes.
-- [ ] Messages cannot be hidden and stays first (its eye is disabled with a reason); Files and links and Pins can be hidden and swapped. Default, the page says only that every conversation starts with a Messages tab.
-- [ ] Dragging a tab in the header reorders too, if the sidebar's or bookmark bar's drag can be reused; otherwise left out, noted in review-later.
-- [ ] Hidden means not in the row and not in the header menu's overflow. When the row is folded or narrow the overflow keeps the chosen order, and "Edit tabs" is reachable from there. "+" is not a tab and always reachable. Hiding the tab that shows goes back to Messages. A command or link that opens Files or Pins still works.
-- [ ] Kept per workspace and conversation in the store's `prefs` table (survives a cache reset as others there do); only conversations that differ from the default are kept. Unknown or missing tabs in a kept value fall back safely. In core: `HeaderTab`, `TabLayout`, in the view data for each open conversation, a command that sets it. A window of the same conversation follows.
+- [x] "+" menu: "Edit tabs" after the bookmark items, opening a dialog "Edit tabs" with the tabs in order, each with an eye toggle ("Hide Pins" / "Show Pins") and a way to move it by drag and by keyboard (follow Preferences > Navigation, reuse its component). Changes apply at once; "Done" closes.
+- [x] Messages cannot be hidden and stays first (its eye is disabled with a reason); Files and links and Pins can be hidden and swapped. Default, the page says only that every conversation starts with a Messages tab.
+- [x] Dragging a tab in the header reorders too, if the sidebar's or bookmark bar's drag can be reused; otherwise left out, noted in review-later.
+- [x] Hidden means not in the row and not in the header menu's overflow. When the row is folded or narrow the overflow keeps the chosen order, and "Edit tabs" is reachable from there. "+" is not a tab and always reachable. Hiding the tab that shows goes back to Messages. A command or link that opens Files or Pins still works.
+- [x] Kept per workspace and conversation in the store's `prefs` table (survives a cache reset as others there do); only conversations that differ from the default are kept. Unknown or missing tabs in a kept value fall back safely. In core: `HeaderTab`, `TabLayout`, in the view data for each open conversation, a command that sets it. A window of the same conversation follows.
 
 Tests: core layout (default, hide, move, parse of damaged values, Messages fixed), kept across restart, two windows. App: hide, reorder by keys, overflow order, hidden shown tab, dialog a11y scene.
 
