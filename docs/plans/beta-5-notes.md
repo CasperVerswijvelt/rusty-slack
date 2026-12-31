@@ -213,6 +213,8 @@ Fifth beta of 0.2.0, with voice messages, a much larger Preferences, custom them
 - Add several people to a channel by pasting names or email addresses.
 - Unread messages can be limited to chosen sections, and a section can be searched.
 - A thread can open in its own window.
+- While you read older messages, a button above the message box shows how many new ones came in and takes you there.
+- Windows and Linux: one title bar instead of two, and a window that fits the screen.
 - Channels can be left out of search results (Preferences, Advanced).
 - Text stays readable with any custom theme.
 - Screen readers can read the text of PDF pages in the preview.
