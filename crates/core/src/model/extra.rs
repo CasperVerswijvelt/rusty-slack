@@ -1,4 +1,5 @@
-//! The conversations open beside the main one, one per channel, each for a window of its own.
+//! The conversations open beside the main one, one per channel and thread root, each for a
+//! window of its own.
 //! The code that works on [`Model::open`] works on them too: while something for such a window
 //! holds the lock, its conversation is swapped in there ([`crate::sync::ModelHandle`]).
 

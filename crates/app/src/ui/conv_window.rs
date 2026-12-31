@@ -360,11 +360,13 @@ impl State {
     pub(super) fn follow_here(&mut self, to: &LinkRoute) -> bool {
         match to {
             LinkRoute::Open {
-                team: None,
+                team,
                 channel,
                 ts,
                 thread_ts,
-            } if self.shows_link(channel, thread_ts.as_deref()) => {
+            } if team.as_ref().is_none_or(|t| *t == self.view.team_id)
+                && self.shows_link(channel, thread_ts.as_deref()) =>
+            {
                 self.show_here(channel.clone(), ts.clone(), thread_ts.clone());
                 true
             }
@@ -380,14 +382,18 @@ impl State {
 
     /// Shows message `ts` of this window's conversation, or its thread `thread_ts`.
     fn show_here(&mut self, channel: String, ts: Option<String>, thread_ts: Option<String>) {
+        // A jump to it would close the thread that is all this window shows.
+        let first = ts
+            .as_deref()
+            .is_some_and(|t| self.window_thread() == Some(t));
         match (ts, thread_ts) {
-            (Some(ts), thread_ts) => self.command(Command::JumpToMessage {
+            (Some(ts), thread_ts) if !first => self.command(Command::JumpToMessage {
                 channel,
                 ts,
                 thread_ts,
             }),
-            (None, Some(ts)) => self.command(Command::OpenThread { channel, ts }),
-            (None, None) => {}
+            (_, Some(ts)) => self.command(Command::OpenThread { channel, ts }),
+            (_, None) => {}
         }
     }
 

@@ -19,7 +19,7 @@ use std::sync::Arc;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Win {
     Main,
-    /// The one [`WindowCommand::Open`] opened for this channel.
+    /// The one [`WindowCommand::Open`] opened under this key: a channel, or a thread of one.
     Conv(String),
 }
 
@@ -62,9 +62,10 @@ impl Win {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum WindowCommand {
-    /// Opens a channel, or one of its threads alone ([`crate::thread_window_key`]), beside the main window's conversation, into
-    /// [`crate::ViewState::extra`]. One already there stays as it is. It leaves there by
-    /// itself when you leave the channel or it is archived, deleted or closed.
+    /// Opens a channel, or one of its threads alone ([`crate::thread_window_key`]), beside the
+    /// main window's conversation, into [`crate::ViewState::extra`]. One already there stays as
+    /// it is. It leaves there by itself when you leave the channel or it is archived, deleted or
+    /// closed.
     Open(String),
     Close(String),
     /// A command for the window of a channel: made by [`Win::address`].
