@@ -143,15 +143,19 @@ fn resizing_across_the_threshold_swaps_at_once() {
 }
 
 /// Frames from now until `done` holds and for a second more, as core's answers wake the view: what
-/// `KEYS` are in each.
-fn play(rt: &mut Runtime<State>, done: impl Fn(&State) -> bool) -> Vec<Marks> {
+/// what `look` sees in each.
+fn play<T>(
+    rt: &mut Runtime<State>,
+    done: impl Fn(&State) -> bool,
+    look: impl Fn(&Runtime<State>) -> T,
+) -> Vec<T> {
     let mut frames = Vec::new();
     let mut after = 0;
     for _ in 0..600 {
         std::thread::sleep(Duration::from_millis(5));
         rt.update(|s, tx: &mut Tx| s.wake_refresh(tx, false));
         step(rt, 1.0 / 60.0);
-        frames.push(marks(rt));
+        frames.push(look(rt));
         if done(&rt.state) {
             after += 1;
         }
@@ -194,10 +198,10 @@ fn opening_and_closing_a_thread_keeps_its_motion() {
         let ts = rt.state.view_state().messages.last().unwrap().ts.clone();
         hover(&mut rt, &ts);
         press(&mut rt, &format!("reply-{ts}"));
-        let opening = play(&mut rt, |s| s.view_state().thread.is_some());
+        let opening = play(&mut rt, |s| s.view_state().thread.is_some(), marks);
         assert!(looks(&opening) > 4, "{w}: the thread opens with motion");
         press(&mut rt, "thread-close");
-        let closing = play(&mut rt, |s| s.view_state().thread.is_none());
+        let closing = play(&mut rt, |s| s.view_state().thread.is_none(), marks);
         assert!(looks(&closing) > 4, "{w}: the thread closes with motion");
     }
 }
@@ -759,22 +763,16 @@ fn a_thread_leaves_the_channel_in_its_place() {
             } else {
                 press(&mut rt, "thread-close");
             }
-            let mut after = 0;
-            for frame in 0..600 {
-                std::thread::sleep(Duration::from_millis(5));
-                rt.update(|s, tx: &mut Tx| s.wake_refresh(tx, false));
-                step(&mut rt, 1.0 / 60.0);
-                let y = held(&rt, &anchor);
+            let done = |s: &State| s.view_state().thread.is_some() == open;
+            for (frame, y) in play(&mut rt, done, |rt| held(rt, &anchor))
+                .into_iter()
+                .enumerate()
+            {
                 assert!(
                     (y - at).abs() < 0.5,
                     "up {up}, open {open}, frame {frame}: {at} to {y}"
                 );
-                after += usize::from(rt.state.view_state().thread.is_some() == open);
-                if after > 40 {
-                    break;
-                }
             }
-            assert!(after > 40, "the thread never {open}");
         }
     }
 }
