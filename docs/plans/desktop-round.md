@@ -45,15 +45,15 @@ Part 1 (tasks 1 to 3) landed on main at 308de57b.
 
 Found by the first check, for 7:
 - Windows: generic icon in the title bar and taskbar (only Linux sets one, no icon in the exe).
-- Windows tray name holds the tooltip twice, with different counts.
+- Windows tray name holds the tooltip twice, with different counts: Windows 11 puts the icon's first tooltip (`NotifyIconSettings\InitialTooltip`, 6 mentions at launch) before the current one (4 after reading). Nothing of ours, no change.
 
 ## Tasks
 
 - [x] **1. Desktop check.** `.github/workflows/desktop-check.yml`, `scripts/desktop-check/` (Linux shell + small Python, Windows PowerShell). On demand, and on pushes to `desktop-round` until close. `contents: read`, 45 min limit, demo data, no secrets. Drives a real window, takes pictures and an accessibility tree, uploads them. `RUSTY_SLACK_DEMO_TRAY=1` turns the tray on in a demo only. Accept: artifacts for X11, Wayland and Windows, with a pass/fail line per step.
 - [x] **2. One title bar.** Windows and Linux use Rune's title bar with own frame, main and conversation windows, at `TITLE_BAR_H` times the zoom; the bar's content keeps clear of `leading` and `trailing`; sign-in and blank screens have a drag band. macOS is unchanged. Tests: the search field and history arrows stay clear of the insets at the minimum width and at 200%; no left space without leading controls. Accept: the pictures show one bar; move, resize, double click, right click, snap work in the check.
 - [x] **3. Window size.** Start size clamped to the work area; saved zoom's minimum at launch on every system; a window put below its minimum by snap or a program grows back or stays usable. Pure size logic in `slack-core` with tests.
-- [ ] **4. Quit and session end.** Linux SIGTERM, SIGINT and SIGHUP run the same quit cleanup (drafts saved), without the quit question. Windows session end checked in the workflow. Close with a tray hides, without a tray quits, tray host lost reopens. Tests for the logic, workflow for the real thing.
-- [ ] **5. 150% and Explorer.** Windows at 150% if the runner can be set to it, pictures; Show in Explorer selects a file whose name has spaces, a comma and non-Latin letters.
+- [x] **4. Quit and session end.** Linux SIGTERM, SIGINT and SIGHUP run the same quit cleanup (drafts saved), without the quit question. Windows session end checked in the workflow. Close with a tray hides, without a tray quits, tray host lost reopens. Tests for the logic, workflow for the real thing.
+- [x] **5. 150% and Explorer.** Windows at 150% if the runner can be set to it, pictures; Show in Explorer selects a file whose name has spaces, a comma and non-Latin letters. The runner shows the focus on it only, no highlight, in every way of asking: the highlight is unverified (#128).
 - [ ] **6. Voice recording on Windows and Linux.** Voice only, through Rune's `Recorder`: `.m4a` on Windows, `.wav` on Linux. Honest words per system for permission and a missing device. Tests with the fakes. Untested on real hardware, said so in the docs.
 - [ ] **7. Whatever the pictures and trees show.** Listed here as found.
 

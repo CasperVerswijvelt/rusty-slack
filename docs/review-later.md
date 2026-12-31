@@ -1069,3 +1069,4 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - Where window buttons lie over the title bar, every menu and popover keeps 8 below the whole bar, even one that would open clear of the buttons · alt: push down only those that would reach a button.
 - On Linux a second SIGTERM or SIGINT ends the app at once, but a SIGHUP after another signal does not: a logout sends one right after SIGTERM and would cut the cleanup short · alt: any second signal ends it.
 - A quit by signal that has not ended after 20 seconds is ended, for a display server that is gone · alt: wait for as long as it takes.
+- Show in Explorer stays `explorer.exe /select,`: on the CI runner no way of asking highlights the file, so there is nothing to compare a change against · alt: call `SHOpenFolderAndSelectItems` (a Windows API dependency and unsafe code in core).
