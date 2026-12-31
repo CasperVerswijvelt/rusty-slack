@@ -230,18 +230,33 @@ Step 'ctrl-q' {
 }
 Stop-App
 # Show in Explorer, through the app's own function: the file is selected, odd name and all.
-function Reveal($folderName, $name) {
+# The other ways are controls, to tell the runner's Explorer from the app.
+Add-Type @'
+using System;
+using System.Runtime.InteropServices;
+public static class Sh {
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr ILCreateFromPathW(string path);
+    [DllImport("shell32.dll")] public static extern int SHOpenFolderAndSelectItems(IntPtr folder, uint count, IntPtr items, uint flags);
+}
+'@
+function Reveal($how, $folderName, $name) {
     $folder = (New-Item -ItemType Directory -Force (Join-Path $env:RUNNER_TEMP $folderName)).FullName
     $file = Join-Path $folder $name
     Set-Content -LiteralPath $file 'x'
-    $env:RUSTY_SLACK_REVEAL = $file
-    cargo test --locked -p slack-core --lib -- --ignored --exact media::open::tests::reveal_for_the_desktop_check *>> "$Out/reveal.log"
-    if ($LASTEXITCODE) { throw "the app's function failed, see reveal.log" }
+    if ($how -eq 'app') {
+        $env:RUSTY_SLACK_REVEAL = $file
+        cargo test --locked -p slack-core --lib -- --ignored --exact media::open::tests::reveal_for_the_desktop_check *>> "$Out/reveal.log"
+        if ($LASTEXITCODE) { throw "the app's function failed, see reveal.log" }
+    } elseif ($how -eq 'unquoted') {
+        Start-Process explorer.exe "/select,$file"
+    } else {
+        Note "SHOpenFolderAndSelectItems: $([Sh]::SHOpenFolderAndSelectItems([Sh]::ILCreateFromPathW($file), 0, [IntPtr]::Zero, 0))"
+    }
     $shell = New-Object -ComObject Shell.Application
     $script:window = $null
     $script:picked = @()
     $script:seen = ''
-    $found = WaitFor 20 {
+    $found = WaitFor 15 {
         foreach ($w in @($shell.Windows())) {
             try {
                 if ($w.Document.Folder.Self.Path -ne $folder) { continue }
@@ -253,16 +268,28 @@ function Reveal($folderName, $name) {
         }
         $script:picked -ccontains $file
     }
-    Note "'$name': window $($null -ne $script:window), $($script:seen), selected: $($script:picked -join ' | ')"
-    try { Shot "reveal-$folderName" } catch { }
-    if ($script:window) { $script:window.Quit() }
+    Note "$how '$name': window $($null -ne $script:window), $($script:seen), selected: $($script:picked -join ' | ')"
+    try { Shot "reveal-$how-$($folderName.Substring(0, 5))" } catch { }
+    if ($script:window) {
+        # The reading itself: what the folder view selects when asked is read back.
+        try {
+            $view = $script:window.Document
+            $view.SelectItem($view.Folder.ParseName($name), 29)
+            Start-Sleep 1
+            Note "  after SelectItem: count $($view.SelectedItems().Count)"
+        } catch { Note "  SelectItem: $($_.Exception.Message)" }
+        $script:window.Quit()
+    }
     Start-Sleep 2
     $found
 }
 Step 'reveal-in-explorer' {
-    $plain = Reveal 'plain' 'plain.txt'
-    $odd = Reveal 'shown files, (1) & more' 'Ünï code, a  b & (1) 日本.txt'
-    if (-not $odd) { throw "the file is not selected (a plain name: $plain)" }
+    $odd = 'Ünï code, a  b & (1) 日本.txt'
+    $results = foreach ($how in 'app', 'unquoted', 'shell') {
+        "$how plain $(Reveal $how "plain-$how" 'plain.txt')"
+        "$how odd $(Reveal $how "shown files, (1) & more $how" $odd)"
+    }
+    if ($results -notcontains 'app odd True') { throw "the file is not selected ($($results -join ', '))" }
 }
 # Last: it changes the display for good.
 Step 'scale-150' {
