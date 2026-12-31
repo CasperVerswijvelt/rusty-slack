@@ -230,32 +230,39 @@ Step 'ctrl-q' {
 }
 Stop-App
 # Show in Explorer, through the app's own function: the file is selected, odd name and all.
-Step 'reveal-in-explorer' {
-    $folder = (New-Item -ItemType Directory -Force (Join-Path $env:RUNNER_TEMP 'shown files, (1) & more')).FullName
-    $file = Join-Path $folder 'Ünï code, a  b & (1) 日本.txt'
+function Reveal($folderName, $name) {
+    $folder = (New-Item -ItemType Directory -Force (Join-Path $env:RUNNER_TEMP $folderName)).FullName
+    $file = Join-Path $folder $name
     Set-Content -LiteralPath $file 'x'
     $env:RUSTY_SLACK_REVEAL = $file
-    cargo test --locked -p slack-core --lib -- --ignored --exact media::open::tests::reveal_for_the_desktop_check *> "$Out/reveal.log"
+    cargo test --locked -p slack-core --lib -- --ignored --exact media::open::tests::reveal_for_the_desktop_check *>> "$Out/reveal.log"
     if ($LASTEXITCODE) { throw "the app's function failed, see reveal.log" }
     $shell = New-Object -ComObject Shell.Application
     $script:window = $null
     $script:picked = @()
-    $found = WaitFor 30 {
+    $script:seen = ''
+    $found = WaitFor 20 {
         foreach ($w in @($shell.Windows())) {
             try {
                 if ($w.Document.Folder.Self.Path -ne $folder) { continue }
                 $script:window = $w
-                $script:picked = @($w.Document.SelectedItems() | ForEach-Object { $_.Path })
-            } catch { } # A window still loading, or one that is no folder.
+                $selected = $w.Document.SelectedItems()
+                $script:picked = @(for ($i = 0; $i -lt $selected.Count; $i++) { $selected.Item($i).Path })
+                $script:seen = "count $($selected.Count), focused '$($w.Document.FocusedItem.Path)'"
+            } catch { $script:seen = "$($_.Exception.Message)" } # A window still loading, or one that is no folder.
         }
         $script:picked -ccontains $file
     }
+    Note "'$name': window $($null -ne $script:window), $($script:seen), selected: $($script:picked -join ' | ')"
+    try { Shot "reveal-$folderName" } catch { }
+    if ($script:window) { $script:window.Quit() }
     Start-Sleep 2
-    Note "Explorer window on the folder: $($null -ne $script:window), selected: $($script:picked -join ' | ')"
-    if (-not $found) { throw 'the file is not selected' }
+    $found
 }
-foreach ($w in @((New-Object -ComObject Shell.Application).Windows())) {
-    if ($w.LocationName -match 'shown files') { $w.Quit() }
+Step 'reveal-in-explorer' {
+    $plain = Reveal 'plain' 'plain.txt'
+    $odd = Reveal 'shown files, (1) & more' 'Ünï code, a  b & (1) 日本.txt'
+    if (-not $odd) { throw "the file is not selected (a plain name: $plain)" }
 }
 # Last: it changes the display for good.
 Step 'scale-150' {
