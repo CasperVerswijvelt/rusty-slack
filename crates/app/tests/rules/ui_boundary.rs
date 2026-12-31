@@ -356,3 +356,29 @@ fn the_microphone_rule_sees_a_real_recorder_and_camera() {
         assert!(real_mic_calls(src).is_empty(), "{src}");
     }
 }
+
+/// A popover placed past `bounds::placed` can open under the window buttons off macOS.
+#[test]
+fn popovers_are_placed_below_the_window_buttons() {
+    let mut files = vec![std::path::PathBuf::from(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/src/ui"
+    ))];
+    while let Some(path) = files.pop() {
+        if path.is_dir() {
+            files.extend(std::fs::read_dir(&path).unwrap().map(|e| e.unwrap().path()));
+            continue;
+        }
+        // The helper, and the history menu, which hangs from the title bar itself.
+        if path.ends_with("bounds.rs") || path.ends_with("nav_bar.rs") {
+            continue;
+        }
+        let code = std::fs::read_to_string(&path).unwrap();
+        for way in ["FloatingPlacement::new", ".anchored", ".above("] {
+            assert!(
+                !code.contains(way),
+                "{path:?}: use bounds::placed, not {way}"
+            );
+        }
+    }
+}

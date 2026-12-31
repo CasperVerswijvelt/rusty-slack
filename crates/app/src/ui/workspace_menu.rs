@@ -14,7 +14,7 @@ use super::{
     theme::*,
 };
 use rune::{Color, El, TextStyle, Tx, col, row, text};
-use rune_kit::{FloatingPlacement, Placement};
+use rune_kit::Placement;
 use slack_core::{Availability, Command, Presence};
 
 /// The pause menu's width.
@@ -366,7 +366,7 @@ pub(super) fn popover(s: &State, t: &Theme) -> Option<El> {
         .child(bounds::scrolling(list))
         // Esc and a press outside close it.
         .modal(true, close);
-    let placed = FloatingPlacement::new(placement)
+    let placed = bounds::placed(placement)
         .gap(MENU_GAP)
         .apply(surface, &anchor);
     Some(appear_now(placed))

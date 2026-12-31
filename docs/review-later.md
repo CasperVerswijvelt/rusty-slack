@@ -1047,3 +1047,4 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - A window snapped or set below its minimum on Windows grows back once and is moved onto the screen. If the system refuses, it stays until it meets the minimum again · alt: leave it as the system put it.
 - Nothing grows back on Linux, where a tiling window manager would fight it · alt: grow back under the known stacking desktops.
 - A start with no window (at login, to the tray) on Windows and Linux now prepares the graphics device and drops it again, as Rune does for a window factory · alt: skip the screen fit for that start.
+- Where window buttons lie over the title bar, every menu and popover keeps 8 below the whole bar, even one that would open clear of the buttons · alt: push down only those that would reach a button.

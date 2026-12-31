@@ -9,6 +9,7 @@
 mod handover;
 
 use super::announce::say;
+use super::bounds;
 use super::{
     Slot, State, avatar,
     clickable::{clickable, roomy},
@@ -22,7 +23,7 @@ use rune::{
     El, Key, KeyEvent, Mods, TextEdit, TextStyle, Tx, col, edit_access_opt, el, icon, row, text,
     text_input,
 };
-use rune_kit::{FloatingPlacement, Placement};
+use rune_kit::Placement;
 use slack_core::recipient_said;
 use slack_core::{
     Command, Doc, FilesCommand, MPIM_MAX, MediaKey, NEW_MESSAGE_KEY, PaneCommand, PersonRow,
@@ -693,7 +694,7 @@ pub(super) fn dropdown(s: &State, t: &Theme) -> Option<El> {
     for (i, p) in rows.into_iter().enumerate() {
         surface = surface.child(person_row(s, p, (i == selected, n.to.focused), t));
     }
-    let placed = FloatingPlacement::new(Placement::BottomStart)
+    let placed = bounds::placed(Placement::BottomStart)
         .gap(4.0)
         .apply(surface, BOX_KEY);
     Some(appear_now(placed))

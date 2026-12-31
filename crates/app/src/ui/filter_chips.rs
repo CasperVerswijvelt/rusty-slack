@@ -8,7 +8,7 @@ use super::{
 use rune::{
     Color, El, IntoPressHandler, TextEdit, TextStyle, col, icon, row, spacer, text, text_input,
 };
-use rune_kit::{FloatingPlacement, Placement};
+use rune_kit::Placement;
 
 /// One filter as its chip draws it.
 pub(super) struct Chip<'a> {
@@ -226,7 +226,7 @@ pub(super) fn step(sel: usize, len: usize, down: bool) -> usize {
 pub(super) fn popover(surface: El, anchor: &str, close: impl Fn(&mut State) + 'static) -> El {
     let surface = bounds::surface(surface).modal(true, close);
     appear_now(
-        FloatingPlacement::new(Placement::BottomStart)
+        bounds::placed(Placement::BottomStart)
             .gap(MENU_GAP)
             .apply(surface, anchor),
     )

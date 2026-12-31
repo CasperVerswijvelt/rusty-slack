@@ -4,6 +4,7 @@
 //! core reads, puts the accepted insertion back, and draws the rows. It shows at once and fades
 //! out over `Motion::SHORT`.
 
+use super::bounds;
 use super::{
     Pane, State,
     announce::say_count,
@@ -21,7 +22,7 @@ use rune::{
     Block, El, Key, KeyEvent, Mark, Mods, ScrollSpec, SurfaceFit, TextEdit, TextStyle, Tx, col, el,
     icon, row, text,
 };
-use rune_kit::{FloatingPlacement, Placement};
+use rune_kit::Placement;
 use slack_core::autocomplete::{
     AcIcon, AcKind, AcRow, Accept, Autocomplete, FieldText, Insertion, PILL, TriggerKind, trigger,
 };
@@ -395,7 +396,7 @@ pub(super) fn popover(s: &State, t: &Theme) -> Option<El> {
         .child(help_bar(s, t))
         .child(list);
     let anchor = format!("{}composer", u.pane.prefix());
-    let placed = FloatingPlacement::new(Placement::TopStart)
+    let placed = bounds::placed(Placement::TopStart)
         .gap(ANCHOR_GAP)
         .apply(surface, &anchor);
     Some(appear_now(placed))

@@ -166,6 +166,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
 fn popups(s: &State, t: &Theme, dark: bool, size: Option<(f32, f32)>) -> Vec<El> {
     let pane = s.pane(Slot::Channel);
     let mut over = Vec::new();
+    over.extend(bounds::area(t));
     over.extend(schedule_modal::view(s, t));
     over.extend(forward::view(s, t));
     over.extend(size.and_then(|size| viewer::view(s, t, size)));

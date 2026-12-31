@@ -25,7 +25,7 @@ pub fn can_reopen() -> bool {
     slack_core::can_reopen(cfg!(target_os = "macos"), tray_is_live())
 }
 
-/// Whether this run may touch the real system shell (badge, tray, instance lock): [`real_allowed`],
+/// Whether this run may touch the real system shell (badge, instance lock): [`real_allowed`],
 /// and never the demo.
 pub fn real_shell_allowed(env: impl Fn(&str) -> Option<OsString>, mode: RunMode) -> bool {
     !mode.demo && real_allowed(env, mode)

@@ -17,7 +17,7 @@ use rune::{
     El, Key, KeyEvent, Mods, TextEdit, TextStyle, Tx, col, edit_access_opt, icon, row, text,
     text_input,
 };
-use rune_kit::{FloatingPlacement, Placement};
+use rune_kit::Placement;
 use slack_core::interact::Stamp;
 use slack_core::interact::control::{Control, Kind};
 use slack_core::interact::menu::{MenuKey, MenuRow, MenuState, OpenMenu};
@@ -350,7 +350,7 @@ pub(crate) fn view(s: &State, t: &Theme) -> Option<El> {
                 .min_h(0.0),
         )
         .modal(true, |s: &mut State| s.close_control_popover());
-    let placed = FloatingPlacement::new(Placement::BottomStart)
+    let placed = bounds::placed(Placement::BottomStart)
         .gap(MENU_GAP)
         .apply(bounds::surface(surface), &p.anchor);
     Some(appear_now(placed))

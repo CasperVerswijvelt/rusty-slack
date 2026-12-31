@@ -12,7 +12,7 @@ use super::{
 };
 use chrono::{DateTime, Datelike, NaiveDate, Utc};
 use rune::{El, Tx, WakeKey, Weekday, col};
-use rune_kit::{DatePicker, DatePickerState, DateValue, FloatingPlacement, Kit, Placement};
+use rune_kit::{DatePicker, DatePickerState, DateValue, Kit, Placement};
 use slack_core::{Command, JumpTarget, ViewState, day_in, next_midnight};
 
 /// The wake at the next local midnight.
@@ -238,7 +238,7 @@ pub(super) fn calendar_surface(
 /// The popover under the element keyed `anchor`.
 pub(super) fn under(surface: El, anchor: &str) -> El {
     appear_now(
-        FloatingPlacement::new(Placement::BottomStart)
+        bounds::placed(Placement::BottomStart)
             .gap(CAL_GAP)
             .apply(surface, anchor),
     )

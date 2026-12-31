@@ -4,6 +4,7 @@
 //! Sizes are in design units (slack-ui.md "Composer file preview strip and upload progress"):
 //! the tile sizes are derived at 100%, so they are not `z`-scaled.
 
+use super::bounds;
 use super::richtext_edit::{doc_from_edit, edit_from_doc, empty_edit};
 use super::{
     Pane, Slot, State,
@@ -20,7 +21,7 @@ use rune::{
     ClipboardContent, Color, El, FileDialogOptions, ScrollSpec, SurfaceFit, TextStyle, Tx, col, el,
     icon, row, text,
 };
-use rune_kit::{FloatingPlacement, Placement};
+use rune_kit::Placement;
 use slack_core::record::{RECORD_AUDIO_LABEL, RECORD_VIDEO_LABEL, RecordKind};
 use slack_core::{
     Command, Doc, FileClass, NEW_MESSAGE_KEY, PendingFileRow, PendingGif, PendingStrip, ViewState,
@@ -132,7 +133,7 @@ impl State {
             .focusable(false);
         // Over the button itself: below it, pulled up by its height.
         let anchor = format!("{}composer-plus", pane.prefix());
-        let placed = FloatingPlacement::new(Placement::BottomStart).gap(-COMPOSER_PLUS_H);
+        let placed = bounds::placed(Placement::BottomStart).gap(-COMPOSER_PLUS_H);
         Some(placed.apply(cover, &anchor))
     }
 
