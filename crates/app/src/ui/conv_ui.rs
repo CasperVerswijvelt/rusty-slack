@@ -81,6 +81,9 @@ pub(super) struct ConvUi {
     /// The rows whose saved toggle or fold is easing their height. Only they glide: rows that
     /// arrive or load land whole.
     pub(super) saved_glide: HashSet<String>,
+    /// The right pane opened or closed since an edit box or a conversation did (see
+    /// `messages::list_end`).
+    pub(super) pane_turned: bool,
     /// The saved list landed and is not drawn yet (`State::saved_list_landing`).
     pub(super) saved_landing: bool,
     /// The messages in sight in the message list and in the thread's, top to bottom, as the lists
@@ -199,6 +202,7 @@ impl ConvUi {
                 .auto_collapse(false)
                 .collapsed(),
             saved_glide: HashSet::new(),
+            pane_turned: false,
             saved_landing: false,
             shown_rows: Vec::new(),
             shown_replies: Vec::new(),

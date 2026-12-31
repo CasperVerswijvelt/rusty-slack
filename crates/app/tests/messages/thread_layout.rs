@@ -710,3 +710,71 @@ fn a_closed_thread_leaves_no_focus_for_the_next() {
         assert!(!swap_there_and_back(&mut rt), "no stale focus");
     }
 }
+
+/// Where the row the channel holds on to is drawn: the newest at the end, else the top one.
+fn held(rt: &Runtime<State>, ts: &str) -> f32 {
+    info(rt, ts).expect("the held row").rect[1]
+}
+
+/// Opening and closing a thread narrows and widens the channel, and messages wrap anew. The
+/// row the list holds on to stays where it is in every frame, at the end and scrolled up.
+#[test]
+fn a_thread_leaves_the_channel_in_its_place() {
+    for up in [false, true] {
+        let mut rt = start((1200.0, 800.0), 0);
+        rt.click("CDEMOGEN");
+        // The bookmarks bar pushes the list down by its height when it arrives.
+        wait(&mut rt, "the channel", |s| {
+            s.view_state().selected.as_deref() == Some("CDEMOGEN")
+                && !s.view_state().bookmarks.is_empty()
+        });
+        rt.settle_all();
+        settle(&mut rt);
+        if up {
+            let to = rt.scroll_max_f64(LIST).unwrap().1 - 700.0;
+            rt.update(|_, tx| {
+                tx.release_stick_bottom(LIST);
+                tx.scroll_to_instant(LIST, 0.0, to as f32);
+            });
+            rt.settle_all();
+            settle(&mut rt);
+        }
+        let list = info(&rt, LIST).expect("the list").rect;
+        let mut shown: Vec<_> = support::message_rows(&rt)
+            .into_iter()
+            .filter(|(_, r)| r[1] > list[1] && r[1] + r[3] < list[1] + list[3] - 60.0)
+            .collect();
+        shown.sort_by(|a, b| a.1[1].total_cmp(&b.1[1]));
+        let top = shown.first().expect("a row in sight").0.clone();
+        let reply_to = shown.last().expect("a row in sight").0.clone();
+        let anchor = match up {
+            true => top,
+            false => rt.state.view_state().messages.last().unwrap().ts.clone(),
+        };
+        let at = held(&rt, &anchor);
+        for open in [true, false] {
+            if open {
+                hover(&mut rt, &reply_to);
+                press(&mut rt, &format!("reply-{reply_to}"));
+            } else {
+                press(&mut rt, "thread-close");
+            }
+            let mut after = 0;
+            for frame in 0..600 {
+                std::thread::sleep(Duration::from_millis(5));
+                rt.update(|s, tx: &mut Tx| s.wake_refresh(tx, false));
+                step(&mut rt, 1.0 / 60.0);
+                let y = held(&rt, &anchor);
+                assert!(
+                    (y - at).abs() < 0.5,
+                    "up {up}, open {open}, frame {frame}: {at} to {y}"
+                );
+                after += usize::from(rt.state.view_state().thread.is_some() == open);
+                if after > 40 {
+                    break;
+                }
+            }
+            assert!(after > 40, "the thread never {open}");
+        }
+    }
+}

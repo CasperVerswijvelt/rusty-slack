@@ -71,6 +71,7 @@ impl State {
                 self.drop_new_message();
             }
             self.open.saved_glide.clear();
+            self.open.pane_turned = false;
             // An edit, menu or confirm belongs to the conversation it was opened in. The
             // edit waits there. The sidebar's menus belong to none.
             self.park_edit(true);
@@ -342,7 +343,10 @@ impl State {
             }
         }
         self.track_profile_pane(next);
-        self.open.thread_pane.set_open(right_pane_open(next));
+        let open = right_pane_open(next);
+        // The messages wrap anew, also above what shows: the list's end then follows its rows.
+        self.open.pane_turned |= open != self.open.thread_pane.is_open();
+        self.open.thread_pane.set_open(open);
     }
 
     /// The profile in the right pane: a closed one is drawn while the pane closes, and its
