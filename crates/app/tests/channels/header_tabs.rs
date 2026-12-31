@@ -280,7 +280,7 @@ fn a_focused_tab_hidden_from_elsewhere_hands_the_focus_to_the_message_box() {
                 Instant::now() < deadline,
                 "timed out waiting for the layout"
             );
-            std::thread::sleep(Duration::from_millis(5));
+            std::thread::yield_now();
             rt.update(|s, tx| s.wake_refresh(tx, false));
         }
         settle(&mut rt);
