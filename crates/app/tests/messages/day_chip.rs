@@ -748,8 +748,11 @@ fn the_toolbar_never_covers_the_composer() {
         });
         settle(&mut rt);
         let mut checked = 0;
-        for i in 0..130 {
-            scroll_to(&mut rt, 300.0 + i as f32 * 23.0);
+        // Within a view height of the end: further up the latest pill lifts the toolbar.
+        let [x, y, w, h] = rect_of(&rt, LIST).expect("the list");
+        for _ in 0..36 {
+            rt.wheel(x + w / 2.0, y + h / 2.0, 7.0);
+            settle(&mut rt);
             let composer = rect_of(&rt, "composer").expect("the composer");
             // A row whose top is within the toolbar's reach above the composer.
             let Some((ts, row)) = message_rows(&rt)

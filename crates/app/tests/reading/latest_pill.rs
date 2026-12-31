@@ -232,6 +232,21 @@ fn after_a_jump_the_press_loads_the_latest_page() {
 }
 
 #[test]
+fn end_on_a_message_of_a_jumped_window_focuses_the_newest_of_all() {
+    let mut rt = opened();
+    jump_back(&mut rt);
+    click(&mut rt, "composer-input");
+    press(&mut rt, Key::Up, Mods::SHIFT);
+    settle(&mut rt);
+    assert!(rt.state.focused_message().is_some());
+    press(&mut rt, Key::End, Mods::NONE);
+    woken(&mut rt, "the latest page", |s| !s.view_state().has_newer);
+    let last = rt.state.view_state().messages.last().unwrap().ts.clone();
+    assert_eq!(rt.state.focused_message(), Some(last.as_str()));
+    assert!(last_in_view(&rt) && !has_key(&rt, "latest-pill"));
+}
+
+#[test]
 fn a_send_from_a_jumped_window_goes_to_the_latest_page() {
     let mut rt = opened();
     jump_back(&mut rt);
@@ -275,9 +290,7 @@ fn the_thread_pane_has_its_own() {
     let boxed = info(&rt, "thread-composer").unwrap().rect;
     assert!(pill[0] >= x && pill[0] + pill[2] <= x + w);
     assert!(pill[1] + pill[3] <= boxed[1], "{pill:?} on {boxed:?}");
-    click(&mut rt, "thread-latest-pill");
-    settle(&mut rt);
-    assert!(!has_key(&rt, "thread-latest-pill"));
+    toolbars_keep_off_the_pill(&mut rt, "thread-", &format!("thread-list-{parent}"));
     assert_eq!(focused_key(&rt).as_deref(), Some("thread-composer-input"));
 }
 
@@ -342,4 +355,65 @@ fn the_files_tab_hides_it() {
     click(&mut rt, "header-tab-files");
     settle(&mut rt);
     assert!(!has_key(&rt, "latest-pill"));
+}
+
+/// The toolbar shown for the row under the pointer, and that row's ts.
+fn toolbar(rt: &Runtime<State>, pre: &str) -> Option<(String, [f32; 4])> {
+    let prefix = format!("{pre}actions-");
+    rt.elements()
+        .into_iter()
+        .filter(|e| !e.exiting && e.opacity == 1.0)
+        .find_map(|e| Some((e.key?.strip_prefix(&prefix)?.to_string(), e.rect)))
+}
+
+fn meet(a: [f32; 4], b: [f32; 4]) -> bool {
+    !support::overlap_points(a, b).is_empty()
+}
+
+/// Hovers down the left of `list` to the box: every toolbar keeps off the pill, a row's strip
+/// keeps it while the pointer goes over to it, and the pill then takes the press.
+fn toolbars_keep_off_the_pill(rt: &mut Runtime<State>, pre: &str, list: &str) {
+    let pill_key = format!("{pre}latest-pill");
+    let pill = info(rt, &pill_key).expect("the pill").rect;
+    let [x, ..] = info(rt, list).unwrap().rect;
+    let floor = info(rt, &format!("{pre}composer")).unwrap().rect[1];
+    let (mut hovers, mut y) = (0, pill[1] - 60.0);
+    while y < floor {
+        rt.pointer_move(x + 8.0, y);
+        settle(rt);
+        if let Some((ts, bar)) = toolbar(rt, pre) {
+            assert!(!meet(bar, pill), "at {y}: {bar:?} on {pill:?}");
+            assert_eq!(info(rt, &pill_key).map(|p| p.rect), Some(pill), "at {y}");
+            hovers += 1;
+            rt.pointer_move(bar[0] + 4.0, bar[1] + bar[3] - 2.0);
+            settle(rt);
+            assert_eq!(toolbar(rt, pre), Some((ts, bar)), "at {y}");
+        }
+        y += 6.0;
+    }
+    assert!(hovers > 3, "{hovers}");
+    click(rt, &pill_key);
+    settle(rt);
+    assert!(!has_key(rt, &pill_key));
+}
+
+#[test]
+fn a_toolbar_keeps_off_the_pill_in_a_narrow_pane() {
+    let mut rt = opened();
+    rt.set_viewport((640.0, 420.0), 1.0);
+    settle(&mut rt);
+    rt.wheel(400.0, 200.0, 3000.0);
+    settle(&mut rt);
+    toolbars_keep_off_the_pill(&mut rt, "", "message-list");
+}
+
+#[test]
+fn a_toolbar_keeps_off_the_pill_with_large_text() {
+    let mut rt = opened();
+    rt.set_system_text_scale(2.0);
+    settle(&mut rt);
+    let [x, y, w, h] = info(&rt, "message-list").unwrap().rect;
+    rt.wheel(x + w / 2.0, y + h / 2.0, 3000.0);
+    settle(&mut rt);
+    toolbars_keep_off_the_pill(&mut rt, "", "message-list");
 }

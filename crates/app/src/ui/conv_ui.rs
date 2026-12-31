@@ -66,7 +66,7 @@ pub(super) struct ConvUi {
     /// The row hovered before `hover_msg`: its toolbar stays built to fade out.
     pub(super) hover_prev: Option<(Pane, String)>,
     /// Where those two rows and the message lists are on screen: what places a compact toolbar.
-    pub(super) toolbar_room: message_actions::Room,
+    pub(super) toolbar_room: toolbar_room::Room,
     /// The card whose box an update took with the focus in it (`thread_reply.rs`).
     pub(super) box_lost: Option<Pane>,
     /// The composer the focus is inside of (its box, any control in it), kept by the box's

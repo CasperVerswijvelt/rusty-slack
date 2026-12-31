@@ -184,9 +184,20 @@ impl State {
         }
     }
 
+    /// End on a message of a channel pane that ends before the newest ones: the latest page
+    /// loads and its newest message takes the focus. True when it does.
+    pub(super) fn latest_on_end(&mut self, pane: Pane) -> bool {
+        self.load_latest(pane, true)
+    }
+
     /// A message was sent to the channel from a window that ends before the newest ones: it
     /// loads the latest page. True when it does.
     pub(super) fn latest_after_send(&mut self, pane: Pane) -> bool {
+        self.load_latest(pane, false)
+    }
+
+    /// Loads the latest page where the channel pane has newer ones. True when it does.
+    fn load_latest(&mut self, pane: Pane, focus: bool) -> bool {
         let v = self.conv(pane);
         let channel = v
             .selected
@@ -197,7 +208,7 @@ impl State {
             self.command(Command::JumpToLatest(LatestJump {
                 channel,
                 first_new: None,
-                focus: false,
+                focus,
             }));
         }
         jumps
@@ -259,6 +270,8 @@ fn button(t: &Theme, pane: Pane, shown: LatestPill) -> El {
                 .color(ink)
                 .truncate(),
         );
+    // The hover toolbar of a row keeps off where it lies.
+    let pill = pill.on_layout_tx(move |s: &mut State, r, tx: &mut Tx| s.latest_moved(pane, r, tx));
     clickable(
         pill,
         hover,

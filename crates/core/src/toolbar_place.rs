@@ -114,6 +114,33 @@ pub fn clear_of_chip(
     row.top - below.min((floor - height).max(top))
 }
 
+/// `rise`, unless the toolbar (`bar_x` wide, `height` tall) would then lie over the `pill` that
+/// floats over the list's end: then it goes up to end at the pill's top, no higher than
+/// `ceiling`, the top of what of the list is in sight. The pill keeps its place, so that the
+/// pointer can reach it from any row.
+pub fn clear_of_pill(
+    rise: f32,
+    row: VSpan,
+    bar_x: [f32; 2],
+    height: f32,
+    pill: Block,
+    ceiling: f32,
+) -> f32 {
+    let top = row.top - rise;
+    let meets = across(bar_x, pill.x) && top < pill.y.bottom && pill.y.top < top + height;
+    if !meets {
+        return rise;
+    }
+    row.top - (pill.y.top - height).max(ceiling.min(top))
+}
+
+/// The height of the strip between a toolbar that rose off its row and that row's top, which is
+/// the row's too. `None` where the toolbar reaches its row by itself.
+pub fn bridge_above(rise: f32, height: f32) -> Option<f32> {
+    let gap = rise - height;
+    (gap > 0.0).then_some(gap)
+}
+
 /// Where the pill of the next day's chip is, `height` tall, below the last `row` of a day: its
 /// own row's `inset` under it, until it stops where a stuck one does, at `stuck`.
 pub fn next_day_chip(row: VSpan, inset: f32, stuck: f32, height: f32) -> VSpan {
@@ -238,6 +265,45 @@ mod tests {
         assert_eq!(top(160.0), 120.0);
         // And never goes back above where the layout put it.
         assert_eq!(top(100.0), 91.0);
+    }
+
+    #[test]
+    fn rises_off_the_pill_over_the_lists_end() {
+        const PILL: Block = Block {
+            x: [200.0, 300.0],
+            y: VSpan {
+                top: 550.0,
+                bottom: 585.0,
+            },
+        };
+        let top = |at: f32, bar_x| {
+            let row = VSpan {
+                top: at,
+                bottom: at + 30.0,
+            };
+            at - clear_of_pill(39.0, row, bar_x, 40.0, PILL, 100.0)
+        };
+        let across = [250.0, 500.0];
+        // Above the pill by itself, ending just at it.
+        assert_eq!(top(549.0, across), 510.0);
+        // It would reach into the pill: up to end at its top, for every row down there.
+        assert_eq!(top(555.0, across), 510.0);
+        assert_eq!(top(590.0, across), 510.0);
+        // Beside the pill, or wholly under it: as it was.
+        assert_eq!(top(555.0, [300.0, 500.0]), 516.0);
+        assert_eq!(top(625.0, across), 586.0);
+        // No room above the pill: as high as the list's top, no higher.
+        let row = VSpan {
+            top: 560.0,
+            bottom: 590.0,
+        };
+        assert_eq!(
+            row.top - clear_of_pill(39.0, row, across, 40.0, PILL, 515.0),
+            515.0
+        );
+        // A strip joins it to its row only where it left it.
+        assert_eq!(bridge_above(45.0, 40.0), Some(5.0));
+        assert_eq!(bridge_above(39.0, 40.0), None);
     }
 
     #[test]

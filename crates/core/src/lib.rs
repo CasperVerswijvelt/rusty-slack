@@ -395,8 +395,8 @@ pub use theme::{
     theme_string,
 };
 pub use toolbar_place::{
-    BesideEdit, Block, VSpan, beside_edit, bridge, clear_of_chip, may_meet_chip, next_day_chip,
-    rise_off_edit, toolbar_rise,
+    BesideEdit, Block, VSpan, beside_edit, bridge, bridge_above, clear_of_chip, clear_of_pill,
+    may_meet_chip, next_day_chip, rise_off_edit, toolbar_rise,
 };
 pub use top_slots::TopSlot;
 pub use tray::{

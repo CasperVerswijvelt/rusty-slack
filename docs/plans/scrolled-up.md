@@ -79,6 +79,12 @@ From 1b, first half:
 - What is seen comes from the rows the list reports with the composer's cover left out, and the newest row at the bottom.
 - The demo scrolls up for a snap with `--script` and a `wheel` event; no env variable was added.
 
+From 1b, second half:
+- The hover toolbar holds off the pill (`slack_core::clear_of_pill`): it sits just above it, with a strip to its row (`bridge_above`). The pill never steps aside.
+- So in a narrow pane scrolled up, no toolbar meets the composer: `day_chip::the_toolbar_never_covers_the_composer` now checks within a view height of the end.
+- End in a jumped channel pane sends `JumpToLatest { focus: true }`; nothing else changed for Home and End.
+- The snaps with a count came from a temporary test rig (a script cannot make messages arrive). Custom themes were not snapped: they do not change the pill's accent, and `settings contrast::` checks both variants on every preset and custom theme.
+
 ## Interfaces for 1b
 All from `slack_core`.
 
@@ -108,4 +114,4 @@ cargo test --release -p rusty-slack --test bench --no-run
 | 2 | 9,176,064,880 | 0.98 / 3.12 ms | 0.01 / 0.01 ms |
 
 ## State
-- [x] 1a  - [ ] 1b (pill, press, jumped window, tests done. Left: End in a jumped window (`DayScroll.focus` is ignored so far), hover toolbar meeting the pill, snaps in all sizes, docs, README, review-later, bench)  - [ ] review 1  - [ ] land 1  - [ ] task 2  - [ ] review 2  - [ ] land 2
+- [x] 1a  - [x] 1b (bench in the table above)  - [ ] review 1  - [ ] land 1  - [ ] task 2  - [ ] review 2  - [ ] land 2

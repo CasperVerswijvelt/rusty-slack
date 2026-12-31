@@ -10,7 +10,7 @@ use super::{
     switcher::{fade_through, fade_through_slot},
     system_row::system_row,
     theme::*,
-    theme_offer, thread_line,
+    theme_offer, thread_line, toolbar_room,
 };
 use rune::{Color, El, Mods, TextStyle, Transition, Tx, col, el, icon, row, text};
 use slack_core::{MessageLayout, MessageRow, SendState, has_links, starts_with_paragraph};
@@ -267,11 +267,11 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
     let mut strip = None;
     if list.is_some()
         && (hovered() || held)
-        && message_actions::toolbar_top(s, m, pane).is_some_and(|top| top <= 0.0)
+        && toolbar_room::toolbar_top(s, m, pane).is_some_and(|top| top <= 0.0)
     {
         c = c.paint_order(HOVERED_ORDER);
         let reach = list.filter(|_| toolbar.is_some());
-        strip = reach.and_then(|p| message_actions::bridge(s, m, p));
+        strip = reach.and_then(|p| toolbar_room::bridge(s, m, p));
     }
     let mut line = eased(col(), glide)
         .w_full()

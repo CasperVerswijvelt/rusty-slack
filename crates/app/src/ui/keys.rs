@@ -287,6 +287,10 @@ impl State {
 
     /// Home, End and the page and day keys: the focus goes further than a neighbour.
     fn focus_far(&mut self, action: MessageAction, pane: Pane, ts: &str, tx: &mut Tx) {
+        // The newest message of a jumped window is not loaded: End goes and gets it.
+        if action == MessageAction::Last && self.latest_on_end(pane) {
+            return;
+        }
         let shown = self.conv_ui(pane).shown(pane.slot);
         let Some(rows) = self.pane_info(pane).map(|p| p.rows) else {
             return;

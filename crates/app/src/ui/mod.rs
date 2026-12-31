@@ -147,6 +147,7 @@ mod thread;
 mod thread_line;
 mod time_field;
 mod toast;
+mod toolbar_room;
 mod tooltip;
 mod unread_bar;
 mod viewer;
