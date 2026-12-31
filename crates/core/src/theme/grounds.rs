@@ -40,6 +40,21 @@ pub fn ink_on_ground(ink: Rgb, ground: u32, hover: u32, min: f64) -> Rgb {
     }
 }
 
+/// `ink` with `min` against both `a` and `b`, at its own hue. Else the grey that has `min` on
+/// `b` and the most on `a`.
+pub fn ink_between(ink: Rgb, a: Rgb, b: Rgb, min: f64) -> Rgb {
+    let worst = |c: Rgb| c.contrast(a).min(c.contrast(b));
+    let found = closest_lightness(ink, |c| worst(c) >= min);
+    if worst(found) >= min {
+        return found;
+    }
+    (0..=255)
+        .map(|v| Rgb(v, v, v))
+        .filter(|c| c.contrast(b) >= min)
+        .max_by(|x, y| x.contrast(a).total_cmp(&y.contrast(a)))
+        .unwrap_or(found)
+}
+
 /// [`ink_on_ground`] for text.
 pub fn text_on_ground(text: Rgb, ground: u32, hover: u32) -> Rgb {
     ink_on_ground(text, ground, hover, MIN_CONTRAST)

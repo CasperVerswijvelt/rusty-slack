@@ -372,7 +372,7 @@ pub(super) fn conversation(s: &State, t: &Theme) -> El {
 pub(super) fn panes(s: &State, t: &Theme, dark: bool, pane: El, label: String) -> El {
     // The split's grips are Rune's own elements: the kit gives them their ring.
     let mut kit = Kit::neutral(dark);
-    kit.c.border_focus = t.focus_ring;
+    kit.c.border_focus = t.grip_ring();
     let full = s.pane_full();
     let side_label = if side_pane::profile_shown(s).is_some() {
         "Profile"

@@ -409,8 +409,8 @@ pub use text_files::{TextDoc, TextLine, TextLoad, TextPreview, TextView};
 pub use theme::{
     APP_BADGE, APP_PRESENCE, APP_PRESENCE_DARK, CUSTOM_SWATCHES, CustomTheme, HexInput, PRESETS,
     Palette, RailInks, SharedTheme, ThemeSlot, ThemeStringError, can_import, effective_theme,
-    hex_input, ink_on_ground, palette, parse_theme, ring_on, text_on_ground, theme_in_text,
-    theme_string,
+    hex_input, ink_between, ink_on_ground, palette, parse_theme, ring_on, text_on_ground,
+    theme_in_text, theme_string,
 };
 pub use toolbar_place::{
     BesideEdit, Block, VSpan, beside_edit, bridge, bridge_above, clear_of_chip, clear_of_pill,
