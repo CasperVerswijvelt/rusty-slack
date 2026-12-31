@@ -204,6 +204,9 @@ pub(super) fn check(name: &str, rt: &Runtime<State>) -> Vec<String> {
         };
         let path = n.path.to_string();
         let subject = n.key.as_deref().unwrap_or(&path);
+        if window_button(subject) {
+            continue;
+        }
         let mut listed = false;
         for (pattern, _) in KNOWN.iter().copied().flatten() {
             if matches(pattern, subject) {
@@ -227,6 +230,13 @@ pub(super) fn check(name: &str, rt: &Runtime<State>) -> Vec<String> {
         }
     }
     found
+}
+
+/// A window button Rune draws where the system has no title bar of its own (Windows, Linux).
+/// As a system's own, it is no Tab stop, and it is sized in window points, so at 200% it
+/// measures half as wide.
+pub(super) fn window_button(subject: &str) -> bool {
+    subject.starts_with("rune-caption-")
 }
 
 /// A node a screen reader is put on without the real focus (`a11y_focused`) shows it, by the

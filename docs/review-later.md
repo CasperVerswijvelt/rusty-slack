@@ -1055,5 +1055,6 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - The window opens centred on Windows and X11, so it lies on the screen whole, not where the system would cascade it · alt: centre only a window that was made smaller to fit.
 - A window snapped or set below its minimum on Windows grows back once, and Rune keeps it on the screen. If the system refuses, it stays until it meets the minimum again · alt: leave it as the system put it.
 - Nothing grows back on Linux, where a tiling window manager would fight it · alt: grow back under the known stacking desktops.
+- The window buttons are no Tab stops and the accessibility checks leave them out, as for a system's own title bar · alt: ask Rune for keyboard reach.
 - A start with no window (at login, to the tray) on Windows and Linux now prepares the graphics device and drops it again, as Rune does for a window factory · alt: skip the screen fit for that start.
 - Where window buttons lie over the title bar, every menu and popover keeps 8 below the whole bar, even one that would open clear of the buttons · alt: push down only those that would reach a button.

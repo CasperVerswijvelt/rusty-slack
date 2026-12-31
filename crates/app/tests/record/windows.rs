@@ -13,9 +13,21 @@ fn closing_its_window_keeps_it() {
     ready(&mut rt);
     let key = windows::open(&mut rt, RANDOM);
     in_window(&mut rt, &key, |w| {
+        let mic = |w: &Runtime<State>| info(w, MIC).map(|i| (i.rect, i.visible, i.disabled));
+        let before = mic(w);
         click(w, MIC);
         run(w, 1.0, 0.05);
-        assert!(has_key(w, STOP));
+        let shown: Vec<_> = w
+            .elements()
+            .into_iter()
+            .filter_map(|e| e.key)
+            .filter(|k| k.contains("record") || k.contains("composer-"))
+            .collect();
+        assert!(
+            has_key(w, STOP),
+            "mic {before:?} then {:?}, shown {shown:?}",
+            mic(w)
+        );
     });
     assert!(rt.request_close_window(&key));
     settle(&mut rt);
