@@ -54,7 +54,7 @@ Found by the first check, for 7:
 - [x] **3. Window size.** Start size clamped to the work area; saved zoom's minimum at launch on every system; a window put below its minimum by snap or a program grows back or stays usable. Pure size logic in `slack-core` with tests.
 - [x] **4. Quit and session end.** Linux SIGTERM, SIGINT and SIGHUP run the same quit cleanup (drafts saved), without the quit question. Windows session end checked in the workflow. Close with a tray hides, without a tray quits, tray host lost reopens. Tests for the logic, workflow for the real thing.
 - [ ] **5. 150% and Explorer.** Windows at 150% if the runner can be set to it, pictures; Show in Explorer selects a file whose name has spaces, a comma and non-Latin letters. 150% done. Not done: the selection. The runner opens the right folder and selects nothing, also through `SHOpenFolderAndSelectItems` (#128, needs a desktop Windows).
-- [ ] **6. Voice recording on Windows and Linux.** Voice only, through Rune's `Recorder`: `.m4a` on Windows, `.wav` on Linux. Honest words per system for permission and a missing device. Tests with the fakes. Untested on real hardware, said so in the docs.
+- [x] **6. Voice recording on Windows and Linux.** Voice only, through Rune's `Recorder`: `.m4a` on Windows, `.wav` on Linux. Honest words per system for permission and a missing device. Tests with the fakes. Untested on real hardware, said so in the docs.
 - [ ] **7. Whatever the pictures and trees show.** Listed here as found.
 
 ## Defaults and open questions
