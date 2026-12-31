@@ -295,6 +295,58 @@ s_ctrl_q() {
   [ "$status" -eq 0 ] || { why="exit $status"; return 1; }
 }
 
+# The sound server of a desktop, with no hardware: a null sink, its monitor the microphone.
+sound_start() {
+  pulseaudio --start --exit-idle-time=-1 >>"$OUT/pulse.log" 2>&1 &&
+    pactl load-module module-null-sink sink_name=null >>"$OUT/pulse.log" 2>&1 &&
+    pactl set-default-sink null && pactl set-default-source null.monitor
+}
+# The newest voice recording of the running demo.
+recording() { ls -t "${TMPDIR:-/tmp}"/rusty-slack-demo-"$pid"*/recordings/*.wav 2>/dev/null | head -1; }
+# Records through the app's real recorder, checks the file, plays it, then cuts a second one
+# short with a kill and notes what GStreamer still reads of it.
+s_voice() {
+  sound_start || { why="no sound server, see pulse.log"; return 1; }
+  RUSTY_SLACK_DEMO_DEVICES=1 launch voice || return 1
+  click_node 1 'button' '^Record audio clip' || { why="no enabled record button"; return 1; }
+  sleep 1
+  shot voice-recording
+  click_node 1 'button' '^Stop recording' || { why="not recording"; return 1; }
+  local file
+  file=$(recording)
+  [ -n "$file" ] || { why="no .wav file"; return 1; }
+  local said fits
+  said=$(/usr/bin/python3 -I -c 'import sys, wave
+w = wave.open(sys.argv[1])
+s = w.getnframes() / w.getframerate()
+print(f"wav: {w.getnchannels()} channel, {w.getframerate()} Hz, {8 * w.getsampwidth()} bit, {s:.1f} s")
+sys.exit(not 1 <= s <= 15)' "$file" 2>&1)
+  fits=$?
+  note "$said"
+  [ "$fits" -eq 0 ] || { why="the file does not hold 1 to 15 s"; return 1; }
+  click_node 1 'button' '^Play voice clip' || { why="no play button"; return 1; }
+  a11y find 'slider' 'Position, 0:0[1-9] of' >/dev/null || { why="the preview does not play"; return 1; }
+}
+s_voice_cut_short() {
+  alive || { why="the process is gone"; return 1; }
+  click_node 1 'button' '^Remove voice clip' || { why="no bin"; return 1; }
+  click_node 1 'button' '^Record audio clip' || { why="no record button"; return 1; }
+  sleep 3
+  local file copy="$OUT/cut-short.wav"
+  file=$(recording)
+  [ -n "$file" ] || { why="no .wav file"; return 1; }
+  kill -KILL "$pid"
+  wait "$pid" 2>/dev/null
+  pid=''
+  cp "$file" "$copy"
+  note "cut short: $(stat -c %s "$copy") bytes, header says $(od -An -tu4 -j40 -N4 "$copy" | tr -d ' ') of data"
+  gst-launch-1.0 -q filesrc location="$copy" ! wavparse ! audioconvert ! \
+    filesink location="$OUT/cut-short.raw" >"$OUT/gst.log" 2>&1
+  local gst=$?
+  note "recorded only: GStreamer reads $(stat -c %s "$OUT/cut-short.raw" 2>/dev/null || echo 0) bytes of samples from it (exit $gst)"
+  rm -f "$OUT/cut-short.raw" "$copy"
+}
+
 host_start || note "the tray host did not start"
 step launch launch
 if alive; then
@@ -345,6 +397,10 @@ step sighup-ignored s_sighup_ignored
 stop_app
 step ctrl-q s_ctrl_q
 stop_app
+step voice-recording s_voice
+step voice-cut-short s_voice_cut_short
+stop_app
+pulseaudio --kill 2>/dev/null
 
 kill "$openbox" "$xvfb" 2>/dev/null
 wait 2>/dev/null

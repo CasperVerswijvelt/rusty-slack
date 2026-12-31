@@ -1070,3 +1070,8 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - On Linux a second SIGTERM or SIGINT ends the app at once, but a SIGHUP after another signal does not: a logout sends one right after SIGTERM and would cut the cleanup short · alt: any second signal ends it.
 - A quit by signal that has not ended after 20 seconds is ended, for a display server that is gone · alt: wait for as long as it takes.
 - Show in Explorer stays `explorer.exe /select,`: on the CI runner Explorer selects nothing however it is asked, so there is nothing to compare a change against · alt: call `SHOpenFolderAndSelectItems` (a Windows API dependency and unsafe code in core).
+- Linux records voice as WAV, about 5 MB a minute and at most 27 MB for the 5 minutes · alt: Opus in WebM · cost: libopus and a new file type.
+- A recording cut short by a crash on Linux is a WAV whose header says it holds no audio; it is kept, as the Mac's unplayable file is · alt: write the sizes into the header at the next start.
+- Where Windows has no Media Foundation or AAC encoder the card says to install the Media Feature Pack · alt: record WAV there · cost: the file's name is chosen before the recorder can tell.
+- A Linux system with neither libpulse nor ALSA says recording is not available at the first press, not by a disabled button · alt: look for both libraries at launch.
+- Linux shows no settings button on a refused microphone and no Try again · alt: none, the record button works again after Dismiss.

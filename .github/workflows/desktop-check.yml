@@ -39,7 +39,9 @@ jobs:
             libxkbcommon-dev libwayland-dev libvulkan1 mesa-vulkan-drivers \
             libxkbcommon-x11-0 xvfb x11-utils openbox xdotool wmctrl imagemagick weston \
             dbus dbus-x11 gnome-keyring at-spi2-core python3-gi gir1.2-atspi-2.0 \
-            fonts-dejavu-core fonts-noto-color-emoji
+            fonts-dejavu-core fonts-noto-color-emoji \
+            pulseaudio pulseaudio-utils libgstreamer1.0-0 gstreamer1.0-tools \
+            gstreamer1.0-plugins-base gstreamer1.0-plugins-good libgstreamer-plugins-base1.0-0
       - name: Install pinned toolchain
         run: rustup show active-toolchain || rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3

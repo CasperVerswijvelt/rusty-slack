@@ -229,6 +229,23 @@ Step 'ctrl-q' {
     if ($proc.ExitCode -ne 0) { throw "exit $($proc.ExitCode)" }
 }
 Stop-App
+# The real recorder: the runner has no microphone, so the card says so. Records what it says.
+Step 'voice-no-microphone' {
+    $env:RUSTY_SLACK_DEMO_DEVICES = '1'
+    try { Launch 'voice' } finally { $env:RUSTY_SLACK_DEMO_DEVICES = $null }
+    $button = Find 'Button' '^Record audio clip'
+    if (-not $button) { throw 'no record button' }
+    if (-not $button.Element.Current.IsEnabled) { throw 'the record button is disabled' }
+    Click-Node $button
+    Start-Sleep 5
+    $said = @(Nodes | Where-Object { $_.Name -match 'microphone|record|Media Feature' -and -not $_.Offscreen } |
+        ForEach-Object { $_.Name } | Select-Object -Unique)
+    Note "after a press: $($said -join ' | ')"
+    if (-not ($said -match 'No microphone found|start the microphone|use the microphone')) {
+        throw 'no message about the microphone'
+    }
+}
+Stop-App
 # Show in Explorer, through the app's own function: Explorer opens the file's folder, odd names
 # and all. Whether it highlights the file cannot be seen here: on this runner (Server 2025) it
 # selects nothing, also when asked by Windows' own SHOpenFolderAndSelectItems. So that is noted,
