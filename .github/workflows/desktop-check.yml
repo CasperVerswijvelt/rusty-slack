@@ -3,9 +3,6 @@
 name: desktop-check
 on:
   workflow_dispatch:
-  # Temporary: goes when the desktop-round plan closes.
-  push:
-    branches: [desktop-round]
 
 permissions:
   contents: read
