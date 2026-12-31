@@ -233,7 +233,7 @@ fn refused(
     view: &RecordView,
     fault: Fault,
 ) -> El {
-    let card = record::card(fault);
+    let card = record::card(std::env::consts::OS, fault);
     let kind = view.kind;
     let glyph = match kind {
         RecordKind::Voice => &icons::MIC_22,
@@ -242,7 +242,7 @@ fn refused(
     // A video needs the microphone too.
     let asks = fault.kind().unwrap_or(kind);
     let actions = card.buttons.iter().filter_map(|button| {
-        let label = button.label();
+        let label = button.label(std::env::consts::OS);
         let el = match button {
             CardButton::OpenSettings => card_button(
                 format!("{pre}record-settings"),

@@ -1,6 +1,7 @@
 use super::*;
 use crate::{ConvView, ThreadView, ViewBody, ViewData, ViewKind, ViewState, ViewStatus};
 
+mod systems;
 mod unsent;
 mod video;
 
@@ -608,7 +609,7 @@ fn each_fault_has_its_buttons() {
         (Fault::DiskFull, &[Dismiss]),
     ];
     for (fault, buttons) in cases {
-        assert_eq!(card(fault).buttons, buttons, "{fault:?}");
+        assert_eq!(card("macos", fault).buttons, buttons, "{fault:?}");
     }
 }
 

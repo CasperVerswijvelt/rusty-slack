@@ -18,7 +18,7 @@ mod windows;
 use devices::Denied;
 use rune::{FakeMicrophone, Key, KeyEvent, Mods, PhysicalInput, PhysicalKeyCode, Runtime};
 use rusty_slack::ui::{self, Devices, FakeDevices, State, theme::THREAD_MIN_W};
-use slack_core::record::{UNSUPPORTED_HELP, VIDEO_HELP};
+use slack_core::record::{CardButton, Fault, RecordKind, UNSUPPORTED_HELP, VIDEO_HELP, card};
 use slack_core::{Command, Status};
 use std::cell::RefCell;
 use std::fs;
@@ -40,6 +40,15 @@ const SEEK: &str = "record-seek";
 const DISMISS: &str = "record-dismiss";
 const RETRY: &str = "record-retry";
 const SETTINGS: &str = "record-settings";
+
+/// What this system's card says of a refused microphone, and its settings button, if it has one.
+fn refusal() -> (&'static str, Option<&'static str>) {
+    let os = std::env::consts::OS;
+    let card = card(os, Fault::Denied(RecordKind::Voice));
+    let button = card.buttons.contains(&CardButton::OpenSettings);
+    let label = button.then(|| CardButton::OpenSettings.label(os));
+    (card.detail.unwrap(), label)
+}
 const INPUT: &str = "composer-input";
 const PREVIEW: &str = "record-card";
 const DENIED: &str = "Rusty Slack can't use the microphone";
@@ -519,13 +528,14 @@ fn every_record_control_has_a_name() {
     let opened = Rc::new(RefCell::new(0));
     let (_tmp, mut rt, _) = rig(Box::new(Denied(opened.clone())));
     click(&mut rt, MIC);
-    named(
-        &rt,
-        &[(SETTINGS, "Open System Settings"), (DISMISS, "Dismiss")],
-    );
-    tab_to(&mut rt, SETTINGS);
-    enter(&mut rt);
-    assert_eq!(*opened.borrow(), 1);
+    if let Some(label) = refusal().1 {
+        named(&rt, &[(SETTINGS, label), (DISMISS, "Dismiss")]);
+        tab_to(&mut rt, SETTINGS);
+        enter(&mut rt);
+        assert_eq!(*opened.borrow(), 1);
+    } else {
+        named(&rt, &[(DISMISS, "Dismiss")]);
+    }
     tab_to(&mut rt, DISMISS);
     enter(&mut rt);
     assert!(record_controls(&rt).is_empty());
@@ -630,6 +640,23 @@ fn without_recording_support_the_controls_are_disabled() {
     }
     click(&mut rt, "composer-plus");
     assert!(disabled(&rt, "record-audio") && disabled(&rt, "record-video"));
+}
+
+/// The demo as it starts: voice on every system, video on the Mac.
+#[test]
+fn the_demo_records_voice_everywhere_and_video_on_the_mac() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut state = demo_state();
+    state.set_recording(Box::new(FakeDevices::default()), tmp.path().to_path_buf());
+    let mut rt = launch(state, true);
+    ready(&mut rt);
+    assert!(!disabled(&rt, MIC));
+    let video = !cfg!(target_os = "macos");
+    assert_eq!(disabled(&rt, VIDEO), video);
+    if video {
+        let help = info(&rt, VIDEO).unwrap().help;
+        assert_eq!(help.as_deref(), Some(UNSUPPORTED_HELP));
+    }
 }
 
 #[test]

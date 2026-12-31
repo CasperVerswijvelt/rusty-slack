@@ -23,6 +23,19 @@ pub fn video_available(demo: bool) -> bool {
     demo || VIDEO_CLIPS_AVAILABLE
 }
 
+/// Whether this system can record video at all. Elsewhere its button is off, also in the demo.
+pub fn video_supported(os: &str) -> bool {
+    os == "macos"
+}
+
+/// The extension of a voice recording: Linux has no AAC encoder.
+pub fn voice_ext(os: &str) -> &'static str {
+    match os {
+        "linux" => "wav",
+        _ => "m4a",
+    }
+}
+
 /// Free space a recording needs to start.
 const VOICE_FLOOR: u64 = 50_000_000;
 const VIDEO_FLOOR: u64 = 500_000_000;
@@ -68,7 +81,7 @@ impl Records {
             P::Recording | P::Finishing => format!("Recording, {time}"),
             P::Preview | P::Failed(_) => format!("{clip}, {time}"),
             P::Sending => format!("Sending {name}, {time}"),
-            P::Refused(fault) => card(*fault).title,
+            P::Refused(fault) => card(std::env::consts::OS, *fault).title,
         };
         let remove_label = match (&r.phase, r.kind) {
             (P::Asking | P::Recording | P::Finishing, _) => "Discard recording",
@@ -107,8 +120,10 @@ pub enum CardButton {
 }
 
 impl CardButton {
-    pub fn label(self) -> &'static str {
+    /// `os` as [`std::env::consts::OS`] names it.
+    pub fn label(self, os: &str) -> &'static str {
         match self {
+            CardButton::OpenSettings if os == "windows" => "Open Settings",
             CardButton::OpenSettings => "Open System Settings",
             CardButton::Retry => "Try again",
             CardButton::Dismiss => DISMISS_LABEL,
@@ -124,7 +139,8 @@ pub struct Card {
     pub buttons: &'static [CardButton],
 }
 
-pub fn card(fault: Fault) -> Card {
+/// `os` as [`std::env::consts::OS`] names it: each system has its own settings and names.
+pub fn card(os: &str, fault: Fault) -> Card {
     use CardButton::{Dismiss, OpenSettings, Retry};
     let device = |kind| match kind {
         RecordKind::Voice => "microphone",
@@ -132,12 +148,32 @@ pub fn card(fault: Fault) -> Card {
     };
     let cant = |kind| format!("{APP_NAME} can't use the {}", device(kind));
     let (title, detail, buttons): (_, _, &[CardButton]) = match fault {
-        Fault::Denied(k) => (
-            cant(k),
-            Some("Allow it in System Settings, then try again."),
-            &[OpenSettings, Dismiss],
-        ),
-        Fault::Restricted(k) => (cant(k), Some("This Mac doesn't allow it."), &[Dismiss]),
+        Fault::Denied(k) => match os {
+            "windows" => (
+                cant(k),
+                Some("Allow it in Settings (Privacy & security > Microphone), then try again."),
+                &[OpenSettings, Dismiss],
+            ),
+            // No settings of one kind to open.
+            "linux" => (
+                cant(k),
+                Some("Allow it to use the microphone, then try again."),
+                &[Dismiss],
+            ),
+            _ => (
+                cant(k),
+                Some("Allow it in System Settings, then try again."),
+                &[OpenSettings, Dismiss],
+            ),
+        },
+        Fault::Restricted(k) => {
+            let detail = match os {
+                "windows" => "This PC doesn't allow it.",
+                "linux" => "This computer doesn't allow it.",
+                _ => "This Mac doesn't allow it.",
+            };
+            (cant(k), Some(detail), &[Dismiss])
+        }
         Fault::NoDevice(k) => (format!("No {} found", device(k)), None, &[Dismiss]),
         Fault::StartFailed(k) => (
             format!("Couldn't start the {}", device(k)),
@@ -149,6 +185,15 @@ pub fn card(fault: Fault) -> Card {
             None,
             &[Dismiss],
         ),
+        Fault::NoEncoder => (
+            format!("{APP_NAME} can't record"),
+            Some(
+                "Windows has no audio encoder here. Install the Media Feature Pack, \
+                 then restart the app.",
+            ),
+            &[Dismiss],
+        ),
+        Fault::Unsupported => (UNSUPPORTED_HELP.to_string(), None, &[Dismiss]),
     };
     Card {
         title,
@@ -192,6 +237,14 @@ fn fault_of(error: &str, kind: RecordKind) -> Fault {
         Fault::Denied(kind)
     } else if error.contains("access is restricted") {
         Fault::Restricted(kind)
+    // Rune's Windows recorder, before it opens the microphone or when it sets up the file.
+    } else if ["Media Foundation", "AAC", "PCM input type"]
+        .iter()
+        .any(|part| error.contains(part))
+    {
+        Fault::NoEncoder
+    } else if error.contains("libpulse-simple.so") && error.contains("libasound.so") {
+        Fault::Unsupported
     } else {
         Fault::StartFailed(kind)
     }

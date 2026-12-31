@@ -19,7 +19,7 @@ use rune::{Key, KeyEvent, Mods, NativeSurface, Tx};
 use slack_core::record::{
     NOT_DELETED, RECORD_AUDIO_LABEL, RECORD_VIDEO_LABEL, RecordEffect, RecordEvent, RecordKind,
     RecordPhase, RecordTarget, RecordView, RecordingStore, Records, SENT_NOT_DELETED, ScreenFlags,
-    SignOutNote, UNSUPPORTED_HELP, VIDEO_HELP, recorder_shown,
+    SignOutNote, UNSUPPORTED_HELP, VIDEO_HELP, recorder_shown, video_supported,
 };
 use slack_core::{ClipKind, NEW_MESSAGE_KEY};
 use std::collections::HashSet;
@@ -44,6 +44,8 @@ pub(super) struct Recordings {
     kit: Option<Kit>,
     /// This system cannot record.
     unsupported: bool,
+    /// Nor video, whatever it can of voice.
+    no_video: bool,
     /// What a test says of video, instead of the run.
     #[cfg(feature = "test-support")]
     video: Option<bool>,
@@ -149,14 +151,22 @@ impl State {
         }
     }
 
+    /// Voice and video alike.
     pub fn set_recording_supported(&mut self, supported: bool) {
         self.recordings.unsupported = !supported;
+        self.recordings.no_video = !supported;
+    }
+
+    pub(super) fn set_recording_of_this_system(&mut self) {
+        self.set_recording_supported(rune::Recorder::supported());
+        self.recordings.no_video = !video_supported(std::env::consts::OS);
     }
 
     /// The help of the record button of `kind`: its name, or why it is off.
     pub(super) fn record_help(&self, kind: RecordKind) -> &'static str {
         match kind {
             _ if self.recordings.unsupported => UNSUPPORTED_HELP,
+            RecordKind::Video if self.recordings.no_video => UNSUPPORTED_HELP,
             RecordKind::Voice => RECORD_AUDIO_LABEL,
             RecordKind::Video if self.video_enabled() => RECORD_VIDEO_LABEL,
             RecordKind::Video => VIDEO_HELP,

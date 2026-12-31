@@ -13,7 +13,7 @@ pub use store::{Entry, RecordingStore, Restored, new_id};
 pub use view::{
     CaptureState, Card, CardButton, DISMISS_LABEL, RECORD_AUDIO_LABEL, RECORD_VIDEO_LABEL,
     RecordView, STOP_LABEL, ScreenFlags, UNSUPPORTED_HELP, VIDEO_HELP, capture_event, card,
-    enough_space, recorder_shown, video_available,
+    enough_space, recorder_shown, video_available, video_supported, voice_ext,
 };
 
 use crate::drafts_view::UnsentRecording;
@@ -68,6 +68,10 @@ pub enum Fault {
     NoDevice(RecordKind),
     StartFailed(RecordKind),
     DiskFull,
+    /// Windows has no Media Foundation or no AAC encoder (an N edition).
+    NoEncoder,
+    /// Linux has neither libpulse nor ALSA.
+    Unsupported,
 }
 
 impl Fault {
@@ -78,7 +82,7 @@ impl Fault {
             | Fault::Restricted(k)
             | Fault::NoDevice(k)
             | Fault::StartFailed(k) => Some(k),
-            Fault::DiskFull => None,
+            Fault::DiskFull | Fault::NoEncoder | Fault::Unsupported => None,
         }
     }
 }
@@ -236,7 +240,7 @@ impl Record {
             }
             (P::Asking, E::Refused(fault)) => {
                 self.phase = P::Refused(fault);
-                let title = card(fault).title;
+                let title = card(std::env::consts::OS, fault).title;
                 (vec![CancelCapture, DeleteFiles, Announce(title)], false)
             }
             (P::Recording, E::Level(level)) => {
@@ -259,7 +263,13 @@ impl Record {
             // Something was captured: it is kept, whatever went wrong.
             (P::Recording, E::Refused(fault)) => {
                 self.phase = P::Preview;
-                (vec![StopCapture, self.annotate(card(fault).title)], false)
+                (
+                    vec![
+                        StopCapture,
+                        self.annotate(card(std::env::consts::OS, fault).title),
+                    ],
+                    false,
+                )
             }
             (P::Finishing, E::Refused(_)) => {
                 self.phase = P::Preview;

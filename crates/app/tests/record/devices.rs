@@ -259,13 +259,14 @@ fn a_denied_microphone_shows_the_card_and_opens_settings() {
     let (_tmp, mut rt, dir) = rig(Box::new(Denied(opened.clone())));
     click(&mut rt, MIC);
     assert!(has_text(&rt, DENIED));
-    assert!(has_text(
-        &rt,
-        "Allow it in System Settings, then try again."
-    ));
+    let (detail, settings) = refusal();
+    assert!(has_text(&rt, detail));
     assert!(has_key(&rt, DISMISS) && !has_key(&rt, RETRY));
-    click(&mut rt, SETTINGS);
-    assert_eq!(*opened.borrow(), 1);
+    assert_eq!(has_key(&rt, SETTINGS), settings.is_some());
+    if settings.is_some() {
+        click(&mut rt, SETTINGS);
+        assert_eq!(*opened.borrow(), 1);
+    }
     assert!(has_text(&rt, DENIED), "the card stays");
     click(&mut rt, DISMISS);
     assert!(!has_text(&rt, DENIED));
@@ -293,9 +294,14 @@ impl Devices for Allowed {
 
 #[test]
 fn a_microphone_allowed_in_settings_records_at_the_next_press() {
-    let (_tmp, mut rt, dir) = rig(Box::new(Allowed(Rc::new(Cell::new(MicPermission::Denied)))));
+    let permission = Rc::new(Cell::new(MicPermission::Denied));
+    let (_tmp, mut rt, dir) = rig(Box::new(Allowed(permission.clone())));
     click(&mut rt, MIC);
-    click(&mut rt, SETTINGS);
+    match refusal().1 {
+        Some(_) => click(&mut rt, SETTINGS),
+        // Allowed by other means.
+        None => permission.set(MicPermission::Granted),
+    }
     assert!(has_text(&rt, DENIED) && files(&dir, "json").is_empty());
     click(&mut rt, MIC);
     assert!(!has_text(&rt, DENIED) && has_key(&rt, STOP));

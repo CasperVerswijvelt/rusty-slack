@@ -1,5 +1,5 @@
-//! The real microphone and camera. Only this file asks macOS for permission, opens System
-//! Settings, listens or films (`tests/rules/ui_boundary.rs` checks). Every other run keeps what its state came with:
+//! The real microphone and camera. Only this file asks the system for permission, opens its
+//! settings, listens or films (`tests/rules/ui_boundary.rs` checks). Every other run keeps what its state came with:
 //! fake devices in the demo, none on a real account, whose record buttons then stay disabled.
 
 use crate::notify::real_allowed;
@@ -8,7 +8,7 @@ use crate::ui::{Devices, FakeDevices, MicCapture, RecorderMic};
 use rune::privacy::{self, Permission, PermissionStatus, SystemSettingsPane};
 use rune::{MicPermission, Recorder};
 use slack_camera::CameraCapture;
-use slack_core::record::{RecordKind, video_available};
+use slack_core::record::{RecordKind, video_available, video_supported, voice_ext};
 use std::ffi::OsString;
 use std::path::Path;
 
@@ -18,8 +18,8 @@ pub fn devices_for(
     mode: RunMode,
     window: bool,
 ) -> Option<Box<dyn Devices>> {
-    let supported = cfg!(target_os = "macos") && Recorder::supported();
-    if real_microphone_allowed(env, mode, window, supported) {
+    // A constant: it opens and loads nothing. What a system lacks shows at the first press.
+    if real_microphone_allowed(env, mode, window, Recorder::supported()) {
         Some(Box::new(RealDevices {
             camera: real_camera_allowed(mode),
         }))
@@ -63,9 +63,10 @@ fn real_microphone_allowed(
         && real_allowed(env, mode)
 }
 
-/// The camera of a run that may use the real devices: never on a real account while video is off.
+/// The camera of a run that may use the real devices: macOS only, and never on a real account
+/// while video is off.
 fn real_camera_allowed(mode: RunMode) -> bool {
-    video_available(mode.demo)
+    video_supported(std::env::consts::OS) && video_available(mode.demo)
 }
 
 struct RealDevices {
@@ -112,9 +113,11 @@ impl Devices for RealDevices {
         }
     }
 
-    /// `path` ends in `.m4a`, which is what the recorder writes then.
+    /// The system's own format, whatever `path` ends in.
     fn mic(&self, path: &Path) -> Box<dyn MicCapture> {
-        Box::new(RecorderMic::new(Recorder::to_file(path), "m4a"))
+        let ext = voice_ext(std::env::consts::OS);
+        let recorder = Recorder::to_file(path.with_extension(ext));
+        Box::new(RecorderMic::new(recorder, ext))
     }
 
     fn camera(&self) -> Box<dyn CameraCapture> {
@@ -213,7 +216,7 @@ mod tests {
             };
             assert!(!allowed(&plain, snap, true, true), "headless");
             assert!(!allowed(&plain, mode, false, true), "no window");
-            assert!(!allowed(&plain, mode, true, false), "Windows and Linux");
+            assert!(!allowed(&plain, mode, true, false), "no recorder");
         }
     }
 }

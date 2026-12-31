@@ -180,6 +180,9 @@ fn in_sight(stack: &[Picked], mark: &str) -> bool {
 impl State {
     /// Video may be recorded in this run.
     pub(super) fn video_enabled(&self) -> bool {
+        if self.recordings.no_video {
+            return false;
+        }
         #[cfg(feature = "test-support")]
         if let Some(on) = self.recordings.video {
             return on;
