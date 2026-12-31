@@ -184,11 +184,18 @@ fn copies_put_the_right_text_on_the_clipboard() {
     assert_eq!(copied(&mut rt, "full-profile-copy-name"), p.name);
     rt.click("full-profile-more");
     assert_eq!(copied(&mut rt, "full-profile-copy-id"), BARBARA);
+    let here = rt.state.view_state().workspace_url.clone();
+    rt.click("full-profile-more");
+    assert_eq!(
+        copied(&mut rt, "full-profile-copy-link"),
+        slack_core::profile_url(&here, BARBARA).unwrap()
+    );
     for toast in [
         "Email address copied",
         "Phone number copied",
         "Name copied",
         "Member ID copied",
+        "Link copied",
     ] {
         assert_eq!(
             count(

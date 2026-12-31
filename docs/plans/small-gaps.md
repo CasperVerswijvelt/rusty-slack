@@ -31,9 +31,9 @@ Tests: core list (level only, mute only, both, temp mute, unknown, order), reset
 
 ## T3 Links (items 7, 8)
 
-- [ ] Profile "more" menu: "Copy link to profile" after "Copy member ID", copying `https://<workspace>.slack.com/team/<user id>` with a toast like its siblings. Not documented in the help pages; the address is Slack's known one. Disabled when the workspace address is unknown, as Copy link does.
-- [ ] `route_link` knows `/team/<U or W id>` of a signed-in workspace: the profile opens, in the workspace the link names (switching as a message link does) and in the window it was clicked in when that window shows profiles, else the main one. A person not known here loads as any profile; a failure shows as it does today. Any other `/team/...` goes to the browser.
-- [ ] "Copy link" on the first message of a thread, in a window of that thread alone: adds `?thread_ts=<ts>&cid=<channel>`, so a click in that window stays there (`shows_link`). Everywhere else Copy link is unchanged. Also through its shortcut, if any.
+- [x] Profile "more" menu: "Copy link to profile" after "Copy member ID", copying `https://<workspace>.slack.com/team/<user id>` with a toast like its siblings. Not documented in the help pages; the address is Slack's known one. Disabled when the workspace address is unknown, as Copy link does.
+- [x] `route_link` knows `/team/<U or W id>` of a signed-in workspace: the profile opens, in the workspace the link names (switching as a message link does) and in the window it was clicked in when that window shows profiles, else the main one. A person not known here loads as any profile; a failure shows as it does today. Any other `/team/...` goes to the browser.
+- [x] "Copy link" on the first message of a thread, in a window of that thread alone: adds `?thread_ts=<ts>&cid=<channel>`, so a click in that window stays there (`shows_link`). Everywhere else Copy link is unchanged. Also through its shortcut, if any.
 
 Tests: core permalink and route (bad ids, other host, signed out, trailing slash, query, team form); app: menu copies, click opens the profile, thread window copy then click stays, main window copy unchanged.
 

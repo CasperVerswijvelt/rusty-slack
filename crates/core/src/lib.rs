@@ -319,7 +319,7 @@ pub use on_view::{Choices, OnView, Prefs};
 pub use pane_width::{SidePane, list_has_room, list_over_width, pane_widths, saved_width};
 pub use pdf::{PdfDraw, PdfPages, PdfPicture, PdfView};
 pub use people_view::{GroupRow, PeopleTab, PeopleView, PersonHit};
-pub use permalink::{channel_url, permalink};
+pub use permalink::{channel_url, copied_link, permalink, profile_url};
 pub use pins::{PinsStatus, PinsView};
 pub use profile::ProfileView;
 pub use profile::edit::{

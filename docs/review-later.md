@@ -1062,3 +1062,9 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - The list is the active workspace's, and only conversations known here · alt: ask Slack for the others · cost: a call per unknown conversation.
 - The rows are a plain column: 350 rebuild in about 10 ms in a release build · alt: a virtual list · cost: folding rows and focus after removal by hand.
 - The VIP sound is one choice for all workspaces, taken by each one's own VIPs; a batch still picks by kind, so a VIP's sound can lose to a direct message's · alt: let a VIP's lead the batch.
+
+## Links
+
+- A profile link's address (`/team/<id>`) is Slack's known one, not one its help pages give. A query after it is ignored · alt: send such links to the browser.
+- A profile link opens the full profile in the main window, also from a conversation window. A mention still opens its card · alt: the card for links too · cost: a card with no name to hang from after a workspace switch.
+- "Copy link" on a thread's first message names the thread only in that thread's own window · alt: everywhere in the thread pane · cost: two links for one message there.
