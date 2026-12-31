@@ -94,7 +94,6 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - "Latest messages" shows only more than a view height from the bottom. The count starts at the newest message known when the list opened: what was unread then belongs to the New line and the bar · alt: count the unread too.
 - A window jumped into history always offers it, counting what arrived since the jump. End on a focused message there loads the latest page and focuses the newest message; in any other window End goes to the newest loaded one as before · alt: End leaves a jumped window alone.
 - Not counted: arrivals missed during a reconnect while jumped, or in a conversation the sidebar lacks, and a reply sent to the channel after its post in a jumped window. A jumped channel does not announce new messages · alt: count and say them · cost: a request after each reconnect.
-- A jump to the latest page that fails while another jump is still loading leaves the list empty until pressed again.
 - Beside an open edit box the row below keeps its toolbar at its own row's top, over its own first line, and the row above keeps it from reaching past the box's top · alt: no toolbar on those rows.
 
 ## Threads

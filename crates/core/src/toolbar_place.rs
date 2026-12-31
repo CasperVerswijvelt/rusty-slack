@@ -134,11 +134,11 @@ pub fn clear_of_pill(
     row.top - (pill.y.top - height).max(ceiling.min(top))
 }
 
-/// The height of the strip between a toolbar that rose off its row and that row's top, which is
-/// the row's too. `None` where the toolbar reaches its row by itself.
+/// The height of the strip over a row whose toolbar rose off it, which is the row's too: from
+/// the toolbar's top down to the row's, so also under the toolbar, which takes no pointer while
+/// its row has none. `None` where the toolbar reaches its row by itself.
 pub fn bridge_above(rise: f32, height: f32) -> Option<f32> {
-    let gap = rise - height;
-    (gap > 0.0).then_some(gap)
+    (rise > height).then_some(rise)
 }
 
 /// Where the pill of the next day's chip is, `height` tall, below the last `row` of a day: its
@@ -302,7 +302,7 @@ mod tests {
             515.0
         );
         // A strip joins it to its row only where it left it.
-        assert_eq!(bridge_above(45.0, 40.0), Some(5.0));
+        assert_eq!(bridge_above(45.0, 40.0), Some(45.0));
         assert_eq!(bridge_above(39.0, 40.0), None);
     }
 

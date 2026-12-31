@@ -59,11 +59,8 @@ fn off_latest(s: &State, ts: &str, pane: Pane, rise: f32) -> f32 {
         return rise;
     };
     let bar = bar_x(s, pane, row.x[1]);
-    let cover = match pane.slot {
-        Slot::Channel => s.unread_bar_cover(pane),
-        Slot::Thread | Slot::Card(_) => 0.0,
-    };
-    slack_core::clear_of_pill(rise, row.y, bar, BAR_HEIGHT, pill, list.y.top + cover)
+    let ceiling = list.y.top + s.list_cover(pane);
+    slack_core::clear_of_pill(rise, row.y, bar, BAR_HEIGHT, pill, ceiling)
 }
 
 /// `rise` of the toolbar of row `ts`, moved off the edit box of the row above or below it.
@@ -92,11 +89,7 @@ fn chip_top(s: &State, m: &MessageRow, pane: Pane) -> Option<f32> {
     let Some(((row, chip), list)) = known.zip(list) else {
         return Some(top);
     };
-    let ceiling = list.y.top
-        + match pane.slot {
-            Slot::Channel => s.unread_bar_cover(pane),
-            Slot::Thread | Slot::Card(_) => 0.0,
-        };
+    let ceiling = list.y.top + s.list_cover(pane);
     // What is out of sight above the list, or under the unread bar, is cleared as a chip is.
     let above = Block {
         x: list.x,
@@ -131,6 +124,11 @@ fn chip_top(s: &State, m: &MessageRow, pane: Pane) -> Option<f32> {
         ceiling,
         s.list_floor(pane).unwrap_or(f32::MAX),
     ))
+}
+
+/// Whether the toolbar at `top` left its row upwards, over the rows above.
+pub(super) fn rose_off(top: f32) -> bool {
+    slack_core::bridge_above(top, BAR_HEIGHT).is_some()
 }
 
 /// The strip under or over a row whose toolbar moved away from it: the row's, so that the
@@ -182,18 +180,22 @@ fn layout_top(s: &State, m: &MessageRow, pane: Pane) -> Option<f32> {
         return Some(TOOLBAR_RISE);
     };
     // The unread bar lies over the channel list's top, the message box over a list's bottom.
-    let cover = match pane.slot {
-        Slot::Channel => s.unread_bar_cover(pane),
-        Slot::Thread | Slot::Card(_) => 0.0,
-    };
     let area = VSpan {
-        top: list.y.top + cover,
+        top: list.y.top + s.list_cover(pane),
         bottom: list.y.bottom - COMPOSER_OVERLAP,
     };
     slack_core::toolbar_rise(row.y, area, BAR_HEIGHT, TOOLBAR_RISE, COMPACT_FOLLOW_PAD_Y)
 }
 
 impl State {
+    /// How much of the top of the list of `pane` the unread bar lies over.
+    fn list_cover(&self, pane: Pane) -> f32 {
+        match pane.slot {
+            Slot::Channel => self.unread_bar_cover(pane),
+            Slot::Thread | Slot::Card(_) => 0.0,
+        }
+    }
+
     /// Whether `pane` is so narrow that a toolbar and the stuck day chip can overlap across. A
     /// row spans its list.
     fn may_meet_chip(&self, pane: Pane) -> bool {
@@ -332,10 +334,7 @@ impl State {
     /// A day chip's pill of `pane` is at `rect`. Only one at the list's top, stuck or being
     /// pushed off it, is kept. The view runs again only when that moves a toolbar.
     pub(super) fn chip_moved(&mut self, pane: Pane, rect: [f32; 4], tx: &mut Tx) {
-        let cover = match pane.slot {
-            Slot::Channel => self.unread_bar_cover(pane),
-            Slot::Thread | Slot::Card(_) => 0.0,
-        };
+        let cover = self.list_cover(pane);
         let list = self.conv_ui(pane).toolbar_room.lists[pane.slot.at()];
         if list.is_none_or(|l| rect[1] > l.y.top + cover + day_chip::STUCK_PILL_TOP + 0.5) {
             return tx.live_only();

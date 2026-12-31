@@ -100,35 +100,5 @@ All from `slack_core`.
 - The thread pane's `PillList` never has `has_newer`.
 - Known limits for `docs/review-later.md`: arrivals missed during a reconnect while jumped or in a conversation the sidebar lacks are not counted; a reply sent to the channel after its post is not counted in a jumped window; a failed `JumpToLatest` of a jump still loading leaves the list empty until pressed again.
 
-## Bench
-Untouched base 06d403b2, `scroll_bench`, release, M series Mac under load (average 20). Built first, then the binary alone, twice:
-
-```sh
-cargo test --release -p rusty-slack --test bench --no-run
-/usr/bin/time -l target/release/deps/bench-b76070a38ea1c48e scroll_bench::scroll_bench --exact --ignored --nocapture --test-threads=1
-```
-
-| run | instructions retired | messages p50 / p95 | sidebar p50 / p95 |
-|---|---|---|---|
-| 1 | 10,019,693,327 | 1.09 / 3.59 ms | 0.02 / 0.04 ms |
-| 2 | 9,176,064,880 | 0.98 / 3.12 ms | 0.01 / 0.01 ms |
-
-After 1b, same command, load about 21, alternating with the base binary kept from above:
-
-| run | instructions retired | messages p50 / p95 | sidebar p50 / p95 |
-|---|---|---|---|
-| base 3 | 13,609,522,013 | 1.10 / 3.84 ms | 0.01 / 0.02 ms |
-| base 4 | 13,390,197,845 | 1.55 / 7.20 ms | 0.02 / 0.02 ms |
-| base 5 | 11,628,999,192 | 1.17 / 5.34 ms | |
-| base 6 | 13,336,231,055 | 1.49 / 4.30 ms | |
-| after 1 | 10,802,580,505 | 1.70 / 5.85 ms | 0.01 / 0.04 ms |
-| after 2 | 12,977,890,981 | 1.61 / 6.62 ms | 0.02 / 0.02 ms |
-| after 3 | 13,076,936,936 | 1.69 / 5.09 ms | 0.01 / 0.01 ms |
-| after 4 | 13,023,385,847 | 1.93 / 8.67 ms | |
-| after 5 | 11,086,094,805 | 1.38 / 3.93 ms | |
-| after 6 | 12,704,513,977 | 1.51 / 4.61 ms | |
-
-Instructions after (10.8 to 13.1 billion) lie inside the base's own range (9.2 to 13.6). Frame times overlap under this load. The scrolled list has 5 more layout nodes: the pill.
-
 ## State
-- [x] 1a  - [x] 1b (bench in the table above)  - [ ] review 1  - [ ] land 1  - [ ] task 2  - [ ] review 2  - [ ] land 2
+- [x] 1a  - [x] 1b (bench in docs/measurements.md)  - [ ] review 1  - [ ] land 1  - [ ] task 2  - [ ] review 2  - [ ] land 2

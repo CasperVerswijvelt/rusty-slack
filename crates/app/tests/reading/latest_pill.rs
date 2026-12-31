@@ -247,6 +247,20 @@ fn end_on_a_message_of_a_jumped_window_focuses_the_newest_of_all() {
 }
 
 #[test]
+fn end_in_a_jumped_window_leaves_the_box_its_focus() {
+    let mut rt = opened();
+    jump_back(&mut rt);
+    click(&mut rt, "composer-input");
+    press(&mut rt, Key::Up, Mods::SHIFT);
+    settle(&mut rt);
+    press(&mut rt, Key::End, Mods::NONE);
+    // Back to typing before the answer is in.
+    click(&mut rt, "composer-input");
+    woken(&mut rt, "the latest page", |s| !s.view_state().has_newer);
+    assert!(box_focused(&rt) && rt.state.focused_message().is_none());
+}
+
+#[test]
 fn a_send_from_a_jumped_window_goes_to_the_latest_page() {
     let mut rt = opened();
     jump_back(&mut rt);
@@ -385,7 +399,17 @@ fn toolbars_keep_off_the_pill(rt: &mut Runtime<State>, pre: &str, list: &str) {
             assert!(!meet(bar, pill), "at {y}: {bar:?} on {pill:?}");
             assert_eq!(info(rt, &pill_key).map(|p| p.rect), Some(pill), "at {y}");
             hovers += 1;
-            rt.pointer_move(bar[0] + 4.0, bar[1] + bar[3] - 2.0);
+            // From the row, under the toolbar, up to it: it stays that row's all the way.
+            let (over, to) = (bar[0] + 4.0, bar[1] + bar[3] - 2.0);
+            rt.pointer_move(over, y);
+            settle(rt);
+            for i in 1..=24 {
+                rt.pointer_move(over, y + (to - y) * i as f32 / 24.0);
+                support::step(rt, 1.0 / 60.0);
+                if let Some((other, _)) = toolbar(rt, pre) {
+                    assert_eq!(other, ts, "at {y}, step {i}");
+                }
+            }
             settle(rt);
             assert_eq!(toolbar(rt, pre), Some((ts, bar)), "at {y}");
         }

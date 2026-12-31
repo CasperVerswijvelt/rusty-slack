@@ -2,7 +2,7 @@
 //! and in a window jumped into history.
 
 use crate::realtime_support::*;
-use crate::windows::{hold_next, three};
+use crate::windows::{hold_next, send_in, three};
 use crate::windows_live::start_with;
 
 /// Between B and C.
@@ -277,6 +277,118 @@ async fn jump_to_latest_loads_the_latest_page() {
     r.settle().await;
     let v = r.core.view();
     assert_eq!((v.has_newer, v.messages.len()), (false, 3));
+}
+
+/// C1's latest page without and with the message missed while jumped.
+fn missed() -> (HistoryPage, HistoryPage) {
+    let mut rows = vec![(A, "U1", "one"), (B, "U2", "two")];
+    let before = page(&rows, false);
+    rows.push((D, "U1", "missed"));
+    (before, page(&rows, false))
+}
+
+/// A history refetch that lands while the latest page loads has the newer answer: the jump
+/// still lands, and shows what the refetch brought.
+#[tokio::test(start_paused = true)]
+async fn a_refetch_during_the_jump_to_latest_does_not_drop_it() {
+    let (mut f, gw) = fake();
+    jumpable(&mut f, &[]);
+    let (history, gate) = (f.history.clone(), f.history_gate.clone());
+    let r = start(f, gw).await;
+    r.open("C1", 2).await;
+    jumped(&r).await;
+    let (before, after) = missed();
+
+    let jumps = hold_next(&gate);
+    r.send(latest(None, false));
+    r.settle().await;
+    history.lock().unwrap().insert("C1".into(), after);
+    hold_next(&gate).add_permits(99);
+    r.send(Command::Refresh);
+    r.settle().await;
+    history.lock().unwrap().insert("C1".into(), before);
+    jumps.add_permits(99);
+    r.settle().await;
+    let v = r.core.view();
+    assert!(!v.has_newer);
+    assert_eq!(texts(&v.messages), ["one", "two", "missed"]);
+    assert!(v.day_scroll.is_some());
+}
+
+/// The other order: a refetch begun while the latest page loads answers after it, and what was
+/// missed still joins the list.
+#[tokio::test(start_paused = true)]
+async fn a_refetch_that_answers_after_the_jump_to_latest_joins() {
+    let (mut f, gw) = fake();
+    jumpable(&mut f, &[]);
+    let (history, gate) = (f.history.clone(), f.history_gate.clone());
+    let r = start(f, gw).await;
+    r.open("C1", 2).await;
+    jumped(&r).await;
+    let (_, after) = missed();
+
+    let jumps = hold_next(&gate);
+    r.send(latest(None, false));
+    r.settle().await;
+    let refetch = hold_next(&gate);
+    r.send(Command::Refresh);
+    r.settle().await;
+    jumps.add_permits(99);
+    r.until(|v| !v.has_newer && v.messages.len() == 2).await;
+    history.lock().unwrap().insert("C1".into(), after);
+    refetch.add_permits(99);
+    r.settle().await;
+    let v = r.core.view();
+    assert_eq!(texts(&v.messages), ["one", "two", "missed"]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn two_windows_on_one_channel_both_reach_the_latest() {
+    let (mut f, gw) = three();
+    jumpable(&mut f, &[]);
+    let gate = f.history_gate.clone();
+    let r = start_with(f, gw, &["C1"]).await;
+    jumped(&r).await;
+    send_in(&r, "C1", jump(A));
+    r.until(|v| v.extra["C1"].has_newer && !v.extra["C1"].newer.loading)
+        .await;
+
+    let first = hold_next(&gate);
+    r.send(latest(None, false));
+    r.settle().await;
+    let second = hold_next(&gate);
+    send_in(&r, "C1", latest(None, false));
+    r.settle().await;
+    second.add_permits(99);
+    r.settle().await;
+    first.add_permits(99);
+    r.settle().await;
+    let v = r.core.view();
+    assert!(!v.has_newer && !v.extra["C1"].has_newer);
+}
+
+/// Opened on an old message and still loading: a jump to the latest that fails shows the cached
+/// page instead of nothing.
+#[tokio::test(start_paused = true)]
+async fn a_failed_jump_to_latest_shows_the_cached_page() {
+    let (mut f, gw) = three();
+    jumpable(&mut f, &[]);
+    let (older, fails) = (f.older_gate.clone(), f.history_fails.clone());
+    let r = start(f, gw).await;
+    r.open("C1", 2).await;
+    r.open("C2", 2).await;
+    let held = hold_next(&older);
+    r.send(jump(A));
+    r.until(|v| v.has_newer && v.messages.is_empty()).await;
+    let offline = slack_api::Error::Slack {
+        code: "internal_error".into(),
+    };
+    fails.lock().unwrap().insert("C1".into(), offline);
+    r.send(latest(None, false));
+    let v = r.until(|v| !v.messages.is_empty()).await;
+    assert_eq!(texts(&v.messages), ["one", "two"]);
+    assert!(!v.has_newer);
+    held.add_permits(99);
 }
 
 #[tokio::test(start_paused = true)]

@@ -46,6 +46,12 @@ impl State {
         }
     }
 
+    /// Whether End's scroll waits, which moves the message focus to the newest of the page
+    /// that came: the focused one is not there any more, and that is no delete.
+    pub(super) fn end_focus_waits(&self) -> bool {
+        self.open.day_jump.pending.as_ref().is_some_and(|p| p.focus)
+    }
+
     /// Another conversation opened: a scroll still waiting was for the old one.
     pub(super) fn day_scroll_dropped(&mut self) {
         self.open.day_jump.pending = None;
@@ -84,9 +90,11 @@ impl State {
             }
             Some((None, _, focus)) => {
                 tx.scroll_to_bottom_instant(LIST_KEY);
-                // End: the newest message of the page that came takes the focus.
+                // End: the newest message of the page that came takes the focus, unless it
+                // moved off the messages meanwhile.
                 let pane = self.pane(Slot::Channel);
-                if focus {
+                let held = self.conv_ui(pane).msg_focus.is_some() && tx.focused().is_none();
+                if focus && held {
                     self.focus_newest_message(pane, tx);
                 }
             }
