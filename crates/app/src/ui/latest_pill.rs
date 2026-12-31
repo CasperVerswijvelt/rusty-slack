@@ -4,10 +4,11 @@
 //! stands, and redraws only when the pill changes.
 
 use super::{
-    Pane, Slot, State, clickable::clickable, day_chip, icons, messages, switcher, theme::*, thread,
+    Pane, Slot, State, bounds, clickable::clickable, day_chip, icons, messages, switcher, theme::*,
+    thread,
 };
 use rune::{El, Key, KeyEvent, ScrollPos, TextStyle, Tx, icon, row, text};
-use rune_kit::{FloatingPlacement, Placement};
+use rune_kit::Placement;
 use slack_core::{
     Command, LatestJump, LatestPill, MessageRow, PillList, PillPlace, SeenTo, first_new, pill,
 };
@@ -231,7 +232,7 @@ pub(super) fn slot(s: &State, t: &Theme, pane: Pane, anchor: &str) -> El {
     // Another conversation's pill does not fade over from this one.
     let strip = switcher::instant(format!("{pre}pill-{list}"), row().center().children(button))
         .max_w_frac(TOAST_MAX_FRAC);
-    FloatingPlacement::new(Placement::Top)
+    bounds::placed(Placement::Top)
         .gap(if toast { ABOVE + OVER_TOAST } else { ABOVE })
         .apply(strip, anchor)
 }

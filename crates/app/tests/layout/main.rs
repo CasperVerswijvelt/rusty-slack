@@ -4,6 +4,8 @@ mod app_controls;
 mod app_dialog;
 mod app_dialog_controls;
 mod app_dialog_motion;
+mod first_fit;
+mod grow_back;
 mod list_over;
 mod low_dialogs;
 mod low_window;
@@ -16,6 +18,7 @@ mod popover_bounds;
 mod small_window;
 #[path = "../support/mod.rs"]
 mod support;
+mod title_bar;
 mod toast_dialog;
 mod wrap_overflow;
 mod zoom;

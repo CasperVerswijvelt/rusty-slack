@@ -723,7 +723,7 @@ Scale: the shot shows 1 pt = 1.2235 px. Three anchors the doc or the app already
 |---|---|---|---|
 | Panel width | 817 (x 1090 to 1907) | 668 | 1.8 x the title field (370). Centred on the window (panel centre x 1498.5, window centre about 1499), not on the field |
 | Panel height | 902 with 12 results | content, 737 here | Field, rows, footer; capped by the window |
-| Panel top | about 2 | 2 | Overlaps the title bar: the field is in the panel. Ours is 40 where the macOS window buttons are drawn over the content (see "Our bar") |
+| Panel top | about 2 | 2 | Overlaps the title bar: the field is in the panel. Ours is 40 where the macOS window buttons are drawn over the content, or where the panel would reach under the window buttons on Windows and Linux (see "Our bar") |
 | Corner radius | about 12 | 10 | Read from the bottom corners (the top ones sit under the window edge) |
 | Field row | 65 (y 2 to 67) | 53 | Includes the 1 px divider under it |
 | Field magnifier | 21 x 22 at x 27 | 18, 22 from the edge | Field text starts at x 70 px = 57 pt, same size as the rows (cap 14 px) |
@@ -752,8 +752,8 @@ The field at rest is the closed form of the panel, unlike Slack's translucent pi
 | Item | pt |
 |---|---|
 | Bar | 370 x 30 at y 5, centred; popup fill and ring, radius 10 |
-| Bar in a narrow window | starts 8 after the history buttons (x 208), then shrinks |
+| Bar in a narrow window | starts 8 after the history buttons (x 208 on macOS; 107 past the window buttons on the left on Windows and Linux), then shrinks; on Windows and Linux it ends 4 before the window buttons on the right |
 | macOS window buttons, as this build links (SDK 15.5) | x 7 to 61, y 6 to 22 (measured from AppKit); x 9 to 69, y 9 to 23 with the macOS 26 SDK (Rune's figures) |
-| Panel top | 40, under the title bar, and never above y 25 in window points (below the buttons, which the zoom does not move); 2 in full screen and on Windows and Linux, where nothing native is drawn over the title bar |
+| Panel top | 40, under the title bar, and never above y 25 in window points (below the buttons, which the zoom does not move); 2 in macOS full screen. On Windows and Linux, where Rune draws the window buttons over the title bar, 2 while the panel clears them and 40 when it would reach under them |
 
 Not built: Ask Slackbot (Slack AI is out of scope), Give feedback, the filter icon.

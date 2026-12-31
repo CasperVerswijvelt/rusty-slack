@@ -1,7 +1,25 @@
 //! Window chrome, tooltip and composer-margin lengths (`docs/reference/chrome.md`), re-exported
 //! by `theme`.
 
+use super::geometry::{NAV_X, TITLE_BAR_H};
 use super::theme::{COMPOSER_BOTTOM_H, COMPOSER_PLUS_H, GUTTER, z};
+use rune::Titlebar;
+
+/// The title bar a window on `os` asks Rune for. None on macOS, where asking would move the
+/// window buttons.
+pub fn titlebar(os: &str) -> Option<Titlebar> {
+    (os != "macos").then(|| Titlebar::new(TITLE_BAR_H).own_frame(true))
+}
+
+/// Where the history buttons start on `os`, with `leading` taken by window buttons on the left.
+/// macOS keeps its room in full screen too, where there are no buttons.
+pub fn bar_start(os: &str, leading: f32) -> f32 {
+    if os == "macos" {
+        NAV_X
+    } else {
+        leading + CHROME_FRAME
+    }
+}
 
 // Window chrome (`docs/reference/chrome.md`): the sidebar and the message area are one card on the
 // frame, with a 1 px border and rounded outer corners; panes inside it are split by 1 px rules.

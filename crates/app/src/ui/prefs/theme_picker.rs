@@ -4,7 +4,7 @@
 use super::custom_theme::keys;
 use crate::ui::{State, bounds, day_jump, menu, switcher::appear_now, theme::*};
 use rune::{El, col};
-use rune_kit::{ColorPicker, FloatingPlacement, Hsv, Placement};
+use rune_kit::{ColorPicker, Hsv, Placement};
 use slack_core::CUSTOM_SWATCHES;
 
 /// Holds the twelve swatches in one row.
@@ -32,7 +32,7 @@ pub(in crate::ui) fn view(s: &State, t: &Theme, dark: bool) -> Option<El> {
         .label(format!("{} colour", p.slot.name()))
         .child(bounds::scrolling(body));
     let surface = bounds::surface(surface).modal(true, |s: &mut State| s.close_theme_picker());
-    let placed = FloatingPlacement::new(Placement::BottomStart)
+    let placed = bounds::placed(Placement::BottomStart)
         .gap(MENU_GAP)
         .scope(keys(p.slot)[0])
         .apply_rect(surface, p.anchor);

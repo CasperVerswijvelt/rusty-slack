@@ -7,6 +7,7 @@ use rusty_slack::ui::State;
 use slack_core::{Command, FilesCommand, PdfCommand, PdfPicture};
 
 use crate::{support, viewer_pdf};
+use support::title_bar::{BUTTONS, assert_clear, set_insets};
 use support::{demo_runtime_keys, focused_key, has_key, info, press, settle, wait};
 
 /// #design opened and scrolled to an inline image: the runtime and the file id.
@@ -47,6 +48,18 @@ fn clicking_an_image_opens_the_viewer_and_escape_closes_it() {
     assert!(!has_key(&rt, "viewer"));
     assert_eq!(rt.state.viewer_file(), None);
     assert_eq!(focused_key(&rt), Some(format!("preview-open-{id}")));
+}
+
+/// Its controls are below the title bar, where the window buttons of Windows and Linux are.
+#[test]
+fn the_top_controls_are_clear_of_the_window_buttons() {
+    let (mut rt, id) = on_image();
+    rt.state.draw_as("windows");
+    rt.click(&format!("preview-{id}"));
+    settle(&mut rt);
+    set_insets(&mut rt, 0.0, BUTTONS);
+    assert!(info(&rt, "viewer-close").is_some());
+    assert_clear(&rt, 1200.0, BUTTONS, "the picture viewer");
 }
 
 #[test]

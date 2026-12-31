@@ -1,8 +1,8 @@
-//! The tray (menu bar) icon. The real sink exists only in a run a person started with an account:
-//! never in the demo, a snap, a test or under Claude Code. What it shows is `slack_core::TrayView`.
+//! The tray (menu bar) icon. The real sink exists only in a run a person started with an account,
+//! or in a demo that asks for it: never in a snap, a test or under Claude Code. What it shows is `slack_core::TrayView`.
 
 use crate::APP_ID;
-use crate::lifecycle::{real_shell_allowed, set_tray, tray_is_live};
+use crate::lifecycle::{set_tray, tray_allowed, tray_is_live};
 use crate::startup::RunMode;
 use crate::tray_icon::tray_icon;
 use crate::ui::State;
@@ -322,7 +322,7 @@ impl TraySink for RealTray {
     }
 }
 
-/// The sink for this run: real only when [`real_shell_allowed`] and there is a window handle to
+/// The sink for this run: real only when [`tray_allowed`] and there is a window handle to
 /// deliver clicks to, otherwise a no-op.
 pub fn sink_for(
     env: impl Fn(&str) -> Option<OsString>,
@@ -330,7 +330,7 @@ pub fn sink_for(
     app: Option<AppHandle<State>>,
 ) -> Arc<dyn TraySink> {
     match app {
-        Some(app) if real_shell_allowed(env, mode) => Arc::new(RealTray {
+        Some(app) if tray_allowed(env, mode) => Arc::new(RealTray {
             shared: Arc::new(Shared {
                 app,
                 commands: Mutex::default(),

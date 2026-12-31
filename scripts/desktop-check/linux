@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# Usage: scripts/desktop-check/linux <app> <out-dir>. Drives a demo window on X11 (Xvfb and
+# openbox), then launches it on Wayland (weston headless). Exits 1 when any step failed.
+# For a CI runner: it starts its own display and session bus. Packages: desktop-check.yml.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+app=$(realpath "$1")
+mkdir -p "$2/x11" "$2/wayland"
+out=$(realpath "$2")
+rc=0
+for session in x11 wayland; do
+  echo "== $session"
+  work=$(mktemp -d)
+  mkdir -m 700 "$work/run"
+  APP=$app OUT=$out/$session WORK=$work XDG_RUNTIME_DIR=$work/run \
+    XDG_DATA_HOME=$work/data XDG_CONFIG_HOME=$work/config XDG_CACHE_HOME=$work/cache \
+    VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json \
+    RUSTY_SLACK_DEMO=1 RUSTY_SLACK_DEMO_LIVE=0 RUSTY_SLACK_DEMO_TRAY=1 \
+    RUSTY_SLACK_NO_UPDATE_CHECK=1 \
+    timeout -k 10 600 dbus-run-session -- bash "$here/linux-$session.sh" || rc=1
+done
+exit $rc

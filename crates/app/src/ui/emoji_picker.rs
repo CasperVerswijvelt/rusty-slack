@@ -24,7 +24,7 @@ use rune::{
     El, GrowthSpec, KeyEvent, ScrollPos, Spring, SurfaceFit, TextEdit, TextStyle, Transition, Tx,
     col, edit_access_opt, el, icon, row, spacer, text, text_input,
 };
-use rune_kit::{FloatingPlacement, Placement};
+use rune_kit::Placement;
 use slack_core::{
     Command, EmojiGroup, EmojiRef, FREQUENT, ListCount, ViewState, in_tone, picker_groups,
     search_emoji, spoken_emoji,
@@ -347,13 +347,13 @@ pub(super) fn popover(s: &State, t: &Theme, over_modals: bool) -> Option<El> {
     let full = kinds_h + PICKER_H + PICKER_FOOTER_H;
     // A window too low for the whole picker: it takes the window's height, over what it was
     // opened from, not only the room beside that.
-    let room = s.frame.window_h - 2.0 * WINDOW_MARGIN;
+    let room = s.frame.window_h - bounds::top(t) - 2.0 * WINDOW_MARGIN;
     let low = s.frame.window_h > 0.0 && full > room;
     let (side, h) = match low {
         true => (Placement::TopStart, room),
         false => (Placement::BottomStart, full),
     };
-    let placed = FloatingPlacement::new(side)
+    let placed = bounds::placed(side)
         .gap(z(4.0))
         .fit(!low)
         .apply(surface.h(h), &p.anchor);

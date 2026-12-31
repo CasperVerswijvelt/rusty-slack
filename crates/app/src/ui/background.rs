@@ -111,6 +111,7 @@ impl State {
         self.stop_own_clip();
         // A new window gets the zoomed minimum size again (`on_placement`).
         self.frame.min_screen = None;
+        self.frame.undersized = Default::default();
         self.window_focus(false);
         for w in &self.workspaces {
             w.media.window_gone(WinId::MAIN);

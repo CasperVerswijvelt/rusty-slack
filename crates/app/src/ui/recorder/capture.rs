@@ -1,7 +1,7 @@
 //! The one capture that runs: permission first, then the device, then the poll that feeds core
 //! what it reads and stops a capture nobody sees.
 
-use super::super::{State, WinId, motion::Motion, record::BIN_FROM_RIGHT};
+use super::super::{State, WinId, bounds, motion::Motion, record::BIN_FROM_RIGHT};
 use super::{MicCapture, card_key, picture::Picture};
 use rune::{MicPermission, Picked, RecorderState, Tx, WakeKey};
 use slack_camera::{CameraCapture, CameraState, Limits};
@@ -171,9 +171,9 @@ fn in_sight(stack: &[Picked], mark: &str) -> bool {
     let window = window.rect;
     !stack[..i].iter().any(|p| {
         let small = p.rect[2] < window[2] - 1.0 || p.rect[3] < window[3] - 1.0;
-        // The frame's border lies over the panes, empty.
-        let frame = p.key.as_deref() == Some("chrome-border");
-        small && !frame && !p.path.as_str().starts_with(card)
+        // The frame's border lies over the panes and popups' area over the window, both empty.
+        let empty = matches!(p.key.as_deref(), Some("chrome-border" | bounds::BELOW_BAR));
+        small && !empty && !p.path.as_str().starts_with(card)
     })
 }
 

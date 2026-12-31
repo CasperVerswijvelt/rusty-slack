@@ -9,3 +9,4 @@ mod search_menu_focus;
 mod search_menu_switch;
 #[path = "../support/mod.rs"]
 mod support;
+mod window_buttons;

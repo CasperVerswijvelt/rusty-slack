@@ -1,7 +1,7 @@
 //! The window: `view`, the main layout and the status fades.
 
 use super::*;
-use rune::ColorScheme;
+use rune::{ChromeInsets, ColorScheme};
 use slack_core::record::ScreenFlags;
 use slack_core::{Appearance, SavedWindow};
 
@@ -55,6 +55,11 @@ pub fn on_placement(s: &mut State, p: rune::WindowPlacement, tx: &mut Tx) -> boo
     if s.in_main() {
         s.window_placed(&p, tx);
     }
+    // Windows only: a snap or a program can go below the minimum there. A tiling window manager
+    // on Linux would fight a resize.
+    if s.os == "windows" && !p.full_screen && !p.maximized && !p.minimized {
+        s.grow_back(&p, tx);
+    }
     false
 }
 
@@ -79,15 +84,28 @@ impl State {
     /// The real app keeps its window's place; `restored` is what this run opened with.
     pub fn remember_window(&mut self, restored: Option<SavedWindow>) {
         self.keeps_window = true;
-        self.fit_window = restored.is_some();
+        self.fit_window |= restored.is_some();
+    }
+
+    /// Off macOS every start fits its first placement: the first size was fitted to the primary
+    /// screen, and the window may open on a smaller one.
+    pub fn fit_first_placement(&mut self) {
+        self.fit_window = true;
     }
 
     /// Notes where the window is. Written when it is hidden or closed, and at quit: a drag
-    /// reports many places. A window restored larger than its screen or off it is brought inside, once.
+    /// reports many places. A first placement larger than its screen or off it is brought inside, once.
     fn window_placed(&mut self, p: &rune::WindowPlacement, tx: &mut Tx) {
-        if !self.keeps_window {
-            return;
+        if self.keeps_window {
+            self.keep_place(p);
         }
+        let fit = std::mem::take(&mut self.fit_window);
+        if fit && !p.full_screen && !p.maximized && !p.minimized {
+            self.fit_to_screen(p, tx);
+        }
+    }
+
+    fn keep_place(&mut self, p: &rune::WindowPlacement) {
         let now = SavedWindow {
             x: p.position.0,
             y: p.position.1,
@@ -98,10 +116,6 @@ impl State {
             full_screen: p.full_screen,
         };
         self.settings.window = SavedWindow::remember(self.settings.window, now, p.minimized);
-        let fit = std::mem::take(&mut self.fit_window);
-        if fit && !p.full_screen && !p.maximized && !p.minimized {
-            self.fit_to_screen(p, tx);
-        }
     }
 
     /// Fits the size, then the place, to the screen holding most of the window, else the
@@ -116,19 +130,47 @@ impl State {
         let Some((corner, screen)) = p.logical_work_area().or_else(primary) else {
             return;
         };
-        let min = slack_core::min_window(self.zoom_factor(), Some(screen));
+        let scale = p.scale.max(1.0);
+        let at = p.logical_position();
+        let inner = (
+            f64::from(p.content_position.0) / scale,
+            f64::from(p.content_position.1) / scale,
+        );
+        // A system title bar takes of the height. macOS keeps the whole screen for the content.
+        let title = match self.os {
+            "macos" => 0.0,
+            _ => (inner.1 - at.1).max(0.0) as f32,
+        };
+        let room = (screen.0, screen.1 - title);
+        let min = slack_core::min_window(self.zoom_factor(), Some(room));
         let mut size = p.logical_content_size();
-        if let Some(to) = slack_core::fitted_to_screen(size, screen, min) {
+        if let Some(to) = slack_core::fitted_to_screen(size, room, min) {
             tx.resize_window_instant(to);
             size = to;
         }
-        let title = f64::from(p.content_position.1 - p.position.1) / p.scale;
-        let outer = (f64::from(size.0), f64::from(size.1) + title.max(0.0));
         let area = (corner, (f64::from(screen.0), f64::from(screen.1)));
-        let to = slack_core::moved_onto_screen(p.logical_position(), outer, area);
+        let size = (f64::from(size.0), f64::from(size.1));
+        let to = slack_core::window_onto_screen(at, inner, size, area);
         if let (Some(to), Some(app)) = (to, &self.app) {
             app.set_logical_position(to);
         }
+    }
+
+    /// Grows the window in turn back to its minimum, once per undersized result. Rune's resize
+    /// keeps it on its screen.
+    fn grow_back(&mut self, p: &rune::WindowPlacement, tx: &mut Tx) {
+        let Some((_, screen)) = p.logical_work_area() else {
+            return;
+        };
+        let (zoom, size) = (self.zoom_factor(), p.logical_content_size());
+        let min = match self.in_main() {
+            true => slack_core::min_window(zoom, Some(screen)),
+            false => slack_core::min_conversation_window(zoom, Some(screen)),
+        };
+        let Some(to) = self.frame.undersized.grow(size, min) else {
+            return;
+        };
+        tx.resize_window_instant(to);
     }
 
     /// Writes the window's place when it moved since the last write.
@@ -167,16 +209,21 @@ pub(super) fn zoom(s: &mut State, tx: &mut Tx, step: fn(&mut Settings)) {
     sync_min_size(s, tx);
 }
 
+/// The native window in turn.
+fn turn_window(s: &State) -> Option<rune::WindowHandle> {
+    match s.in_main() {
+        true => WINDOW.with(|c| c.borrow().clone()),
+        false => s.win.native.handle(),
+    }
+}
+
 /// Sets the minimum size of the window in turn for the zoom (`slack_core::min_window`), never past the visible
 /// area of the window's own screen, and grows the window to it when it is smaller. Where the cap
 /// bites, the layout degrades instead of growing. The growth is one resize that Rune clamps to the
 /// screen; a full-screen, zoomed or minimized window is left alone (Rune's resize does not skip
 /// them). Rune reports no tiled state, so a tiled window may be resized.
 pub(super) fn sync_min_size(s: &mut State, tx: &mut Tx) {
-    let window = match s.in_main() {
-        true => WINDOW.with(|c| c.borrow().clone()),
-        false => s.win.native.handle(),
-    };
+    let window = turn_window(s);
     let (zoom, screen) = (s.zoom_factor(), window_screen(window.as_ref()));
     s.frame.min_screen = Some(screen);
     s.frame.min_zoom = Some(zoom);
@@ -233,8 +280,15 @@ impl State {
         // The zoom moved in another window, or the system's text size while the app runs: the
         // minimum follows.
         let zoom = self.zoom_factor();
-        if self.frame.min_zoom.is_some_and(|z| z != zoom) {
+        // Off macOS the text size is taken before any placement too, as Wayland gives none.
+        let first =
+            self.os != "macos" && self.frame.min_zoom.is_none() && self.text_scale.get() != 1.0;
+        if first || self.frame.min_zoom.is_some_and(|z| z != zoom) {
             sync_min_size(self, tx);
+        }
+        if first {
+            // The first placement sets it once more, for its screen, and grows the window.
+            self.frame.min_screen = None;
         }
         self.apply_edit_reveal(tx);
         self.flash_poll(tx);
@@ -304,8 +358,10 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         // Read only while the viewer is open: a resize rebuilds the view only then.
         let size = s.viewer.is_some().then(|| cx.window_size());
         let window_w = cx.window_width();
-        let lights = cx.titlebar_inset();
-        main_window(s, &t, dark, (window_w, cx.window_height(), lights), size)
+        let top = (cx.titlebar_inset(), cx.chrome_insets());
+        // On our title bar; the sign-in screen keeps the system's colour.
+        cx.caption_color(t.frame_text);
+        main_window(s, &t, dark, (window_w, cx.window_height(), top), size)
     };
     measured(window).on_window_focus(|s: &mut State, focused, _| s.window_focus(focused))
 }
@@ -330,12 +386,18 @@ pub(super) fn themed(s: &State, cx: &mut Cx<State>) -> (Theme, bool) {
     let zoom = s.zoom_factor();
     s.track_scale(cx.env().scale, zoom);
     cx.zoom(zoom);
+    // The window buttons Rune draws off macOS are as tall as our bar.
+    cx.titlebar_height(theme::TITLE_BAR_H * zoom);
     motion::Motion::sync(cx, s.settings.reduce_motion);
     s.frame.hoverless.set(cx.hover_none());
     s.reader_on.set(cx.a11y_active() || s.reader_listening);
     let choice = s.drawn_theme();
     let palette = slack_core::palette(choice.theme, choice.custom.as_ref());
-    let t = Theme::themed(dark, contrast, &palette);
+    let mut t = Theme::themed(dark, contrast, &palette);
+    let ends = cx.chrome_insets();
+    if s.os != "macos" && (ends.leading > 0.0 || ends.trailing > 0.0) {
+        t.dialog_top = theme::TITLE_BAR_H;
+    }
     // The ring of the pane, popups and modals; the rail, the sidebar and filled buttons set their
     // own.
     cx.focus_ring(theme::RING_W, t.ring_offset, t.focus_ring);
@@ -486,7 +548,7 @@ fn main_window(
     s: &State,
     t: &Theme,
     dark: bool,
-    (window_w, window_h, lights): (f32, f32, f32),
+    (window_w, window_h, (lights, ends)): (f32, f32, (f32, ChromeInsets)),
     size: Option<(f32, f32)>,
 ) -> El {
     let pane = new_message::pane(s, t)
@@ -507,12 +569,17 @@ fn main_window(
                 .window_drag()
                 // Over the panes: the open search panel reaches down into them.
                 .paint_order(1)
-                .children(search::title_bar_content(s, t))
+                .children(search::title_bar_content(s, t, ends))
                 // Ahead of the field: see `workspace_mark`.
                 .child(search::workspace_mark(s))
                 // In the title bar's place in the tree, so Tab and F6 reach search where they
                 // always did.
-                .child(search_menu::surface(s, t, window_w, window_h, lights)),
+                .child(search_menu::surface(
+                    s,
+                    t,
+                    (window_w, window_h),
+                    (lights, ends),
+                )),
         )
         .child(
             row()
@@ -535,6 +602,7 @@ fn main_window(
     // A list filled line by line, not a chain of iterators: each link of a chain is a frame deeper
     // and larger than the last, which overflowed a 2 MB thread.
     let mut over = Vec::new();
+    over.extend(bounds::area(t));
     // Under every dialog and menu: they open over it.
     over.extend(list_over::view(s, t, window_w));
     over.extend(profile::edit_dialog(s, t));

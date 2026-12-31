@@ -4,6 +4,7 @@ use super::{
     Signin, State,
     clickable::clickable,
     motion::Motion,
+    nav_bar,
     switcher::{fade_through, fade_through_slot},
     theme::{Theme, z},
 };
@@ -165,6 +166,7 @@ pub(super) fn screen(s: &State, t: &Theme) -> El {
         .center()
         .gap(z(12.0))
         .frame_motion(Motion::size(Motion::MEDIUM))
+        .children(nav_bar::drag_band(s.os))
         .child(
             text("Rusty Slack")
                 .frame_motion(Motion::size(Motion::MEDIUM))
