@@ -45,6 +45,9 @@ impl PeopleSource for SessionClient {
     async fn profile_set(&self, change: &ProfileChange) -> Result<FullProfile> {
         self.client().profile_set(change).await
     }
+    async fn lookup_by_email(&self, email: &str) -> Result<slack_api::User> {
+        self.client().lookup_by_email(email).await
+    }
     async fn usergroup_users(&self, id: &str) -> Result<Vec<String>> {
         self.client().usergroup_users(id).await
     }

@@ -5,7 +5,7 @@ use super::serve::Ctx;
 use crate::read_state::Next;
 use crate::read_state::Wish;
 use crate::source::SlackSource;
-use crate::views::UnreadFilter;
+use crate::views::{UnreadFilter, UnreadScope};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -33,29 +33,24 @@ pub(super) fn mark_all_read<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
         m.views.touch();
         m.mark_all()
     };
-    marked(ctx, UnreadFilter::All, n, start);
+    marked(ctx, UnreadFilter::All.marked_toast(), n, start);
 }
 
-/// [`Command::MarkShownRead`]: as mark all read, for what the Unreads filter takes.
-pub(super) fn mark_shown_read<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, filter: UnreadFilter) {
+/// [`Command::MarkShownRead`]: as mark all read, for what the Unreads view takes.
+pub(super) fn mark_shown_read<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, scope: UnreadScope) {
     let (n, start) = {
         let mut m = ctx.model.lock().unwrap();
         m.views.touch();
-        m.mark_filtered(filter)
+        m.mark_filtered(&scope)
     };
-    marked(ctx, filter, n, start);
+    marked(ctx, scope.marked_toast(), n, start);
 }
 
-fn marked<S: SlackSource + 'static>(
-    ctx: &Arc<Ctx<S>>,
-    filter: UnreadFilter,
-    n: usize,
-    start: bool,
-) {
+fn marked<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, toast: &str, n: usize, start: bool) {
     if n == 0 {
         return;
     }
-    ctx.toast(filter.marked_toast(), Some(Command::UndoMarkAllRead));
+    ctx.toast(toast, Some(Command::UndoMarkAllRead));
     send_wishes(ctx, start);
 }
 

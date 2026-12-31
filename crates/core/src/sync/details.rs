@@ -540,8 +540,11 @@ pub(super) async fn invite_people<S: SlackSource + 'static>(
     conversation: &str,
     users: &[String],
 ) -> slack_api::Result<()> {
-    ctx.source.conversation_invite(conversation, users).await?;
-    add_people(ctx, conversation, users);
+    // `conversations.invite` takes 1000 at once.
+    for part in users.chunks(1000) {
+        ctx.source.conversation_invite(conversation, part).await?;
+        add_people(ctx, conversation, part);
+    }
     Ok(())
 }
 

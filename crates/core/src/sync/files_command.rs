@@ -2,6 +2,7 @@
 
 use crate::arrange::Side;
 use crate::files_filter::FilesFilter;
+use crate::files_recent::FilesTab;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FilesCommand {
@@ -35,6 +36,12 @@ pub enum FilesCommand {
     Filter(FilesFilter),
     /// [`FilesCommand::Filter`] without the wait: Return in the search field.
     FilterNow(FilesFilter),
+    /// Shows the other list of the Files view. It opens on [`FilesTab::Recent`] when a file
+    /// was looked at, else on [`FilesTab::All`].
+    Tab(FilesTab),
+    /// File `id` was looked at (the large view, its page in the browser): it goes to the top of
+    /// "Recently viewed", as after a download or an open. An id that is no file's is ignored.
+    Looked { id: String },
     /// The next page of the Files view; ignored while one loads or after the last.
     LoadMore,
     /// Opens a message file `id` was shared in: in `channel` the newest, else the first in a

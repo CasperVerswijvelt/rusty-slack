@@ -182,3 +182,9 @@ Documented:
 
 - Preferences, "VIP": search and select people, "Remove". The switch "Always allow notifications from VIPs" lets their messages through Do Not Disturb (no default stated). Their direct messages and mentions show in "VIP unreads" at the top of the sidebar. Activity, "Filters", "VIP". At most 300 people and apps. No marker icon, profile entry or row menu entry is described. `https://slack.com/help/articles/34963579361683-Add-contacts-as-VIPs`
 - Custom emoji: "Add Emoji", "Upload Image", "Give it a name", "Save". JPG, PNG or GIF; "Square images under 128KB and with transparent backgrounds work best"; a GIF has at most 50 frames. Alias: "Add Alias", "Choose Emoji", "Enter an alias". `https://slack.com/help/articles/206870177-Add-custom-emoji-and-aliases-to-your-workspace`
+
+## Clean up channels
+
+Slack's "Manage my sidebar" has "Clean up your channel list" under its quick tips: a picker "Show channels I haven't viewed in:" with a timeframe, check boxes, then "Leave Channels" or "Mute Channels". Source: https://slack.com/help/articles/212596808
+
+Slack's API gives no last view time, so the app goes by `last_read` and its own record of opened conversations.

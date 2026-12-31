@@ -66,12 +66,11 @@ fn unknown_blocks_keep_their_words() {
     ] {
         assert_eq!(words(v), want);
     }
-    // Markdown is not mrkdwn: as written.
-    assert!(matches!(
+    // Markdown is its own block, kept as sent.
+    assert_eq!(
         block(json!({"type": "markdown", "text": "# Title\n**bold**"})),
-        Block::Section { text: Some(BlockText { text, mrkdwn: false, .. }), .. }
-            if text == "# Title\n**bold**"
-    ));
+        Block::Markdown("# Title\n**bold**".into())
+    );
     // Nothing known to be words is not shown.
     for v in [
         json!({"type": "file", "external_id": "E1", "source": "remote"}),

@@ -3,7 +3,7 @@
 
 use crate::mrkdwn::{NameLookup, Span, one_line, parse_literal, parse_mrkdwn};
 use crate::rows::content::rich_spans;
-use slack_store::{TableAlignRecord, TableCellRecord, TableRecord};
+use slack_store::{TableAlignRecord, TableCellRecord, TableColumnRecord, TableRecord};
 
 /// Data rows a table shows before any press of "Show more".
 const FIRST_ROWS: usize = 10;
@@ -91,10 +91,22 @@ fn plural(n: usize, word: &str) -> String {
 }
 
 pub(crate) fn table_view(t: &TableRecord, names: &impl NameLookup) -> TableView {
-    let count = t.rows.iter().map(Vec::len).max().unwrap_or(0);
+    let cells = |row: &Vec<TableCellRecord>| row.iter().map(|c| spans(c, names)).collect();
+    let rows = t.rows.iter().map(cells).collect();
+    view_of(rows, &t.columns, t.caption.clone(), t.row_header)
+}
+
+/// A table of cells already read.
+pub(crate) fn view_of(
+    cells_of: Vec<Vec<Vec<Span>>>,
+    settings: &[TableColumnRecord],
+    caption: Option<String>,
+    row_header: Option<usize>,
+) -> TableView {
+    let count = cells_of.iter().map(Vec::len).max().unwrap_or(0);
     let mut columns: Vec<TableColumnView> = (0..count)
         .map(|i| {
-            let c = t.columns.get(i).copied().unwrap_or_default();
+            let c = settings.get(i).copied().unwrap_or_default();
             TableColumnView {
                 align: match c.align {
                     TableAlignRecord::Left => TableAlign::Left,
@@ -107,12 +119,12 @@ pub(crate) fn table_view(t: &TableRecord, names: &impl NameLookup) -> TableView 
         })
         .collect();
     let mut head: Vec<String> = Vec::new();
-    let rows: Vec<TableLine> = (t.rows.iter().enumerate())
+    let rows: Vec<TableLine> = (cells_of.into_iter().enumerate())
         .map(|(n, row)| {
             let mut said = Vec::new();
             let cells = (columns.iter_mut().enumerate())
                 .map(|(i, column)| {
-                    let spans = row.get(i).map(|c| spans(c, names)).unwrap_or_default();
+                    let spans = row.get(i).cloned().unwrap_or_default();
                     let plain = crate::spans_text(&spans);
                     let spans = if column.wrapped {
                         spans
@@ -148,16 +160,16 @@ pub(crate) fn table_view(t: &TableRecord, names: &impl NameLookup) -> TableView 
         plural(data, "row"),
         plural(count, "column")
     );
-    let label = match &t.caption {
+    let label = match &caption {
         Some(caption) => format!("{caption}, table, {size}"),
         None => format!("Table, {size}"),
     };
     TableView {
-        caption: t.caption.clone(),
+        caption,
         columns,
         rows,
         label,
-        row_header: t.row_header.filter(|i| *i < count),
+        row_header: row_header.filter(|i| *i < count),
     }
 }
 

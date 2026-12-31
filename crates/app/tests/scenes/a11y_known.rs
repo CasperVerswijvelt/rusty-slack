@@ -43,6 +43,7 @@ const TEXT_FIELDS: &[Known] = &[
     known(SmallTarget, "people-find", "people"),
     known(SmallTarget, "prefs-keywords", "prefs_notifications"),
     known(SmallTarget, "profile-edit-*", "full-profile-edit"),
+    known(SmallTarget, "section-find-field", "section-find"),
     known(SmallTarget, "shortcuts-find", "shortcuts"),
     known(SmallTarget, "snippet-title", "snippet-dialog-empty"),
     known(SmallTarget, "status-input", "status-low"),
@@ -65,6 +66,7 @@ const ACTIVE_OPTIONS: &[Known] = &[
     known(FocusRoleMismatch, "add-people-person-*", "add_people"),
     known(FocusRoleMismatch, "sm-*", "search-hints"),
     known(FocusRoleMismatch, "search-opt-*", "search-controls-from-picker"),
+    known(FocusRoleMismatch, "section-find-row-*", "section-find"),
     known(FocusRoleMismatch, "new-person-*", "new-message-chips"),
     known(FocusRoleMismatch, "vip-match-*", "vip-prefs-small"),
 ];

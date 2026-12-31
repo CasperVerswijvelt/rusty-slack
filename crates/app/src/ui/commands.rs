@@ -6,7 +6,7 @@ use super::*;
 use slack_core::{Sending, ThemeChoice, VipCommand};
 
 /// How many modals `State::modal_kinds` has a bit for; the details are bit 0, their confirm the last.
-const MODAL_KINDS: usize = 34;
+const MODAL_KINDS: usize = 37;
 
 impl State {
     /// Sends `cmd` to `Core`, from the window in turn.
@@ -257,8 +257,12 @@ impl State {
         if answered.is_none() && self.ask_broadcast(pane, &id, &channel, &doc, how) {
             return;
         }
-        let asked = answered.is_some_and(|a| a.absent);
+        let asked = answered.as_ref().is_some_and(|a| a.absent);
         if !slash && !asked && self.ask_absent(pane, &id, &channel, &doc) {
+            return;
+        }
+        let anyway = answered.is_some_and(|a| a.alt);
+        if !anyway && self.ask_alt(pane, &id, !slash, &doc) {
             return;
         }
         let edit = self.composer_mut(&id);
@@ -321,6 +325,9 @@ impl State {
     /// width: it takes the whole message area (the sidebar stays) until it closes. Same sums as
     /// the split's own, so the split never hides a pane this does not show.
     pub(super) fn pane_full(&self) -> bool {
+        if self.window_thread().is_some() {
+            return true;
+        }
         let sidebar = if self.frame.sidebar.is_open() {
             self.frame.sidebar.width()
         } else {
@@ -410,9 +417,15 @@ impl State {
         }
     }
 
+    /// The root of the thread that is all the window in turn shows.
+    pub(super) fn window_thread(&self) -> Option<&str> {
+        slack_core::window_parts(self.channel.as_deref()?).1
+    }
+
     /// Closes the thread pane (the X, Cmd+.): `Core` drops the thread and the pane follows.
+    /// A thread's own window keeps its thread.
     pub(super) fn close_thread(&mut self) -> bool {
-        if self.view.thread.is_none() {
+        if self.view.thread.is_none() || self.window_thread().is_some() {
             return false;
         }
         self.command(Command::CloseThread);
@@ -484,6 +497,7 @@ impl State {
             self.confirm_use.is_some(),
             self.confirm_broadcast.is_some(),
             self.confirm_absent.is_some(),
+            self.confirm_alt.is_some(),
             self.confirm_mark_all.is_some(),
             main && self.confirm_sign_out.is_some(),
             self.open.bookmark_bar.confirm.is_some(),
@@ -505,6 +519,8 @@ impl State {
             self.view.group.is_some(),
             self.profile_edit_shown().is_some(),
             self.bulk.is_some(),
+            self.cleanup.is_some(),
+            self.section_find.is_some(),
             self.emoji_add.is_some(),
             self.drafts.confirm.is_some(),
             main && self.quit_ask.is_some(),

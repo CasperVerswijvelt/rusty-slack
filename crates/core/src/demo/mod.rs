@@ -6,6 +6,7 @@ mod activity;
 mod apps;
 mod cards;
 mod channels;
+pub(crate) mod cleanup;
 mod clips;
 mod decorate;
 mod details;
@@ -50,6 +51,9 @@ pub(crate) use dialogs::open as open_dialog;
 pub use dialogs::submits as dialog_submits;
 pub(crate) use quiet::end;
 pub(crate) use slack::api_message;
+/// What "Recently viewed" holds in the demo app, the last one on top: a picture, a PDF,
+/// snippets and a post.
+pub const LOOKED_FILES: [&str; 5] = ["FDEMOX5", "FDEMOX2", "FDEMOPDF1", "FDEMOX10", "FDEMOTEXT1"];
 pub(crate) use source::{DemoSource, ticker};
 
 /// How long the demo takes to answer the loads that follow a launch or an open (channel facts,

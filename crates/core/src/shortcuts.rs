@@ -292,6 +292,7 @@ pub enum WindowAction {
     PreviousUnread,
     NextUnread,
     NewMessages,
+    UnreadSummary,
     MarkAllRead,
     /// The workspace of the digit pressed.
     Workspace,
@@ -339,6 +340,7 @@ impl WindowAction {
                 | W::Quit
                 | W::FullScreen
                 | W::React
+                | W::UnreadSummary
         )
     }
 

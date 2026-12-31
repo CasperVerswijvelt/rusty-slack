@@ -2,6 +2,7 @@
 //! and opened DMs insert the conversation before opening it; the realtime `Joined` and `Left`
 //! events that follow change nothing more.
 
+use super::cleanup;
 use super::closed_dms;
 use super::full::sync_fresh;
 use super::new_message;
@@ -58,6 +59,10 @@ pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) 
             m.channels.people = found;
             m.channels.people_for.clone_from(&query);
         }),
+        // No conversation: the picker closed.
+        Command::AddPeopleSearch { conversation, .. } if conversation.is_empty() => {
+            super::add_list::stop(ctx)
+        }
         Command::AddPeopleSearch {
             conversation,
             query,
@@ -70,10 +75,11 @@ pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) 
                 .get(&conversation)
                 .and_then(|f| f.members.as_deref())
                 .unwrap_or(&[]);
+            m.channels.add_groups = crate::add_list::match_groups(&m.groups, &query);
             m.channels.add_people = found
                 .into_iter()
                 .filter(|u| !picked.contains(&u.id))
-                .take(ADD_PEOPLE_LIMIT)
+                .take(ADD_PEOPLE_LIMIT - m.channels.add_groups.len())
                 .map(|u| {
                     let member = members.contains(&u.id);
                     (u, member)
@@ -454,6 +460,23 @@ pub(super) fn leave<S: SlackSource + 'static>(
     ctx: &Arc<Ctx<S>>,
     channel: String,
 ) -> Option<JoinHandle<bool>> {
+    leave_as(ctx, channel, None)
+}
+
+/// [`leave`] as one of clean up's run `run`: it waits out a rate limit and toasts nothing.
+pub(super) fn leave_in_run<S: SlackSource + 'static>(
+    ctx: &Arc<Ctx<S>>,
+    channel: String,
+    run: u64,
+) -> Option<JoinHandle<bool>> {
+    leave_as(ctx, channel, Some(run))
+}
+
+fn leave_as<S: SlackSource + 'static>(
+    ctx: &Arc<Ctx<S>>,
+    channel: String,
+    run: Option<u64>,
+) -> Option<JoinHandle<bool>> {
     let order = ctx.shared.view.lock().unwrap().sidebar_order();
     let (rec, at, next, id) = {
         let mut m = ctx.model.lock().unwrap();
@@ -478,7 +501,11 @@ pub(super) fn leave<S: SlackSource + 'static>(
     }
     let ctx = ctx.clone();
     Some(tokio::spawn(async move {
-        let Err(e) = ctx.source.leave(&channel).await else {
+        let left = match run {
+            Some(run) => cleanup::patiently(&ctx, run, || ctx.source.leave(&channel)).await,
+            None => ctx.source.leave(&channel).await,
+        };
+        let Err(e) = left else {
             let mut m = ctx.model.lock().unwrap();
             m.changes.settle(id, true);
             // Nobody can find it from outside.
@@ -506,7 +533,7 @@ pub(super) fn leave<S: SlackSource + 'static>(
             &[("cant_leave_general", &general)],
             &format!("Couldn't leave {name}. Try again."),
         );
-        ctx.write_failed(e, Some(&text));
+        ctx.write_failed(e, run.is_none().then_some(text.as_str()));
         // A sync during the call dropped the row it read: the one put back is the old one.
         tokio::spawn(sync_fresh(ctx));
         false

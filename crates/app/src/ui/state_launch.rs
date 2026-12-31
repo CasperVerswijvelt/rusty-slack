@@ -22,6 +22,20 @@ impl State {
         s
     }
 
+    /// Demo only: files that count as looked at, so "Recently viewed" has rows. Not part of
+    /// [`State::demo`]: the Files view of a test opens on all files.
+    pub fn demo_looked_files(&mut self) {
+        for id in slack_core::DEMO_LOOKED_FILES {
+            self.looked_at(id);
+        }
+    }
+
+    /// Puts file `id` on top of "Recently viewed". Core ignores what is no file's id.
+    pub(super) fn looked_at(&mut self, id: &str) {
+        let id = id.to_string();
+        self.command(Command::Files(slack_core::FilesCommand::Looked { id }));
+    }
+
     /// The signed-in start: returns at once in the loading state. One workspace per team in
     /// `sessions.json`; reading each secret (which may wait on a Keychain prompt) and the cache
     /// run on that `Core`'s thread. With no session the sign-in screen shows. The workspace of

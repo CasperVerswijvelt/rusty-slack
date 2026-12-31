@@ -8,7 +8,7 @@
 pub const VERSION: i32 = 26;
 
 /// The tables a version change keeps, each created on every open.
-pub const KEPT: [(&str, &str); 15] = [
+pub const KEPT: [(&str, &str); 16] = [
     (DRAFTS_TABLE, DRAFTS_SQL),
     (EDITS_TABLE, EDITS_SQL),
     (OUTBOX_TABLE, OUTBOX_SQL),
@@ -24,6 +24,7 @@ pub const KEPT: [(&str, &str); 15] = [
     (SEARCHES_TABLE, SEARCHES_SQL),
     (EMOJI_USE_TABLE, EMOJI_USE_SQL),
     (SAVED_DRAFTS_TABLE, SAVED_DRAFTS_SQL),
+    (FILE_VIEWS_TABLE, FILE_VIEWS_SQL),
 ];
 
 /// What a composer holds that no draft does: user-authored like drafts, and kept the same way.
@@ -162,6 +163,15 @@ const RECENTS_SQL: &str = "
 CREATE TABLE IF NOT EXISTS recents (
     channel TEXT PRIMARY KEY,
     opened_at INTEGER NOT NULL
+);
+";
+
+/// The files looked at here, for "Recently viewed": ids only, Slack keeps no list we can ask for.
+const FILE_VIEWS_TABLE: &str = "file_views";
+const FILE_VIEWS_SQL: &str = "
+CREATE TABLE IF NOT EXISTS file_views (
+    file_id TEXT PRIMARY KEY,
+    viewed_at INTEGER NOT NULL
 );
 ";
 

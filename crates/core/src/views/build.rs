@@ -55,7 +55,9 @@ impl Model {
     pub(crate) fn shown_in<'a>(&self, conv: &'a OpenConv) -> Option<&'a str> {
         let covered = self.views.shown.is_some() && !conv.is_extra();
         let messages = conv.channel_files.tab == crate::ChannelTab::Messages;
-        conv.selected.as_deref().filter(|_| messages && !covered)
+        // A thread's own window draws no conversation.
+        let drawn = messages && !covered && conv.only_thread.is_none();
+        conv.selected.as_deref().filter(|_| drawn)
     }
 
     /// The conversations history can still open, to skip the rest.
@@ -230,6 +232,11 @@ impl Model {
                 .then(|| self.open.selected.clone())
                 .flatten(),
             choices: self.side_choices,
+            sections: if kind == ViewKind::Unreads {
+                self.section_names()
+            } else {
+                Vec::new()
+            },
             drafts: if kind == ViewKind::Drafts(DraftsTab::Drafts) {
                 self.drafts_key()
             } else {
@@ -318,6 +325,7 @@ impl Model {
                     empty: self.unread_empty(&shown),
                     sort: self.side_choices.unread_sort,
                     filter: self.side_choices.unread_filter,
+                    sections: self.unread_section_choices(),
                     groups,
                 };
                 (listed, ViewBody::Unreads(list))
@@ -335,10 +343,7 @@ impl Model {
                 self.views.saved.tab(tab).state.clone(),
                 ViewBody::Later(self.later_rows(tab, now, tz)),
             ),
-            ViewKind::Files => (
-                self.views.files.state.clone(),
-                ViewBody::Files(self.file_rows(tz)),
-            ),
+            ViewKind::Files => (self.files_state(), ViewBody::Files(self.file_rows(tz))),
             ViewKind::Scheduled => {
                 let v = self.scheduled_view(now, tz);
                 (v.status.clone(), ViewBody::Scheduled(v))

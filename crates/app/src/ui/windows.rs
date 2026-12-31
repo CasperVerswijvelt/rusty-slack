@@ -365,6 +365,8 @@ impl State {
                 *made += 1;
                 let mut w = Box::new(WinUi::new(WinId(*made), Some(channel.clone())));
                 w.view = Arc::new(view.for_window(ConvView::default()));
+                // A thread's window opens with the keys in its reply box.
+                w.open.thread_input_focus = slack_core::window_parts(channel).1.is_some();
                 // What came before it opened is not news to it.
                 w.folds_eased = ws.ui.folds.seq();
                 w.gif_seq = ws.ui.gif_seq;

@@ -47,6 +47,8 @@ pub struct LinkItem {
 }
 
 #[derive(Debug, Clone, PartialEq)]
+// Nearly every row is a file, so boxing it would save nothing.
+#[allow(clippy::large_enum_variant)]
 pub enum ChannelFileRow {
     /// [`crate::FilesCommand::Jump`] with the open conversation goes to its message.
     File(FileItem),

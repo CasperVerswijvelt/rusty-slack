@@ -151,6 +151,8 @@ pub struct File {
     pub original_h: Option<u32>,
     /// The file's page in the workspace.
     pub permalink: Option<String>,
+    /// The page that edits a post or snippet.
+    pub edit_link: Option<String>,
     /// `hosted`, `external`, `snippet`, `post`, or `hidden_by_limit` for one past the plan's limit.
     pub mode: Option<String>,
     /// `file_access`: `visible`, or why Slack sends nothing else of the file (`access_denied`,
@@ -292,6 +294,7 @@ impl Read for File {
             original_w: px("original_w"),
             original_h: px("original_h"),
             permalink: text("permalink"),
+            edit_link: text("edit_link"),
             mode: text("mode"),
             access: text("file_access"),
             preview: text("preview"),

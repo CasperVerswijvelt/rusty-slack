@@ -11,6 +11,7 @@
 use super::launch::Forget;
 use super::model_handle::ModelHandle;
 use super::{Shared, Status, disk, reread, sidebar_filter};
+use crate::conversation_window::window_parts;
 use crate::drafts::{Drafts, Unsaved};
 use crate::idle::counted_blocking;
 use crate::media::MediaCache;
@@ -129,15 +130,18 @@ impl<S> Ctx<S> {
         let (main, extra) = {
             let m = self.model.lock_main().unwrap();
             let main = m.open.selected.as_deref() == Some(channel);
-            let extra = m.extra.contains_key(channel);
-            (main, extra.then(|| m.slot_of(channel)))
+            let own = |key: &&String| {
+                window_parts(key).0 == channel && self.model.window() != Some(key.as_str())
+            };
+            let extra: Vec<_> = (m.extra.keys().filter(own))
+                .map(|key| m.slot_of(key))
+                .collect();
+            (main, extra)
         };
         if main && self.is_window() {
             all.push(self.at(None));
         }
-        if self.model.window() != Some(channel) && extra.is_some() {
-            all.push(self.at(extra));
-        }
+        all.extend(extra.into_iter().map(|slot| self.at(Some(slot))));
         all
     }
 
@@ -193,8 +197,12 @@ pub(crate) struct Common<S> {
     pub user_lookup: UserLookup,
     /// A user changed: the status timer ([`super::status::watch_expiry`]) looks again.
     pub(super) status_wake: tokio::sync::Notify,
+    /// The Unreads view was regrouped at publish ([`super::views::watch_sections`]).
+    pub(super) regroup_wake: tokio::sync::Notify,
     /// The saved items changed: the reminder timer ([`super::reminders::watch`]) looks again.
     pub(super) reminders_wake: tokio::sync::Notify,
+    /// A clean up run was stopped: its rate limit wait ends ([`super::cleanup`]).
+    pub(super) cleanup_stopped: tokio::sync::Notify,
     /// A download ended: a "Download all" waiting for it looks again.
     pub(crate) downloads_settled: tokio::sync::Notify,
     /// The model changed: files waiting for their box ([`super::kept_files`]) look again.
@@ -296,7 +304,9 @@ impl<S> Ctx<S> {
             away: Mutex::default(),
             user_lookup: UserLookup::default(),
             status_wake: tokio::sync::Notify::new(),
+            regroup_wake: tokio::sync::Notify::new(),
             reminders_wake: tokio::sync::Notify::new(),
+            cleanup_stopped: Default::default(),
             downloads_settled: tokio::sync::Notify::new(),
             published: tokio::sync::Notify::new(),
         });
@@ -324,6 +334,9 @@ impl<S> Ctx<S> {
                 m.status = Status::SignedOut { by_user: true };
             }
             super::take_back::shown_only(&mut m);
+            if super::views::follow_sections(&mut m) {
+                self.regroup_wake.notify_one();
+            }
             crate::outbox::clear(&mut m, &self.store);
             // Stored under the model lock: else another thread's newer view can be stored
             // first and this older one stays.

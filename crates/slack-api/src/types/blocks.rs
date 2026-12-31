@@ -77,6 +77,8 @@ pub enum Block {
         height: Option<u32>,
     },
     Table(Box<Table>),
+    /// A `markdown` block: standard Markdown, as sent.
+    Markdown(String),
     /// Beside other blocks, or where no text says the same.
     RichText(RichTextBlock),
     /// Unknown or unreadable, and without a word to show.
@@ -148,6 +150,10 @@ pub(super) fn parse_block(v: &Value) -> Block {
         Some("table" | "data_table") => {
             table(v).map_or_else(|| worded(v), |t| Block::Table(Box::new(t)))
         }
+        Some("markdown") => match str_at(v, "text") {
+            Some(text) if !text.trim().is_empty() => Block::Markdown(text),
+            _ => worded(v),
+        },
         _ => worded(v),
     }
 }

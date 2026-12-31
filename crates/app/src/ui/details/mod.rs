@@ -11,7 +11,7 @@ mod members;
 mod posting;
 mod settings;
 
-pub(super) use confirm::{Alone, Confirm, confirm};
+pub(super) use confirm::{Alone, Confirm, LEAVE_BODY, confirm};
 pub(super) use members::person as person_row;
 
 use super::{State, avatar, clickable::clickable, empty, icons, modal, switcher, theme::*};
@@ -119,7 +119,7 @@ impl State {
                 selected != Some(c.as_str())
                     && !rows.iter().flat_map(|s| &s.rows).any(|r| r.id == *c)
             });
-            self.add_people = None;
+            self.close_add_people();
             self.reset_member_search();
             if self.rename_wait.take().is_some() {
                 self.close_form();

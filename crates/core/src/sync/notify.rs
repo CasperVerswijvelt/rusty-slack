@@ -192,7 +192,7 @@ pub(super) fn take<S: SlackSource + 'static>(
 }
 
 /// Reads the notification prefs again after a write (D9); a failure keeps what is shown.
-async fn reread<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>) {
+pub(super) async fn reread<S: SlackSource + 'static>(ctx: Arc<Ctx<S>>) {
     let since = ctx.model.lock().unwrap().changes.now();
     let Ok(prefs) = ctx.source.users_prefs_get(&slack_api::NOTIFY_PREFS).await else {
         return;

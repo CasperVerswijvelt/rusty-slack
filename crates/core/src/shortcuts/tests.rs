@@ -145,6 +145,10 @@ fn old_window(p: Platform, m: M, key: Key) -> Option<WindowAction> {
     if mac && c == 'f' && m.cmd && m.ctrl && !m.alt && !m.shift {
         return Some(FullScreen);
     }
+    let cmd_option = m.cmd && m.alt && !m.shift;
+    if c == 's' && cmd_option && if mac { !m.ctrl } else { !m.logo } {
+        return Some(UnreadSummary);
+    }
     if !m.primary(p) {
         return None;
     }

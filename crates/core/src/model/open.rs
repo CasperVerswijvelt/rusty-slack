@@ -23,6 +23,8 @@ impl Seqs {
 pub(crate) struct OpenConv {
     /// Numbers the openings of extra conversations; 0 for the main one.
     pub opening: u64,
+    /// The thread that is all its window shows ([`crate::thread_window_key`]).
+    pub only_thread: Option<String>,
     pub selected: Option<String>,
     /// Messages of the selected conversation, oldest first.
     pub messages: Messages,

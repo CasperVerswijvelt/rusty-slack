@@ -4,9 +4,11 @@ use super::channels::load_known;
 use super::gifs::SEARCH_DELAY;
 use super::serve::{Ctx, SyncError, user_message};
 use super::views::{after, jump_to};
-use super::{FilesCommand, file_delete, file_edit};
+use super::{FilesCommand, file_delete, file_edit, files_recent};
+use crate::conversation_window::window_parts;
 use crate::files::{Busy, Entry, FILES_PAGE};
 use crate::files_filter::{FilesFilter, FilesPeople};
+use crate::files_recent::FilesTab;
 use crate::model::Model;
 use crate::source::SlackSource;
 use crate::views::ViewStatus;
@@ -21,8 +23,13 @@ const MATCHES: usize = 20;
 const PAGES: u32 = 5;
 const NO_MESSAGE: &str = "Couldn't find the message";
 
-/// Loads page 1; loaded files stay shown meanwhile.
+/// Loads the shown list: page 1 of all files, loaded ones staying shown meanwhile, or the
+/// recently viewed ones as they are now.
 pub(super) fn start<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
+    let tab = ctx.model.lock().unwrap().views.files.recent.tab;
+    if tab == FilesTab::Recent {
+        return files_recent::open(ctx);
+    }
     let seq = begin(&mut ctx.model.lock().unwrap(), Busy::First);
     tokio::spawn(load(ctx.clone(), seq, 1, Duration::ZERO));
 }
@@ -74,6 +81,10 @@ fn filter<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, next: FilesFilter, now: b
 }
 
 fn load_more<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
+    let tab = ctx.model.lock().unwrap().views.files.recent.tab;
+    if tab == FilesTab::Recent {
+        return files_recent::more(ctx);
+    }
     let (seq, page) = {
         let mut m = ctx.model.lock().unwrap();
         let f = &mut m.views.files;
@@ -274,7 +285,10 @@ fn jump<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, id: String, channel: Option
 
 /// Another conversation than the window's shows in the main one.
 fn go<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, s: FileShare) {
-    let here = ctx.model.window().is_none_or(|w| w == s.channel);
+    let here = ctx.model.window().is_none_or(|w| {
+        let (channel, thread) = window_parts(w);
+        channel == s.channel && thread.is_none_or(|t| s.thread_ts.as_deref() == Some(t))
+    });
     let ctx = if here { ctx.clone() } else { ctx.main() };
     jump_to(&ctx, s.channel, s.ts, s.thread_ts)
 }
@@ -303,6 +317,8 @@ pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: FilesComm
         }
         FilesCommand::OpenDownloadsFolder => crate::media::open_downloads_folder(ctx),
         FilesCommand::DownloadViewFile { id } => download(ctx, id),
+        FilesCommand::Looked { id } => files_recent::looked(ctx, &id),
+        FilesCommand::Tab(tab) => files_recent::show(ctx, tab),
         FilesCommand::Delete { id } => file_delete::start(ctx, id),
         FilesCommand::Filter(f) => filter(ctx, f, false),
         FilesCommand::FilterNow(f) => filter(ctx, f, true),

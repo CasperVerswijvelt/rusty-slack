@@ -563,6 +563,7 @@ fn main_window(
     over.extend(bookmarks::confirm(s, t));
     over.extend(broadcast_confirm::view(s, t));
     over.extend(absent_confirm::view(s, t));
+    over.extend(alt_confirm::view(s, t));
     over.extend(mark_all_confirm::view(s, t));
     over.extend(form_modal::view(s, t));
     over.extend(snippet_modal::view(s, t));
@@ -574,6 +575,8 @@ fn main_window(
     // Over the details, and over the browser's rows.
     over.extend(details::confirm(s, t));
     over.extend(bulk_manage::view(s, t, window_h));
+    over.extend(cleanup::view(s, t, window_h));
+    over.extend(super::section_find::view(s, t));
     over.extend(shortcuts::view(s, t, window_h));
     over.extend(prefs::modal(s, t, dark));
     over.extend(prefs::picker_view(s, t, dark));

@@ -520,6 +520,7 @@ fn a_listed_file_is_found_with_the_one_beside_it() {
     assert_eq!(v.file_beside("alone"), None);
     assert_eq!(v.own_file_name("alone"), None, "not yours");
     let mine = FileItem {
+        edit_url: None,
         name: "plan.pdf".into(),
         can_delete: true,
         ..item("alone")

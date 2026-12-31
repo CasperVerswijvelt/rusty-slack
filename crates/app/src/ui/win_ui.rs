@@ -82,10 +82,13 @@ pub struct WinUi {
     pub(super) confirm_use: Option<super::controls::PendingUse>,
     pub(super) confirm_broadcast: Option<super::broadcast_confirm::PendingSend>,
     pub(super) confirm_absent: Option<super::absent_confirm::PendingAbsent>,
+    pub(super) confirm_alt: Option<super::alt_confirm::PendingAlt>,
     /// What a confirm is sending right now, and the questions answered for it.
     pub(super) answered: Option<super::absent_confirm::Answered>,
+    /// Numbers the lists and groups "Add people" looks up.
+    pub(super) add_people_seq: u64,
     /// The mark all read confirm is open: what gets the focus back.
-    pub(super) confirm_mark_all: Option<(super::edit_flow::Return, slack_core::UnreadFilter)>,
+    pub(super) confirm_mark_all: Option<(super::edit_flow::Return, slack_core::UnreadScope)>,
     /// An app's date and time pickers.
     pub(super) app_picker: super::controls::Pickers,
     /// The menu of an app's control that searches or takes several picks, while open.
@@ -172,6 +175,8 @@ pub struct WinUi {
     /// The Add people picker over the details, while open.
     pub(super) add_people: Option<add_people::AddPeople>,
     pub(super) bulk: Option<bulk_manage::BulkManage>,
+    pub(super) cleanup: Option<cleanup::Cleanup>,
+    pub(super) section_find: Option<super::section_find::SectionFind>,
     /// The add-bookmark form waits for core's answer: the `bookmark_add.seq` it was sent after.
     pub(super) bookmark_wait: Option<u64>,
     /// Widths layout reported of the controls that are left out when they do not fit.
@@ -225,6 +230,7 @@ impl WinUi {
             confirm_use: None,
             confirm_broadcast: None,
             confirm_absent: None,
+            confirm_alt: None,
             answered: None,
             confirm_mark_all: None,
             app_picker: Default::default(),
@@ -268,7 +274,10 @@ impl WinUi {
             member_search: TextEdit::default(),
             people: Default::default(),
             add_people: None,
+            add_people_seq: 0,
             bulk: None,
+            cleanup: None,
+            section_find: None,
             bookmark_wait: None,
             fit: fit::Fit::default(),
         }

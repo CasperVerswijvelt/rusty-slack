@@ -1,8 +1,10 @@
-//! The conversations open beside the main one, one per channel, each for a window of its own.
+//! The conversations open beside the main one, one per channel and thread root, each for a
+//! window of its own.
 //! The code that works on [`Model::open`] works on them too: while something for such a window
 //! holds the lock, its conversation is swapped in there ([`crate::sync::ModelHandle`]).
 
 use super::{Model, OpenConv};
+use crate::conversation_window::window_parts;
 use crate::sync::{Status, Win};
 use slack_store::ConversationRecord;
 
@@ -32,20 +34,21 @@ pub(crate) struct Parked {
 }
 
 impl Model {
-    /// Opens a conversation for `channel` beside the main one, with nothing in it yet. `None`
-    /// when it is there.
-    pub fn open_extra(&mut self, channel: &str) -> Option<Slot> {
-        if self.extra.contains_key(channel) {
+    /// Opens a conversation for window `key` beside the main one, with nothing in it yet.
+    /// `None` when it is there.
+    pub fn open_extra(&mut self, key: &str) -> Option<Slot> {
+        if self.extra.contains_key(key) {
             return None;
         }
         let opening = self.seqs.next();
         let conv = OpenConv {
             opening,
+            only_thread: window_parts(key).1.map(String::from),
             ..OpenConv::default()
         };
-        self.extra.insert(channel.into(), conv);
+        self.extra.insert(key.into(), conv);
         Some(Slot {
-            channel: channel.into(),
+            channel: key.into(),
             opening,
         })
     }
@@ -71,6 +74,20 @@ impl Model {
         self.extra.remove(channel).is_some()
     }
 
+    /// Drops every window of `channel`, those of its threads too.
+    pub fn drop_windows_of(&mut self, channel: &str) -> bool {
+        let parked = self.parked.iter().filter_map(|p| p.back.as_ref());
+        let keys: Vec<String> = (self.extra.keys().chain(parked))
+            .filter(|key| window_parts(key).0 == channel)
+            .cloned()
+            .collect();
+        let mut dropped = false;
+        for key in keys {
+            dropped |= self.drop_extra(&key);
+        }
+        dropped
+    }
+
     /// [`crate::ViewState::reopen_window`]. `exists`: the conversation can still be opened.
     /// Signed out, nothing is offered.
     pub(crate) fn reopen_window(&self, exists: impl Fn(&str) -> bool) -> Option<String> {
@@ -78,7 +95,7 @@ impl Model {
             return None;
         }
         let open = |c: &str| self.extra.contains_key(c);
-        let last = self.closed_windows.last(open, exists);
+        let last = (self.closed_windows).last(open, |key| exists(window_parts(key).0));
         last.map(str::to_string)
     }
 
@@ -131,7 +148,11 @@ impl Model {
         match &self.front.0 {
             None => false,
             Some(Win::Main) => !conv.is_extra(),
-            Some(Win::Conv(c)) => conv.is_extra() && conv.selected.as_ref() == Some(c),
+            Some(Win::Conv(key)) => {
+                let shows = (conv.selected.as_deref(), conv.only_thread.as_deref());
+                let (channel, thread) = window_parts(key);
+                conv.is_extra() && shows == (Some(channel), thread)
+            }
         }
     }
 

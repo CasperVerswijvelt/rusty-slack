@@ -104,6 +104,15 @@ fn pane(s: &State, _: &Prefs, t: &Theme, _: bool) -> El {
         None,
         t,
     );
+    let remind = s.settings.alt_reminder;
+    let described = switch_row(
+        "prefs-alt-reminder",
+        "Remind me to describe pictures",
+        remind,
+        Some(move |s: &mut State| s.change_settings(|set| set.alt_reminder = !remind)),
+        None,
+        t,
+    );
     let speed = |choice: ClipSpeed| {
         let (key, label) = match choice {
             ClipSpeed::Normal => ("prefs-clip-speed-1", "1x"),
@@ -171,6 +180,7 @@ fn pane(s: &State, _: &Prefs, t: &Theme, _: bool) -> El {
         .child(typed)
         .child(spelling)
         .children(spell_languages(s, t))
+        .child(described)
         .child(pictures)
         .child(clips)
 }

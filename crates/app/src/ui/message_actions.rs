@@ -10,6 +10,7 @@ use super::{
     Pane, Slot, State,
     clickable::clickable,
     emoji_picker::Target,
+    file_actions,
     file_delete::{self, AskedAt},
     files, icons,
     menu::{Anchor, Item, Menu},
@@ -289,6 +290,18 @@ fn more_menu(
                 .on_if(live, move |s, _| s.toggle_pin(pane, &ts))
         },
     ]);
+    // A message of a thread, outside that thread's own window.
+    let root = (s.message_in(pane, ts))
+        .filter(|m| m.thread_ts.is_some() || m.reply_count > 0)
+        .map(|m| m.thread_root().to_string())
+        .filter(|root| s.window_thread() != Some(root));
+    if let Some(root) = root {
+        let channel = channel.clone();
+        items.push(
+            Item::new("menu-thread-window", "Open thread in new window")
+                .on(move |s: &mut State, tx: &mut Tx| s.open_thread_window(&channel, &root, tx)),
+        );
+    }
     if let Some(command) = all {
         items.push(Item::new("menu-download-all", "Download all").on_if(
             command.is_some(),
@@ -327,6 +340,20 @@ fn more_menu(
             file_delete::item(key, label, &f.id, &f.name, at.clone())
         })
         .collect();
+    let edits: Vec<_> = s
+        .message_in(pane, ts)
+        .iter()
+        .flat_map(|m| &m.files)
+        .filter_map(|f| Some((f, f.edit_url.clone()?)))
+        .collect();
+    let several = edits.len() > 1;
+    items.extend(edits.into_iter().map(|(f, url)| {
+        let label = match several {
+            false => "Edit in browser".to_string(),
+            true => format!("Edit {} in browser", f.name),
+        };
+        file_actions::edit_item(format!("menu-edit-file-{}", f.id), label, url)
+    }));
     let mine = s.message_in(pane, ts).filter(|m| m.is_own);
     if mine.is_none() && !delete_files.is_empty() {
         items.push(Item::separator());

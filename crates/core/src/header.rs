@@ -121,6 +121,10 @@ impl ViewState {
     pub fn window_title(&self, pane: Option<&str>) -> String {
         let shown = match pane {
             Some(p) => p.to_string(),
+            None if self.open.thread_window => match &self.open.thread {
+                Some(t) => format!("Thread in {}", t.title),
+                None => "Thread".into(),
+            },
             None if self.channel_title.is_empty() => String::new(),
             None if self.open_kind(&self.open).is_channel() => {
                 let name = self.channel_title.trim_start_matches('#');

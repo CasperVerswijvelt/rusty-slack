@@ -127,6 +127,9 @@ fn main() {
         if let Some(devices) = devices {
             state.set_devices(devices);
         }
+        if demo {
+            state.demo_looked_files();
+        }
         // Demo only (a snap of a channel other than the first): `RUSTY_SLACK_DEMO_OPEN=<id>`.
         if let Some(id) = std::env::var("RUSTY_SLACK_DEMO_OPEN").ok().filter(|_| demo) {
             state.open_channel(&id);
