@@ -60,6 +60,25 @@ pub enum Span {
     Emoji(EmojiRef),
 }
 
+impl Span {
+    /// The first and last character it shows on its line; none for what breaks the line.
+    pub fn edges(&self) -> (Option<char>, Option<char>) {
+        let ends = |sign: Option<char>, text: &str| {
+            let first = sign.or_else(|| text.chars().next());
+            (first, text.chars().next_back().or(sign))
+        };
+        match self {
+            Span::Text { text, .. } | Span::Link { text, .. } => ends(None, text),
+            Span::UserMention { name, .. }
+            | Span::GroupMention { name, .. }
+            | Span::Broadcast { name, .. } => ends(Some('@'), name),
+            Span::ChannelMention { name, .. } => ends(Some('#'), name),
+            Span::Emoji(_) => (Some(':'), Some(':')),
+            Span::QuoteStart | Span::QuoteEnd | Span::CodeBlock(_) => (None, None),
+        }
+    }
+}
+
 /// An emoji in text or in a reaction. `name` is Slack's, without colons and with
 /// any skin tone (`+1::skin-tone-3`). A standard emoji has `unicode`; a custom one has
 /// `custom`, its image. Neither: unknown, drawn as `:name:`.

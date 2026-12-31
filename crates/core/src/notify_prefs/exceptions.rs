@@ -4,7 +4,8 @@
 use super::{BellChoice, ChannelBell, Level};
 use crate::Command;
 use crate::media::MediaKey;
-use crate::model::{Model, Names};
+use crate::model::Model;
+use crate::mrkdwn::NameLookup;
 use crate::view::ChannelKind;
 use crate::view_sidebar::channel_row;
 use slack_store::ConversationKind;
@@ -23,7 +24,7 @@ pub struct ExceptionRow {
     pub bell: ChannelBell,
     /// The default level for its kind.
     default: Level,
-    /// It has a level of its own that is not the default.
+    /// It has a level of its own that notifies differently from the default.
     own_level: bool,
 }
 
@@ -51,9 +52,18 @@ impl ExceptionRow {
         choice != self.bell.choice() && level == self.default
     }
 
+    /// Whether "Reset to default" can reach the default: a default of Nothing cannot be
+    /// written for one conversation.
+    pub fn can_reset(&self) -> bool {
+        !(self.own_level && self.default == Level::Nothing)
+    }
+
     /// "Reset to default": mute and temporary mute off, and the default level where its own
-    /// differs.
+    /// differs. Nothing where [`Self::can_reset`] says no.
     pub fn reset(&self) -> Vec<Command> {
+        if !self.can_reset() {
+            return Vec::new();
+        }
         let channel = self.id.clone();
         let mut out = Vec::new();
         if self.bell.muted {
@@ -81,16 +91,13 @@ impl ExceptionRow {
 impl Model {
     /// The conversations known here that are muted (also for a time) or whose level differs
     /// from the default for their kind: channels first, then direct messages, each by name.
-    pub(crate) fn notify_exceptions(&self, now: i64, tz: chrono_tz::Tz) -> Vec<ExceptionRow> {
+    pub(crate) fn notify_exceptions(
+        &self,
+        names: &impl NameLookup,
+        now: i64,
+        tz: chrono_tz::Tz,
+    ) -> Vec<ExceptionRow> {
         let p = &self.notify;
-        let names = Names::new(
-            &self.users,
-            &self.convs,
-            &self.groups,
-            &self.emoji,
-            self.self_id.as_deref(),
-            self.display,
-        );
         let mut rows: Vec<ExceptionRow> = self
             .convs
             .iter()
@@ -104,25 +111,22 @@ impl Model {
                     .channels
                     .get(&c.id)
                     .and_then(|c| c.desktop)
-                    .is_some_and(|l| {
-                        let read = match l {
-                            Level::Nothing => Level::Mentions,
-                            l => l,
-                        };
-                        l != default && read != default
+                    .is_some_and(|l| match l {
+                        Level::Nothing => Level::Mentions != default,
+                        l => l != default,
                     });
                 let silenced = self.is_muted(&c.id) || p.temp_muted(&c.id, now);
                 if !own_level && !silenced {
                     return None;
                 }
-                let row = channel_row(c, &names);
+                let row = channel_row(c, names);
                 Some(ExceptionRow {
                     tile: row.tile_label(),
                     id: row.id,
                     name: row.name,
                     kind: row.kind,
                     avatar: row.avatar,
-                    bell: self.bell(&c.id, now, tz),
+                    bell: self.bell_of(&c.id, c.kind, now, tz),
                     default,
                     own_level,
                 })

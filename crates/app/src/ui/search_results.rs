@@ -28,6 +28,8 @@ use std::borrow::Cow;
 
 /// Key of the Messages list's scroll viewport.
 pub(super) const LIST_KEY: &str = "search-list";
+/// Starts the key the results list has once drawn: what it holds.
+pub(super) const RESULTS_KEY: &str = "results-";
 
 /// Where the results list is in its paging: one request per answer and tab.
 #[derive(Default)]
@@ -320,7 +322,7 @@ fn body(s: &State, v: &SearchView, t: &Theme) -> (String, El) {
         };
     }
     let id = format!(
-        "results-{}-{:?}-{}-{:?}-{}",
+        "{RESULTS_KEY}{}-{:?}-{}-{:?}-{}",
         s.view.team_id,
         v.sort,
         search_controls::only_mine(v),

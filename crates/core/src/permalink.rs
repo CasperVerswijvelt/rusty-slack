@@ -8,9 +8,14 @@ pub fn permalink(team_url: &str, channel: &str, ts: &str, thread_root: Option<&s
     let digits: String = ts.chars().filter(|c| *c != '.').collect();
     let mut link = format!("https://{host}/archives/{channel}/p{digits}");
     if let Some(root) = thread_root.filter(|r| *r != ts) {
-        link.push_str(&format!("?thread_ts={root}&cid={channel}"));
+        in_thread(&mut link, channel, root);
     }
     link
+}
+
+/// Adds what names the thread of `root` to a message's link.
+fn in_thread(link: &mut String, channel: &str, root: &str) {
+    link.push_str(&format!("?thread_ts={root}&cid={channel}"));
 }
 
 /// What "Copy link" on message `ts` gives, `window_thread` being the thread a window shows
@@ -24,7 +29,7 @@ pub fn copied_link(
 ) -> String {
     let mut link = permalink(team_url, channel, ts, thread_root);
     if window_thread == Some(ts) {
-        link.push_str(&format!("?thread_ts={ts}&cid={channel}"));
+        in_thread(&mut link, channel, ts);
     }
     link
 }

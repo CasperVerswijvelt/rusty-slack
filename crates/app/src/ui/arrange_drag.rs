@@ -1,6 +1,6 @@
 //! Dragging: a conversation onto a section, and the items of a list into another order
 //! ([`ListDrag`]: the sections, the workspace tiles, the rail tabs in Preferences, the bookmark
-//! chips). Rune's payload drag does
+//! chips, the header tabs' rows in "Edit tabs"). Rune's payload drag does
 //! the edge scroll, Escape, the window losing the focus and the click that no longer comes; here
 //! is what may drop where, the mark that shows it, and the glide of a moved section.
 

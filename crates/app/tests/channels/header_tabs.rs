@@ -6,6 +6,7 @@ use rune::{Key, Mods, Runtime};
 use rusty_slack::ui::{self, State};
 use slack_core::arrange::Side;
 use slack_core::{ChannelTab, Command, HeaderTab, TabChange, WindowCommand, thread_window_key};
+use std::time::{Duration, Instant};
 use support::windows::{self, in_window};
 use support::{click, focused_key, has_key, info, press, settle, settle_frames, wait};
 
@@ -258,4 +259,31 @@ fn a_thread_window_gets_no_tabs_row() {
             assert!(!has_key(w, k), "{k}");
         }
     });
+}
+
+#[test]
+fn a_focused_tab_hidden_from_elsewhere_hands_the_focus_to_the_message_box() {
+    let mut rt = general();
+    rt.poll = Some(ui::poll);
+    for (tab, key) in [(HeaderTab::Pins, PINS), (HeaderTab::Files, FILES)] {
+        rt.update(move |_, tx| tx.focus(key, true));
+        settle(&mut rt);
+        assert_eq!(focused_key(&rt).as_deref(), Some(key));
+        rt.state.send(Command::ChangeTabs {
+            conversation: GENERAL.into(),
+            change: TabChange::Show(tab, false),
+        });
+        // Core's views as the host takes them.
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while shown(&rt.state, tab) {
+            assert!(
+                Instant::now() < deadline,
+                "timed out waiting for the layout"
+            );
+            std::thread::sleep(Duration::from_millis(5));
+            rt.update(|s, tx| s.wake_refresh(tx, false));
+        }
+        settle(&mut rt);
+        assert_eq!(focused_key(&rt).as_deref(), Some("composer-input"), "{key}");
+    }
 }

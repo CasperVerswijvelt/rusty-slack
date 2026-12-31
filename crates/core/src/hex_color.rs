@@ -4,14 +4,15 @@ use crate::settings::Rgb;
 use std::ops::Range;
 
 /// The values in `text`: `#` and exactly six hex digits with no letter, digit, `_`, `/`, `#` or
-/// `&` touching them. Each with its bytes and its colour.
-pub fn hex_colors(text: &str) -> Vec<(Range<usize>, Rgb)> {
+/// `&` touching them. Each with its bytes and its colour. `around` is what stands right before
+/// and after `text` on the same line ([`crate::Span::edges`]).
+pub fn hex_colors(text: &str, around: (Option<char>, Option<char>)) -> Vec<(Range<usize>, Rgb)> {
     let touches = |c: char| c.is_alphanumeric() || matches!(c, '_' | '/' | '#' | '&');
     let value = |(at, _): (usize, &str)| {
         let range = at..at + 7;
         let digits = text.get(at + 1..range.end)?;
-        let before = text[..at].chars().next_back();
-        let after = text[range.end..].chars().next();
+        let before = text[..at].chars().next_back().or(around.0);
+        let after = text[range.end..].chars().next().or(around.1);
         if !digits.bytes().all(|b| b.is_ascii_hexdigit())
             || before.is_some_and(touches)
             || after.is_some_and(touches)
@@ -29,7 +30,7 @@ mod tests {
     use super::*;
 
     fn found(text: &str) -> Vec<&str> {
-        let all = hex_colors(text).into_iter();
+        let all = hex_colors(text, (None, None)).into_iter();
         all.map(|(r, _)| &text[r]).collect()
     }
 
@@ -55,6 +56,23 @@ mod tests {
 
     #[test]
     fn a_value_is_its_colour() {
-        assert_eq!(hex_colors("x #1264A3"), [(2..9, Rgb(0x12, 0x64, 0xa3))]);
+        let found = hex_colors("x #1264A3", (None, None));
+        assert_eq!(found, [(2..9, Rgb(0x12, 0x64, 0xa3))]);
+    }
+
+    #[test]
+    fn what_touches_it_in_the_next_span_counts() {
+        let count = |text, around| hex_colors(text, around).len();
+        assert_eq!(count("#123456", (None, Some('7'))), 0);
+        assert_eq!(count("#123456", (Some('a'), None)), 0);
+        assert_eq!(count("#123456", (Some(' '), Some('.'))), 1);
+        // Only at the ends of the text.
+        assert_eq!(count(" #123456 ", (Some('a'), Some('7'))), 1);
+        let channel = crate::Span::ChannelMention {
+            id: "C1".into(),
+            name: "general".into(),
+            style: Default::default(),
+        };
+        assert_eq!(channel.edges(), (Some('#'), Some('l')));
     }
 }

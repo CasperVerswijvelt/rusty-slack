@@ -69,6 +69,14 @@ impl State {
         self.fit.leading(&keys, TAB_GAP, avail).max(1)
     }
 
+    /// Whether `key` is that of a tab the conversation no longer shows.
+    pub(super) fn tab_gone(&self, key: &str, pane: Pane) -> bool {
+        let shown = self.header_tabs(pane);
+        [HeaderTab::Files, HeaderTab::Pins]
+            .into_iter()
+            .any(|t| tab_key(t) == key && !shown.contains(&t))
+    }
+
     /// A low window folds the tabs row and the bookmarks bar, and the header menu holds what
     /// they did. Not under "Files and links": its tab is the way back.
     pub(super) fn tabs_folded(&self, pane: Pane) -> bool {

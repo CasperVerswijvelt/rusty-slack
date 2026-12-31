@@ -52,7 +52,7 @@ fn listed(s: &State, id: &str) -> bool {
     rows(s).iter().any(|r| r.id == id)
 }
 
-const ALL: [&str; 5] = ["CDEMODSN", "CDEMOGEN", "CDEMORND", "GDEMO1", "DDEMO2"];
+const ALL: [&str; 5] = ["CDEMOANN", "CDEMOGEN", "CDEMORND", "GDEMO1", "DDEMO2"];
 
 #[test]
 fn a_toggle_changes_the_level_and_the_default_takes_the_row_away() {
@@ -100,11 +100,27 @@ fn reset_hands_the_keys_on_and_the_last_row_leaves_one_line() {
     space(&mut rt, "group gone", |s| !listed(s, "GDEMO1"));
     tab_to(&mut rt, "exc-reset-CDEMOGEN");
     space(&mut rt, "general gone", |s| !listed(s, "CDEMOGEN"));
-    assert_eq!(focused_key(&rt).as_deref(), Some("exc-reset-CDEMODSN"));
+    assert_eq!(focused_key(&rt).as_deref(), Some("exc-reset-CDEMOANN"));
     space(&mut rt, "empty", |s| rows(s).is_empty());
     assert_eq!(focused_key(&rt).as_deref(), Some("notif-level-mentions"));
     assert!(has_text(
         &rt,
         "No exceptions. Every conversation follows the defaults."
     ));
+}
+
+#[test]
+fn under_a_default_of_nothing_reset_is_off_where_it_cannot_reach_it() {
+    let mut rt = pane();
+    rt.update(|_, tx| tx.scroll_into_view("notif-level-nothing".to_string()));
+    settle(&mut rt);
+    rt.click("notif-level-nothing");
+    wait(&mut rt, "nothing", |s| {
+        s.view_state().notify_pane.global == slack_core::Level::Nothing
+    });
+    settle(&mut rt);
+    let off = |rt: &Runtime<State>, k: &str| info(rt, k).expect(k).disabled;
+    // A level of its own, and only muted.
+    assert!(off(&rt, "exc-reset-DDEMO2"));
+    assert!(!off(&rt, "exc-reset-CDEMORND"));
 }

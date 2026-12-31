@@ -33,7 +33,7 @@ impl DemoNotify {
             channels.insert("GDEMO1".into(), json!({ "desktop": "mentions_dms" }));
             channels.insert("DDEMO2".into(), json!({ "desktop": "everything" }));
             channels.insert(
-                "CDEMODSN".into(),
+                "CDEMOANN".into(),
                 json!({ "temp_mute_expiration_ts": morning.to_string() }),
             );
         }

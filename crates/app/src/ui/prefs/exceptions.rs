@@ -4,12 +4,14 @@
 
 use super::{FONT, heading, notifications::LEVELS, picked};
 use crate::ui::{State, avatar, clickable::clickable, icons, switcher::listed, theme::*, tooltip};
-use rune::{Color, El, Icon, TextStyle, Tx, col, icon, row, text};
+use rune::{Color, Cursor, El, Icon, TextStyle, Tx, col, icon, row, text};
 use slack_core::{BellChoice, ChannelKind, Command, ExceptionRow};
 
 const ROW_H: f32 = 44.0;
 const BUTTON: f32 = 28.0;
 const GLYPH: f32 = 20.0;
+const NO_RESET: &str =
+    "Your default is Nothing, which one conversation cannot be set to. Mute it instead.";
 const EMPTY: &str = "No exceptions. Every conversation follows the defaults.";
 
 /// What a press in a row asks for.
@@ -60,7 +62,10 @@ impl State {
         // From the keyboard the focus goes on: the next row's same button, else the previous
         // one's, else the checked default above.
         if goes && tx.focus_visible() {
-            let near = rows.get(at + 1).or_else(|| rows.get(at.wrapping_sub(1)));
+            // A disabled Reset takes no focus.
+            let takes = |r: &&ExceptionRow| !matches!(press, Press::Reset) || r.can_reset();
+            let near = rows[at + 1..].iter().find(takes);
+            let near = near.or_else(|| rows[..at].iter().rev().find(takes));
             let key = match near {
                 Some(r) => Some(format!("{}-{}", press.part(), r.id)),
                 None => {
@@ -158,6 +163,19 @@ fn button(r: &ExceptionRow, press: Press, pressed: Option<bool>, t: &Theme) -> E
     }
     let id = r.id.clone();
     let action = move |s: &mut State, tx: &mut Tx| s.exception_press(&id, press, tx);
-    let b = clickable(b, t.hover_pane, Some(action)).press_on_return();
-    tooltip::tip(b, press.label(), Vec::new())
+    let blocked = matches!(press, Press::Reset) && !r.can_reset();
+    if blocked {
+        b = b.description(NO_RESET);
+    }
+    // The pressed toggle does nothing, so it gets no hover and no pointer.
+    let hover = if on { Color::TRANSPARENT } else { t.hover_pane };
+    let mut b = clickable(b, hover, (!blocked).then_some(action)).press_on_return();
+    if on {
+        b = b.cursor(Cursor::Default);
+    }
+    tooltip::tip(
+        b,
+        if blocked { NO_RESET } else { press.label() },
+        Vec::new(),
+    )
 }

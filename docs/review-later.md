@@ -1059,6 +1059,7 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 ## Notification exceptions
 
 - "Reset to default" writes the current default level and unmutes. Slack clears the conversation's entry instead, so when the default changes later the conversation keeps its level and is listed again · alt: clear the entry · cost: a write Slack has not been seen to take.
+- With the default at Nothing, a conversation's own level cannot be reset: Slack reads a written `nothing` as mentions, so "Reset to default" is off and says to mute. An own `nothing` is listed there too · alt: reset mutes it · cost: a reset that does more than clear.
 - The list is the active workspace's, and only conversations known here · alt: ask Slack for the others · cost: a call per unknown conversation.
 - The rows are a plain column: 350 rebuild in about 10 ms in a release build · alt: a virtual list · cost: folding rows and focus after removal by hand.
 - The VIP sound is one choice for all workspaces, taken by each one's own VIPs; a batch still picks by kind, so a VIP's sound can lose to a direct message's · alt: let a VIP's lead the batch.
@@ -1075,5 +1076,6 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - Tabs are not dragged in the header, only in "Edit tabs" · alt: drag there too · cost: a drag on buttons that press on release.
 - Hiding Files also takes a window of the same conversation that shows it back to Messages · alt: leave that window on Files · cost: a tab kept per window.
 - "Edit tabs" is in the header's "+" and the header menu, not in the bookmarks bar's "+" · alt: both.
+- Header tabs come, go and swap at once, without the small fade: their row serves every conversation and folds in narrow and low windows, both instant · alt: fade after a change from the dialog · cost: bookkeeping per commit for a change behind a scrim.
 - A hidden tab can still be moved in the dialog · alt: only shown ones move.
 - The dialog has "Done" and no close cross · alt: add one.

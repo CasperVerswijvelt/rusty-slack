@@ -78,6 +78,83 @@ fn the_swatch_switch_changes_a_drawn_message() {
     assert_rows_stack(&rt);
 }
 
+/// The squares drawn inside the element keyed `key`.
+fn swatches_in(rt: &Runtime<State>, key: &str) -> usize {
+    let inside = format!("{}/", info(rt, key).expect("the element").path);
+    let swatch = |e: &rune::ElementInfo| {
+        let key = e.key.as_ref().is_some_and(|k| k.starts_with("swatch-"));
+        key && !e.exiting && e.path.starts_with(&inside)
+    };
+    rt.elements().into_iter().filter(|e| swatch(e)).count()
+}
+
+#[test]
+fn a_linked_title_and_a_one_line_preview_get_no_swatches() {
+    let hex = || {
+        vec![Span::Text {
+            text: "Brand #1264A3".into(),
+            style: Default::default(),
+        }]
+    };
+    // A picture's title: plain words get their square, a link's words none.
+    let mut rt = open("CDEMOLNK");
+    for link in [None, Some("https://example.com/brand".to_string())] {
+        let mut ts = String::new();
+        rt.state.edit_view(|v| {
+            for m in v.messages.iter_mut() {
+                if !m.attachments.iter().any(|a| a.picture.is_some()) {
+                    continue;
+                }
+                let m = Arc::make_mut(m);
+                ts = m.ts.clone();
+                for p in m.attachments.iter_mut().filter_map(|a| a.picture.as_mut()) {
+                    (p.title, p.link) = (Some(hex()), link.clone());
+                }
+            }
+        });
+        rt.invalidate();
+        settle(&mut rt);
+        let shown = ts.clone();
+        rt.update(move |_, tx| tx.scroll_into_view(shown));
+        settle(&mut rt);
+        let want = usize::from(link.is_none());
+        assert_eq!(swatches_in(&rt, &format!("line-{ts}")), want, "{link:?}");
+    }
+    // A value and what touches it in the next span are one word.
+    let mut rt = open("CDEMOREL");
+    let mut ts = String::new();
+    rt.state.edit_view(|v| {
+        let m = Arc::make_mut(v.messages.last_mut().unwrap());
+        let span = |text: &str, bold| Span::Text {
+            text: text.into(),
+            style: slack_core::TextStyle {
+                bold,
+                ..Default::default()
+            },
+        };
+        m.spans = vec![span("#123456", true), span("78", false)];
+        ts = m.ts.clone();
+    });
+    rt.invalidate();
+    settle(&mut rt);
+    assert_eq!(swatches_in(&rt, &format!("line-{ts}")), 0);
+    // A pin's one line.
+    let mut rt = open("CDEMOGEN");
+    rt.click("header-pins");
+    wait(&mut rt, "the pins", |s| {
+        let pins = s.view_state().pins.as_ref();
+        pins.is_some_and(|p| !p.rows.is_empty())
+    });
+    settle(&mut rt);
+    rt.state.edit_view(|v| {
+        let pins = v.pins.as_mut().expect("the pins");
+        Arc::make_mut(&mut pins.rows[0]).spans = hex();
+    });
+    rt.invalidate();
+    settle(&mut rt);
+    assert_eq!(swatches_in(&rt, "pins-popover"), 0);
+}
+
 #[test]
 fn emoji_as_text_shrinks_a_message_of_emoji() {
     let mut rt = open("CDEMOREL");

@@ -24,6 +24,8 @@ struct Inline {
     boxes: Vec<(usize, InlineBox, El)>,
     /// Everything is underlined in this colour: the words of a linked title.
     lined: Option<Color>,
+    /// No squares beside hex values: a linked title, a one-line preview.
+    no_swatches: bool,
     /// The bytes with a line through them.
     strikes: Vec<(usize, usize, Option<Color>)>,
 }
@@ -65,6 +67,7 @@ impl Inline {
         let large = self.large;
         let this = std::mem::take(self);
         (self.quoted, self.large, self.lined) = (quoted, large, this.lined);
+        self.no_swatches = this.no_swatches;
         let (font, line) = if large {
             (LARGE_EMOJI, LARGE_EMOJI_LINE_H)
         } else {
@@ -224,9 +227,21 @@ pub(super) fn named<'a>(
 pub(super) fn linked_title(s: &State, spans: &[Span], color: Color, t: &Theme) -> Vec<El> {
     let cur = Inline {
         lined: s.underline_links.get().then_some(color),
+        no_swatches: true,
         ..Inline::default()
     };
     let spans = spans.iter().map(|sp| (sp, NO_HITS));
+    build(s, cur, spans, false, false, false, t)
+}
+
+/// Spans cut to one line, for a preview row.
+pub(super) fn preview_line(s: &State, spans: &[Span], t: &Theme) -> Vec<El> {
+    let cur = Inline {
+        no_swatches: true,
+        ..Inline::default()
+    };
+    let line = slack_core::one_line(spans);
+    let spans = line.iter().map(|sp| (sp, NO_HITS));
     build(s, cur, spans, false, false, false, t)
 }
 
@@ -254,7 +269,12 @@ fn build<'a>(
     let mut quote = None;
     // A mention in a dialog is plain: its card would open under the dialog.
     let mentions = s.view.dialog.is_none();
-    for (span, hits) in spans {
+    // What the span before ends with, on the same line.
+    let mut before = None;
+    let mut spans = spans.peekable();
+    while let Some((span, hits)) = spans.next() {
+        let after = spans.peek().and_then(|(next, _)| next.edges().0);
+        let around = (std::mem::replace(&mut before, span.edges().1), after);
         match span {
             Span::Text { text, style } => {
                 let (th, style) = (*t, *style);
@@ -268,8 +288,8 @@ fn build<'a>(
                     styled(r, style, color)
                 });
                 cur.strike(start, style);
-                if s.settings.color_swatches && !style.code && cur.lined.is_none() {
-                    swatches(&mut cur, start, text, t);
+                if s.settings.color_swatches && !style.code && !cur.no_swatches {
+                    swatches(&mut cur, start, text, around, t);
                 }
             }
             Span::QuoteStart => {
@@ -427,8 +447,14 @@ fn build<'a>(
 
 /// A square of each hex value in `text`, which starts at byte `start`: a box glued to the value,
 /// with no text of its own to read or copy.
-fn swatches(cur: &mut Inline, start: usize, text: &str, t: &Theme) {
-    for (range, rgb) in slack_core::hex_colors(text) {
+fn swatches(
+    cur: &mut Inline,
+    start: usize,
+    text: &str,
+    around: (Option<char>, Option<char>),
+    t: &Theme,
+) {
+    for (range, rgb) in slack_core::hex_colors(text, around) {
         let at = start + range.end;
         let square = el()
             .size(SWATCH, SWATCH)

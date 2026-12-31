@@ -396,7 +396,7 @@ impl Model {
             slash_open: self.slash.opened.clone(),
             details: self.details_view(tz),
             notify_pane: crate::NotifyPane {
-                exceptions: self.notify_exceptions(now, self_tz),
+                exceptions: self.notify_exceptions(&names, now, self_tz),
                 ..self.notify_pane()
             },
             vip: self.vip_view(),

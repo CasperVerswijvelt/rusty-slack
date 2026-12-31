@@ -295,6 +295,17 @@ impl Model {
             .iter()
             .find(|c| c.id == channel)
             .map_or(ConversationKind::Channel, |c| c.kind);
+        self.bell_of(channel, kind, now, tz)
+    }
+
+    /// [`Self::bell`] for a conversation already looked up.
+    fn bell_of(
+        &self,
+        channel: &str,
+        kind: ConversationKind,
+        now: i64,
+        tz: chrono_tz::Tz,
+    ) -> ChannelBell {
         let p = &self.notify;
         ChannelBell {
             level: p.level(channel, kind),

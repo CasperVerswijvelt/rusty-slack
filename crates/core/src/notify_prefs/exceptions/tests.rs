@@ -47,7 +47,7 @@ fn model(ids: &[(&str, &str, ConversationKind)]) -> Model {
 }
 
 fn rows(m: &Model) -> Vec<ExceptionRow> {
-    m.notify_exceptions(NOW, chrono_tz::UTC)
+    m.notify_exceptions(&m.names(), NOW, chrono_tz::UTC)
 }
 
 fn ids(m: &Model) -> Vec<String> {
@@ -163,4 +163,38 @@ fn a_toggle_sends_what_the_bell_does_and_says_whether_the_row_goes() {
     );
     assert!(!row.leaves_on(AllNewPosts));
     assert!(row.leaves_on(JustMentions));
+}
+
+#[test]
+fn under_a_default_of_nothing_no_conversation_is_written_nothing() {
+    for (id, kind) in [("C1", Channel), ("D1", Im), ("G1", Mpim)] {
+        let mut m = model(&[(id, "one", kind)]);
+        (m.notify.global, m.notify.mpdm) = (Level::Nothing, Level::Nothing);
+        assert!(ids(&m).is_empty(), "{id}: follows the default");
+        // An own `nothing` still notifies mentions, so it is listed and cannot be reset.
+        for own in [Level::Nothing, Level::Mentions, Level::Everything] {
+            level(&mut m, id, own);
+            let row = rows(&m).remove(0);
+            assert!(!row.can_reset(), "{id} {own:?}");
+            assert!(row.reset().is_empty(), "{id} {own:?}");
+            assert!(!row.leaves_on(BellChoice::JustMentions), "{id} {own:?}");
+        }
+        // Muted only: the unmute reaches the default.
+        m.notify.channels.clear();
+        mute(&mut m, id);
+        let row = rows(&m).remove(0);
+        assert!(row.can_reset(), "{id}");
+        let channel = id.into();
+        let muted = false;
+        assert_eq!(row.reset(), [Command::SetMuted { channel, muted }]);
+    }
+}
+
+#[test]
+fn an_own_nothing_reads_as_mentions_beside_any_default() {
+    let mut m = model(&[("C1", "one", Channel)]);
+    level(&mut m, "C1", Level::Nothing);
+    assert!(ids(&m).is_empty(), "the default is mentions");
+    m.notify.global = Level::Everything;
+    assert_eq!(rows(&m)[0].reset(), [set("C1", Level::Everything)]);
 }
