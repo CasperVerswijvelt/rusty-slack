@@ -55,6 +55,7 @@ mod gifs;
 mod grid;
 mod groups;
 mod header;
+mod header_tabs;
 mod hex_color;
 mod hidden_files;
 pub use hex_color::hex_colors;
@@ -272,6 +273,7 @@ pub use header::{
     APP_NAME, ChannelHeader, HEADER_FACES, HeaderFace, HeaderPeople, TitleRoom, fit_leading,
     title_room,
 };
+pub use header_tabs::{HeaderTab, TabChange, TabLayout, TabRow};
 #[cfg(feature = "test-support")]
 pub use idle::{core_delay, set_command_hold, set_core_delay};
 pub use image_fold::{FILES_FOLD_ID, FoldAll, ImageFold, image_fold};

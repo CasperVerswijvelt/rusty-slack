@@ -241,6 +241,10 @@ pub(super) fn acts_in(cmd: &Command, key: &str) -> bool {
             ..
         }
         | Command::TogglePin { channel, .. }
+        | Command::ChangeTabs {
+            conversation: channel,
+            ..
+        }
         | Command::ChannelAdmin(ChannelAdminCommand::Close { channel })
         | Command::LoadClip(ClipKey { channel, .. })
         | Command::Share(ShareCommand::Message { channel, .. })

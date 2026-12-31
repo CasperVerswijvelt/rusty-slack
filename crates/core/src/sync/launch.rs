@@ -636,6 +636,7 @@ fn load_cache(store: &Store) -> Model {
     super::sidebar_filter::load(store, &mut m);
     super::section_layout::load(store, &mut m);
     super::side_choices::load(store, &mut m);
+    super::header_tabs::load(store, &mut m);
     m
 }
 

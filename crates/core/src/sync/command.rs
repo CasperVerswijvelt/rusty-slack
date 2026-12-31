@@ -166,6 +166,12 @@ pub enum Command {
     /// ([`crate::ConvView::channel_files`]). Opening a conversation (also the open one) and a jump
     /// to a message or day go back to the messages.
     SetChannelTab(crate::ChannelTab),
+    /// Hides, shows or moves a header tab of `conversation`, kept on this computer
+    /// ([`crate::ConvView::tabs`]). Hiding "Files and links" goes back to the messages.
+    ChangeTabs {
+        conversation: String,
+        change: crate::TabChange,
+    },
     /// The next rows of the "Files and links" tab.
     LoadMoreChannelFiles,
     /// Asks again for what the tab could not load.

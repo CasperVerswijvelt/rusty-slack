@@ -35,6 +35,7 @@ mod full;
 mod gif_command;
 mod gifs;
 mod groups;
+mod header_tabs;
 mod history;
 mod in_turn;
 mod interact;
