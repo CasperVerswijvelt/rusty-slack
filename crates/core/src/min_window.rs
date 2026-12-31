@@ -28,6 +28,41 @@ pub(crate) fn zoomed_onto(size: (f32, f32), zoom: f32, screen: Option<(f32, f32)
     }
 }
 
+/// The main window's first size and smallest size at `zoom` ([`zoom_factor`]) on a screen whose
+/// usable area is `screen` points: `wanted`, at least that minimum and never past the screen.
+pub fn start_size(
+    wanted: (f32, f32),
+    zoom: f32,
+    screen: Option<(f32, f32)>,
+) -> ((f32, f32), (f32, f32)) {
+    let min = min_window(zoom, screen);
+    let mut size = grown_to_min(wanted, min).unwrap_or(wanted);
+    if let Some((w, h)) = screen {
+        size = (size.0.min(w), size.1.min(h));
+    }
+    (size, min)
+}
+
+/// A window the system put below its minimum, as a snap can on Windows: whether it was asked to
+/// grow since it last met the minimum.
+#[derive(Debug, Default)]
+pub struct Undersized(bool);
+
+impl Undersized {
+    /// The size to resize a window of `size` to, once: after that it is left alone until a `size`
+    /// that meets `min`, so a system that refuses is not fought. A point of room for rounding.
+    pub fn grow(&mut self, size: (f32, f32), min: (f32, f32)) -> Option<(f32, f32)> {
+        if size.0 > min.0 - 1.0 && size.1 > min.1 - 1.0 {
+            self.0 = false;
+            return None;
+        }
+        if std::mem::replace(&mut self.0, true) {
+            return None;
+        }
+        grown_to_min(size, min)
+    }
+}
+
 /// What a window too low for its chrome folds away, so the messages keep their room. Only a
 /// window under [`MIN_WINDOW`] in view points is: where the screen caps the minimum size.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -126,6 +161,82 @@ mod tests {
         let height = (min_window(zoom, None).1 * 2.0).round() / 2.0 / zoom;
         assert!(height < MIN_WINDOW.1, "{height}");
         assert_eq!(low_window(height), LowWindow::default());
+    }
+
+    #[test]
+    fn the_first_size_fits_the_work_area_at_any_scale() {
+        let wanted = (1200.0, 800.0);
+        let at = |work, scale| start_size(wanted, 1.0, Some(screen_points(work, scale)));
+        // 1024x768 with a taskbar, then 1920x1080 at 100, 150 and 200%.
+        assert_eq!(at((1024, 720), 1.0), ((1024.0, 720.0), MIN_WINDOW));
+        assert_eq!(at((1920, 1008), 1.0), (wanted, MIN_WINDOW));
+        assert_eq!(at((1920, 1008), 1.5), ((1200.0, 672.0), MIN_WINDOW));
+        assert_eq!(at((1920, 1008), 2.0), ((960.0, 504.0), (732.0, 504.0)));
+        // A size saved on a larger screen is clamped too.
+        assert_eq!(
+            start_size((3000.0, 1900.0), 1.0, Some((1920.0, 1008.0))).0,
+            (1920.0, 1008.0)
+        );
+        // No screen known: as asked.
+        assert_eq!(start_size(wanted, 1.0, None), (wanted, MIN_WINDOW));
+    }
+
+    #[test]
+    fn a_saved_zoom_gives_its_minimum_capped_to_the_screen() {
+        let wanted = (1200.0, 800.0);
+        assert_eq!(
+            start_size(wanted, 1.5, Some((1920.0, 1008.0))),
+            ((1200.0, 810.0), (1098.0, 810.0))
+        );
+        assert_eq!(
+            start_size(wanted, 2.0, Some((1024.0, 720.0))),
+            ((1024.0, 720.0), (1024.0, 720.0))
+        );
+        // Smaller than the minimum: it starts at the minimum.
+        assert_eq!(start_size((400.0, 300.0), 1.0, None).0, MIN_WINDOW);
+    }
+
+    #[test]
+    fn an_undersized_window_grows_once_and_never_loops() {
+        let mut undersized = Undersized::default();
+        assert_eq!(undersized.grow((900.0, 650.0), MIN_WINDOW), None);
+        // A half of a 1024 wide screen.
+        assert_eq!(
+            undersized.grow((498.0, 720.0), MIN_WINDOW),
+            Some((732.0, 720.0))
+        );
+        // A system that refuses, or answers with another small size, is left alone.
+        for size in [
+            (498.0, 720.0),
+            (600.0, 500.0),
+            (498.0, 360.0),
+            (498.0, 720.0),
+        ] {
+            assert_eq!(undersized.grow(size, MIN_WINDOW), None, "{size:?}");
+        }
+        // Back at the minimum, the next undersized one is answered again.
+        assert_eq!(undersized.grow((732.0, 720.0), MIN_WINDOW), None);
+        assert_eq!(
+            undersized.grow((498.0, 360.0), MIN_WINDOW),
+            Some(MIN_WINDOW)
+        );
+    }
+
+    #[test]
+    fn a_pixel_short_of_the_minimum_is_not_undersized() {
+        let mut undersized = Undersized::default();
+        assert_eq!(undersized.grow((731.5, 539.5), MIN_WINDOW), None);
+    }
+
+    #[test]
+    fn a_grown_window_stays_in_a_work_area_off_the_origin() {
+        let to = Undersized::default().grow((498.0, 360.0), MIN_WINDOW);
+        let size = to.map(|(w, h)| (f64::from(w), f64::from(h))).unwrap();
+        let area = ((1920.0, 40.0), (1024.0, 720.0));
+        assert_eq!(
+            crate::moved_onto_screen((2436.0, 400.0), size, area),
+            Some((2212.0, 220.0))
+        );
     }
 
     #[test]

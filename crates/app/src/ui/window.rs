@@ -55,6 +55,11 @@ pub fn on_placement(s: &mut State, p: rune::WindowPlacement, tx: &mut Tx) -> boo
     if s.in_main() {
         s.window_placed(&p, tx);
     }
+    // Windows only: a snap or a program can go below the minimum there. A tiling window manager
+    // on Linux would fight a resize.
+    if s.os == "windows" && !p.full_screen && !p.maximized && !p.minimized {
+        s.grow_back(&p, tx);
+    }
     false
 }
 
@@ -131,6 +136,29 @@ impl State {
         }
     }
 
+    /// Grows the window in turn back to its minimum, once per undersized result, and keeps it on
+    /// its screen.
+    fn grow_back(&mut self, p: &rune::WindowPlacement, tx: &mut Tx) {
+        let Some((corner, screen)) = p.logical_work_area() else {
+            return;
+        };
+        let (zoom, size) = (self.zoom_factor(), p.logical_content_size());
+        let min = match self.in_main() {
+            true => slack_core::min_window(zoom, Some(screen)),
+            false => slack_core::min_conversation_window(zoom, Some(screen)),
+        };
+        let Some(to) = self.frame.undersized.grow(size, min) else {
+            return;
+        };
+        tx.resize_window_instant(to);
+        let area = (corner, (f64::from(screen.0), f64::from(screen.1)));
+        let outer = (f64::from(to.0), f64::from(to.1));
+        let at = slack_core::moved_onto_screen(p.logical_position(), outer, area);
+        if let (Some(at), Some(window)) = (at, turn_window(self)) {
+            window.set_logical_position(at);
+        }
+    }
+
     /// Writes the window's place when it moved since the last write.
     pub fn save_window(&mut self) {
         if self.keeps_window && self.settings.window != self.saved_window {
@@ -167,16 +195,21 @@ pub(super) fn zoom(s: &mut State, tx: &mut Tx, step: fn(&mut Settings)) {
     sync_min_size(s, tx);
 }
 
+/// The native window in turn.
+fn turn_window(s: &State) -> Option<rune::WindowHandle> {
+    match s.in_main() {
+        true => WINDOW.with(|c| c.borrow().clone()),
+        false => s.win.native.handle(),
+    }
+}
+
 /// Sets the minimum size of the window in turn for the zoom (`slack_core::min_window`), never past the visible
 /// area of the window's own screen, and grows the window to it when it is smaller. Where the cap
 /// bites, the layout degrades instead of growing. The growth is one resize that Rune clamps to the
 /// screen; a full-screen, zoomed or minimized window is left alone (Rune's resize does not skip
 /// them). Rune reports no tiled state, so a tiled window may be resized.
 pub(super) fn sync_min_size(s: &mut State, tx: &mut Tx) {
-    let window = match s.in_main() {
-        true => WINDOW.with(|c| c.borrow().clone()),
-        false => s.win.native.handle(),
-    };
+    let window = turn_window(s);
     let (zoom, screen) = (s.zoom_factor(), window_screen(window.as_ref()));
     s.frame.min_screen = Some(screen);
     s.frame.min_zoom = Some(zoom);

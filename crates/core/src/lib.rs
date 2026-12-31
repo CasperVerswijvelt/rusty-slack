@@ -275,7 +275,8 @@ pub use media::{
 pub use menu_bar::{MenuBarCommand, MenuBarItem, MenuBarState, menu_bar};
 pub use menu_fit::{PeekRow, peek_height};
 pub use min_window::{
-    LowWindow, MIN_WINDOW, grown_to_min, low_window, min_window, screen_points, zoom_factor,
+    LowWindow, MIN_WINDOW, Undersized, grown_to_min, low_window, min_window, screen_points,
+    start_size, zoom_factor,
 };
 pub use mrkdwn::{
     EmojiRef, NameLookup, Span, TextStyle, emoji_ref, one_line, parse_mrkdwn, starts_with_paragraph,

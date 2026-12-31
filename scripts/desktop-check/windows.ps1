@@ -77,9 +77,31 @@ function Assert-Fits {
     $r = Rect
     Note "work area $($area.Width)x$($area.Height), window $(Show-Rect $r)"
     # The invisible resize borders may hang over the edges.
-    if ($r.Right - $r.Left -gt $area.Width + 16 -or $r.Bottom -gt $area.Bottom + 8) {
+    $edge = [int][Math]::Ceiling(8 * [W]::GetDpiForWindow($hwnd) / 96)
+    if ($r.Right - $r.Left -gt $area.Width + 2 * $edge -or $r.Bottom -gt $area.Bottom + $edge) {
         throw "the window $(Show-Rect $r) does not fit the work area $($area.Width)x$($area.Height)"
     }
+}
+# Snaps with Win and an arrow, then waits for a window that has its minimum size again, is on
+# the screen and no longer changes.
+function Assert-SnapGrows([byte]$arrow, $label) {
+    Focus
+    $min = [W]::MinSize($hwnd)
+    Note "before ${label}: $(Show-Rect (Rect)), minimum $($min.X)x$($min.Y)"
+    Keys 0x5B, $arrow
+    Start-Sleep 2
+    $r = Show-Rect (Rect)
+    Start-Sleep 2
+    Note "after ${label}: $r, 2 s later $(Show-Rect (Rect)), maximised $([W]::IsZoomed($hwnd))"
+    Keys 0x1B # Closes snap assist.
+    if ((Show-Rect (Rect)) -ne $r) { throw "still changing: $r then $(Show-Rect (Rect))" }
+    if ([W]::IsZoomed($hwnd)) { return }
+    $now = Rect
+    if ($now.Right - $now.Left -lt $min.X -or $now.Bottom - $now.Top -lt $min.Y) {
+        throw "stayed $(Show-Rect $now), below the minimum $($min.X)x$($min.Y)"
+    }
+    if ($now.Left -lt -16 -or $now.Top -lt -16) { throw "off the screen: $(Show-Rect $now)" }
+    Assert-Fits
 }
 function Show-Rect($r) { "$($r.Right - $r.Left)x$($r.Bottom - $r.Top) at $($r.Left),$($r.Top)" }
 function Record-Rects {

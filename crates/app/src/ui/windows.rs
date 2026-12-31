@@ -65,6 +65,7 @@ pub(super) struct Frame {
     /// None until the first time.
     pub(super) min_zoom: Option<f32>,
     pub(super) min_screen: Option<Option<(f32, f32)>>,
+    pub(super) undersized: slack_core::Undersized,
     /// The video recordings whose cards are on screen here (`recorder.rs`).
     pub(super) posters: Vec<String>,
     /// How this window last drew the clip that plays in it (`clip_player.rs`).
@@ -97,6 +98,7 @@ impl Frame {
             title: String::new(),
             min_zoom: None,
             min_screen: None,
+            undersized: Default::default(),
             posters: Vec::new(),
             clip: Default::default(),
             bar: Default::default(),

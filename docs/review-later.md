@@ -1043,3 +1043,7 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - Where window buttons lie over the title bar, every dialog keeps 40 from the top instead of 8, so a tall one is shorter and a centred one sits lower · alt: move only the dialogs that would reach a button.
 - A conversation window keeps as much room left of its name as right of it, so the name stays centred · alt: use the free side and let the name sit off centre.
 - The window buttons keep Rune's look and names, stay lit over a dialog's scrim, and Windows does not drag the window while a dialog is open · alt: none without changing Rune.
+- The window opens centred on Windows and X11, so it lies on the screen whole, not where the system would cascade it · alt: centre only a window that was made smaller to fit.
+- A window snapped or set below its minimum on Windows grows back once and is moved onto the screen. If the system refuses, it stays until it meets the minimum again · alt: leave it as the system put it.
+- Nothing grows back on Linux, where a tiling window manager would fight it · alt: grow back under the known stacking desktops.
+- A start with no window (at login, to the tray) on Windows and Linux now prepares the graphics device and drops it again, as Rune does for a window factory · alt: skip the screen fit for that start.

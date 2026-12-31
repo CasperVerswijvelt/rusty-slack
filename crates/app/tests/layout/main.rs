@@ -4,6 +4,7 @@ mod app_controls;
 mod app_dialog;
 mod app_dialog_controls;
 mod app_dialog_motion;
+mod grow_back;
 mod list_over;
 mod low_dialogs;
 mod low_window;

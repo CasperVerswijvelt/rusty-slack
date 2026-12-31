@@ -9,6 +9,9 @@ Step 'launch' {
 }
 # On the runner's own small screen.
 Step 'start-fits-screen' { Alive; Assert-Fits }
+# Half of this screen, then a quarter, are below the minimum: the window grows back and stays.
+Step 'snap-small-left' { Alive; Assert-SnapGrows 0x25 'Win+Left' }
+Step 'snap-small-up' { Alive; Assert-SnapGrows 0x26 'Win+Up' }
 # The rest on a usual desktop size.
 Stop-App
 Set-Resolution 1920 1080
