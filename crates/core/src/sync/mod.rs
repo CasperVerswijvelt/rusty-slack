@@ -32,6 +32,7 @@ mod file_delete;
 mod file_edit;
 mod files;
 mod full;
+mod gif_command;
 mod gifs;
 mod groups;
 mod history;
@@ -123,6 +124,7 @@ pub(crate) use dm_notice::{
 };
 pub(crate) use dnd::refresh as refresh_dnd;
 pub(crate) use full::{sync_fresh, sync_fresh_or_limit, sync_or_limit};
+pub use gif_command::GifCommand;
 pub(crate) use history::{
     Pass, fetch_history_in_pass, fetch_thread, open_thread, thread_fetch_failed,
 };

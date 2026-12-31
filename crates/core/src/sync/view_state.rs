@@ -249,7 +249,7 @@ pub struct ViewState {
     /// The last `/collapse` or `/expand`: the app folds or opens every picture of its
     /// conversation once per new `seq`.
     pub fold_all: Option<crate::image_fold::FoldAll>,
-    /// What the GIF picker shows; `None` before the first [`Command::SearchGifs`].
+    /// What the GIF picker shows; `None` before the first [`crate::GifCommand::Search`].
     pub gifs: Option<Arc<crate::gifs::GifResults>>,
     /// The workspace has the GIF picker on: the app offers it only then.
     pub gifs_allowed: bool,

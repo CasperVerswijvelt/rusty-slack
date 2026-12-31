@@ -200,9 +200,7 @@ pub(super) async fn serve<S: SlackSource + 'static>(
             Command::Threads(cmd) => thread_cards::handle(&ctx, cmd),
             Command::TextFiles(cmd) => text_files::handle(&ctx, cmd),
             Command::Pdf(cmd) => pdf::handle(&ctx, cmd),
-            Command::SearchGifs { .. } | Command::StopGifSearch | Command::AttachGif { .. } => {
-                gifs::handle(&ctx, cmd)
-            }
+            Command::Gif(cmd) => gifs::handle(&ctx, cmd),
             Command::BrowseChannels { .. }
             | Command::BrowseSortBy(_)
             | Command::BrowseKindOf(_)

@@ -10,7 +10,7 @@ use slack_store::{AttachmentRecord, BlockRecord, BlockTextRecord};
 /// One GIF of the picker's grid.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GifTile {
-    /// What [`crate::Command::AttachGif`] takes.
+    /// What [`crate::GifCommand::Attach`] takes.
     pub gif: Gif,
     /// Its picture, the same one its message shows.
     pub picture: MediaKey,
@@ -23,7 +23,7 @@ pub enum GifStatus {
     Failed,
 }
 
-/// The answer to the last [`crate::Command::SearchGifs`].
+/// The answer to the last [`crate::GifCommand::Search`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GifResults {
     /// Trimmed; empty for the featured GIFs.

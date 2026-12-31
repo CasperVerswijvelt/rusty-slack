@@ -26,8 +26,8 @@ use rune::{
 };
 use rune_kit::{FloatingPlacement, Placement};
 use slack_core::{
-    Command, EmojiGroup, EmojiRef, FREQUENT, ListCount, ViewState, in_tone, picker_groups,
-    search_emoji, spoken_emoji,
+    Command, EmojiGroup, EmojiRef, FREQUENT, GifCommand, ListCount, ViewState, in_tone,
+    picker_groups, search_emoji, spoken_emoji,
 };
 use std::borrow::Cow;
 use std::rc::Rc;
@@ -209,7 +209,7 @@ impl State {
     pub(super) fn close_picker(&mut self) {
         if let Some(p) = self.picker.take() {
             if matches!(p.target, Target::Composer(_)) {
-                self.command(Command::StopGifSearch);
+                self.command(Command::Gif(GifCommand::Stop));
             }
             self.focus_picker_origin(&p);
         }

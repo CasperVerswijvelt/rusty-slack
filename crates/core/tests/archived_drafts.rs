@@ -224,7 +224,7 @@ async fn a_refused_gif_is_attached_again() {
     let r = start(Shared::plain()).await;
     r.open("C1").await;
     let url = "https://media0.giphy.example/1/200w.webp";
-    r.send(Command::AttachGif {
+    r.send(Command::Gif(GifCommand::Attach {
         key: "C1".into(),
         tile: GifTile {
             gif: Gif {
@@ -236,7 +236,7 @@ async fn a_refused_gif_is_attached_again() {
             },
             picture: MediaKey("demo:gif".into()),
         },
-    });
+    }));
     r.until(|v| v.pending_files.contains_key("C1")).await;
     refusing(&r);
     send_text(&r, "C1", "with a gif");

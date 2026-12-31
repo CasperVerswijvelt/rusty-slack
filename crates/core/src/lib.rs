@@ -401,9 +401,9 @@ pub use sync::quit_question;
 pub use sync::team_media_dir;
 pub use sync::{
     Availability, BookmarkCommand, ChannelAdminCommand, Command, ConvView, Core, EmojiAddCommand,
-    FilesCommand, ForwardTarget, NoticeCommand, PdfCommand, RailBadge, ScheduledCommand,
-    ShareCommand, SnippetCommand, Status, TextFilesCommand, ThreadsCommand, Toast, ViewState,
-    VipCommand, Win, WindowCommand,
+    FilesCommand, ForwardTarget, GifCommand, NoticeCommand, PdfCommand, RailBadge,
+    ScheduledCommand, ShareCommand, SnippetCommand, Status, TextFilesCommand, ThreadsCommand,
+    Toast, ViewState, VipCommand, Win, WindowCommand,
 };
 pub use text_files::{TextDoc, TextLine, TextLoad, TextPreview, TextView};
 pub use theme::{

@@ -187,7 +187,7 @@ async fn a_recording_next_to_gifs_is_refused_and_kept() {
     let f = Fake::default();
     let slots = f.slots.clone();
     let run = Run::start(f).await;
-    run.core.send(Command::AttachGif {
+    run.core.send(Command::Gif(GifCommand::Attach {
         key: "C1".into(),
         tile: GifTile {
             gif: Gif {
@@ -199,7 +199,7 @@ async fn a_recording_next_to_gifs_is_refused_and_kept() {
             },
             picture: MediaKey("demo:gif-1".into()),
         },
-    });
+    }));
     run.record(ID, "C1", &path, "both", false);
     let o = run.outcome(0).await;
     assert_eq!(failed(&o), "Send GIFs and files in separate messages");
