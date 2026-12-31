@@ -114,14 +114,13 @@ fn pill(s: &State, m: &MessageRow, rr: &ReactionRow, t: &Theme, pane: Pane, at: 
         .shrink()
         .min_w(0.0)
         .child(
-            custom(
-                s,
-                &rr.emoji,
-                EMOJI_PILL_IMAGE,
-                &format!("reaction-{}", m.ts),
-                at,
-            )
-            .unwrap_or_else(|| emoji(&rr.emoji, REACTION_EMOJI, count_color).truncate()),
+            (!s.settings.emoji_as_text)
+                .then(|| {
+                    let scope = format!("reaction-{}", m.ts);
+                    custom(s, &rr.emoji, EMOJI_PILL_IMAGE, &scope, at)
+                })
+                .flatten()
+                .unwrap_or_else(|| emoji(&rr.emoji, REACTION_EMOJI, count_color).truncate()),
         )
         .child(
             text(rr.count.to_string())

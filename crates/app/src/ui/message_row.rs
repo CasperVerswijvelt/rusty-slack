@@ -76,7 +76,7 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
     // A reply also sent to the channel says where it came from (D22).
     let broadcast = m.broadcast && list.is_some_and(Pane::is_channel);
     // The name in front of the first paragraph; else, in compact, on a line of its own.
-    let large_emoji = m.only_emoji && s.settings.large_emoji;
+    let large_emoji = s.settings.draws_large(m.only_emoji);
     // Large emoji have a line of their own: the name stays level with the time.
     let inline_name = compact
         && m.show_header

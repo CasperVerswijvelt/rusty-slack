@@ -70,6 +70,14 @@ pub struct EmojiRef {
     pub custom: Option<MediaKey>,
 }
 
+impl EmojiRef {
+    /// The emoji as text: its character, or `:name:` without one (custom and unknown).
+    pub fn as_text(&self) -> String {
+        let code = || format!(":{}:", self.name);
+        self.unicode.clone().unwrap_or_else(code)
+    }
+}
+
 /// Whether a message's text begins as running text, so that a name fits in front of it: not
 /// empty, and not opening with a code block, a quote or a list.
 pub fn starts_with_paragraph(spans: &[Span]) -> bool {
@@ -654,6 +662,24 @@ mod tests {
         }
         fn channel(&self, _: &str) -> Option<String> {
             None
+        }
+    }
+
+    #[test]
+    fn an_emoji_as_text_is_its_character_or_its_code() {
+        let custom = |name: &str| match name {
+            "party" => Some(CustomTarget::Image(MediaKey("u".into()))),
+            "yes" => Some(CustomTarget::Standard("+1".into())),
+            _ => None,
+        };
+        for (name, want) in [
+            ("+1", "\u{1f44d}"),
+            ("+1::skin-tone-3", "\u{1f44d}\u{1f3fc}"),
+            ("party", ":party:"),
+            ("yes", "\u{1f44d}"),
+            ("nope", ":nope:"),
+        ] {
+            assert_eq!(emoji_ref_with(name, custom).as_text(), want, "{name}");
         }
     }
 

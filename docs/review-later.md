@@ -1048,3 +1048,10 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - The retry button on a side list hovers like a sidebar row · alt: the pane's hover · cost: no text reads on both the sidebar and that hover for some custom greys.
 - The Unreads switch's track moves, or gets an edge, where the sidebar is close to its colour · alt: keep it flat · cost: it fades into some custom sidebars.
 - The find box's focus ring and the Manage button's fill are not fitted to custom sidebars · alt: fit them too · cost: two more tokens.
+
+## Message display
+
+- The typing switch hides the line under message boxes only; yours is still sent · alt: stop sending it too · cost: others no longer see you type, which the setting does not say.
+- Colour squares also show in shared message quotes and app blocks, not in one-line previews or link titles · alt: only your workspace's own text · cost: a flag through the drawing code.
+- With emoji as text, a reaction tooltip shows a standard emoji at its text size and no picture for a custom one, while the one-click buttons on a message keep theirs · alt: names on the buttons too · cost: buttons as wide as the name.
+- With emoji as text, "Make emoji larger" is disabled · alt: hide it.

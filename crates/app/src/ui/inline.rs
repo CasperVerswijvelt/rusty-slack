@@ -394,19 +394,21 @@ fn build<'a>(
                     press(&mut cur, start, slack_core::channel_link(id), t);
                 }
             }
-            Span::Emoji(e) => match reactions::custom_pixels(s, e, cur.emoji_size()) {
-                Some(px) => {
-                    let name = format!(":{}:", e.name);
-                    let start = cur.text.len();
-                    cur.push(&name, |r| r);
-                    let end = cur.text.len();
-                    cur.images.push((start..end, name, px));
+            Span::Emoji(e) => {
+                let drawn = (!s.settings.emoji_as_text)
+                    .then(|| reactions::custom_pixels(s, e, cur.emoji_size()))
+                    .flatten();
+                match drawn {
+                    Some(px) => {
+                        let name = e.as_text();
+                        let start = cur.text.len();
+                        cur.push(&name, |r| r);
+                        let end = cur.text.len();
+                        cur.images.push((start..end, name, px));
+                    }
+                    None => cur.push(&e.as_text(), |r| r),
                 }
-                None => {
-                    let name = e.unicode.clone().unwrap_or_else(|| format!(":{}:", e.name));
-                    cur.push(&name, |r| r);
-                }
-            },
+            }
         }
     }
     if edited {

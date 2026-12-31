@@ -43,16 +43,29 @@ fn square(key: String, label: String, on: bool, t: &Theme) -> El {
 
 pub(super) fn sections(s: &State, t: &Theme) -> [El; 2] {
     let large = s.settings.large_emoji;
+    let as_text = s.settings.emoji_as_text;
     let set = &s.settings.one_click;
     let shown = *set != OneClick::Off;
     let own = matches!(set, OneClick::Own(_));
     let mut emoji = section("Emoji", t)
         .child(switch_row(
+            "prefs-emoji-as-text",
+            "Display emoji as Unicode or plain text",
+            as_text,
+            Some(move |s: &mut State, tx: &mut Tx| {
+                s.change_row_heights(move |set| set.emoji_as_text = !as_text, tx)
+            }),
+            None,
+            t,
+        ))
+        .child(switch_row(
             "prefs-large-emoji",
             "Make emoji larger in messages without text",
             large,
-            Some(move |s: &mut State| s.change_settings(|set| set.large_emoji = !large)),
-            None,
+            (!as_text).then_some(move |s: &mut State, tx: &mut Tx| {
+                s.change_row_heights(move |set| set.large_emoji = !large, tx)
+            }),
+            as_text.then_some("Emoji show as text, so none is larger."),
             t,
         ))
         .child(switch_row(

@@ -3,15 +3,17 @@
 use crate::support;
 use rune::{Key, Mods, Runtime};
 use rusty_slack::ui::State;
-use support::{demo_state, info, launch, message_rows, press, settle, wait};
+use slack_core::{Span, emoji_ref};
+use std::sync::Arc;
+use support::{demo_state, has_key, info, launch, message_rows, press, settle, wait};
 
-/// #releases, where a demo message holds two hex values.
-fn releases() -> Runtime<State> {
+/// The demo with channel `id` open: #releases has a message with two hex values, #design has
+/// custom emoji.
+fn open(id: &'static str) -> Runtime<State> {
     let mut rt = launch(demo_state(), true);
-    rt.state.open_channel("CDEMOREL");
+    rt.state.open_channel(id);
     wait(&mut rt, "the channel", |s| {
-        s.view_state().selected.as_deref() == Some("CDEMOREL")
-            && !s.view_state().messages.is_empty()
+        s.view_state().selected.as_deref() == Some(id) && !s.view_state().messages.is_empty()
     });
     settle(&mut rt);
     rt
@@ -63,7 +65,7 @@ fn assert_rows_stack(rt: &Runtime<State>) {
 
 #[test]
 fn the_swatch_switch_changes_a_drawn_message() {
-    let mut rt = releases();
+    let mut rt = open("CDEMOREL");
     let said = "The vendor wrote back. Their button is #1264A3 on #FFFFFF";
     let (text, swatches) = row(&rt, "#1264A3");
     assert_eq!(swatches.len(), 2);
@@ -74,4 +76,58 @@ fn the_swatch_switch_changes_a_drawn_message() {
     flip(&mut rt, "prefs-color-swatches");
     assert_eq!(row(&rt, "#1264A3").1.len(), 2);
     assert_rows_stack(&rt);
+}
+
+#[test]
+fn emoji_as_text_shrinks_a_message_of_emoji() {
+    let mut rt = open("CDEMOREL");
+    let mut ts = String::new();
+    rt.state.edit_view(|v| {
+        let m = Arc::make_mut(v.messages.last_mut().unwrap());
+        m.spans = vec![Span::Emoji(emoji_ref("tada"))];
+        (m.only_emoji, m.reactions) = (true, Vec::new());
+        ts = m.ts.clone();
+    });
+    rt.invalidate();
+    settle(&mut rt);
+    let height = |rt: &Runtime<State>| info(rt, &format!("line-{ts}")).expect("the row").rect[3];
+    let large = height(&rt);
+    flip(&mut rt, "prefs-emoji-as-text");
+    assert!(height(&rt) < large, "{} from {large}", height(&rt));
+    assert_rows_stack(&rt);
+    flip(&mut rt, "prefs-emoji-as-text");
+    assert_eq!(height(&rt), large);
+}
+
+#[test]
+fn emoji_as_text_names_a_custom_reaction() {
+    let mut rt = open("CDEMODSN");
+    let custom = |m: &slack_core::MessageRow| {
+        let mut all = m.reactions.iter();
+        all.any(|r| r.emoji.name == "demo-dance")
+    };
+    let messages = &rt.state.view_state().messages;
+    let ts = messages
+        .iter()
+        .rev()
+        .find(|m| custom(m))
+        .unwrap()
+        .ts
+        .clone();
+    let pill = format!("reaction-{ts}-demo-dance");
+    let drawn = |rt: &Runtime<State>| {
+        let picture = |kind: &str| has_key(rt, &format!("emoji-{kind}-reaction-{ts}-demo-dance-0"));
+        picture("box") || picture("image")
+    };
+    let shown = ts.clone();
+    rt.update(move |_, tx| tx.scroll_into_view(shown));
+    settle(&mut rt);
+    assert!(has_key(&rt, &pill) && drawn(&rt), "a picture first");
+    flip(&mut rt, "prefs-emoji-as-text");
+    assert!(has_key(&rt, &pill) && !drawn(&rt));
+    let inside = format!("{}/", info(&rt, &pill).expect("the pill").path);
+    let mut words = rt.elements().into_iter();
+    assert!(
+        words.any(|e| e.path.starts_with(&inside) && e.text.as_deref() == Some(":demo-dance:"))
+    );
 }
