@@ -507,7 +507,7 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - Gateway event shapes come from public docs, partly confirmed live; connected means `hello` arrived.
 - "Connecting to Slack" shows after 3 s offline.
 - Read events from other clients apply as they are, older cursors too · alt: only with an unread count.
-- Unsent read marks live in memory; quitting loses them · alt: persist · cost: a table and replay.
+- Unsent read marks live in memory. A quit sends the ones due and waits up to half a second for Slack; offline or later than that they are lost · alt: persist · cost: a table and replay.
 - A sync keeps local marks made during the fetch and still raises queued ones if the store write fails.
 - A stale fetch never overwrites a locally changed read state (record cleared past 1024 channels) · alt: forward-only, breaks Mark unread.
 - A failed sync reruns only if asked again meanwhile · alt: retry with backoff.
@@ -1009,7 +1009,8 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - "Reopen last closed window" goes back through the last 10 closed windows of the workspace in view, and passes over those open again. Signing out starts that list over, so what it closed cannot be reopened after signing in again.
 - "How long ago" in the picture viewer of a conversation window moves only when that window redraws, not with events elsewhere · alt: redraw it each minute.
 - A covered or minimised window keeps the view it has yet to take, so each publish copies the view twice to compare with it · alt: remember that it was already told · cost: more state per window.
-- A mark owed for what showed read goes out as its second ends, not the moment you scroll up or switch, so a quit within that second loses it · alt: send at once · cost: a call in each place that leaves a conversation.
+- A mark owed for what showed read goes out as its second ends or at a quit, not the moment you scroll up or switch · alt: send at once · cost: a call in each place that leaves a conversation.
+- An unread conversation quit within its first second in view stays unread, as when you leave it that soon · alt: mark it read at a quit · cost: read by a glance only when quitting.
 
 ## Threads view: live threads
 

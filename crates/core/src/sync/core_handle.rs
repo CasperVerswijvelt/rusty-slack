@@ -12,7 +12,7 @@ use crate::seq_list::SeqList;
 use crate::uploads::RecordingOutcome;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
 pub(super) struct Shared {
@@ -429,19 +429,38 @@ impl Core {
         self.flush_within(wait).0
     }
 
+    /// [`Core::flush_drafts`] for several cores. They work at the same time, so all together
+    /// wait as long as one. `quit`: the read marks due are sent too, as if the user left what
+    /// is on screen; one that gets no answer in half the wait is lost.
+    pub fn flush_all<'a>(cores: impl Iterator<Item = &'a Core>, quit: bool) {
+        let started = Instant::now();
+        let flushes: Vec<_> = cores.map(|c| (c, c.begin_flush(quit))).collect();
+        for (core, ticket) in flushes {
+            let wait = if quit { core.quit_wait() } else { FLUSH_WAIT };
+            core.end_flush(ticket, wait.saturating_sub(started.elapsed()));
+        }
+    }
+
     /// Whether the core thread answered, and the texts a full disk left when it did not.
     pub(super) fn flush_within(&self, wait: Duration) -> (bool, usize) {
+        self.end_flush(self.begin_flush(false), wait)
+    }
+
+    /// Asks the core thread for a flush: the ticket to wait for, `None` when it is gone.
+    fn begin_flush(&self, quit: bool) -> Option<u64> {
         let ticket = self.shared.flush_ticket.fetch_add(1, Ordering::SeqCst) + 1;
-        let answered = self
-            .tx
-            .send(Command::FlushDrafts(FlushTicket(ticket)))
-            .is_ok()
-            && {
-                let (done, cv) = &self.shared.flushed;
-                let guard = done.lock().unwrap();
-                let (done, _) = cv.wait_timeout_while(guard, wait, |d| *d < ticket).unwrap();
-                *done >= ticket
-            };
+        let flush = Command::FlushDrafts(FlushTicket { ticket, quit });
+        self.tx.send(flush).is_ok().then_some(ticket)
+    }
+
+    /// Waits for what [`Core::begin_flush`] started, as [`Core::flush_within`] says.
+    fn end_flush(&self, ticket: Option<u64>, wait: Duration) -> (bool, usize) {
+        let answered = ticket.is_some_and(|ticket| {
+            let (done, cv) = &self.shared.flushed;
+            let guard = done.lock().unwrap();
+            let (done, _) = cv.wait_timeout_while(guard, wait, |d| *d < ticket).unwrap();
+            *done >= ticket
+        });
         let left = if answered {
             0
         } else {

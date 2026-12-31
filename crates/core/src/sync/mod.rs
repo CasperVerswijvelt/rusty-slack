@@ -203,7 +203,11 @@ const KEYCHAIN_UNREADABLE: &str = "Couldn't read your saved Slack session from t
 /// Said at the start, and shown after the first sync, when the cache file could not be opened.
 const MEMORY_CACHE: &str = "Cache unavailable: drafts will not be kept.";
 
-/// A [`Command::FlushDrafts`] ticket. Its field is private: only [`Core::flush_drafts`] makes one.
+/// A [`Command::FlushDrafts`] ticket. Its fields are private: only [`Core`] makes one.
 #[doc(hidden)]
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct FlushTicket(u64);
+pub struct FlushTicket {
+    ticket: u64,
+    /// The app quits: the read marks due are sent too ([`Core::flush_all`]).
+    quit: bool,
+}

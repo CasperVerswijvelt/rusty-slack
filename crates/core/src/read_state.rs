@@ -52,6 +52,8 @@ pub(crate) struct ReadMarks {
     was: HashMap<String, String>,
     /// Wakes the drain from its spacing when a single mark comes.
     pub wake: Arc<Notify>,
+    /// Told when a wish is dropped or kept, for [`ReadMarks::sending`].
+    pub settled: Arc<Notify>,
     /// The drain of the queue runs.
     pub draining: bool,
     /// The last mark all read, while its undo is offered.
@@ -87,6 +89,14 @@ impl ReadMarks {
         self.kept.remove(channel);
         self.was.remove(channel);
         self.touch(channel);
+        self.settled.notify_one();
+    }
+
+    /// Whether a single mark is on its way to Slack.
+    pub(crate) fn sending(&self) -> bool {
+        let single = |c: &String| self.kinds.get(c).is_some_and(|k| k.single());
+        let mut wishes = self.wishes.keys();
+        wishes.any(|c| single(c) && !self.kept.contains(c))
     }
 
     /// The position of `channel` moves back from `from`.
@@ -280,6 +290,7 @@ impl Model {
         r.kept.extend(r.wishes.keys().cloned());
         r.queue.clear();
         r.draining = false;
+        r.settled.notify_one();
     }
 
     /// Queues the kept wishes again.

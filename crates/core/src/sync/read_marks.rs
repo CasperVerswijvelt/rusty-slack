@@ -82,6 +82,17 @@ pub(crate) fn send_wishes<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, start: bo
     }
 }
 
+/// Waits up to `wait` until no single mark is on its way to Slack.
+pub(super) async fn sent<S: SlackSource>(ctx: &Ctx<S>, wait: Duration) {
+    let settled = ctx.model.lock().unwrap().reads.settled.clone();
+    let all = async {
+        while ctx.model.lock().unwrap().reads.sending() {
+            settled.notified().await;
+        }
+    };
+    let _ = tokio::time::timeout(wait, all).await;
+}
+
 /// Slack is there again: the marks it did not get go out. Call after its positions are applied.
 pub(crate) fn resend<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
     let start = ctx.model.lock().unwrap().resend_wishes();

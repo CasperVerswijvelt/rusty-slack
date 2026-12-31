@@ -334,9 +334,15 @@ pub(super) async fn serve<S: SlackSource + 'static>(
             // The inbox kept it.
             #[cfg(feature = "test-support")]
             Command::Idle(_) => {}
-            Command::FlushDrafts(FlushTicket(ticket)) => {
+            Command::FlushDrafts(FlushTicket { ticket, quit }) => {
                 disk::flush(&ctx);
-                attach::delete_orphans(&ctx, super::FLUSH_WAIT / 2).await;
+                let wait = super::FLUSH_WAIT / 2;
+                let marks = async {
+                    if quit {
+                        quit::send_marks(&ctx, wait).await;
+                    }
+                };
+                tokio::join!(attach::delete_orphans(&ctx, wait), marks);
                 let left = quit::count(&ctx);
                 ctx.shared.unwritten.store(left, Ordering::SeqCst);
                 ctx.shared.flushed(ticket);

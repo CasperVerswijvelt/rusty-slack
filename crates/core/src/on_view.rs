@@ -216,6 +216,16 @@ impl Model {
         Some(self.wish(channel, Wish::Read))
     }
 
+    /// [`Model::pay_mark`] for all that is owed, before its second is over (the app quits).
+    /// Returns whether the drain must start.
+    pub(crate) fn pay_all_marks(&mut self) -> bool {
+        let mut start = false;
+        for (channel, ts) in self.reads.owed.clone() {
+            start |= self.pay_mark(&channel, &ts) == Some(true);
+        }
+        start
+    }
+
     /// The window of the open conversation is no longer the one in front: no mark waits out its
     /// second, and missed messages count as not seen. Returns whether there were any.
     pub(crate) fn leave_front(&mut self) -> bool {

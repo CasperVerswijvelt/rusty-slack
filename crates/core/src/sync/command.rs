@@ -785,7 +785,7 @@ pub enum Command {
         key: u64,
         all: bool,
     },
-    /// [`Core::flush_drafts`]: saves drafts, drops the strips' refused-share files, acks.
+    /// [`Core::flush_drafts`]: saves drafts, drops refused-share files, sends marks (quit).
     #[doc(hidden)]
     FlushDrafts(FlushTicket),
     #[cfg(feature = "test-support")]
