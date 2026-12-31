@@ -1,5 +1,7 @@
 //! Conversation details: facts, members, edits and live updates. Fake source, no network.
 
+#[path = "details/add_list.rs"]
+mod add_list;
 #[path = "details/channel_admin.rs"]
 mod channel_admin;
 mod details_support;

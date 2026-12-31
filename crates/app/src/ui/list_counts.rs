@@ -22,6 +22,7 @@ impl State {
             .or_else(|| self.pref_pick_listed().map(results))
             .or_else(|| self.people_listed().map(results))
             .or_else(|| self.bulk_listed().map(results))
+            .or_else(|| self.section_find_listed().map(results))
             .or_else(|| self.shortcuts_listed().map(results))
             .or_else(|| self.members_listed().map(results))
     }

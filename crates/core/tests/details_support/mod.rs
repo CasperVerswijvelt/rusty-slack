@@ -71,6 +71,11 @@ pub struct Shared {
     /// What `usergroups.users.list` answers; `None` fails.
     pub group_members: Mutex<Option<Vec<String>>>,
     pub group_member_calls: AtomicUsize,
+    /// The emails `users.lookupByEmail` was asked for; each waits for `release_lookups` while
+    /// `hold_lookups` is set, and nobody has any.
+    pub lookups: Mutex<Vec<String>>,
+    pub hold_lookups: AtomicBool,
+    pub release_lookups: Notify,
     /// What `conversations.open` answers is `D2`; it waits for `release_open` while set.
     pub hold_open: AtomicBool,
     pub release_open: Notify,
@@ -304,6 +309,14 @@ impl ChannelAdminSource for Fake {
     }
 }
 impl PeopleSource for Fake {
+    async fn lookup_by_email(&self, email: &str) -> slack_api::Result<User> {
+        self.s.lookups.lock().unwrap().push(email.into());
+        if self.s.hold_lookups.load(Ordering::SeqCst) {
+            self.s.release_lookups.notified().await;
+        }
+        Err(slack("users_not_found"))
+    }
+
     async fn usergroup_users(&self, _: &str) -> slack_api::Result<Vec<String>> {
         self.s.group_member_calls.fetch_add(1, Ordering::SeqCst);
         let answer = self.s.group_members.lock().unwrap().clone();

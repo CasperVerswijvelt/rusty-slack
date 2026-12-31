@@ -53,12 +53,16 @@ impl State {
             }
             self.browser = None;
             self.bulk = None;
+            self.cleanup = None;
+            self.section_find = None;
             self.search_closed_by_sign_in();
             if !view.status.session_ended() {
                 self.new_msg_stash = None;
             }
         }
         self.drop_typed_by_another(&view);
+        // Its section went, with the section or the workspace.
+        (self.section_find).take_if(|f| view.sections.iter().all(|s| s.id != f.section));
         let typed = (self.new_message_taken(&view)).or_else(|| self.new_message_left(&view));
         if view.selected != self.view.selected {
             self.forget_clips(&view.team_id, self.win.id);
@@ -81,6 +85,7 @@ impl State {
             self.confirm_file = None;
             self.confirm_broadcast = None;
             self.confirm_absent = None;
+            self.confirm_alt = None;
             self.confirm_mark_all = None;
             self.open.pins_open = None;
             self.close_profile_from(false);
@@ -227,6 +232,13 @@ impl State {
             }
         }
         self.drop_stale_absent(next);
+        // As those: the question goes with its box.
+        let new_message = self.new_msg.is_some();
+        let cards_box_gone = |p: &mut super::alt_confirm::PendingAlt| match &*p.composer {
+            slack_core::NEW_MESSAGE_KEY => !new_message,
+            id => info_in(&cards, next, p.pane.slot).is_none_or(|i| i.id != id),
+        };
+        self.confirm_alt.take_if(cards_box_gone);
         // The focused message was deleted: the focus goes back to its composer.
         if let Some((pane, ts)) = self
             .open
@@ -528,6 +540,7 @@ impl State {
         if self.in_main() {
             self.open_windows(tx);
         }
+        self.add_people_taken(tx);
         self.recheck_top(self.pane(Slot::Channel), tx);
         self.announce_emoji_picture(&before_view, tx);
         self.answer_rows_asked(tx);
@@ -726,38 +739,6 @@ impl State {
         for w in &self.workspaces {
             w.core.retry_media_failures();
         }
-    }
-
-    /// Nothing is waiting on core or the decoder, and the first data and saved set are in.
-    pub fn images_settled(&self) -> bool {
-        (self.workspaces.is_empty() || self.view.status != Status::Loading)
-            && self.workspaces.iter().all(|w| w.media.settled())
-            && self.pdf_settled()
-            && self
-                .workspaces
-                .iter()
-                .all(|w| w.view.status != Status::Ready || w.view.saved_loaded)
-    }
-
-    /// [`State::images_settled`], and every load the shell draws from (channel facts, stars,
-    /// pins, bookmarks, counts) has arrived or failed and is in the view drawn: what
-    /// `--snap --settle` waits for, with the kept recordings. A load nobody asked for or the source does not serve is
-    /// not counted by core.
-    pub fn shell_settled(&self) -> bool {
-        // The count first, then the view: a load publishes before it stops counting, so a
-        // zero count means the view read next already holds its result, and a drawn view
-        // that is not core's latest has not taken it yet.
-        let loaded = self
-            .workspaces
-            .iter()
-            .all(|w| w.core.pending_loads() == 0 && Arc::ptr_eq(&w.view, &w.core.view()));
-        let opened = self.open_requested.borrow().as_ref().is_none_or(|id| {
-            self.ws().is_some_and(|w| {
-                w.view.selected.as_deref() == Some(id.as_str())
-                    || id.starts_with("dialog-") && w.view.dialog.is_some()
-            })
-        });
-        loaded && opened && self.recordings_restored() && self.images_settled()
     }
 
     /// The team ids of the workspaces, in order, and the index of the active one. For tests.

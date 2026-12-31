@@ -36,7 +36,8 @@ fn main_demo_unchanged() {
     // each: of a parent too long for a line, and of one older than a page (intended demo data).
     // Files got `access` (all `None`).
     // One #general message is a `/me` one (intended demo data).
-    assert_eq!(digest(&all), 9_238_674_529_634_507_965);
+    // Files got `edit_link` (all `None`).
+    assert_eq!(digest(&all), 12_986_014_464_223_435_547);
 }
 
 /// Each demo workspace mutes a conversation with unreads, and its sidebar row shows it.

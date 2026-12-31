@@ -334,6 +334,7 @@ fn a_sent_row_says_where_it_went() {
 #[test]
 fn a_file_says_its_size_and_how_its_download_goes() {
     let file = FileItem {
+        edit_url: None,
         copy: None,
         id: "F1".into(),
         name: "plan.pdf".into(),

@@ -335,6 +335,6 @@ fn a_filtered_mark_asks_about_what_it_shows() {
     rt.click("mark-all-confirm-ok");
     assert_eq!(
         rt.state.sent_commands(),
-        [Command::MarkShownRead(UnreadFilter::Channels)]
+        [Command::MarkShownRead(UnreadFilter::Channels.into())]
     );
 }

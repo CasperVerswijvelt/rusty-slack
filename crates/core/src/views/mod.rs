@@ -8,6 +8,7 @@ mod side_lists;
 mod state;
 mod thread_state;
 mod threads;
+mod unread_sections;
 mod unreads;
 
 pub(crate) use build::dm_time_label;
@@ -16,4 +17,5 @@ pub(crate) use side_lists::SideChoices;
 pub use side_lists::{ActivityKinds, DmList, SideChoice, SideEmpty, Visible, name_matches};
 pub(crate) use state::{FetchedFor, Group, UNREAD_GROUPS, UNREAD_MESSAGES, Views};
 pub(crate) use threads::{GapThread, thread_entry};
+pub use unread_sections::{UnreadScope, UnreadSection};
 pub use unreads::{UnreadEmpty, UnreadFilter, UnreadList, UnreadSort};

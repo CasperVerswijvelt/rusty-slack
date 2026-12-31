@@ -303,6 +303,7 @@ fn file(full: Option<FullImage>) -> FileRow {
         preview: None,
         full,
         permalink: Some("https://w.slack.com/files/U1/F1/cat.png".into()),
+        edit_url: None,
         clip: None,
         text: None,
         pdf: false,

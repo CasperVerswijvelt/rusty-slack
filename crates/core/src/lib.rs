@@ -3,6 +3,8 @@
 mod a11y;
 mod absent;
 mod activity;
+mod add_list;
+mod alt_reminder;
 mod announce;
 pub mod arrange;
 pub mod autocomplete;
@@ -12,6 +14,7 @@ mod bulk;
 mod channel_admin;
 mod channel_files;
 mod channels;
+mod cleanup;
 pub mod clip;
 mod compose;
 mod composer_bar;
@@ -43,6 +46,8 @@ mod file_edit;
 mod file_lists;
 mod files;
 mod files_filter;
+mod files_recent;
+mod find_section;
 mod folds;
 mod follows;
 mod gallery;
@@ -61,6 +66,7 @@ mod kept_edits;
 mod left_off;
 mod link_route;
 mod login_start;
+mod markdown;
 mod media;
 mod menu_bar;
 mod menu_fit;
@@ -189,13 +195,20 @@ pub use channels::{
     CHANNEL_NAME_MAX, CreateChannelState, NameError, PEOPLE_LIMIT, PersonRow, live_channel_name,
     normalize_channel_name, validate_channel_name,
 };
+pub use cleanup::{
+    CleanupAction, CleanupAge, CleanupConfirm, CleanupData, CleanupPicks, CleanupProgress,
+    CleanupRow,
+};
 pub use clip::{ClipKind, ClipRow};
 pub use compose::{
     EmojiGroup, edit_changed, edit_doc, edit_text, emoji_groups, encode_outgoing, search_emoji,
 };
 pub use composer_bar::{ArchivedBar, ComposerBar};
+pub use sync::CleanupCommand;
 mod composer_assist;
 mod conversation_window;
+pub use add_list::{AddMany, ManyFrom, PeopleMany, list_paste, list_rest, list_text};
+pub use alt_reminder::picture_to_describe;
 pub use composer_assist::{
     LONG_PASTE_OFFER, PLUS_NEW_MESSAGE, PLUS_NONE, PLUS_UNKNOWN, PlusTarget, find_part,
     inserted_range, is_long_paste, plus_card_target, plus_reaction, plus_reaction_said,
@@ -211,6 +224,7 @@ pub use day_chip::{
     JumpPoint, JumpTarget, ListItem, day_chip_label, day_in, ends_day, header_items, jump_point,
     list_items, next_midnight, today_in,
 };
+pub use demo::LOOKED_FILES as DEMO_LOOKED_FILES;
 #[cfg(feature = "test-support")]
 pub use demo::dialog_submits as demo_dialog_submits;
 pub use demo::media_dir as demo_media_dir;
@@ -240,6 +254,8 @@ pub use failed_edits::FailedEdit;
 pub use file_edit::{DESCRIPTION_MAX, PendingMove, description_left, description_problem};
 pub use files::{FileClass, FileItem, LargeView};
 pub use files_filter::{FileKind, FilesBar, FilesFilter, FilesPeople};
+pub use files_recent::FilesTab;
+pub use find_section::find_in_section;
 pub use folds::Folds;
 pub use gallery::{
     BlockPictureIds, Gallery, GalleryButton, GalleryList, GalleryStep, PageState, Toward,
@@ -426,7 +442,8 @@ pub use viewer::{FullImage, ImageViewer, ViewerKind, pinch_factor, wheel_factor}
 pub use views::{
     ActivityFilter, ActivityKinds, DmList, DmRow, DraftsTab, LaterTab, SideChoice, SideEmpty,
     ThreadItem, ThreadList, TopItem, UnreadEmpty, UnreadFilter, UnreadGroup, UnreadList,
-    UnreadSort, ViewBody, ViewData, ViewKind, ViewStatus, Visible, name_matches,
+    UnreadScope, UnreadSection, UnreadSort, ViewBody, ViewData, ViewKind, ViewStatus, Visible,
+    name_matches,
 };
 pub use window::{DayScroll, HighlightPane};
 pub use window_memory::{SavedWindow, fitted_to_screen, moved_onto_screen, window_onto_screen};

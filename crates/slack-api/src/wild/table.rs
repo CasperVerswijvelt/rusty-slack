@@ -330,6 +330,10 @@ pub(super) fn method(name: &str) -> Option<Row> {
             },
             &["profile", "fields.id", "sections.id"],
         ),
+        "users.lookupByEmail" => (
+            |v| need_obj(v, "user").and_then(User::read).and_then(show),
+            &["user", "user.id"],
+        ),
         "usergroups.users.list" => (|v| show(strs_at(v, "users")), &[]),
         "users.getPresence" => (
             |v| OwnPresence::from_reply(v).and_then(show),

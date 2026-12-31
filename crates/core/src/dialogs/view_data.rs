@@ -205,7 +205,14 @@ pub(super) fn view(
             .body
             .parts
             .iter()
-            .filter_map(|p| row(d, p, names, tz))
+            .flat_map(|p| match p {
+                // One block, several rows.
+                Part::Block(BlockRecord::Markdown(text)) => (crate::markdown::rows(text, names))
+                    .into_iter()
+                    .map(DialogRow::Block)
+                    .collect(),
+                p => Vec::from_iter(row(d, p, names, tz)),
+            })
             .collect(),
         error: (!top.is_empty()).then(|| top.join("\n")),
         first_error: d.first_error(),

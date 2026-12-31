@@ -209,6 +209,7 @@ impl State {
                 say(muted_said(!hide), tx);
             }),
             bulk,
+            Item::new("manage-cleanup", "Clean up channels").on(|s, tx| s.open_cleanup(tx)),
         ];
         let anchor = Anchor::Element {
             key: MANAGE_KEY.into(),
@@ -445,6 +446,11 @@ impl State {
         if !items.is_empty() {
             items.push(Item::separator());
         }
+        let find = sec.id.clone();
+        items.push(
+            Item::new("section-menu-find", "Find in section")
+                .on(move |s, tx| s.open_section_find(&find, tx)),
+        );
         let mut new = Item::new("section-menu-new", "Create section");
         if view.sections_editable {
             new = new.on(|s, tx| s.ask_new_section(Vec::new(), tx));

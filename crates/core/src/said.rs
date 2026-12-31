@@ -82,6 +82,7 @@ fn words(b: &BlockRecord) -> Option<String> {
         BlockRecord::Image { title, .. } => title.iter().map(as_mrkdwn).collect(),
         BlockRecord::RichText(v) => vec![rich_text(v)],
         BlockRecord::Table(t) => vec![t.words.clone()],
+        BlockRecord::Markdown(t) => vec![crate::markdown::mrkdwn(t)],
         BlockRecord::Actions { .. } | BlockRecord::Divider | BlockRecord::Other => Vec::new(),
     };
     let text = lines.join("\n");

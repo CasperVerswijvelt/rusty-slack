@@ -54,8 +54,12 @@ pub enum Error {
 
 pub type Result<T> = std::result::Result<T, Error>;
 
-/// Most recently opened conversations kept.
+/// Most recently opened conversations the Recent list and "Jump to" read.
 pub const MAX_RECENTS: usize = 50;
+/// Conversations whose last visit is kept, for what asks when one was last opened.
+const MAX_VISITS: usize = 5_000;
+/// Most recently viewed files kept.
+pub const MAX_FILE_VIEWS: usize = 50;
 /// Searches kept per workspace.
 pub const MAX_SEARCHES: usize = 10;
 
@@ -425,8 +429,8 @@ impl Store {
         Ok(())
     }
 
-    /// Records that `channel` was opened at `opened_at` (milliseconds). Keeps the newest
-    /// [`MAX_RECENTS`].
+    /// Records that `channel` was opened at `opened_at` (milliseconds): one row each, the
+    /// newest [`MAX_VISITS`] of them.
     pub fn touch_recent(&self, channel: &str, opened_at: i64) -> Result<()> {
         let channel = channel.to_string();
         self.set_row(format!("recent:{channel}"), move |db| {
@@ -437,17 +441,28 @@ impl Store {
             db.execute(
                 "DELETE FROM recents WHERE channel NOT IN
                  (SELECT channel FROM recents ORDER BY opened_at DESC, rowid DESC LIMIT ?1)",
-                params![MAX_RECENTS as i64],
+                params![MAX_VISITS as i64],
             )
         })
     }
 
-    /// Opened conversations, most recent first; the later touch wins a tie.
+    /// The last [`MAX_RECENTS`] opened conversations, most recent first; the later touch wins
+    /// a tie.
     pub fn recents(&self) -> Result<Vec<String>> {
         let mut st = self
             .conn
-            .prepare("SELECT channel FROM recents ORDER BY opened_at DESC, rowid DESC")?;
-        let rows = st.query_map([], |r| r.get(0))?;
+            .prepare("SELECT channel FROM recents ORDER BY opened_at DESC, rowid DESC LIMIT ?1")?;
+        let rows = st.query_map(params![MAX_RECENTS as i64], |r| r.get(0))?;
+        readable(rows)
+    }
+
+    /// When each conversation remembered was last opened, in milliseconds: more of them than
+    /// [`Store::recents`] lists.
+    pub fn recent_times(&self) -> Result<Vec<(String, i64)>> {
+        let mut st = self
+            .conn
+            .prepare("SELECT channel, opened_at FROM recents")?;
+        let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
         readable(rows)
     }
 

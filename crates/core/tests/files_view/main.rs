@@ -16,6 +16,7 @@ use tokio::sync::{Notify, Semaphore};
 
 mod channel;
 mod delete;
+mod recent;
 mod rows;
 
 /// The call for page 1 without a filter.

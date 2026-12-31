@@ -8,20 +8,28 @@ use crate::source::SlackSource;
 use crate::vip::VIP_PREF;
 use std::sync::Arc;
 
-/// Sends the change shown as `id` with `call`, once the writes before it are answered. Every
-/// change shown needs it, or it stays on its way.
-pub(super) async fn send<S, T>(
+/// Makes `call` once the writes before it are answered.
+pub(super) async fn in_turn<S, T>(
     ctx: &Ctx<S>,
-    id: u64,
     call: impl Future<Output = slack_api::Result<T>>,
 ) -> slack_api::Result<T> {
     let _turn = ctx.pref_turn.lock().await;
     // Signed out while it waited: Slack is not called any more.
     let stopped = *ctx.stop.borrow();
-    let r = match stopped {
+    match stopped {
         true => Err(slack_api::Error::Unsupported),
         false => call.await,
-    };
+    }
+}
+
+/// Sends the change shown as `id` with `call`, in turn. Every change shown needs it, or it
+/// stays on its way.
+pub(super) async fn send<S, T>(
+    ctx: &Ctx<S>,
+    id: u64,
+    call: impl Future<Output = slack_api::Result<T>>,
+) -> slack_api::Result<T> {
+    let r = in_turn(ctx, call).await;
     ctx.model.lock().unwrap().settle_change(id, r.is_ok());
     r
 }
@@ -34,16 +42,31 @@ pub(super) fn write<S: SlackSource + 'static>(
     refused: &'static str,
     call: impl Future<Output = slack_api::Result<()>> + Send + 'static,
 ) -> impl Future<Output = bool> + Send + 'static {
+    show(ctx, change, Some(refused), |ctx, id| async move {
+        send(&ctx, id, call).await
+    })
+}
+
+/// [`write`] with `answer` to send and settle the change, and no toast without `refused`.
+pub(super) fn show<S: SlackSource + 'static, A>(
+    ctx: &Arc<Ctx<S>>,
+    change: Change,
+    refused: Option<&'static str>,
+    answer: impl FnOnce(Arc<Ctx<S>>, u64) -> A + Send + 'static,
+) -> impl Future<Output = bool> + Send + 'static
+where
+    A: Future<Output = slack_api::Result<()>> + Send,
+{
     let id = ctx.model.lock().unwrap().change(change);
     let _ = store_shown(ctx);
     ctx.publish();
     let ctx = ctx.clone();
     async move {
-        let Err(e) = send(&ctx, id, call).await else {
+        let Err(e) = answer(ctx.clone(), id).await else {
             return true;
         };
         let _ = store_shown(&ctx);
-        ctx.write_failed(e, Some(refused));
+        ctx.write_failed(e, refused);
         false
     }
 }

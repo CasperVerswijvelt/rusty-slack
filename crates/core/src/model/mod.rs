@@ -148,6 +148,7 @@ pub(crate) struct Model {
     pub(crate) saved: crate::saved_drafts::Saved,
     /// When each draft changed, and the recordings not sent.
     pub draft_meta: crate::drafts_view::DraftMeta,
+    pub cleanup: crate::cleanup::CleanupState,
     /// Opened conversations, most recent first.
     pub recents: Vec<String>,
     /// Searches typed, newest first, at most [`slack_store::MAX_SEARCHES`].
@@ -198,6 +199,8 @@ pub(crate) struct Model {
     pub(crate) filters: crate::sync::FilterChoices,
     /// The DMs and Activity lists' filters.
     pub(crate) side_choices: crate::views::SideChoices,
+    /// The sections Unreads is limited to, as chosen; one may be gone.
+    pub(crate) unread_sections: Vec<String>,
     /// The shown toast (P1).
     pub toast: crate::sync::ToastState,
     /// The channels left out of search results.

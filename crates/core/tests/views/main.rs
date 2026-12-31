@@ -7,7 +7,7 @@ use slack_api::{
     UserBoot,
 };
 use slack_core::*;
-use slack_store::{MessageRecord, Store, WorkspaceRecord};
+use slack_store::{MessageRecord, SectionRecord, Store, WorkspaceRecord};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -382,6 +382,12 @@ impl SlackSource for Fake {
         Ok(())
     }
     async fn leave(&self, _: &str) -> slack_api::Result<()> {
+        Ok(())
+    }
+    async fn delete_section(&self, _: &str) -> slack_api::Result<()> {
+        Ok(())
+    }
+    async fn set_star(&self, _: &str, _: bool) -> slack_api::Result<()> {
         Ok(())
     }
     async fn add_reaction(&self, c: &str, ts: &str, name: &str) -> slack_api::Result<()> {

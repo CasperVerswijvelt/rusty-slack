@@ -2,6 +2,7 @@
 
 mod bulk_manage;
 mod channels;
+mod cleanup;
 mod details;
 mod full_profile;
 mod list_fades;

@@ -195,6 +195,8 @@ pub enum BlockRecord {
     },
     Divider,
     Table(Box<TableRecord>),
+    /// A `markdown` block's text, parsed when drawn and read.
+    Markdown(String),
     Image {
         url: String,
         alt: Option<String>,

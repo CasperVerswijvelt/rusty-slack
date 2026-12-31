@@ -554,7 +554,9 @@ pub(super) fn section_header(s: &State, sec: &SidebarSection, t: &Theme) -> El {
                 .key(format!("section-filtered-{}", sec.id))
                 .color(t.sidebar_text)
                 .ml(z(6.0))
-        }));
+        }))
+        .child(spacer())
+        .child(find_button(sec, menu_open && !dragging, t));
     let (line, hover) = lit(line, menu_open, t.hover_sidebar);
     let press_id = id.clone();
     let menu_id = id.clone();
@@ -586,6 +588,35 @@ pub(super) fn section_header(s: &State, sec: &SidebarSection, t: &Theme) -> El {
         }
         true
     })
+}
+
+/// The header's magnifier, under the pointer and while its menu is open. The keys reach the
+/// same through that menu, so it takes no stop in the column's arrows.
+fn find_button(sec: &SidebarSection, shown: bool, t: &Theme) -> El {
+    let id = sec.id.clone();
+    let button = row()
+        .key(format!("section-find-{}", sec.id))
+        .role("button")
+        .label(format!("Find in {}", sec.title))
+        .help("Find in section")
+        .size(SECTION_HEADER_H, SECTION_HEADER_H)
+        .min_w(SECTION_HEADER_H)
+        .radius(SIDEBAR_ROW_RADIUS)
+        .center()
+        .child(icon(&icons::SEARCH_16, SECTION_FILTER_SIZE).color(t.sidebar_text))
+        .group_opacity(if shown { 1.0 } else { 0.0 }, 1.0);
+    // A header lit by its menu already has the hover fill: a second layer would darken it.
+    let hover = if shown {
+        Color::TRANSPARENT
+    } else {
+        t.hover_sidebar
+    };
+    clickable(
+        button,
+        hover,
+        Some(move |s: &mut State, tx: &mut Tx| s.open_section_find(&id, tx)),
+    )
+    .focusable(false)
 }
 
 /// The header of "VIP unreads": no fold, menu or press, so no control at all.

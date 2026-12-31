@@ -179,6 +179,7 @@ pub struct UnreadList {
     pub groups: Vec<UnreadGroup>,
     pub sort: UnreadSort,
     pub filter: UnreadFilter,
+    pub sections: Vec<super::UnreadSection>,
     /// Set exactly when `groups` is empty.
     pub empty: Option<UnreadEmpty>,
 }
@@ -210,10 +211,13 @@ impl Model {
             ts.filter(|t| *t != ts_num("0"))
         };
         let choices = self.side_choices;
+        let members = self.unread_members();
+        let in_sections = |id: &str| members.as_ref().is_none_or(|m| m.contains(id));
         let mut convs: Vec<_> = self
             .convs
             .iter()
             .filter(|c| self.draws_unread(c) && choices.unread_filter.matches(c))
+            .filter(|c| in_sections(&c.id))
             .collect();
         convs.sort_by_cached_key(|c| at(&c.id));
         // Stable: equal ones stay in sidebar order.
@@ -249,6 +253,7 @@ impl Model {
             return None;
         }
         let filter = self.side_choices.unread_filter;
+        let members = self.unread_members();
         let mut unread = self
             .convs
             .iter()
@@ -256,7 +261,9 @@ impl Model {
             .peekable();
         Some(if unread.peek().is_none() {
             UnreadEmpty::CaughtUp
-        } else if unread.any(|c| filter.matches(c)) {
+        } else if unread
+            .any(|c| filter.matches(c) && members.as_ref().is_none_or(|m| m.contains(&c.id)))
+        {
             UnreadEmpty::More
         } else {
             UnreadEmpty::Filtered

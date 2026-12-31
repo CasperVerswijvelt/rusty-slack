@@ -2,7 +2,7 @@
 
 use crate::compose::{edit_doc, edit_text};
 use crate::display::HourClock;
-use crate::hidden_files::deletable;
+use crate::hidden_files::{deletable, edit_url};
 use crate::interact::uses::Controls;
 use crate::media::MediaKey;
 use crate::mrkdwn::{NameLookup, Span, emoji_ref_with};
@@ -286,6 +286,7 @@ pub(crate) fn build_row(
     let shows = |f: &&FileRecord| !hidden(f) && Gone::of(f).is_none();
     let file = |f: &FileRecord| FileRow {
         can_delete: pending.is_none() && deletable(f, ctx.self_id),
+        edit_url: edit_url(f, ctx.self_id).filter(|_| pending.is_none()),
         ..file_row(f)
     };
     let mut files: Vec<FileRow> = m.files.iter().filter(shows).map(file).collect();

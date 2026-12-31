@@ -54,6 +54,8 @@ struct Actions {
     /// Only a picture has the item.
     copy_image: Option<Run>,
     jump: Option<Run>,
+    /// The browser page that edits your snippet.
+    edit: Option<String>,
     /// The file's id and name, when it is yours.
     delete: Option<(String, String)>,
 }
@@ -108,7 +110,9 @@ fn file_actions(s: &State, f: &FileItem, channel: Option<&str>, row_key: &str) -
         run(move |s, tx| s.open_listed_viewer(v.clone(), back.clone(), tx))
     });
     let browser = f.permalink.clone().filter(|_| f.external).map(|url| {
-        run(move |_, tx| {
+        let id = f.id.clone();
+        run(move |s, tx| {
+            s.looked_at(&id);
             let _ = tx.open_url(&url);
         })
     });
@@ -151,6 +155,7 @@ fn file_actions(s: &State, f: &FileItem, channel: Option<&str>, row_key: &str) -
             .clone()
             .map(|image| run(move |s, tx| s.copy_image(image.clone(), tx))),
         jump,
+        edit: f.edit_url.clone(),
         delete: f.can_delete.then(|| (f.id.clone(), f.name.clone())),
     }
 }
@@ -175,6 +180,7 @@ fn link_actions(l: &LinkItem, row_key: &str) -> Actions {
             ts: l.ts.clone(),
             thread_ts: l.thread_ts.clone(),
         })),
+        edit: None,
         delete: None,
     }
 }
@@ -201,11 +207,24 @@ fn menu(a: &Actions, anchor: Anchor, row_key: &str) -> Menu {
         items.push(item("copy-image", "Copy image", &a.copy_image));
     }
     items.push(item("jump", "Jump to message", &a.jump));
+    if let Some(url) = &a.edit {
+        items.push(edit_item("row-action-edit", "Edit in browser", url.clone()));
+    }
     if let Some((id, name)) = &a.delete {
         items.push(Item::separator());
         items.push(delete_item(id, name, row_key));
     }
     Menu::new(MENU_KEY, anchor, items).target(row_key)
+}
+
+/// "Edit in browser" for a snippet of yours.
+pub(in crate::ui) fn edit_item(
+    key: impl Into<String>,
+    label: impl Into<String>,
+    url: String,
+) -> Item {
+    Item::new(key.into(), label.into())
+        .on(move |s: &mut State, tx: &mut Tx| s.follow_link(&url, tx))
 }
 
 fn delete_item(id: &str, name: &str, row_key: &str) -> Item {
@@ -228,8 +247,12 @@ pub(in crate::ui) fn search_row(s: &State, f: &FileItem, content: El, t: &Theme)
     }
     let menu = {
         let (id, name, key) = (f.id.clone(), f.name.clone(), key.clone());
+        let edit = f.edit_url.clone();
         Rc::new(move |anchor| {
-            Menu::new(MENU_KEY, anchor, vec![delete_item(&id, &name, &key)]).target(&key)
+            let edit = edit.clone();
+            let edit = edit.map(|url| edit_item("row-action-edit", "Edit in browser", url));
+            let items = edit.into_iter().chain([delete_item(&id, &name, &key)]);
+            Menu::new(MENU_KEY, anchor, items.collect::<Vec<_>>()).target(&key)
         })
     };
     let actions = format!("{key}-actions");

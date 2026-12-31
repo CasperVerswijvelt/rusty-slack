@@ -144,6 +144,8 @@ impl State {
         self.set_held(false);
         self.clear_pref_searches();
         self.drop_emoji_add();
+        self.stop_add_people_lookup();
+        let cleanup_stopped = self.drop_cleanup();
         self.close_clip_viewer();
         self.leave_clip();
         // A save still out says how it went in the workspace switched to.
@@ -153,6 +155,7 @@ impl State {
         }
         // As on leaving the channel: nothing waits to be sent on the way back.
         self.confirm_absent = None;
+        self.confirm_alt = None;
         self.drafts.switched();
         self.close_document_viewer();
         // Menus and pickers are the old workspace's: they do not wait for the way back.
@@ -184,6 +187,9 @@ impl State {
         self.open.layout_full = self.pane_full();
         self.report_read(self.pane(Slot::Channel));
         self.workspace_shown();
+        if let Some(run) = cleanup_stopped {
+            self.command(Command::Cleanup(slack_core::CleanupCommand::Stopped(run)));
+        }
         self.save_active_team();
         self.prefs_theme_moved();
         menu_was_open

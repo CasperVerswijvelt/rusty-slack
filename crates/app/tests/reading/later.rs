@@ -4,7 +4,9 @@
 use crate::support;
 use rune::{Key, Mods, Runtime};
 use rusty_slack::ui::State;
-use slack_core::{Command, LargeView, LaterTab, TextFilesCommand, ViewKind, ViewStatus};
+use slack_core::{
+    Command, FilesCommand, LargeView, LaterTab, TextFilesCommand, ViewKind, ViewStatus,
+};
 use support::{channel, demo_runtime_keys, has_key, hover, info, press, settle, type_text, wait};
 
 const CTRL: Mods = Mods {
@@ -216,12 +218,16 @@ fn files_click_opens_a_text_file_large() {
         .clone();
     assert_eq!(f.large, Some(LargeView::Text));
     rt.click(&format!("file-row-{}", f.id));
+    // Opening it large also puts it in "Recently viewed".
     assert_eq!(
         rt.state.sent_commands(),
-        [Command::TextFiles(TextFilesCommand::Open {
-            file_id: f.id,
-            message: None,
-        })]
+        [
+            Command::Files(FilesCommand::Looked { id: f.id.clone() }),
+            Command::TextFiles(TextFilesCommand::Open {
+                file_id: f.id,
+                message: None,
+            }),
+        ]
     );
 }
 

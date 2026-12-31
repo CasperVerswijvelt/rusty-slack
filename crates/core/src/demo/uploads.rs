@@ -263,6 +263,9 @@ impl DemoSource {
                     original_w: dims.map(|d| d.0),
                     original_h: dims.map(|d| d.1),
                     permalink: None,
+                    edit_link: typed
+                        .as_ref()
+                        .map(|_| format!("https://demo.slack.com/files/UDEMO1/{id}/edit")),
                     clip: Default::default(),
                 })
             })

@@ -1,11 +1,36 @@
 //! Text formatting in #releases, just before the newest message: quotes (one in an attachment),
-//! underline, strike and dates. Added after `demo::channels`.
+//! underline, strike, dates and an app's `markdown` block. Added after `demo::channels`.
 
 use super::{Data, messages};
 use serde_json::{Value, json};
-use slack_store::{AttachmentRecord, MessageRecord};
+use slack_store::{AttachmentRecord, BlockRecord, BotRecord, MessageRecord};
 
 const CHANNEL: &str = "CDEMOREL";
+
+/// An app's answer in a `markdown` block.
+const PLAN: &str = "## Release plan
+The build is **ready**, with _two_ checks ~~left~~. See the \
+[checklist](https://example.com/checklist) and ask <@UDEMO2> :rocket:
+
+3. Tag the build with `release/next`
+4. Watch the rollout
+    - error rate
+        - per region
+- [x] notes written
+- [ ] announcement sent
+
+> Stop the rollout if errors double.
+
+```sh
+./deploy --stage canary
+```
+
+---
+
+| Stage | When | Share |
+|:------|:----:|------:|
+| canary | 10:00 | 5% |
+| **everyone** | 14:00 | 100% |";
 
 /// A message `back` steps before the second `at`.
 fn message(user: &str, text: &str, at: i64, back: u32) -> MessageRecord {
@@ -65,5 +90,13 @@ pub(super) fn extend(data: &mut Data) {
         end,
         2,
     );
-    data.messages.extend([quote, rest, shared, struck, dated]);
+    let mut plan = message("UDEMO6", "", end, 35);
+    plan.user = None;
+    plan.author_name = Some("Release helper".into());
+    plan.bot_id = Some("BDEMOMD".into());
+    plan.bot = Some(BotRecord::default());
+    plan.blocks = vec![BlockRecord::Markdown(PLAN.into())];
+    plan.text = crate::said::text_of(String::new(), &[], &plan.blocks, true);
+    data.messages
+        .extend([plan, quote, rest, shared, struck, dated]);
 }

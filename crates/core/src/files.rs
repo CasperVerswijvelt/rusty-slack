@@ -3,7 +3,8 @@
 //! filters in `files_filter.rs`.
 
 use crate::files_filter::{FilesFilter, FilesPeople};
-use crate::hidden_files::{HiddenFiles, deletable};
+use crate::files_recent::{FilesTab, Recent};
+use crate::hidden_files::{HiddenFiles, deletable, edit_url};
 use crate::model::{Model, Names};
 use crate::mrkdwn::NameLookup;
 use crate::sync::file_record;
@@ -76,6 +77,8 @@ pub struct FileItem {
     pub date_label: String,
     /// The file's page, for Copy link and Share; `None` disables both.
     pub permalink: Option<String>,
+    /// Where a text snippet of yours is edited, in the browser.
+    pub edit_url: Option<String>,
     /// [`crate::FilesCommand::Jump`] has a message to look for.
     pub can_jump: bool,
     /// Kept outside Slack, or a post: opens in the browser and cannot be downloaded.
@@ -122,6 +125,7 @@ pub(crate) struct Files {
     pub people: Option<FilesPeople>,
     /// Numbers jumps: a `files.info` answer for an older one is dropped.
     pub jump_seq: u64,
+    pub recent: Recent,
 }
 
 /// What the Files list is waiting for.
@@ -135,6 +139,7 @@ pub(crate) enum Busy {
     More,
 }
 
+#[derive(Clone)]
 pub(crate) struct Entry {
     /// The record downloads use (its url without a token).
     pub file: FileRecord,
@@ -156,6 +161,7 @@ impl Files {
 
     /// File `id` was deleted: whether it was here.
     pub fn gone(&mut self, id: &str) -> bool {
+        self.recent.gone(id);
         let before = self.entries.len();
         self.entries.retain(|e| e.file.id != id);
         let gone = self.entries.len() < before;
@@ -214,6 +220,7 @@ impl Model {
         let tab = &self.open.channel_files.files.items;
         let files = self.views.files.entry(id);
         files
+            .or_else(|| self.views.files.recent.entry(id))
             .or_else(|| self.search.as_ref()?.file(id))
             .or_else(|| tab.iter().find(|e| e.file.id == id))
     }
@@ -242,7 +249,11 @@ impl Model {
             self.display,
         );
         let hidden = &self.hidden_files;
-        file_items(&self.views.files.entries, hidden, &names, &self.convs, tz)
+        let files = &self.views.files;
+        match files.recent.tab {
+            FilesTab::All => file_items(&files.entries, hidden, &names, &self.convs, tz),
+            FilesTab::Recent => file_items(files.recent.rows(), hidden, &names, &self.convs, tz),
+        }
     }
 }
 
@@ -302,6 +313,7 @@ pub(crate) fn file_item(
         can_jump,
         external: e.external,
         can_delete: deletable(&e.file, names.me()),
+        edit_url: edit_url(&e.file, names.me()),
         large,
         id: e.file.id.clone(),
         name: row.name,
