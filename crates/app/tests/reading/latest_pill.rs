@@ -4,7 +4,7 @@
 use crate::support;
 use rune::{Key, Mods, Runtime};
 use rusty_slack::ui::State;
-use slack_core::{Command, SearchRow, SearchStatus};
+use slack_core::{Command, SearchRow, SearchStatus, thread_window_key};
 use support::{
     click, demo_runtime_keys, focused_key, has_key, info, message_rows, press, settle, type_text,
     wait, windows,
@@ -318,6 +318,63 @@ fn an_extra_window_has_its_own() {
         assert!(has_key(w, "latest-pill"));
     });
     assert!(!has_key(&rt, "latest-pill"));
+}
+
+#[test]
+fn a_thread_window_has_its_own() {
+    let mut rt = windows::launch();
+    open(&mut rt, "CDEMOENG");
+    let view = rt.state.view_state();
+    let mut long = view.messages.iter().rev().filter(|m| m.reply_count >= 12);
+    let root = long.next().expect("a long thread").ts.clone();
+    let of = thread_window_key("CDEMOENG", &root);
+    let key = windows::open(&mut rt, &of);
+    let replies = |s: &State| {
+        let thread = s.view_state().extra[&of].thread.as_ref();
+        thread.map_or(0, |t| t.rows.len())
+    };
+    wait(&mut rt, "its replies", |s| replies(s) > 12);
+    windows::in_window(&mut rt, &key, |w| {
+        w.set_viewport((600.0, 400.0), 1.0);
+        settle(w);
+        w.wheel(300.0, 200.0, 3000.0);
+        settle(w);
+        assert!(has_key(w, "thread-latest-pill"));
+    });
+    // Simulated events until one is a reply to this thread.
+    let before = replies(&rt.state);
+    for _ in 0..400 {
+        rt.state.demo_tick();
+        settle(&mut rt);
+        rt.update(|s, tx| s.wake_refresh(tx, false));
+        settle(&mut rt);
+        if replies(&rt.state) > before {
+            break;
+        }
+    }
+    assert!(replies(&rt.state) > before, "no reply arrived");
+    let main = |rt: &Runtime<State>| {
+        let pill = label(rt, "new message").or_else(|| label(rt, "latest messages"));
+        (in_view(rt), pill, focused_key(rt))
+    };
+    let main_before = main(&rt);
+    windows::in_window(&mut rt, &key, |w| {
+        settle(w);
+        let new = replies(&w.state) - before;
+        assert_eq!(new, 1);
+        assert!(label(w, "1 new message below, go to it").is_some());
+        click(w, "thread-latest-pill");
+        settle(w);
+        assert!(!has_key(w, "thread-latest-pill"));
+        assert_eq!(focused_key(w).as_deref(), Some("thread-composer-input"));
+        let thread = windows::read(w, |s| s.view_state().thread.clone().unwrap());
+        let last = format!("thread-{}", thread.rows.last().unwrap().ts);
+        let row = info(w, &last).expect("the newest reply").rect;
+        let floor = info(w, "thread-composer").unwrap().rect[1];
+        assert!(row[1] + row[3] <= floor, "{row:?} under {floor}");
+    });
+    assert_eq!(main(&rt), main_before);
+    assert!(rt.state.view_state().thread.is_none());
 }
 
 /// Simulated events until a countable one reaches the jumped window.
