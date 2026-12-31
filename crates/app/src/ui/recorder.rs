@@ -313,7 +313,8 @@ impl State {
     /// The card of `target` is on screen in some window.
     fn card_shown(&mut self, target: &RecordTarget) -> bool {
         let of = |(i, w): (usize, &super::WinUi)| {
-            let here = w.channel.as_deref() == Some(target.channel())
+            let of = w.channel.as_deref().map(slack_core::window_parts);
+            let here = of.map(|(channel, _)| channel) == Some(target.channel())
                 && self.workspaces[i].view.team_id == target.team;
             (here && w.native.is_open()).then_some(w.id)
         };

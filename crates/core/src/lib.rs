@@ -178,6 +178,7 @@ pub use absent::{
     Absent, AbsentInvite, AbsentPerson, AbsentWords, InviteState, Roster, mentioned_people,
 };
 pub use activity::{ActivityItem, ActivityKind, ActivityList, Headline};
+pub use announce::unread_summary;
 pub use background::{CloseAction, DockBadge, close_action, dock_badge};
 pub use bookmarks::{
     BOOKMARK_ORDER_AVAILABLE, BookmarkAdd, BookmarkIcon, BookmarkKind, BookmarkRow,
@@ -217,6 +218,7 @@ pub use composer_assist::{
 pub use composer_fit::{COMPOSER_MAX_LINES, ComposerFit, composer_fit};
 pub use conversation_window::{
     conversation_window_corner, conversation_window_size, min_conversation_window,
+    thread_window_key, window_parts,
 };
 pub use copy_image::{CopyImage, IMAGE_COPIED, IMAGE_COPY_FAILED, IMAGE_TOO_BIG, copy_image_items};
 pub use custom_emoji::{CustomEmoji, CustomTarget};

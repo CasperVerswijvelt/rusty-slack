@@ -2,12 +2,13 @@
 //! window ([`super::Core::send_in`]) act on its conversation.
 
 use super::history::{refresh_channel, show_cached};
-use super::serve::Ctx;
+use super::serve::{Ctx, open_thread_pane};
 use super::writes::mark;
 use super::{
     ChannelAdminCommand, Command, FilesCommand, NoticeCommand, PdfCommand, ShareCommand,
     TextFilesCommand, closed_dms, link_open,
 };
+use crate::conversation_window::window_parts;
 use crate::drafts::split_composer_key;
 use crate::media::ClipKey;
 use crate::on_view;
@@ -18,7 +19,7 @@ use std::sync::Arc;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Win {
     Main,
-    /// The one [`WindowCommand::Open`] opened for this channel.
+    /// The one [`WindowCommand::Open`] opened under this key: a channel, or a thread of one.
     Conv(String),
 }
 
@@ -36,10 +37,10 @@ impl Win {
     pub fn shows_in_main(&self, cmd: &Command) -> bool {
         let Win::Conv(own) = self else { return false };
         match cmd {
-            Command::Files(FilesCommand::Jump { channel, .. }) => channel.as_ref() != Some(own),
-            Command::OpenThread { channel, .. } | Command::JumpToMessage { channel, .. } => {
-                channel != own
+            Command::Files(FilesCommand::Jump { channel, .. }) => {
+                channel.as_deref() != Some(window_parts(own).0)
             }
+            Command::OpenThread { .. } | Command::JumpToMessage { .. } => !acts_in(cmd, own),
             Command::OpenLinked { .. }
             | Command::OpenChannel(_)
             | Command::OpenDm { .. }
@@ -61,9 +62,10 @@ impl Win {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum WindowCommand {
-    /// Opens a channel beside the main window's conversation, into
-    /// [`crate::ViewState::extra`]. One already there stays as it is. It leaves there by
-    /// itself when you leave the channel or it is archived, deleted or closed.
+    /// Opens a channel, or one of its threads alone ([`crate::thread_window_key`]), beside the
+    /// main window's conversation, into [`crate::ViewState::extra`]. One already there stays as
+    /// it is. It leaves there by itself when you leave the channel or it is archived, deleted or
+    /// closed.
     Open(String),
     Close(String),
     /// A command for the window of a channel: made by [`Win::address`].
@@ -98,23 +100,28 @@ pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: WindowCom
     }
 }
 
-fn open<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: String) {
+fn open<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, key: String) {
+    let (channel, thread) = window_parts(&key);
+    let channel = channel.to_string();
     let slot = {
         let mut m = ctx.model.lock().unwrap();
         if m.details_conv(&channel).is_none() {
             drop(m);
             return ctx.toast(link_open::CANNOT_OPEN, None);
         }
-        m.open_extra(&channel)
+        m.open_extra(&key)
     };
     let Some(slot) = slot else { return };
     let ctx = ctx.at(Some(slot));
     closed_dms::opening(&ctx, &channel);
     if show_cached(&ctx, &channel) {
+        if let Some(root) = thread {
+            open_thread_pane(&ctx, channel.clone(), root.to_string());
+        }
         ctx.spawn_pending(refresh_channel(ctx.clone(), channel));
     } else {
         // The cache could not be read, which it said: there is nothing to show.
-        close(&ctx, &channel);
+        close(&ctx, &key);
     }
 }
 
@@ -168,7 +175,18 @@ pub(super) fn close<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, channel: &str) 
 
 /// Whether `cmd` acts on the conversation in the window of `channel`. The others are the main
 /// window's: what goes to another conversation, and what is not about one.
-pub(super) fn acts_in(cmd: &Command, channel: &str) -> bool {
+pub(super) fn acts_in(cmd: &Command, key: &str) -> bool {
+    let (channel, only) = window_parts(key);
+    // Another thread than the one a thread's window is for shows in the main one.
+    if let Some(root) = only {
+        match cmd {
+            Command::OpenThread { ts, .. } if ts != root => return false,
+            Command::JumpToMessage { thread_ts, .. } if thread_ts.as_deref() != Some(root) => {
+                return false;
+            }
+            _ => {}
+        }
+    }
     let of = match cmd {
         Command::LoadOlder
         | Command::SetChannelTab(_)

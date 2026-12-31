@@ -21,6 +21,7 @@ mod startup;
 mod steady;
 #[path = "../support/mod.rs"]
 mod support;
+mod thread_window;
 mod toasts;
 mod tray;
 mod window_a11y;

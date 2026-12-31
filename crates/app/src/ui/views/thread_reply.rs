@@ -9,6 +9,7 @@ use crate::ui::{
     richtext_edit::edit_from_doc, switcher, theme::*,
 };
 use rune::{El, TextStyle, Tx, col, row, text};
+use slack_core::thread_window_key;
 use slack_core::{
     Command, ComposerBar, Doc, ThreadItem, ThreadsCommand, ViewKind, ViewState, composer_key,
 };
@@ -55,13 +56,12 @@ impl State {
 
     /// The extra window that shows the thread.
     fn window_showing(&self, channel: &str, root: &str) -> Option<WinId> {
-        let shown = self.view.extra.get(channel)?.thread.as_ref()?;
-        if shown.root_ts != root {
-            return None;
-        }
-        let mut all = self.others.iter();
-        let own = all.find(|w| w.channel.as_deref() == Some(channel) && w.native.is_open());
-        own.map(|w| w.id)
+        let mut keys = window_keys(&self.view, channel, root);
+        keys.find_map(|key| {
+            let mut all = self.others.iter();
+            let own = all.find(|w| w.channel.as_ref() == Some(&key) && w.native.is_open());
+            own.map(|w| w.id)
+        })
     }
 
     /// "Reply...", "Reply in thread" and the key for it, of card `pane`: its box opens and takes
@@ -174,12 +174,11 @@ impl State {
             .thread
             .as_ref()
             .is_some_and(|t| t.channel == channel && t.root_ts == root);
-        let beside = next.extra.get(&channel).and_then(|c| c.thread.as_ref());
         // Core answers a window's close later, and until then its views still hold the thread.
-        let mut windows = self.others.iter();
-        let closing =
-            windows.any(|w| w.channel.as_ref() == Some(&channel) && w.native.is_closing());
-        let in_window = !closing && beside.is_some_and(|t| t.root_ts == root);
+        let in_window = window_keys(next, &channel, &root).any(|key| {
+            let mut windows = self.others.iter();
+            !windows.any(|w| w.channel.as_ref() == Some(&key) && w.native.is_closing())
+        });
         if !held || in_pane || in_window || next.search.is_some() {
             let pane = self.card_pane(&channel, &root);
             if in_pane {
@@ -344,4 +343,14 @@ fn inset(what: El) -> El {
         .pt(THREAD_COMPOSER_MARGIN_TOP)
         .pb(COMPOSER_MARGIN)
         .child(what)
+}
+
+/// The keys of the windows whose thread is thread `root` of `channel`: the conversation's, and
+/// the thread's own.
+fn window_keys(view: &ViewState, channel: &str, root: &str) -> impl Iterator<Item = String> {
+    let keys = [channel.to_string(), thread_window_key(channel, root)];
+    keys.into_iter().filter(move |key| {
+        let thread = view.extra.get(key).and_then(|c| c.thread.as_ref());
+        thread.is_some_and(|t| t.root_ts == root)
+    })
 }

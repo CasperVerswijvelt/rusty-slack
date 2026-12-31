@@ -11,6 +11,20 @@ const FIRST: (f32, f32) = (800.0, 720.0);
 /// How far each one opens from the window before it, right and down, as macOS cascades.
 const CASCADE: f64 = 32.0;
 
+/// The key of a window that shows only thread `root` of `channel`, filling it. A conversation
+/// window's key is its channel. Neither a channel id nor a ts holds a space.
+pub fn thread_window_key(channel: &str, root: &str) -> String {
+    format!("{channel} {root}")
+}
+
+/// The channel of window `key`, and the thread when that is all it shows.
+pub fn window_parts(key: &str) -> (&str, Option<&str>) {
+    match key.split_once(' ') {
+        Some((channel, root)) => (channel, Some(root)),
+        None => (key, None),
+    }
+}
+
 /// The smallest conversation window at `zoom`, as [`crate::min_window`] is the main one's.
 pub fn min_conversation_window(zoom: f32, screen: Option<(f32, f32)>) -> (f32, f32) {
     zoomed_onto(MIN, zoom, screen)

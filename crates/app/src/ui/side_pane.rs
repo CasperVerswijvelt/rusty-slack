@@ -3,10 +3,11 @@
 //! fades one through to the other and closes whichever is there.
 
 use super::{
-    Slot, State, clickable::clickable, icons, profile, switcher::fade_through_pane, theme::*,
-    thread,
+    Slot, State, clickable::clickable, profile, switcher::fade_through_pane, theme::*, thread,
 };
-use rune::{El, Key, KeyEvent, Mods, TextStyle, col, el, icon, row, spacer, text};
+use rune::{
+    El, IntoPressHandler, Key, KeyEvent, Mods, TextStyle, col, el, icon, row, spacer, text,
+};
 use slack_core::{Command, FullProfileView, ViewState};
 
 /// Whether the view has something for the right pane.
@@ -34,15 +35,13 @@ pub(super) fn view(s: &State, t: &Theme) -> El {
         .h_full()
 }
 
-/// The pane's title in bold, what it is about after it, the close button and the rule under
-/// them, keyed `<prefix>-header` and `<close_key>`.
+/// The pane's title in bold, what it is about after it, its buttons ([`header_button`]) and
+/// the rule under them, keyed `<prefix>-header`.
 pub(super) fn header(
     prefix: &str,
     title: &'static str,
     about: Option<&str>,
-    // The close button's key and name.
-    (close_key, close_label): (&'static str, &'static str),
-    close: impl Fn(&mut State) + 'static,
+    buttons: [Option<El>; 2],
     // "Show channel list", where this pane covers the messages' own header.
     first: Option<El>,
     t: &Theme,
@@ -67,20 +66,31 @@ pub(super) fn header(
                 .truncate()
         }))
         .child(spacer())
-        .child(clickable(
-            row()
-                .key(close_key)
-                .role("button")
-                .label(close_label)
-                .help(close_label)
-                .size(THREAD_CLOSE_BUTTON, THREAD_CLOSE_BUTTON)
-                .radius(TOOLBAR_BUTTON_RADIUS)
-                .center()
-                .child(icon(&icons::CLOSE_16, THREAD_CLOSE_GLYPH).color(t.toolbar_glyph)),
-            t.hover_pane,
-            Some(close),
-        ));
+        .children(buttons.into_iter().flatten());
     [bar, el().w_full().h(THREAD_HEADER_RULE).fill(t.divider)]
+}
+
+/// A button of the pane's header.
+pub(super) fn header_button<M>(
+    key: &'static str,
+    label: &'static str,
+    glyph: &'static rune::Icon,
+    act: impl IntoPressHandler<M>,
+    t: &Theme,
+) -> El {
+    clickable(
+        row()
+            .key(key)
+            .role("button")
+            .label(label)
+            .help(label)
+            .size(THREAD_CLOSE_BUTTON, THREAD_CLOSE_BUTTON)
+            .radius(TOOLBAR_BUTTON_RADIUS)
+            .center()
+            .child(icon(glyph, THREAD_CLOSE_GLYPH).color(t.toolbar_glyph)),
+        t.hover_pane,
+        Some(act),
+    )
 }
 
 impl State {

@@ -34,6 +34,8 @@ pub struct ConvView {
     pub pane_label: String,
     /// The open thread pane.
     pub thread: Option<ThreadView>,
+    /// The thread is all its window shows.
+    pub thread_window: bool,
     /// The open conversation's tab.
     pub channel_tab: crate::ChannelTab,
     /// The invite the member check's question started.

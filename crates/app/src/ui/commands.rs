@@ -323,6 +323,9 @@ impl State {
     /// width: it takes the whole message area (the sidebar stays) until it closes. Same sums as
     /// the split's own, so the split never hides a pane this does not show.
     pub(super) fn pane_full(&self) -> bool {
+        if self.window_thread().is_some() {
+            return true;
+        }
         let sidebar = if self.frame.sidebar.is_open() {
             self.frame.sidebar.width()
         } else {
@@ -412,9 +415,15 @@ impl State {
         }
     }
 
+    /// The root of the thread that is all the window in turn shows.
+    pub(super) fn window_thread(&self) -> Option<&str> {
+        slack_core::window_parts(self.channel.as_deref()?).1
+    }
+
     /// Closes the thread pane (the X, Cmd+.): `Core` drops the thread and the pane follows.
+    /// A thread's own window keeps its thread.
     pub(super) fn close_thread(&mut self) -> bool {
-        if self.view.thread.is_none() {
+        if self.view.thread.is_none() || self.window_thread().is_some() {
             return false;
         }
         self.command(Command::CloseThread);

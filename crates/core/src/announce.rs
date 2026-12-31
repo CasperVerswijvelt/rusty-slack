@@ -5,6 +5,8 @@ use crate::model::{Model, Names, Thread, written};
 use crate::notify::{author, plain, truncate};
 use crate::said::attributed;
 use crate::stand_in::{StandIn, stand_in};
+use crate::view_sidebar::draws_unread;
+use crate::{Status, ViewState};
 use slack_store::MessageRecord;
 use std::collections::HashSet;
 
@@ -69,6 +71,90 @@ impl Model {
         let today = chrono::Utc::now().with_timezone(&tz).date_naive();
         let row = || added.row(&self.slash.bots, &self.names(), tz);
         shown.then(|| row().a11y_label(today))
+    }
+}
+
+/// What the unread summary key says: unread conversations and mentions, by workspace when more
+/// than one is signed in. A muted conversation counts only when it mentions you, as on badges.
+pub fn unread_summary<'a>(views: impl IntoIterator<Item = &'a ViewState>) -> String {
+    let signed_in: Vec<(&str, String)> = views
+        .into_iter()
+        .filter(|v| !matches!(v.status, Status::SignedOut { .. } | Status::NoSession))
+        .map(|v| (v.workspace_name.as_str(), unread_counts(v)))
+        .collect();
+    if signed_in.iter().all(|(_, counts)| counts.is_empty()) {
+        return "No unread messages".into();
+    }
+    if let [(_, counts)] = &signed_in[..] {
+        return counts.clone();
+    }
+    let each = |(name, counts): &(&str, String)| match counts.is_empty() {
+        true => format!("{name}: no unread messages"),
+        false => format!("{name}: {counts}"),
+    };
+    signed_in.iter().map(each).collect::<Vec<_>>().join(". ")
+}
+
+/// "2 unread conversations, 1 mention", or nothing.
+fn unread_counts(view: &ViewState) -> String {
+    let rows = view.sections.iter().flat_map(|s| &s.rows);
+    let unread = rows
+        .clone()
+        .filter(|r| draws_unread(r.unread, r.muted, r.mentions))
+        .count();
+    let mentions: u32 = rows.map(|r| r.mentions).sum();
+    let s = |n: usize| if n == 1 { "" } else { "s" };
+    let mut said = Vec::new();
+    if unread > 0 {
+        said.push(format!("{unread} unread conversation{}", s(unread)));
+    }
+    if mentions > 0 {
+        said.push(format!("{mentions} mention{}", s(mentions as usize)));
+    }
+    said.join(", ")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::header::tests::row;
+    use crate::vip_section::section;
+    use crate::{ChannelKind, ChannelRow};
+
+    fn view(name: &str, status: Status, rows: &[(bool, bool, u32)]) -> ViewState {
+        let rows = rows.iter().map(|&(unread, muted, mentions)| ChannelRow {
+            unread,
+            muted,
+            mentions,
+            ..row("C1", "general", ChannelKind::Channel)
+        });
+        ViewState {
+            workspace_name: name.into(),
+            status,
+            sections: vec![section(rows.collect())],
+            ..ViewState::default()
+        }
+    }
+
+    #[test]
+    fn the_unread_summary_counts_as_the_badges_do_and_names_each_of_several_workspaces() {
+        // Unread, muted and unread, muted with mentions.
+        let acme = view(
+            "Acme",
+            Status::Ready,
+            &[(true, false, 0), (true, true, 0), (false, true, 2)],
+        );
+        let quiet = view("Globex", Status::Ready, &[(true, true, 0)]);
+        let gone = view("Initech", Status::NoSession, &[(true, false, 1)]);
+        assert_eq!(
+            unread_summary([&acme, &gone]),
+            "2 unread conversations, 2 mentions"
+        );
+        assert_eq!(
+            unread_summary([&acme, &quiet]),
+            "Acme: 2 unread conversations, 2 mentions. Globex: no unread messages"
+        );
+        assert_eq!(unread_summary([&quiet, &gone]), "No unread messages");
     }
 }
 
