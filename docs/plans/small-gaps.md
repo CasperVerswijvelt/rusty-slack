@@ -49,18 +49,40 @@ Source: help 32562841868307. Slack's tabs belong to the conversation and changin
 
 Tests: core layout (default, hide, move, parse of damaged values, Messages fixed), kept across restart, two windows. App: hide, reorder by keys, overflow order, hidden shown tab, dialog a11y scene.
 
-## T5 `in:` with a section name (item 9)
+## T5 dropped
 
-Source: help 202528808 ("in: and a channel name, coworker(s) name, or section name"). The page gives no syntax. No new call: the section becomes its conversations.
-
-- [ ] Form: `in:"Section name"`, `in:name` for one word; case does not matter. A conversation of that name wins over a section for the bare form; the quoted form is a section when one matches, else as today. `-in:` works. Built-in sections (Channels, Direct messages) do not count, Starred and own sections do.
-- [ ] Sent as one `in:` per conversation of the section (several `in:` mean any of them, as the filter menu already relies on; check that it does, if not report back). Empty section: no request, "No results" with a line saying the section is empty. Over 50 conversations: no request, a line saying so. The query shown stays as typed. "Hidden channels" rules treat it as any `in:`.
-- [ ] Suggestions after `in:` list matching sections after the channels, with their emoji or a section glyph, inserting the form above.
-
-Tests: core parse, quote round trip, expansion, negation, name clash, empty, too many, renamed section, DM members. App: pick a section from the menu by keyboard.
+`in:` with a section name: the help page names it but gives no form, and sending it needs several `in:` in one query, whose meaning for `search.messages` nobody has checked (a wrong guess gives silently empty results). Needs a probe: filed as an issue at close.
 
 ## Close
 
-- [ ] Review (two reviewers: T1+T3+T5, T2+T4), fix wave, probe lines in live-testing for what only a real account shows (several `in:`), snaps, plan deleted, land.
+- [ ] Review (two reviewers: T1+T3, T2+T4), fix wave, probe lines in live-testing for what only a real account shows, issue for T5, snaps, plan deleted, land.
 
 ## Log
+
+Rulings after the plan review. They win over the text above.
+
+T1
+- Typing shows only under composers (channel, thread, Threads cards) and is never spoken: nothing to do in the sidebar or for speech.
+- The typing switch goes in `Choices` (`core/on_view.rs`), filtered where the view builds `typing` (`core/model/view.rs`), and counts in `shows` of `set_choices` so it republishes.
+- Swatch and emoji switches are app-side. Core always finds the hex ranges (no new field in `RowKey`), the app decides what it draws. Both switch through `change_row_heights` (`ui/compact_row.rs`); check that the search results list is measured again too.
+- The swatch is an inline box glued to its value (`ui/inline.rs`), never placeholder characters in the text.
+
+T2
+- An exception is a conversation whose level differs from the default for its kind, or that is muted (also for a time). Labels are the bell's own words.
+- "Reset to default" writes the current default level through the existing level write, and unmutes through the existing mute and temporary mute writes. No new value goes to Slack. Cost: when the default changes later, the conversation keeps its level and is listed again. Slack clears the entry instead. Goes in review-later.
+- Pressing the active toggle does nothing. Active workspace only. The page stays a plain column: measure with 300 rows, virtualise only if slow.
+- The VIP sound asks "is the author a VIP", not `ctx.vip` (that is false when VIPs may not break through a pause). "Same as other messages" is `Option::None`; "None" is a choice as in the other menus.
+
+T3
+- Copy link is never disabled today and stays so; only "Copy link to profile" is disabled without a workspace address.
+- A profile link always opens in the main window (only it shows profiles), as the full profile. `LinkRoute::Profile` gets the team, and switches workspace as `Open` does.
+- `permalink` drops the thread when root equals ts: build it explicitly when `window_thread() == Some(ts)`.
+
+T4
+- `core/sync/command.rs` is at 800 lines: split it first, in its own commit.
+- "+" stays enabled where bookmarks cannot be changed (archived): only the bookmark items are disabled.
+- Reuse `ListDrag`; take the step buttons and the spoken result of Preferences > Navigation into a shared helper, no copy.
+- `TAB_KEYS`, the `shown <= n` thresholds and `pins_anchor` follow the layout; a hidden Pins hangs from the header menu button.
+- Files opened by a command while hidden shows its tab as long as it is open.
+- The command is in `acts_in`, the dialog in the conversation window's `popups`.
+- Dragging in the header itself is left out.
