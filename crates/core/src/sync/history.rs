@@ -10,6 +10,7 @@ use super::full::sync;
 use super::serve::{Ctx, SyncError};
 use super::users::{authors, records};
 use super::{HISTORY_LIMIT, Status, THREAD_CAP, THREAD_PAGE};
+use crate::latest_pill::Counted;
 use crate::left_off::LeftOff;
 use crate::model::{Model, Thread, insert_sorted};
 use crate::on_view;
@@ -134,6 +135,10 @@ impl<S> Landing<S> {
             return Vec::new();
         }
         let arrived = m.arrivals(fetch, &recs);
+        // The first page: what it brings was there as the conversation opened.
+        if !m.open.window.latest_known {
+            recs.iter().for_each(|r| m.open.counted.raise(&r.ts));
+        }
         // Asked before the link came back: it may end before what was missed, or the target.
         let old = fetch <= m.link_fetch;
         m.caught_up(id, &recs, has_more, old);
@@ -382,7 +387,14 @@ pub(crate) async fn open_thread<S: SlackSource + 'static>(
         if !m.open.is_extra() {
             m.full_profile.open = None;
         }
+        // The newest reply known as it opens: the cache's, or what the parent says.
+        let parent = m.find(&channel, &ts).and_then(|p| p.latest_reply.clone());
+        let known = (msgs.last().map(|r| r.ts.as_str()))
+            .into_iter()
+            .chain(parent.as_deref());
+        let counted = Counted::opened(m.seqs.next(), known);
         m.open.thread = Some(Thread {
+            counted,
             channel: channel.clone(),
             root_ts: ts.clone(),
             messages: msgs.into(),
@@ -522,6 +534,10 @@ async fn fetch_thread_inner<S: SlackSource + 'static>(
     let threads: Vec<_> = threads.filter(|t| t.is(channel, ts)).collect();
     let answers = std::iter::repeat_n((recs, arrived), threads.len());
     for (t, (recs, arrived)) in threads.into_iter().zip(answers) {
+        // The first load: what it brings was there as the thread opened.
+        if !t.complete {
+            recs.iter().for_each(|r| t.counted.raise(&r.ts));
+        }
         t.messages.set(recs);
         for rec in arrived {
             insert_sorted(&mut t.messages, rec);

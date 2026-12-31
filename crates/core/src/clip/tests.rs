@@ -374,6 +374,7 @@ fn a_cached_thread_is_not_complete() {
         root_ts: "4.0".into(),
         messages: crate::sync::records("C1", replies).into(),
         complete: false,
+        counted: Default::default(),
     });
     let v = m.view(chrono_tz::UTC);
     assert!(!clip_gone(&v, Some("4.0"), &key));

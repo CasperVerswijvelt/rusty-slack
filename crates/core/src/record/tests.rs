@@ -425,15 +425,9 @@ fn recorder_shown_is_false_for_each_hidden_case() {
         open: ConvView {
             selected: Some("C1".into()),
             thread: Some(ThreadView {
-                latest_ts: None,
-                composer_bar: None,
                 channel: "C1".into(),
                 root_ts: "1.5".into(),
-                title: String::new(),
-                rows: Vec::new(),
-                broadcast_label: String::new(),
-                broadcast_target: None,
-                last_own_ts: None,
+                ..Default::default()
             }),
             ..Default::default()
         },

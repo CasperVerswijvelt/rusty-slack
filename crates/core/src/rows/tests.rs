@@ -242,6 +242,7 @@ fn step(rng: &mut Rng, m: &mut Model, removed: &mut Vec<Removed>) {
                         root_ts: root,
                         messages: vec![parent].into(),
                         complete: true,
+                        counted: Default::default(),
                     });
                 }
                 (Some(root), _) => {

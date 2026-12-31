@@ -436,6 +436,7 @@ pub(super) fn on_changed<S: SlackSource + 'static>(
     if sent_row {
         m.views.touch();
     }
+    let counted = tombstone && m.forget_arrival(channel, &new.ts);
     let joined = crate::thread_line::also_sent(ctx, &mut m, &new, apply)?;
     m.uses.update(channel, &new.ts, apply);
     let (me, emoji) = (m.self_id.clone().unwrap_or_default(), m.emoji.clone());
@@ -452,7 +453,7 @@ pub(super) fn on_changed<S: SlackSource + 'static>(
     people.retain(|u| !m.users.contains_key(u));
     drop(m);
     let Some(rec) = updated else {
-        return Ok(lifted || sent_row || joined || clip);
+        return Ok(lifted || counted || sent_row || joined || clip);
     };
     if !people.is_empty() {
         tokio::spawn(fetch_authors(ctx.clone(), people.into_iter().collect()));

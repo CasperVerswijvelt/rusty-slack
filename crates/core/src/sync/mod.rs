@@ -122,7 +122,7 @@ pub(crate) use dm_notice::{
 pub(crate) use dnd::refresh as refresh_dnd;
 pub(crate) use full::{sync_fresh, sync_fresh_or_limit, sync_or_limit};
 pub(crate) use history::{
-    Pass, fetch_history_in_pass, fetch_thread, open_thread, thread_fetch_failed,
+    Pass, cached_before, fetch_history_in_pass, fetch_thread, open_thread, thread_fetch_failed,
 };
 pub use interact::APP_ACTIONS_AVAILABLE;
 #[cfg(feature = "test-support")]

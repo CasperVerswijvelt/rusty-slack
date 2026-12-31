@@ -11,7 +11,7 @@ use crate::left_off::LeftOff;
 use crate::model::{Model, Older, insert_sorted};
 use crate::search_state;
 use crate::source::SlackSource;
-use crate::sync::{Ctx, SyncError, authors, open_thread, records};
+use crate::sync::{Ctx, HISTORY_LIMIT, SyncError, authors, cached_before, open_thread, records};
 use crate::view::ts_num;
 use slack_store::{ConversationKind, ConversationRecord, MessageRecord};
 use std::sync::Arc;
@@ -41,6 +41,21 @@ pub struct DayScroll {
     pub to: Option<String>,
     /// `to` is a message to show at the top itself, not a day's chip (the first unread).
     pub row: bool,
+    /// The newest message takes the keyboard focus ([`LatestJump::focus`]).
+    pub focus: bool,
+}
+
+/// [`crate::Command::JumpToLatest`]: a window that ends before the newest messages loads the
+/// latest page and scrolls to the end of it. The thread pane, the "New" line and the bar stay.
+/// Nothing for a window that has the newest ones.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LatestJump {
+    pub channel: String,
+    /// [`crate::first_new`] as the pill was pressed: it goes to the top of the view, or as
+    /// near as the end of the list lets it.
+    pub first_new: Option<String>,
+    /// From the End key: the newest message takes the focus.
+    pub focus: bool,
 }
 
 /// The open conversation's jump state. Reset whenever a conversation opens.
@@ -242,7 +257,7 @@ async fn load_window<S: SlackSource + 'static>(
                 .store
                 .lock()
                 .unwrap()
-                .latest_messages(&channel, crate::sync::HISTORY_LIMIT)
+                .latest_messages(&channel, HISTORY_LIMIT)
                 .unwrap_or_default();
             {
                 let mut m = ctx.model.lock().unwrap();
@@ -296,6 +311,12 @@ async fn window_page<S: SlackSource + 'static>(
         m.arrivals(fetch, &recs)
     };
     m.start_missed();
+    // Nothing shown yet: the window's rows were there as it was opened.
+    if m.open.messages.is_empty() {
+        recs.iter().for_each(|r| m.open.counted.raise(&r.ts));
+    }
+    let me = m.self_id.clone();
+    m.open.keep_counted(&recs, newer, me.as_deref());
     m.open.messages.set(recs);
     for rec in arrived {
         insert_sorted(&mut m.open.messages, rec);
@@ -313,6 +334,7 @@ async fn window_page<S: SlackSource + 'static>(
     m.open.window.loading = false;
     m.open.window.jump = None;
     m.open.window.landed = fetch;
+    m.open.settle_counted();
     m.open.gap = None;
     if !m.connected {
         m.note_gap(true);
@@ -348,6 +370,7 @@ impl Model {
             seq: self.seqs.next(),
             to,
             row: false,
+            focus: false,
         });
     }
 
@@ -452,20 +475,115 @@ fn load_at<S: SlackSource + 'static>(
     tokio::spawn(async move {
         let scroll = Some((start.as_str(), row));
         let r = window_page(&ctx, &channel, &anchor, req, fetch, scroll).await;
-        {
-            let mut m = ctx.model.lock().unwrap();
-            m.end_fetch(fetch);
-            if m.history_now(&channel) == req && m.open.selected.as_deref() == Some(&channel) {
-                // The rows stay as they were when the load failed.
-                m.open.window.loading = false;
-                m.open.window.jump = None;
-            }
-        }
-        match r {
-            Ok(()) => ctx.publish(),
-            Err(e) => ctx.fail(e),
-        }
+        loaded(&ctx, &channel, req, fetch, r);
     });
+}
+
+/// A load [`Model::begin_window`] started is over.
+fn loaded<S: SlackSource + 'static>(
+    ctx: &Arc<Ctx<S>>,
+    channel: &str,
+    req: u64,
+    fetch: u64,
+    r: Result<(), SyncError>,
+) {
+    {
+        let mut m = ctx.model.lock().unwrap();
+        m.end_fetch(fetch);
+        if m.history_now(channel) == req && m.open.selected.as_deref() == Some(channel) {
+            // The rows stay as they were when the load failed.
+            m.open.window.loading = false;
+            m.open.window.jump = None;
+        }
+    }
+    match r {
+        Ok(()) => ctx.publish(),
+        Err(e) => ctx.fail(e),
+    }
+}
+
+/// [`crate::Command::JumpToLatest`].
+pub(crate) fn jump_to_latest<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, jump: LatestJump) {
+    let (req, fetch) = {
+        let mut m = ctx.model.lock().unwrap();
+        if !m.jumped(&jump.channel) {
+            return;
+        }
+        // A jump still loading is off, and so is its flash.
+        m.open.window.highlight = None;
+        m.begin_window(&jump.channel)
+    };
+    ctx.publish();
+    let ctx = ctx.clone();
+    tokio::spawn(async move {
+        let r = latest_page(&ctx, &jump, req, fetch).await;
+        loaded(&ctx, &jump.channel, req, fetch, r);
+    });
+}
+
+/// Replaces the rows of the jumped window with the latest page, when this is still the newest
+/// request.
+async fn latest_page<S: SlackSource + 'static>(
+    ctx: &Ctx<S>,
+    jump: &LatestJump,
+    req: u64,
+    fetch: u64,
+) -> Result<(), SyncError> {
+    let channel = jump.channel.as_str();
+    let page = ctx
+        .source
+        .conversation_history(channel, HISTORY_LIMIT as u32, None)
+        .await?;
+    ctx.model.lock().unwrap().fetched(channel, &page.messages);
+    let recs = records(channel, page.messages);
+    ctx.know_users(authors(&recs)).await?;
+    let mut m = ctx.model.lock().unwrap();
+    let current = m.history_now(channel) == req && m.open.selected.as_deref() == Some(channel);
+    if !current || !m.may_land(fetch) {
+        return Ok(());
+    }
+    let arrived = m.cached_all(m.arrivals(fetch, &recs));
+    let older = {
+        let store = ctx.store.lock().unwrap();
+        let oldest = recs.first();
+        if !page.has_more || oldest.is_some() {
+            let from = oldest.map(|r| r.ts.as_str()).filter(|_| page.has_more);
+            let all: Vec<_> = recs.iter().chain(&arrived).cloned().collect();
+            store.replace_messages(channel, &all, from)?;
+        }
+        cached_before(&store, channel, oldest)?
+    };
+    m.landed(fetch);
+    m.start_missed();
+    m.open.messages.set(recs);
+    for rec in arrived {
+        insert_sorted(&mut m.open.messages, rec);
+    }
+    m.open.older = Older {
+        cached: older,
+        on_server: page.has_more,
+        loading: false,
+        failed: false,
+        answered: m.open.older.answered,
+    };
+    let w = &mut m.open.window;
+    (w.active, w.newer, w.latest_known) = (false, false, true);
+    (w.loading, w.history_failed, w.jump, w.landed) = (false, false, None, fetch);
+    m.open.settle_counted();
+    m.open.gap = None;
+    if !m.connected {
+        m.note_gap(true);
+    }
+    settle_channel(&mut m);
+    let to = jump.first_new.as_deref().and_then(|ts| m.first_from(ts));
+    match to {
+        Some(ts) => m.scroll_to_row(ts),
+        None => m.scroll_to(None),
+    }
+    if let Some(s) = &mut m.open.window.scroll {
+        s.focus = jump.focus;
+    }
+    Ok(())
 }
 
 /// `Command::LoadNewer`: the next page after the last shown message of a jumped window, once
@@ -537,6 +655,7 @@ async fn newer_page<S: SlackSource + 'static>(
     }
     m.open.window.newer = newer;
     m.open.window.latest_known = !newer;
+    m.open.settle_counted();
     Ok(())
 }
 

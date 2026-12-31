@@ -58,6 +58,7 @@ pub mod interact;
 mod join_bar;
 mod jump;
 mod kept_edits;
+mod latest_pill;
 mod left_off;
 mod link_route;
 mod login_start;
@@ -260,6 +261,7 @@ pub use jump::{
     JUMP_LIMIT, JUMP_RECENTS, JumpItem, JumpKind, JumpRow, RECENT_LIMIT, jump_results, recent_items,
 };
 pub use kept_edits::KeptEdit;
+pub use latest_pill::{LatestPill, PillList, PillPlace, SeenTo, first_new, pill};
 pub use link_route::{
     LinkRoute, LinkWorkspace, channel_link, group_link, is_mention_link, route_link, user_link,
 };
@@ -427,7 +429,7 @@ pub use views::{
     ThreadItem, ThreadList, TopItem, UnreadEmpty, UnreadFilter, UnreadGroup, UnreadList,
     UnreadSort, ViewBody, ViewData, ViewKind, ViewStatus, Visible, name_matches,
 };
-pub use window::{DayScroll, HighlightPane};
+pub use window::{DayScroll, HighlightPane, LatestJump};
 pub use window_memory::{SavedWindow, fitted_to_screen, moved_onto_screen};
 pub use words::word_at;
 pub use workspaces::{

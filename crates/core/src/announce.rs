@@ -1,7 +1,7 @@
 //! Which live messages are said aloud to a screen reader, and as what. Only one that needs no
 //! notification: it lands where the user is looking.
 
-use crate::model::{Model, Names, Thread, written};
+use crate::model::{Model, Names, Thread, chat};
 use crate::notify::{author, plain, truncate};
 use crate::said::attributed;
 use crate::stand_in::{StandIn, stand_in};
@@ -23,8 +23,7 @@ pub(crate) struct AnnounceCtx<'a> {
 pub(crate) fn announcement(msg: &MessageRecord, ctx: &AnnounceCtx) -> Option<String> {
     // An app's post is chat too.
     let subtype = msg.subtype.as_deref();
-    let chat = written(subtype) || subtype == Some("bot_message");
-    if !chat || msg.user.as_deref() == Some(ctx.me) {
+    if !chat(subtype) || msg.user.as_deref() == Some(ctx.me) {
         return None;
     }
     let root = msg.thread_ts.as_deref().filter(|t| *t != msg.ts);

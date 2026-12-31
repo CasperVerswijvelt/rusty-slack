@@ -364,6 +364,8 @@ pub(crate) fn build_row(
         files,
         me,
         is_own: is_own(m, ctx),
+        countable: pending.is_none()
+            && crate::latest_pill::countable(m.subtype.as_deref(), m.user.as_deref(), ctx.self_id),
         edit_text: own.then(|| edit_text(&m.text)),
         // Block Kit blocks beside the text (not `rich_text`) have no place in the editor, and a
         // save would drop them: such a message is not edited.

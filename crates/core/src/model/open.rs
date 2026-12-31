@@ -32,6 +32,8 @@ pub(crate) struct OpenConv {
     pub bar_done: bool,
     /// What lies before the oldest of `messages` (D32).
     pub older: Older,
+    /// What the pill over its messages counts from.
+    pub counted: crate::latest_pill::Counted,
     /// The open thread pane.
     pub thread: Option<Thread>,
     /// The mark waiting out the viewing delay (D9): (channel, ts).

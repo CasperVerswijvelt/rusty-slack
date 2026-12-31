@@ -269,13 +269,22 @@ impl SlackSource for Fake {
     async fn history_range(
         &self,
         channel: &str,
-        _oldest: Option<&str>,
+        oldest: Option<&str>,
         latest: Option<&str>,
         _inclusive: bool,
         _limit: u32,
     ) -> slack_api::Result<HistoryPage> {
         self.lose()?;
         pass(&self.older_gate).await;
+        // A page after `oldest` alone may have an answer of its own.
+        let after = oldest.filter(|_| latest.is_none());
+        let after = (
+            channel.to_string(),
+            format!("after:{}", after.unwrap_or_default()),
+        );
+        if let Some(page) = self.older.get(&after) {
+            return Ok(page.clone());
+        }
         let key = (channel.to_string(), latest.unwrap_or_default().to_string());
         Ok(self.older.get(&key).cloned().unwrap_or_else(empty_page))
     }

@@ -406,6 +406,7 @@ mod tests {
             root_ts: "1.000100".into(),
             messages: Default::default(),
             complete: true,
+            counted: Default::default(),
         });
         let first = m.ac_data();
         let thread = m.open.thread.as_mut().unwrap();

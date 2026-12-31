@@ -146,9 +146,12 @@ impl Model {
     pub fn add_new(&mut self, rec: &MessageRecord) {
         let root = rec.thread_ts.as_deref().filter(|t| *t != rec.ts);
         let in_channel = root.is_none() || rec.subtype.as_deref() == Some("thread_broadcast");
+        let me = self.self_id.clone();
         for c in self.conversations_mut() {
             if in_channel && c.shows_latest(&rec.channel) {
                 insert_sorted(&mut c.messages, rec.clone());
+            } else if in_channel && c.shows(&rec.channel) {
+                c.note_arrival(rec, me.as_deref());
             }
             if let Some(root) = root
                 && let Some(t) = c.thread.as_mut().filter(|t| t.is(&rec.channel, root))
@@ -365,6 +368,7 @@ impl Model {
     /// Removes every loaded copy of message `ts`; returns what [`Model::restore`] puts back.
     pub fn remove(&mut self, channel: &str, ts: &str) -> Option<Removed> {
         self.uses.remove(channel, ts);
+        self.forget_arrival(channel, ts);
         for f in &mut self.fetches {
             f.arrived.retain(|r| r.channel != channel || r.ts != ts);
         }
