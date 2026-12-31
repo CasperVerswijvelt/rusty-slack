@@ -4,7 +4,7 @@
 use super::{Piece, parse};
 use crate::mrkdwn::{NameLookup, Span, TextStyle};
 
-struct NoNames;
+pub(super) struct NoNames;
 
 impl NameLookup for NoNames {
     fn user(&self, _: &str) -> Option<String> {

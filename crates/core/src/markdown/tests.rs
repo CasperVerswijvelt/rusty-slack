@@ -192,3 +192,38 @@ fn hostile_input_ends() {
         assert!(!parse(&text, &Names).is_empty(), "{unit:?}");
     }
 }
+
+/// What no run of the same opening may make quadratic: the reading ahead stays within a
+/// bound per character.
+#[test]
+fn hostile_input_reads_ahead_a_bounded_amount() {
+    let nested = |unit: &str| unit.repeat(8_000) + &")".repeat(8_000);
+    for text in [">\n".repeat(20_000), nested("[](x"), nested("[a](b c ")] {
+        STEPS.with(|s| s.set(0));
+        assert!(!parse(&text, &Names).is_empty());
+        let steps = STEPS.with(|s| s.get());
+        assert!(steps < text.len() * 64, "{steps} for {:?}", &text[..8]);
+    }
+}
+
+#[test]
+fn an_image_in_a_link_label_shows_its_alt_text() {
+    assert_eq!(
+        shape("[![Build](https://e.com/b.svg)](https://ci.example) [![a](x) b](https://e.com)"),
+        [
+            "link:Build>https://ci.example",
+            " ",
+            "link:a b>https://e.com"
+        ]
+    );
+}
+
+#[test]
+fn a_backslash_that_ends_the_text_stays() {
+    for text in [r"C:\temp\", "\\", "- a\\"] {
+        let shown = text.replace("- ", "• ");
+        assert_eq!(shape(text).concat(), shown, "{text:?}");
+    }
+    // One before a line break is still a hard break.
+    assert_eq!(shape("a\\\nb").concat(), "a\nb");
+}

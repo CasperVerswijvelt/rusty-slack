@@ -123,6 +123,11 @@ pub(super) fn stage(s: &State) -> &'static str {
     }
 }
 
+/// What a screen reader is told of the page, once one shows.
+pub(super) fn description(s: &State) -> Option<String> {
+    shown(s).filter(|_| has_page(s))?.page_description()
+}
+
 /// Whether there is a page to zoom.
 pub(super) fn has_page(s: &State) -> bool {
     stage(s) == PAGE

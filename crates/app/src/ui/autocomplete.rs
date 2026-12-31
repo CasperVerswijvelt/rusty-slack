@@ -568,7 +568,7 @@ fn lead_icon(s: &State, t: &Theme, r: &AcRow, selected: bool, ink: rune::Color) 
             .size(TILE, TILE)
             .radius(TILE_RADIUS)
             .fill(if selected {
-                t.rail_selected_tile
+                t.accent_tile
             } else {
                 t.popup_ring
             })

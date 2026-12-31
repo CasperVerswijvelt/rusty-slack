@@ -105,7 +105,7 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
             .gap(TIMESTAMP_GAP)
             .center_y()
             .child(profile::author_name(s, m, pane, quiet, t))
-            .child(compact_row::time_of(&m.time_label, m, t));
+            .child(compact_row::time_of(m.header_time(), m, t));
         text_col = text_col.child(if list.is_some() && m.edit_doc.is_some() {
             // Yours: the line fades out as the box opens and back in as it closes.
             fade_through_slot(editing.is_none().then(|| ("name".to_string(), name)))
@@ -256,17 +256,18 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
     let toolbar = list.and_then(|_| message_actions::toolbar(s, m, t, pane).map(held_in));
     let focused = list.is_some() && s.is_message_focused(pane, &m.ts);
     // A toolbar follows its row, which reports where it is also while it is out of sight and
-    // has none, where its place depends on that at all. Below the row it lies over the next one:
-    // this row is raised for it, the hovered or focused one only, so that a fading one takes no pointer from the next.
+    // has none, where its place depends on that at all. From its row's top or lower it lies over
+    // the next one: this row is raised for it, the hovered or held one only, so that a fading one
+    // takes no pointer from the next.
     let follows = list.is_some_and(|p| s.has_toolbar(p, &m.ts) && s.toolbar_follows(p));
     let hovered = || {
         let h = s.conv_ui(pane).hover_msg.as_ref();
         h.is_some_and(|(p, t)| *p == pane && *t == m.ts)
     };
     let mut strip = None;
-    if follows
-        && (hovered() || s.is_message_focused(pane, &m.ts))
-        && message_actions::toolbar_top(s, m, pane).is_some_and(|top| top < 0.0)
+    if list.is_some()
+        && (hovered() || held)
+        && message_actions::toolbar_top(s, m, pane).is_some_and(|top| top <= 0.0)
     {
         c = c.paint_order(HOVERED_ORDER);
         let reach = list.filter(|_| toolbar.is_some());
@@ -369,8 +370,9 @@ fn lead_time(s: &State, m: &MessageRow, list: Option<Pane>, pane: Pane, t: &Them
     col().w(AVATAR).h(0.0).children(line)
 }
 
-/// "Sending…" at the row's lower right, over its padding: it takes no room. It fades in only
-/// once the send takes long. The row's sentence says "sending" at once.
+/// "Sending…" at the right of the row's lower edge, half below it: it takes no room and lies in the
+/// leading between this row's last line and what follows, so a full line stays readable. It fades
+/// in only once the send takes long. The row's sentence says "sending" at once.
 fn sending_mark(pane: Pane, ts: &str, t: &Theme) -> El {
     let fade_in = Motion::fade(Motion::MEDIUM, Motion::SENDING_AFTER);
     let fade_out = Motion::fade(Motion::INSTANT, Duration::ZERO);
@@ -378,7 +380,7 @@ fn sending_mark(pane: Pane, ts: &str, t: &Theme) -> El {
         .key(format!("{}sending-{ts}", pane.prefix()))
         .a11y_hidden()
         .inert()
-        .pin(None, None, Some(GUTTER), Some(0.0))
+        .pin(None, None, Some(GUTTER), Some(-z(6.0)))
         .px(z(4.0))
         .radius(z(3.0))
         .fill(t.pane_bg)

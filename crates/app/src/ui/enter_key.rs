@@ -1,4 +1,4 @@
-//! What Return does in a message box (Preferences > Messages). Cmd+Return (Ctrl+Return off
+//! What Return does in a message box (Preferences > Advanced). Cmd+Return (Ctrl+Return off
 //! macOS) sends in both modes, in lists, quotes and code too, and with suggestions open. Plain
 //! Return on an open list accepts, which the box's own key handler does.
 

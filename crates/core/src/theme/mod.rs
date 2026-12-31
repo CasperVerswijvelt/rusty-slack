@@ -4,12 +4,14 @@
 mod color;
 mod custom;
 mod edit;
+mod grounds;
 mod share;
 #[cfg(test)]
 mod tests;
 
 pub use custom::{APP_BADGE, APP_PRESENCE, APP_PRESENCE_DARK, CustomTheme};
 pub use edit::{HexInput, ThemeSlot, can_import, hex_input};
+pub use grounds::{RailInks, ink_on_ground, text_on_ground};
 pub(crate) use share::theme_in_message;
 pub use share::{SharedTheme, ThemeStringError, parse_theme, theme_in_text, theme_string};
 
@@ -90,23 +92,6 @@ pub struct Palette {
     pub rail_presence_dark: Option<u32>,
 }
 
-impl Palette {
-    /// How strongly a muted row's `#` and name are drawn over the sidebar: the faintest that
-    /// still reads. Increase Contrast asks for more.
-    pub fn muted_opacity(&self, dark: bool, contrast: bool) -> f32 {
-        let (bg, text) = if dark {
-            (self.sidebar_bg_dark, self.sidebar_text_dark)
-        } else {
-            (self.sidebar_bg, self.sidebar_text)
-        };
-        let (bg, text) = (opaque(bg), opaque(text));
-        let min = if contrast { MUTED_RAISED } else { MIN_CONTRAST };
-        (50..100u8)
-            .find(|&a| bg.mix(text, f64::from(a) / 100.0).contrast(bg) >= min)
-            .map_or(1.0, |a| f32::from(a) / 100.0)
-    }
-}
-
 impl ThemeId {
     /// The name Slack shows.
     pub fn name(self) -> &'static str {
@@ -128,8 +113,6 @@ const WHITE: Rgb = Rgb(255, 255, 255);
 const BLACK: Rgb = Rgb(0x1d, 0x1c, 0x1d);
 /// WCAG AA for body text.
 const MIN_CONTRAST: f64 = 4.5;
-/// A muted row under Increase Contrast.
-const MUTED_RAISED: f64 = 5.2;
 /// A shape that carries meaning (the selected row, a presence dot) against its ground.
 const SHAPE_CONTRAST: f64 = 3.0;
 /// A badge (and a loading shape or letter tile) against the sidebar, and against the white pane.
@@ -325,24 +308,6 @@ pub fn ring_on(surface: Rgb) -> Rgb {
         .unwrap_or(Rgb(0, 0, 0))
 }
 
-/// `text` on the `0xRRGGBBAA` sidebar `ground`: its hue at the lightness closest to its own that
-/// reads there, also under `hover`. Black or white where none does.
-pub fn text_on_ground(text: Rgb, ground: u32, hover: u32) -> Rgb {
-    let ground = opaque(ground);
-    let hovered = ground.mix(opaque(hover), f64::from(hover as u8) / 255.0);
-    let worst = |c: Rgb| c.contrast(ground).min(c.contrast(hovered));
-    let found = closest_lightness(text, |c| worst(c) >= MIN_CONTRAST);
-    if worst(found) >= MIN_CONTRAST {
-        return found;
-    }
-    let black = Rgb(0, 0, 0);
-    if worst(black) > worst(WHITE) {
-        black
-    } else {
-        WHITE
-    }
-}
-
 /// What the app shows for these settings: `Custom` with no colours is Aubergine.
 pub fn effective_theme(id: ThemeId, custom: Option<&CustomTheme>) -> ThemeId {
     match (id, custom) {
@@ -354,8 +319,8 @@ pub fn effective_theme(id: ThemeId, custom: Option<&CustomTheme>) -> ThemeId {
 /// The palette of `id`. `Custom` with no colours saved is Aubergine.
 pub fn palette(id: ThemeId, custom: Option<&CustomTheme>) -> Palette {
     match (effective_theme(id, custom), custom) {
-        (ThemeId::Aubergine, _) => custom::correct_dots(AUBERGINE, None),
+        (ThemeId::Aubergine, _) => custom::finish(AUBERGINE, None),
         (ThemeId::Custom, Some(c)) => custom::derive(c),
-        (id, _) => custom::correct_dots(from_frame(seed(id)), None),
+        (id, _) => custom::finish(from_frame(seed(id)), None),
     }
 }

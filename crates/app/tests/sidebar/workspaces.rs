@@ -145,6 +145,40 @@ fn notification_click_switches_workspace() {
 }
 
 #[test]
+fn a_notification_click_to_another_workspace_stops_a_people_lookup() {
+    let mut rt = Runtime::new(demo(), ui::view, (1200.0, 800.0), Env::new(true, 1.0));
+    rt.frame(0.0);
+    rt.click("CDEMOENG");
+    support::wait(&mut rt, "#engineering", |s| {
+        s.view_state().selected.as_deref() == Some("CDEMOENG")
+    });
+    rt.click("header-name");
+    support::wait(&mut rt, "the details", |s| {
+        s.view_state().details.as_ref().is_some_and(|d| d.loaded)
+    });
+    support::settle(&mut rt);
+    rt.click("details-tab-members");
+    support::settle(&mut rt);
+    rt.click("details-add-people");
+    support::settle(&mut rt);
+    rt.state.record_commands();
+    // The answer is only taken up on a refresh, so the lookup is still under way.
+    rt.paste("ken@example.com; grace");
+    rt.frame(1.0 / 60.0);
+    assert!(
+        (rt.state.sent_commands().iter()).any(|c| matches!(c, Command::AddPeopleMany(_))),
+        "the list is being looked up"
+    );
+    rt.state.notification_clicked_in("TDEMO2", "CNWLGEN", None);
+    let stop = Command::AddPeopleSearch {
+        conversation: String::new(),
+        query: String::new(),
+        picked: Vec::new(),
+    };
+    assert!(rt.state.sent_commands().contains(&stop));
+}
+
+#[test]
 fn hidden_workspace_selected_conversation_still_notifies() {
     let notes = RecordingNotifier::default();
     let mut s = demo();

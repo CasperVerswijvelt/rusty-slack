@@ -87,9 +87,9 @@ fn body(s: &State, pane: Pane, thread: &ThreadView, t: &Theme) -> El {
             .find(|m| m.ts == thread.root_ts);
         let rows = col().w_full().children(root.into_iter().flat_map(|m| {
             // Nothing scrolls yet, so the day's chip is no sticky row but its line is drawn.
-            let chip = m
-                .day_label(s.today)
-                .map(|label| day_chip::sticky_row(pane, day_chip::key(pane, &m.ts), &label, t));
+            let chip = m.day.zip(m.day_label(s.today)).map(|(day, label)| {
+                day_chip::sticky_row(pane, day_chip::key(pane, day), &label, t)
+            });
             chip.into_iter()
                 .chain([messages::message(s, m, t, pane).key(row_key(&m.ts))])
         }));
@@ -135,7 +135,7 @@ fn list(s: &State, pane: Pane, root: &str, count: usize, t: &Theme) -> El {
     let bottom_root = root.to_string();
     let (end_pad, clearance) = messages::list_end(s, pane);
     let headers = header_items(&items);
-    col()
+    let list = col()
         .w_full()
         .grow(1.0)
         .key(list_key(root))
@@ -177,9 +177,7 @@ fn list(s: &State, pane: Pane, root: &str, count: usize, t: &Theme) -> El {
                             };
                             match item {
                                 ListItem::Message(r) => Cow::Owned(row_key(&th.rows[r].ts)),
-                                ListItem::Day { row, .. } => {
-                                    Cow::Owned(day_chip::key(pane, &th.rows[row].ts))
-                                }
+                                ListItem::Day { day, .. } => Cow::Owned(day_chip::key(pane, day)),
                             }
                         }
                     },
@@ -193,9 +191,9 @@ fn list(s: &State, pane: Pane, root: &str, count: usize, t: &Theme) -> El {
                                 return ephemeral::rows(s, &t, pane, Some(&owned_root));
                             };
                             match item {
-                                ListItem::Day { row, .. } => day_chip::sticky_row(
+                                ListItem::Day { day, .. } => day_chip::sticky_row(
                                     pane,
-                                    day_chip::key(pane, &th.rows[row].ts),
+                                    day_chip::key(pane, day),
                                     &items[i].chip_label(s.today).unwrap_or_default(),
                                     &t,
                                 ),
@@ -236,7 +234,8 @@ fn list(s: &State, pane: Pane, root: &str, count: usize, t: &Theme) -> El {
                     s.check_clip_away()
                 }),
         )
-        .children(clearance)
+        .children(clearance);
+    s.landing(pane, list)
 }
 
 /// "N replies" and a rule, under the root.

@@ -89,11 +89,17 @@ pub(super) fn body(s: &State, data: &ViewData, t: &Theme) -> (&'static str, El) 
                         s.side_fold(ACTIVITY, &item.key, item.out_of_sight, row)
                     }
                     None if list.offers_older() => side_controls::older_row(&t),
-                    None => footer_line("activity-more-line".into(), "Loading more…", &t),
+                    None => {
+                        let t = t.for_sidebar();
+                        footer_line("activity-more-line".into(), "Loading more…", &t)
+                    }
                 }
             },
         );
-    ("list", side::scroll("Activity").child(rows))
+    let shows = (filter, list.unreads, list.kinds, list.vip_only);
+    let list = side::scroll("Activity").child(rows);
+    let list = crate::ui::places::keep_view(s, list, ACTIVITY_ROWS, shows);
+    ("list", crate::ui::places::tabbed(list, filter))
 }
 
 /// No item to draw: the Unreads switch first, else the kinds menu.
@@ -245,7 +251,7 @@ fn unread_dot(item: &ActivityItem, t: &Theme) -> Option<El> {
                 el().key(format!("activity-unread-{}", item.key))
                     .size(SIDE_DOT, SIDE_DOT)
                     .radius(SIDE_DOT / 2.0)
-                    .fill(t.accent_blue),
+                    .fill(t.sidebar_mark()),
             )
     })
 }

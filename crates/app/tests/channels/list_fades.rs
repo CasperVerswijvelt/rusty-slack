@@ -9,10 +9,15 @@ use support::{demo_state, has_key, launch, press, settle, step, wait_state};
 
 /// Wakes the UI as core does, a frame at a time, until `loaded`. Returns the frames drawn since.
 fn wake_until(rt: &mut Runtime<State>, loaded: impl Fn(&State) -> bool) {
+    take_until(rt, loaded);
+    step(rt, 0.02);
+}
+
+/// Wakes the UI as core does until `loaded`, drawing no frame.
+fn take_until(rt: &mut Runtime<State>, loaded: impl Fn(&State) -> bool) {
     for _ in 0..2000 {
         rt.update(|s, tx| s.wake_refresh(tx, false));
         if loaded(&rt.state) {
-            step(rt, 0.02);
             return;
         }
         std::thread::sleep(std::time::Duration::from_millis(10));
@@ -86,6 +91,21 @@ fn channel_browser_list_fades_in_after_the_modal_appeared() {
     wake_until(&mut rt, browser_loaded);
     assert!(exiting(&rt, "browser-loading"), "the placeholders fade out");
     assert!(row_opacity(&rt, "browse-") < 1.0, "the rows fade in");
+}
+
+/// The saved list often lands within a frame of other news: that news keeps its motion.
+#[test]
+fn the_saved_list_landing_takes_no_fade_with_it() {
+    let mut rt = browser_loading();
+    for _ in 0..10 {
+        step(&mut rt, 0.05);
+    }
+    take_until(&mut rt, browser_loaded);
+    let mut view = rt.state.view_state().clone();
+    view.saved_arrived = !view.saved_arrived;
+    rt.update(|s, tx| s.wake_with(view, tx));
+    step(&mut rt, 0.02);
+    assert!(exiting(&rt, "browser-loading"), "the placeholders fade out");
 }
 
 #[test]

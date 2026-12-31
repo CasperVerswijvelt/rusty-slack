@@ -87,7 +87,7 @@ fn the_enter_rows_follow_the_setting() {
     let sends = new_line(&mut rt);
     press(&mut rt, Key::Command(','), Mods::CMD);
     settle(&mut rt);
-    rt.click("prefs-nav-messages");
+    rt.click("prefs-nav-advanced");
     settle(&mut rt);
     rt.update(|_, tx| tx.scroll_into_view("prefs-enter-newline"));
     settle(&mut rt);

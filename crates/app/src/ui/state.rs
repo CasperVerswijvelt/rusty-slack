@@ -46,6 +46,7 @@ pub struct State {
     pub(super) hold: super::sidebar_hold::Hold,
     /// The drags of the sidebar and its moved section (`arrange_drag.rs`).
     pub(super) arrange: super::arrange_drag::Arrange,
+    pub(super) places: super::places::Places,
     /// The same for the DMs and Activity lists (`views/side_hold.rs`).
     pub(super) side_hold: super::views::SideHold,
     /// What "Find a DM" filters by; it clears when the list closes.
@@ -134,6 +135,8 @@ pub struct State {
     pub(super) prefs_last: Option<prefs::Section>,
     /// Zoom and theme: defaults until `launch` loads the file.
     pub(super) settings: Settings,
+    /// The installed spell check dictionaries, once read ([`State::read_spell_installed`]).
+    pub(super) spell_installed: Option<Vec<String>>,
     /// Where `settings` are saved; `None` in the demo, snaps and tests.
     pub(super) settings_dir: Option<PathBuf>,
     /// The `SaveDraft` and `KeepEdit` commands sent, when a test asked for the record.
@@ -242,6 +245,7 @@ impl State {
             quit_ask: None,
             hold: Default::default(),
             arrange: Default::default(),
+            places: Default::default(),
             side_hold: Default::default(),
             dm_query: super::search::single_line(),
             side_flip: None,
@@ -291,6 +295,7 @@ impl State {
             prefs: None,
             prefs_last: None,
             settings: Settings::default(),
+            spell_installed: None,
             settings_dir: None,
             sent_drafts: Vec::new(),
             strip_hidden: false,

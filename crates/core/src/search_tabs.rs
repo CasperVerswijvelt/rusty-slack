@@ -5,6 +5,7 @@ use crate::files::FileItem;
 use crate::search::Filter;
 use crate::search_filters::{FilterChip, PeopleOptions};
 use crate::search_state::SearchRow;
+use crate::search_state::left_out::LeftOut;
 use slack_api::SearchSort;
 use std::sync::Arc;
 
@@ -144,6 +145,8 @@ pub struct SearchView {
     /// The answer to the last [`crate::Command::SearchPeopleOptions`] for this query.
     pub people_options: Option<PeopleOptions>,
     pub tabs: SearchTabs,
+    /// What the channels left out of search hide.
+    pub left_out: LeftOut,
 }
 
 impl SearchView {
@@ -160,7 +163,9 @@ impl SearchView {
             SearchTab::Channels => self.tabs.channels.rows.len(),
             SearchTab::People => self.tabs.people.rows.len(),
         };
-        Some(count_said(self.tab, state, loaded))
+        // Nothing shows, yet something was found: the line says why.
+        let hidden = self.left_out_line().filter(|_| self.all_hidden());
+        hidden.or_else(|| Some(count_said(self.tab, state, loaded)))
     }
 
     pub fn state(&self, tab: SearchTab) -> &TabState {
@@ -219,7 +224,7 @@ fn count_said(tab: SearchTab, state: &TabState, loaded: usize) -> String {
 }
 
 /// `n` with thousands separated by commas (en-US).
-fn grouped(n: u32) -> String {
+pub(crate) fn grouped(n: u32) -> String {
     let digits = n.to_string();
     let mut out = String::new();
     for (i, c) in digits.chars().enumerate() {

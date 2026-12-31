@@ -38,7 +38,7 @@ pub(super) fn tabs(shown: LaterTab, t: &Theme) -> El {
 }
 
 /// The list and its id: another id fades through.
-pub(super) fn body(data: &ViewData, tab: LaterTab, t: &Theme) -> (&'static str, El) {
+pub(super) fn body(s: &State, data: &ViewData, tab: LaterTab, t: &Theme) -> (&'static str, El) {
     let items = data.later().unwrap_or_default();
     if items.is_empty() {
         let state = not_ready(data);
@@ -73,12 +73,15 @@ pub(super) fn body(data: &ViewData, tab: LaterTab, t: &Theme) -> (&'static str, 
             move |s: &State, i| match s.view_state().side.as_ref().and_then(|d| d.later()?.get(i)) {
                 Some(it) => item(s, it, tab, &t),
                 None if more => {
+                    let t = t.for_sidebar();
                     footer_line("later-more-line".into(), "Older items are not shown", &t)
                 }
                 None => el(),
             },
         );
-    ("list", side::scroll("Later").child(rows))
+    let list = side::scroll("Later").child(rows);
+    let list = crate::ui::places::keep_view(s, list, LATER_ROWS, tab);
+    ("list", crate::ui::places::tabbed(list, tab))
 }
 
 fn item_id(i: &SavedItem) -> String {
@@ -237,7 +240,12 @@ fn item(s: &State, i: &SavedItem, tab: LaterTab, t: &Theme) -> El {
         );
     }
     if let Some(m) = &i.message {
-        let face = avatar::of_message(s, m, LATER_AVATAR, LATER_AVATAR / 4.0, z(8.0), t);
+        // An emoji with no picture draws its name in the body colour.
+        let on_sidebar = Theme {
+            text_body: t.sidebar_text,
+            ..*t
+        };
+        let face = avatar::of_message(s, m, LATER_AVATAR, LATER_AVATAR / 4.0, z(8.0), &on_sidebar);
         let mut words = col().w(0.0).grow(1.0).min_w(0.0);
         if !i.author().is_empty() {
             words = words.child(
@@ -295,14 +303,16 @@ fn item(s: &State, i: &SavedItem, tab: LaterTab, t: &Theme) -> El {
             tx.live_only();
         }
     });
-    let actions_of_row = self::actions(i, tab, t)
-        .into_iter()
-        .map(|a| a.focus_group_item(false).focusable(current));
+    let actions_of_row = self::actions(i, tab, t).into_iter().map(|a| {
+        a.size(LATER_ROW_ACTION, LATER_ROW_ACTION)
+            .focus_group_item(false)
+            .focusable(current)
+    });
     let fade = Motion::fade(Motion::SHORT, Duration::ZERO);
     let mut actions = row()
         .key(format!("later-actions-{id}"))
-        .pin(None, Some(z(4.0)), Some(z(6.0)), None)
-        .padding(TOOLBAR_PAD)
+        .pin(None, Some(z(1.6)), Some(z(6.0)), None)
+        .padding(z(1.6))
         .radius(TOOLBAR_RADIUS)
         .fill(t.popup_bg)
         .border(TOOLBAR_RING, t.popup_ring)

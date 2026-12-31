@@ -8,7 +8,6 @@ Defaults taken while you were away, for you to judge: the choice, `alt:` the alt
 - A muted conversation never notifies, DMs and mentions included; its row is dimmed, not bold, and keeps the mention badge · alt: mentions still notify.
 - Global levels are Everything, Mentions and DMs, Nothing (silences DMs too); a channel at Everything notifies thread replies only as at Mentions · alt: Slack's two levels; every reply.
 - Messages shown in Unreads, Threads, Activity and Later are never cached, so these views are empty offline · alt: cache them · cost: a schema and invalidation.
-- Drafts are stored as marked-up text, so a draft, saved ones too, loses underline, also over Save as draft and Open · alt: a blocks JSON column · cost: a migration of the drafts tables.
 - Section collapse is kept on this computer only; a collapsed section still shows its unread rows and the selected row · alt: a guessed server field; hide all rows.
 - New message finds only people already known here (the To field says so) · alt: edge `users/search`, as `@` does.
 - At first start: layout Clean, a channel opens at the newest message and is marked read (in view, at the bottom, window focused, after 1 s) · alt: Compact; mark on Esc only.
@@ -39,7 +38,7 @@ Defaults taken while you were away, for you to judge: the choice, `alt:` the alt
 - A move or star removes the channel from every section that lists it, and still inserts into a target that already has it · alt: only the shown one; skip the insert.
 - Option+Up/Down walk visible rows (Shift: unread only) from the shown place, without wrapping; from the composer too, not under menus · alt: wrap.
 - Beside a DMs, Activity or Later list, Option+Up/Down walk its conversations once each and open the channel, not the item · alt: open the item as a click does.
-- Back and Forward keep 50 places per workspace (not thread panes) with their side list; views keep no scroll position; the sidebar row is not selected under a view · alt: unbounded, restore scroll.
+- Back and Forward keep 50 places per workspace (not thread panes) with their side list, and the search results, Unreads, Threads, Files, Sent and side lists return to their scroll place (a row and an offset; any other open starts at the top; Drafts, Scheduled and People do not); the sidebar row is not selected under a view or the search results · alt: unbounded, restore on every open.
 - Back and Forward skip conversations you left; Recent lists the same visits as Cmd+K · alt: a full history list.
 - The rail has Later; More opens Unreads, Threads and Browse channels beside its item, and the sidebar's hidden top items (below).
 - DMs, Activity and Later list in the sidebar column with the pick beside it; Unreads, Threads and Files take the pane (the rail then selects nothing) · alt: all in the pane.
@@ -90,6 +89,7 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - One-click reactions start as your most used · alt: three of your own, or none.
 - Skin tone is your account's until picked here; it applies to picker, `:` and one-click inserts · alt: per emoji.
 - In a narrow pane the hover toolbar drops below the stuck day chip, and the next day's chip on its way up · alt: over the chip.
+- Beside an open edit box the row below keeps its toolbar at its own row's top, over its own first line, and the row above keeps it from reaching past the box's top · alt: no toolbar on those rows.
 
 ## Threads
 
@@ -113,6 +113,7 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 ## Composer
 
 - Drafts escape literal markers behind an invisible mark; old drafts load as plain text; unknown elements are kept whole (below) · alt: read old drafts as mrkdwn.
+- A draft keeps underline as `\+` around the words, which no earlier draft can hold unread; an older build would show those two characters as text · alt: a blocks column · cost: a migration of the drafts tables.
 - Messages are sent as `rich_text` blocks with `client_msg_id` and no `text`, as the web client · alt: mrkdwn text (loses underline, lists, tones).
 - One paragraph, quote or code block per line; neighbours join on send; ordered list numbers are worked out · alt: keep blocks one to one.
 - Text form: `>` quotes, `•` and `N.` lists; `:name:` is an emoji if standard or lettered · alt: `◦` and `▪` nested bullets.
@@ -224,6 +225,7 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - Remind me on an unsaved message saves it; Save on a completed item reopens it; Complete has Undo.
 - Due labels follow your clock setting and tick each minute while shown.
 - A Later item shows conversation, due label (red when overdue), author and two lines; hover has Complete, Remind me, Remove · alt: a More menu.
+- A Later item's hover buttons are 24 pt and sit high in the corner, so a click in the middle of a short row opens it · alt: full size buttons · cost: that click completes the item.
 - Later and star lists that cross a local change are reread, so another client's change can lag a minute · alt: merge.
 - Live `saved_*` and `star_*` events only trigger a reread, at most one a minute · alt: apply their fields.
 - The app, not core, refuses an out-of-range reminder time.
@@ -262,6 +264,12 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - No file type filter, "Only my channels" or "Exclude automations": no syntax, and local filtering breaks totals.
 - A retry that finds a filtered person renamed restarts both tabs · alt: keep the loaded tab.
 - Closed: a filter name that meant nobody when asked stays so for that search, also on a tab opened after a rename, until a chip change or the query sent again. Both tabs ask for the same people: looking again on a later tab would make Files and Messages disagree, restarting the loaded tab throws away what is read, and telling a rename from a user loaded later needs new state · alt: pins per tab · cost: state per tab.
+- Channels left out of search are kept on this computer per workspace, not read from or written to the account · alt: `search_exclude_channels` · cost: an unprobed web-only preference.
+- They hide loaded messages and files only, a file only when every known place is left out; tab counts stay Slack's totals · alt: also filter Channels and "Files and links".
+- Files with no known place (all of them in the default order) stay, and the Files tab says some may be from left out channels · alt: ask where each was shared · cost: a request per file.
+- With an `in:` nothing is hidden, as every result comes from the channels it names; "Show" lasts while the query text is the same · alt: always hide; remember it.
+- A page that shows nothing new waits for "Load more" · alt: fetch on until a result shows · cost: every page of a large search.
+- Only joined channels are offered to leave out, at most 8 matches · alt: every channel.
 - Scheduling `+:emoji:` alone schedules it as text · alt: refuse it.
 - After a listed file is deleted, Files search asks the last two or more pages again so no result is skipped, a few extra requests per delete · alt: skip at most one result.
 
@@ -965,9 +973,17 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - The rail keeps its width, as the workspace tiles fill it; only the captions go and the items stand closer.
 - The rail's menu opens on every rail control and the rail itself, the workspace tiles too.
 
+## Advanced page
+
+- Advanced replaces General, last in the list: the Enter choice, Other options (tray icon, Start at login), Download location, Search options · alt: keep General and add Advanced beside it · cost: one more page with two or three rows.
+- Messages keeps one link line that leads to Advanced, where the Enter choice was · alt: no line · cost: people miss the moved choice.
+
 ## Spell check and clip speed
 
 - Both are in Preferences > Messages, for all workspaces.
+- Spell check languages: Automatic and one box per installed dictionary, hidden where the system lists none (macOS) · alt: a drop-down of one language, as Slack on Linux · cost: a long list to scroll past.
+- A saved language that is not installed counts as not chosen and stays saved · alt: fall back to its base language · cost: one setting can check nothing it names.
+- The list of dictionaries is read once a run · alt: read it each time the page shows · cost: a dictionary installed meanwhile waits for a restart.
 - The default speed is for audio in messages, which has the speed button. Videos and your own unsent recording play at 1x: they have no button to change it back with.
 
 ## Saved drafts and a damaged cache
@@ -993,11 +1009,13 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 
 - An item grows with the replies that come or are sent while it is listed, up to 20. Older ones then count as hidden. The view opened again starts from the 2 newest.
 - The order stays until the view opens again or loads more: a new reply makes an item unread where it stands. A thread that is not listed does not join.
-- Nothing is asked again after a reconnect: what was missed shows when the view or the thread opens again.
+- After a reconnect the view, while shown, asks for its first page once. A listed thread outside that page (more than 20 active since) shows what was missed when the view or the thread opens again · alt: page through, or read each thread · cost: a request per page or thread.
+- That page names only a thread's newest replies: earlier ones of the gap count as hidden and not as unread. A reply deleted in the gap stays shown, and a thread marked unread elsewhere in it stays read, until the view opens again · alt: read each changed thread · cost: a request per thread.
 - A reply to a thread open in a thread pane does not make its item unread, until a mark from Slack lies before it. That can be the late echo of your own mark, for a reply that came in between.
 - Counts that say no thread is unread clear the bold of the Threads row, not the numbers on the items.
 - Slack deleting a reply no page named only lowers the root's count. While a delete of yours is on its way too, the hidden count can be one too high until Slack counts that one out.
-- Slack's counts say that a thread is unread, not which. With no unread item the Threads row stays bold until the counts say otherwise, a page brings an unread thread or the whole list is loaded. With an unread item, reading it clears the bold · alt: ask for the counts again after each read · cost: a request per read.
+- Slack's counts say that a thread is unread, not which. With no unread item the Threads row stays bold until the counts say otherwise, a page brings an unread thread, a reconnect names it or the whole list is loaded. With an unread item, reading it clears the bold · alt: ask for the counts again after each read · cost: a request per read.
+- An unread thread a reconnect names outside the list keeps the Threads row bold until a page lists it, a first page that is the whole list lacks it, you read it or a mark says so, its root or kept newest reply is deleted (an earlier unread reply then shows no bold until the next counts) or you leave its channel. Unfollowing it elsewhere clears it only with such a whole list. Reading it in its pane sends no mark, so Slack and the next counts can still call it unread. More than 20 such threads fall back to the counts' rule · alt: mark it read in Slack · cost: a request per thread opened.
 - Sending a reply marks a listed unread thread read with the call that opening it uses. A read or unlisted thread gets no call. A refusal is quiet.
 - A deleted root takes its item away until Slack sends the tombstone.
 - An event during the first load, for a message loaded nowhere, is lost: the page is what shows.
@@ -1007,17 +1025,26 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - A command's answer or error in a card shows above the reply line while the card's box is open. Closing the box hides it until it opens again.
 - A thread open in a conversation window has no box on its card: the card's box closes (the text is kept), and Reply brings that window forward to its box · alt: two boxes that share the text, as the main window's thread pane and a window have.
 - `markdown` blocks: code has no syntax highlighting, task boxes are the characters ☐ ☑ and line breaks in a paragraph are kept. Previews and copy read them as mrkdwn, so an escaped `*x*` can read as bold there; search results without a `text` show the Markdown as written · alt: highlight by language, and escapes that survive mrkdwn.
+- Clean up channels goes by the newest message read and the visits this app remembers (the last 5,000 conversations; a window of its own counts only through what you read there), and starts at 3 months. It has no find field and no bulk archive (that hits every member). Rows say "Unread messages", not how many: no count is kept. Switching workspace stops a run, and the one switched to says how far it got · alt: let it finish in the background.
 - The description reminder asks on sends from the message box, a thread, a conversation window and New message. "Add descriptions" opens the first picture's dialog and you press Send again · alt: walk through every picture, then send.
 - Unread messages limited to sections: a third chooser, kept per workspace on this computer. A deleted section falls out, and with none left all show. Shift+Esc still marks everything · alt: Shift+Esc follows the choice in that view.
 - Files opens on "Recently viewed" once a file was looked at here: the large view (stepping included), a download, an open or its page in the browser count. A picture of a link preview is no file, and a clip played inside its message does not count. 50 per workspace. The list is not reordered while you look at it, only at the next opening · alt: move a row at once · cost: rows jump under the pointer.
 - A recently viewed file's record is asked with `files.info` (15 rows at a time, 3 calls at once) unless a list already holds it, so the tab is empty with an error offline after a restart, and a file from a conversation you left drops out of sight until Slack allows it · alt: keep the records in the cache · cost: a table that must follow renames and deletes.
+- A first sync that fails with nothing cached: the DMs list and the sidebar still read as empty under the error banner · alt: an error line with a Try again that syncs · cost: a retry command and a failed state in each list.
+- Offline or after an error, a conversation with nothing cached is blank while it is asked for, not placeholders: nothing may ever answer · alt: placeholders while a request is out · cost: a publish when each request starts.
+- A message not sent stays at the bottom; one of an earlier day gets its own header with the day in its time, not a day line · alt: keep it under its own day · cost: it moves up, out of sight.
+- In the compact layout an unsent message of an earlier day shows its clock time only; the date is in the time's tooltip and spoken label · alt: a day beside the name · cost: a wider text line for one rare row.
 
 ## Accessibility
 
 - The unread summary counts conversations and mentions as the badges do (a muted one only when it mentions you) and leaves out due reminders, Activity and threads. It is said with "Announce incoming messages" off too · alt: name the conversations · cost: a long sentence to sit through.
-- PDF pages have no text for screen readers, only their number · alt: read out the page's text · cost: text extraction and its sentences.
+- A PDF page's text for screen readers is one description of at most 4,000 characters, in the order PDFKit gives it, with no headings, links or reading by line, and no OCR for scans · alt: a text element per line or OCR · cost: positions per line and their elements, or a Vision pass for each page.
 - Time zone, contact sharing and discoverability settings are left out: they need undocumented Slack writes · alt: add them for demo only, or record the calls first · cost: probe work per setting.
 - A dialog opened from a conversation window leaves you in the main window when closed · alt: go back to that window · cost: each way a dialog closes must say whether it led somewhere.
 - A Threads card that goes with the focus in its box hands it to the card below, never the one above · alt: the nearest one.
 - A pasted name picks a person only on an exact handle, display name or real name; a group is offered by the start of its handle or name, two at most; Slack is asked only about emails no known profile has · alt: match loosely or search Slack per name · cost: guesses, or one call per name.
 - "Edit in browser" opens a snippet's edit page, else its file page, from the message, Files, search and large view menus · alt: edit in the app · cost: an undocumented Slack write.
+- A sidebar hover that text does not read on is weakened, or turned to the other direction, before the text moves; saved themes' hover can change · alt: a text colour per state · cost: more tokens, and names that change under the pointer.
+- The retry button on a side list hovers like a sidebar row · alt: the pane's hover · cost: no text reads on both the sidebar and that hover for some custom greys.
+- The Unreads switch's track moves, or gets an edge, where the sidebar is close to its colour · alt: keep it flat · cost: it fades into some custom sidebars.
+- The find box's focus ring and the Manage button's fill are not fitted to custom sidebars · alt: fit them too · cost: two more tokens.

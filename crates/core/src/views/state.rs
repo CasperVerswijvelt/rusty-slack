@@ -64,6 +64,8 @@ pub(crate) struct Group {
 /// What a built view depends on: another value builds it again.
 #[derive(PartialEq)]
 pub(super) struct BuildKey {
+    /// The conversations are still on their way.
+    pub(super) arriving: bool,
     pub(super) generation: u64,
     pub(super) kind: ViewKind,
     pub(super) names: (u64, u64),
@@ -112,13 +114,16 @@ impl Views {
         self.generation += 1;
     }
 
-    /// Slack's counts are in. They do not say which threads are unread: with an unread item, it
-    /// may be the only one. With none unread, the listed ones were read elsewhere.
+    /// Slack's counts are in. They do not say which threads are unread: with an unread item or a
+    /// thread kept by name, it may be the only one. With none unread, the listed ones were read elsewhere.
     pub fn set_thread_counts(&mut self, counts: ThreadCounts) {
         let listed = self.threads.items.iter().any(|e| e.state.bold());
         let t = &mut self.threads;
-        t.others_unread = counts.has_unreads && (t.others_unread || !listed);
+        let others = counts.has_unreads && (t.others_unread || !listed && t.unlisted.is_empty());
+        t.unplaced = others && (t.unplaced || !t.others_unread);
+        t.others_unread = others;
         if !counts.has_unreads {
+            t.unlisted.clear();
             t.items.iter_mut().for_each(|e| e.state.leave_out());
         }
         self.thread_counts = counts;

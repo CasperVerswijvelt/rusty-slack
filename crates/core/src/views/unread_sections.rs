@@ -1,6 +1,6 @@
 //! The Unreads view limited to chosen sidebar sections.
 
-use super::{UnreadFilter, UnreadList};
+use super::{UnreadEmpty, UnreadFilter, UnreadList};
 use crate::model::{Model, Names};
 use crate::section_rules::{all_sections, section_key};
 use crate::view::SidebarSection;
@@ -71,6 +71,16 @@ impl UnreadList {
         UnreadScope {
             filter: self.filter,
             sections: on.map(|s| s.id.clone()).collect(),
+        }
+    }
+
+    /// Whether the header's mark button has anything to mark. Limited to sections it covers
+    /// only what is shown, so with more left to load there is nothing.
+    pub fn can_mark(&self) -> bool {
+        match self.empty {
+            None => true,
+            Some(UnreadEmpty::More) => self.sections.iter().all(|s| !s.on),
+            Some(_) => false,
         }
     }
 

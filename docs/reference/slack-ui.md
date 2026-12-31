@@ -321,7 +321,7 @@ Built by Slack as `ConfirmationModal` (G): Cancel (outline) and the primary acti
 
 ### Preferences modal (derived)
 
-Slack's Preferences window was not measured. Sizes are derived, in plain points (not scaled by `z`), like the quick switcher. Left nav with "Appearance", "Notifications" and "General". Cmd+, opens the section shown last in the run.
+Slack's Preferences window was not measured. Sizes are derived, in plain points (not scaled by `z`), like the quick switcher. Left nav with "Appearance", "Notifications" and, last, "Advanced". Cmd+, opens the section shown last in the run.
 
 | Item | Value | Status |
 |---|---|---|

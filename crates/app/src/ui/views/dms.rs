@@ -50,7 +50,15 @@ pub(super) fn body(s: &State, data: &ViewData, t: &Theme) -> (&'static str, El) 
                 None => el(),
             },
         );
-    ("list", side::scroll("Direct messages").child(rows))
+    (
+        "list",
+        crate::ui::places::keep_view(
+            s,
+            side::scroll("Direct messages").child(rows),
+            DM_ROWS,
+            (list.unreads, &s.dm_query.text),
+        ),
+    )
 }
 
 /// No row to draw: the query first, else the Unreads switch.
@@ -121,10 +129,14 @@ fn line(s: &State, r: &DmRow, t: &Theme) -> El {
             face,
             lead: None,
             title: name,
-            mark: r
-                .status
-                .as_ref()
-                .map(|c| profile::name_chip(s, c, format!("dm-status-{}", r.id), t)),
+            mark: r.status.as_ref().map(|c| {
+                // An emoji with no picture draws its name in the body colour.
+                let t = Theme {
+                    text_body: ink,
+                    ..*t
+                };
+                profile::name_chip(s, c, format!("dm-status-{}", r.id), &t)
+            }),
             time: r.time_label.clone(),
             full_time: String::new(),
             middle: Vec::new(),

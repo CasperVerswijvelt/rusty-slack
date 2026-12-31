@@ -342,6 +342,9 @@ pub(super) fn view(s: &State, t: &Theme, size: (f32, f32)) -> Option<El> {
             },
         );
     }
+    if let Some(said) = pdf.then(|| pdf_view::description(s)).flatten() {
+        image = image.description(said);
+    }
     // Before its own picture: what is asked last is fetched first.
     s.fetch_ahead();
     // A video without a still has nothing to load, and a PDF's page is not from the cache.

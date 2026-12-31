@@ -109,7 +109,15 @@ pub(super) fn body(s: &State, data: &ViewData, t: &Theme) -> (&'static str, El) 
                 }
             },
         );
-    ("list", super::list_scroll().key("sent-scroll").child(rows))
+    (
+        "list",
+        crate::ui::places::keep_view(
+            s,
+            super::list_scroll().key("sent-scroll").child(rows),
+            "sent-rows",
+            (),
+        ),
+    )
 }
 
 /// Why the rows end here, and a retry that keeps them.

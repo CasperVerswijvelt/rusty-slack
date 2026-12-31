@@ -201,6 +201,8 @@ pub(crate) struct Common<S> {
     pub(super) regroup_wake: tokio::sync::Notify,
     /// The saved items changed: the reminder timer ([`super::reminders::watch`]) looks again.
     pub(super) reminders_wake: tokio::sync::Notify,
+    /// A clean up run was stopped: its rate limit wait ends ([`super::cleanup`]).
+    pub(super) cleanup_stopped: tokio::sync::Notify,
     /// A download ended: a "Download all" waiting for it looks again.
     pub(crate) downloads_settled: tokio::sync::Notify,
     /// The model changed: files waiting for their box ([`super::kept_files`]) look again.
@@ -304,6 +306,7 @@ impl<S> Ctx<S> {
             status_wake: tokio::sync::Notify::new(),
             regroup_wake: tokio::sync::Notify::new(),
             reminders_wake: tokio::sync::Notify::new(),
+            cleanup_stopped: Default::default(),
             downloads_settled: tokio::sync::Notify::new(),
             published: tokio::sync::Notify::new(),
         });

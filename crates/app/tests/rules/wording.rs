@@ -23,7 +23,6 @@ fn literals(src: &str) -> Vec<(usize, String)> {
                 if ahead.next() == Some('\\') {
                     ahead.next();
                 }
-                ahead.next();
                 if ahead.next() == Some('\'') {
                     chars = ahead;
                 }

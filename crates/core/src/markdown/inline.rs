@@ -9,11 +9,24 @@ const NONE: usize = usize::MAX;
 const BOLD: usize = 0;
 const ITALIC: usize = 1;
 const STRIKE: usize = 2;
+/// The longest link target, in characters. Past it the link stays text: brackets that nest
+/// would else read the rest of the line once each.
+const MAX_TARGET: usize = 4096;
+
+/// Which links and images are read.
+#[derive(Clone, Copy, PartialEq)]
+enum Links {
+    All,
+    /// Inside a link's label: an image shows its alt text.
+    Alt,
+    /// Inside that alt text.
+    None,
+}
 
 pub(super) fn parse(text: &str, names: &impl NameLookup) -> Vec<Span> {
     let chars: Vec<char> = text.chars().collect();
     let index = Index::new(&chars);
-    spans(&chars, 0, chars.len(), &index, names, true)
+    spans(&chars, 0, chars.len(), &index, names, Links::All)
 }
 
 /// What is looked up ahead, built once per paragraph so that no unmatched marker costs a scan.
@@ -122,14 +135,14 @@ fn flanks(mark: char, before: char, after: char) -> (bool, bool) {
     }
 }
 
-/// The spans of `chars[from..to]`. `links`: false inside a link's label.
+/// The spans of `chars[from..to]`.
 fn spans(
     chars: &[char],
     from: usize,
     to: usize,
     index: &Index,
     names: &impl NameLookup,
-    links: bool,
+    links: Links,
 ) -> Vec<Span> {
     let mut nodes: Vec<Node> = Vec::new();
     // The open delimiters of each mark, as places in `nodes`.
@@ -182,7 +195,7 @@ fn spans(
                 }
                 continue;
             }
-            '!' | '[' if links => {
+            '!' | '[' if links == Links::All => {
                 let at = i + usize::from(c == '!');
                 if at < to
                     && chars[at] == '['
@@ -190,6 +203,14 @@ fn spans(
                 {
                     nodes.extend(found.into_iter().map(Node::Span));
                     i = end;
+                    continue;
+                }
+            }
+            '!' if links == Links::Alt && i + 1 < to && chars[i + 1] == '[' => {
+                if let Some(found) = destination(chars, i + 1, to, index) {
+                    let alt = spans(chars, i + 2, found.close, index, names, Links::None);
+                    nodes.extend(alt.into_iter().map(Node::Span));
+                    i = found.end;
                     continue;
                 }
             }
@@ -362,24 +383,27 @@ fn render(nodes: Vec<Node>) -> Vec<Span> {
     out
 }
 
-/// The link or image whose `[` is at `at`, and where it ends.
-fn link(
-    chars: &[char],
-    at: usize,
-    to: usize,
-    index: &Index,
-    names: &impl NameLookup,
-    image: bool,
-) -> Option<(Vec<Span>, usize)> {
+/// Where a link or image leads.
+struct Destination {
+    /// Where its label's `]` is.
+    close: usize,
+    url: String,
+    /// The first place after it.
+    end: usize,
+}
+
+/// The destination of the link or image whose `[` is at `at`.
+fn destination(chars: &[char], at: usize, to: usize, index: &Index) -> Option<Destination> {
     let close = index.pairs[at];
     let paren = close.checked_add(1)?;
     if close >= to || paren >= to || chars[paren] != '(' {
         return None;
     }
     let end = index.pairs[paren];
-    if end >= to {
+    if end >= to || end - paren > MAX_TARGET {
         return None;
     }
+    super::step(end - paren);
     let target: String = chars[paren + 1..end].iter().collect();
     let target = target.trim();
     let (url, title) = target
@@ -391,13 +415,27 @@ fn link(
     }
     let url = url.strip_prefix('<').unwrap_or(url);
     let url = url.strip_suffix('>').unwrap_or(url).replace("&amp;", "&");
-    if url.is_empty() {
-        return None;
-    }
-    let label = spans(chars, at + 1, close, index, names, false);
+    (!url.is_empty()).then_some(Destination {
+        close,
+        url,
+        end: end + 1,
+    })
+}
+
+/// The link or image whose `[` is at `at`, and where it ends.
+fn link(
+    chars: &[char],
+    at: usize,
+    to: usize,
+    index: &Index,
+    names: &impl NameLookup,
+    image: bool,
+) -> Option<(Vec<Span>, usize)> {
+    let Destination { close, url, end } = destination(chars, at, to, index)?;
+    let label = spans(chars, at + 1, close, index, names, Links::Alt);
     // A scheme off the allow list is only its label, as in mrkdwn.
     if !link_scheme_allowed(&url) {
-        return (!label.is_empty()).then_some((label, end + 1));
+        return (!label.is_empty()).then_some((label, end));
     }
     let style = match label.first() {
         Some(Span::Text { style, .. }) => *style,
@@ -408,9 +446,9 @@ fn link(
         text = url.clone();
     }
     if !image && let Some((id, name)) = channel_of(&url, names) {
-        return Some((vec![Span::ChannelMention { id, name, style }], end + 1));
+        return Some((vec![Span::ChannelMention { id, name, style }], end));
     }
-    Some((vec![Span::Link { url, text, style }], end + 1))
+    Some((vec![Span::Link { url, text, style }], end))
 }
 
 /// The channel a link to one of Slack's channels points at, when its name is known.

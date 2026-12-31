@@ -3,7 +3,7 @@
 //! [`super::mrkdwn_out`]), so a style may change inside a word.
 
 use super::blocks::{split_tone, two_tone_name};
-use super::mrkdwn_out::{DRAFT_BLOCK, DRAFT_ELEMENT, DRAFT_ESCAPED, DRAFT_MARK};
+use super::mrkdwn_out::{DRAFT_BLOCK, DRAFT_ELEMENT, DRAFT_ESCAPED, DRAFT_MARK, DRAFT_UNDERLINE};
 use super::{Broadcast, Doc, DocBlock, Inline, Mode, Style, normalize};
 use crate::emoji_names::{standard, takes_two_tones};
 
@@ -45,7 +45,10 @@ fn unescape(s: &str) -> Vec<Ch> {
     let mut chars = s.chars().peekable();
     while let Some(c) = chars.next() {
         match chars.peek() {
-            Some(&next) if c == '\\' && DRAFT_ESCAPED.contains(&next) => {
+            // The underline marker comes out as an escaped [`DRAFT_UNDERLINE`].
+            Some(&next)
+                if c == '\\' && (DRAFT_ESCAPED.contains(&next) || next == DRAFT_UNDERLINE) =>
+            {
                 chars.next();
                 out.push((next, true));
             }
@@ -342,6 +345,11 @@ fn draft_inlines(line: &[Ch], acc: &mut Acc) {
     let mut i = 0;
     while i < line.len() {
         let (c, escaped) = line[i];
+        if escaped && c == DRAFT_UNDERLINE {
+            style.underline = !style.underline;
+            i += 1;
+            continue;
+        }
         if !escaped {
             let flag = match c {
                 '*' => Some(&mut style.bold),

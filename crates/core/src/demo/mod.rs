@@ -6,6 +6,7 @@ mod activity;
 mod apps;
 mod cards;
 mod channels;
+pub(crate) mod cleanup;
 mod clips;
 mod decorate;
 mod details;

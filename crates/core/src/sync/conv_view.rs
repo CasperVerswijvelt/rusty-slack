@@ -23,6 +23,9 @@ pub struct ConvView {
     pub last_own_ts: Option<String>,
     /// Slack sent the newest messages of the open conversation, and `messages` reach them.
     pub latest_known: bool,
+    /// Slack has not answered for this conversation's messages and is being asked: no rows
+    /// yet does not mean that there are none.
+    pub history_pending: bool,
     /// The newest message `+:emoji:` in the box reacts to; `None` while `latest_known` is not.
     pub latest_ts: Option<String>,
     /// "Message #name" or "Message <name>"; empty when nothing is selected.

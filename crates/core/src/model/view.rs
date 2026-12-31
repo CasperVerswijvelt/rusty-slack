@@ -169,6 +169,7 @@ impl Model {
         let search = self.search.as_mut().map(|s| {
             s.view(&crate::search_state::Parts {
                 hidden_files: &self.hidden_files,
+                excluded: &self.search_excluded,
                 names: &names,
                 convs: &self.convs,
                 users: &self.users,
@@ -258,12 +259,26 @@ impl Model {
             .and_then(|me| self.users.get(me))
             .map_or("", |u| self.display.names.of(u))
             .to_string();
+        let cleanup = self.cleanup.opened.as_ref().map(|opened| {
+            let now = chrono::Utc::now().timestamp();
+            Arc::new(crate::CleanupData::new(
+                self.team_key(),
+                &self.convs,
+                self.general.as_deref(),
+                |id| self.is_muted(id),
+                opened,
+                self.clock_end.map_or(now, |end| now.min(end)),
+                self.self_tz(tz),
+            ))
+        });
         if self.selected_by.0 != self.open.selected {
             self.selected_by = (self.open.selected.clone(), self.nav_seq);
         }
         ViewState {
             selected_by: self.selected_by.1,
             audiences,
+            cleanup,
+            cleanup_run: self.cleanup.progress,
             files_bar: self.files_bar(),
             failed_load: self.failed_load.clone(),
             status: self.status.clone(),

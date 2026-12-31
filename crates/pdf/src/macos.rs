@@ -11,7 +11,7 @@
 //! Drawing carries out no action: PDFKit has no JavaScript, and links, submit actions and content
 //! kept elsewhere are not fetched. The tests cover both.
 
-use crate::{MAX_LONGEST_PX, PdfError, Rgba};
+use crate::{MAX_LONGEST_PX, PageText, PdfError, Rgba, text};
 use objc2::AnyThread;
 use objc2::rc::{Retained, autoreleasepool};
 use objc2_core_foundation::CGRect;
@@ -30,6 +30,9 @@ const MIN_SIDE: f64 = 1.0;
 const MAX_POINTS: f64 = 1_000_000.0;
 
 const BYTES_PER_PIXEL: usize = 4;
+/// The most UTF-16 units taken of a page's text before it is cleaned: room for blank space to
+/// fold and still fill the cap.
+const TEXT_UNITS: usize = 16_000;
 
 /// An open document. The file stays open until this is dropped.
 pub struct Pdf {
@@ -86,6 +89,33 @@ impl Pdf {
             let layout = Layout::of(&content, longest_px).ok_or(PdfError::Broken)?;
             draw(&page, &layout).ok_or(PdfError::Broken)
         })
+    }
+
+    /// The text of a page, cleaned; `None` when PDFKit fails.
+    pub(crate) fn text(&self, page: usize) -> Option<PageText> {
+        if page >= self.pages {
+            return None;
+        }
+        guarded(|| {
+            // SAFETY: as in `render`.
+            let page = unsafe { self.document.pageAtIndex(page) }.ok_or(PdfError::Broken)?;
+            // SAFETY: as above.
+            let Some(string) = (unsafe { page.string() }) else {
+                return Ok(text::clean("", false));
+            };
+            // Unit by unit: a huge string is never converted as a whole.
+            let length = string.length();
+            let mut units: Vec<u16> = (0..length.min(TEXT_UNITS))
+                .map(|n| string.characterAtIndex(n))
+                .collect();
+            // Half a surrogate pair at the end.
+            if units.last().is_some_and(|u| (0xd800..0xdc00).contains(u)) {
+                units.pop();
+            }
+            let raw = String::from_utf16_lossy(&units);
+            Ok(text::clean(&raw, length > TEXT_UNITS))
+        })
+        .ok()
     }
 }
 
@@ -200,5 +230,6 @@ fn draw(page: &PDFPage, layout: &Layout) -> Option<Rgba> {
         width: layout.width,
         height: layout.height,
         pixels,
+        text: None,
     })
 }

@@ -3,7 +3,7 @@
 //! Opening a channel stays instant.
 
 use crate::support;
-use rune::{Runtime, Tx};
+use rune::{PresentedOutcome, Runtime, Tx};
 use rusty_slack::ui::{State, theme::SAVED_LABEL_H};
 use std::time::{Duration, Instant};
 use support::{demo_runtime, hover, info, settle, step, wait};
@@ -40,7 +40,13 @@ fn open_general() -> (Runtime<State>, String, String) {
 
 /// As `open_general`, with the row above too, the list at its bottom or scrolled up a page.
 fn open_general_at(scrolled: bool) -> (Runtime<State>, String, String, String) {
-    let mut rt = demo_runtime();
+    open_general_in(demo_runtime(), scrolled)
+}
+
+fn open_general_in(
+    mut rt: Runtime<State>,
+    scrolled: bool,
+) -> (Runtime<State>, String, String, String) {
     rt.click("CDEMOGEN");
     wait(&mut rt, "the channel", |s| {
         s.view_state().selected.as_deref() == Some("CDEMOGEN")
@@ -398,4 +404,54 @@ fn toggling_a_reply_moves_no_row_in_one_frame() {
             "save {save}: the row above jumps {biggest} px in a frame: {f:?}"
         );
     }
+}
+
+/// The saved list arrives after the channel is on screen (at a start, or a slow load): rows gain
+/// their "Saved for later" line, and the newest row of a list at its end does not move.
+#[test]
+fn the_saved_list_arriving_leaves_the_newest_row_in_place() {
+    let (mut rt, _, _) = open_general();
+    rt.state.edit_view(|v| v.saved_arrived = false);
+    rt.invalidate();
+    settle(&mut rt);
+
+    let mut view = rt.state.view_state().clone();
+    let n = view.messages.len();
+    for m in &mut view.messages[n - 4..n - 1] {
+        std::sync::Arc::make_mut(m).saved = true;
+    }
+    view.saved_arrived = true;
+    let newest = view.messages[n - 1].key().to_string();
+    let was = rect(&rt, &newest);
+    rt.update(|s, tx| s.wake_with(view, tx));
+    for frame in 0..20 {
+        step(&mut rt, 1.0 / 60.0);
+        assert_eq!(rect(&rt, &newest), was, "frame {frame}");
+    }
+}
+
+/// The saved list landing in one workspace, with another one shown before its frame is
+/// presented, leaves no list of the first without motion.
+#[test]
+fn a_workspace_switch_during_the_saved_landing_keeps_the_list_animating() {
+    let state = State::demo(None, false, chrono_tz::Tz::UTC, None);
+    let (mut rt, ts, _, below) = open_general_in(support::launch(state, true), false);
+    rt.state.edit_view(|v| v.saved_arrived = false);
+    let mut view = rt.state.view_state().clone();
+    view.saved_arrived = true;
+    rt.update(|s, tx| s.wake_with(view, tx));
+    rt.frame(1.0 / 60.0);
+    let held = rt.core_mut().take_after_presented();
+    rt.click("workspace-tile-TDEMO2");
+    assert_eq!(rt.state.view_state().team_id, "TDEMO2");
+    for id in held {
+        rt.core_mut()
+            .answer_after_presented(id, PresentedOutcome::Presented(None));
+    }
+    rt.click("workspace-tile-TDEMO");
+    rt.settle_all();
+    settle(&mut rt);
+    let h0 = rect(&rt, &ts)[3];
+    toggle(&mut rt, &ts, true);
+    plays(&mut rt, &ts, &below, h0, h0 + SAVED_LABEL_H, true);
 }

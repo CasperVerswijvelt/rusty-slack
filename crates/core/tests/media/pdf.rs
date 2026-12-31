@@ -41,6 +41,7 @@ impl PdfPages for Pages {
             width: 1,
             height: 1,
             pixels: vec![page as u8; 4],
+            text: None,
         })
     }
 }

@@ -4,7 +4,7 @@
 use super::{
     State, arrange_drag, avatar,
     channel_browser::ADD_CHANNELS_KEY,
-    clickable::clickable,
+    clickable::{clickable, lit},
     fit, icons, profile,
     sidebar_hold::section_fold,
     sidebar_window::{Cursor, section_rows, shown_sections},
@@ -103,15 +103,15 @@ fn manage_button(s: &State, t: &Theme) -> El {
     } else {
         (t.sidebar_text_unread, t.hover_sidebar)
     };
-    let mut button = header_button(MANAGE_KEY, "Manage my sidebar")
+    let button = header_button(MANAGE_KEY, "Manage my sidebar")
         .has_popup(rune::HasPopup::Menu)
         .a11y_selected(on)
         .child(icon(&icons::FILTER_20, COMPOSE_ICON_SIZE).color(color));
-    if on {
-        button = button.fill(t.sidebar_selected_bg);
-    } else if s.menu_is_keyed(MANAGE_MENU) {
-        button = button.fill(t.hover_sidebar);
-    }
+    let (button, hover) = if on {
+        (button.fill(t.sidebar_selected_bg), hover)
+    } else {
+        lit(button, s.menu_is_keyed(MANAGE_MENU), hover)
+    };
     clickable(
         t.on_sidebar(button),
         hover,
@@ -347,15 +347,11 @@ fn top_item(s: &State, item: &TopItem, selected: bool, t: &Theme) -> El {
                 .a11y_hidden(),
         );
     }
-    let hover = if selected {
-        line = line.fill(t.sidebar_selected_bg);
-        Color::TRANSPARENT
+    let (line, hover) = if selected {
+        (line.fill(t.sidebar_selected_bg), Color::TRANSPARENT)
     } else {
-        t.hover_sidebar
+        lit(line, s.menu_target() == Some(slug), t.hover_sidebar)
     };
-    if s.menu_target() == Some(slug) && !selected {
-        line = line.fill(t.hover_sidebar);
-    }
     let item = clickable(
         t.sidebar_row(line, selected),
         hover,
@@ -455,7 +451,7 @@ fn section(
 
 /// "+ Add channels": opens the menu with Create a new channel and Browse channels.
 pub(super) fn add_channels_row(s: &State, t: &Theme) -> El {
-    let mut line = row()
+    let line = row()
         .key(ADD_CHANNELS_KEY)
         .role("button")
         .label("Add channels")
@@ -475,12 +471,11 @@ pub(super) fn add_channels_row(s: &State, t: &Theme) -> El {
                 .color(t.sidebar_text)
                 .truncate(),
         );
-    if s.menu_target() == Some(ADD_CHANNELS_KEY) {
-        line = line.fill(t.hover_sidebar);
-    }
+    let open = s.menu_target() == Some(ADD_CHANNELS_KEY);
+    let (line, hover) = lit(line, open, t.hover_sidebar);
     clickable(
         t.sidebar_row(line, false),
-        t.hover_sidebar,
+        hover,
         Some(|s: &mut State| s.open_add_channels_menu()),
     )
     .press_on_return()
@@ -522,7 +517,7 @@ pub(super) fn section_header(s: &State, sec: &SidebarSection, t: &Theme) -> El {
         None => sec.title.clone(),
     };
     let folds = s.fold_waits(s.drawn_as(&sec.id));
-    let mut line = row()
+    let line = row()
         .hover_group_pointer()
         .key(format!("section-header-{}", sec.id))
         .role("button")
@@ -562,15 +557,13 @@ pub(super) fn section_header(s: &State, sec: &SidebarSection, t: &Theme) -> El {
         }))
         .child(spacer())
         .child(find_button(sec, menu_open && !dragging, t));
-    if menu_open {
-        line = line.fill(t.hover_sidebar);
-    }
+    let (line, hover) = lit(line, menu_open, t.hover_sidebar);
     let press_id = id.clone();
     let menu_id = id.clone();
     let arrow_id = id.clone();
     clickable(
         t.sidebar_row(line, false),
-        t.hover_sidebar,
+        hover,
         Some(move |s: &mut State| s.toggle_section(&press_id, collapsed)),
     )
     .press_on_return()
@@ -612,9 +605,15 @@ fn find_button(sec: &SidebarSection, shown: bool, t: &Theme) -> El {
         .center()
         .child(icon(&icons::SEARCH_16, SECTION_FILTER_SIZE).color(t.sidebar_text))
         .group_opacity(if shown { 1.0 } else { 0.0 }, 1.0);
+    // A header lit by its menu already has the hover fill: a second layer would darken it.
+    let hover = if shown {
+        Color::TRANSPARENT
+    } else {
+        t.hover_sidebar
+    };
     clickable(
         button,
-        t.hover_sidebar,
+        hover,
         Some(move |s: &mut State, tx: &mut Tx| s.open_section_find(&id, tx)),
     )
     .focusable(false)
@@ -734,7 +733,14 @@ pub(super) fn channel_row(s: &State, r: &ChannelRow, selected: bool, t: &Theme) 
         .children(
             r.status
                 .as_ref()
-                .map(|c| profile::name_chip(s, c, format!("status-{}", r.id), t).ml(z(3.2)))
+                .map(|c| {
+                    // An emoji with no picture draws its name in the body colour.
+                    let t = Theme {
+                        text_body: color,
+                        ..*t
+                    };
+                    profile::name_chip(s, c, format!("status-{}", r.id), &t).ml(z(3.2))
+                })
                 .map(El::a11y_hidden),
         )
         .child(spacer());
@@ -742,14 +748,14 @@ pub(super) fn channel_row(s: &State, r: &ChannelRow, selected: bool, t: &Theme) 
         line = line.hover_group();
     }
     // A row whose context menu is open keeps its hover fill.
-    let hover = if selected {
-        line = line.fill(t.sidebar_selected_bg);
-        Color::TRANSPARENT
+    let (line, hover) = if selected {
+        (line.fill(t.sidebar_selected_bg), Color::TRANSPARENT)
     } else {
-        if s.menu_target() == Some(r.id.as_str()) {
-            line = line.fill(t.hover_sidebar);
-        }
-        t.hover_sidebar
+        lit(
+            line,
+            s.menu_target() == Some(r.id.as_str()),
+            t.hover_sidebar,
+        )
     };
     let line = t.sidebar_row(line, selected);
     let line = clickable(line, hover, Some(move |s: &mut State| s.sidebar_open(&id)));

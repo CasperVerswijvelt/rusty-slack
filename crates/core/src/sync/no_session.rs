@@ -10,7 +10,7 @@ use crate::model::Model;
 use crate::on_view::Prefs;
 use crate::saved_drafts::SavedDraftCommand;
 use crate::uploads::NEW_MESSAGE_KEY;
-use crate::{FilesCommand, unsent};
+use crate::{FilesCommand, LeftOutCommand, unsent};
 use slack_store::Store;
 use std::sync::atomic::Ordering;
 use tokio::sync::mpsc::UnboundedReceiver;
@@ -144,6 +144,9 @@ pub(super) fn wait_without_session(
             }
             Some(Command::SetChoices(c)) => prefs.choices = c,
             Some(Command::SetDisplay(d)) => prefs.display = d,
+            Some(Command::LeftOut(LeftOutCommand::Channels(ids))) => {
+                m.search_excluded.set(ids);
+            }
             Some(_) => {}
             None => return Waited::Gone,
         }

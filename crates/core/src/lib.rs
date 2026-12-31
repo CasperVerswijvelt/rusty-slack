@@ -14,6 +14,7 @@ mod bulk;
 mod channel_admin;
 mod channel_files;
 mod channels;
+mod cleanup;
 pub mod clip;
 mod compose;
 mod composer_bar;
@@ -195,11 +196,16 @@ pub use channels::{
     CHANNEL_NAME_MAX, CreateChannelState, NameError, PEOPLE_LIMIT, PersonRow, live_channel_name,
     normalize_channel_name, validate_channel_name,
 };
+pub use cleanup::{
+    CleanupAction, CleanupAge, CleanupConfirm, CleanupData, CleanupPicks, CleanupProgress,
+    CleanupRow,
+};
 pub use clip::{ClipKind, ClipRow};
 pub use compose::{
     EmojiGroup, edit_changed, edit_doc, edit_text, emoji_groups, encode_outgoing, search_emoji,
 };
 pub use composer_bar::{ArchivedBar, ComposerBar};
+pub use sync::CleanupCommand;
 mod composer_assist;
 mod conversation_window;
 pub use add_list::{AddMany, ManyFrom, PeopleMany, list_paste, list_rest, list_text};
@@ -220,8 +226,8 @@ pub use day_chip::{
     JumpPoint, JumpTarget, ListItem, day_chip_label, day_in, ends_day, header_items, jump_point,
     list_items, next_midnight, today_in,
 };
-#[cfg(feature = "test-support")]
 pub use demo::LOOKED_FILES as DEMO_LOOKED_FILES;
+#[cfg(feature = "test-support")]
 pub use demo::dialog_submits as demo_dialog_submits;
 pub use demo::media_dir as demo_media_dir;
 pub use demo::remove_media as remove_demo_media;
@@ -355,6 +361,10 @@ pub use search_filters::{
 pub use search_menu::{
     MenuAction, MenuItem, MenuLead, MenuModifier, MenuOpen, MenuRow, SearchMenu, search_menu,
 };
+pub use search_state::left_out::{
+    Hidden, LeftOut, LeftOutChannel, LeftOutCommand, left_out_channels, left_out_matches,
+    left_out_said,
+};
 pub use search_state::{SearchRow, SearchSpan};
 pub use search_tabs::{
     SearchStatus, SearchTab, SearchTabs, SearchView, TabState, TabView, search_placeholder,
@@ -368,7 +378,7 @@ pub use settings::{
 };
 pub use slack_api::SearchSort;
 pub use slack_api::{BookmarkChange, FieldKind, Gif, Presence, ProfileChange};
-pub use slack_pdf::{PdfError, Rgba, child_entry as pdf_child_entry, set_child_program};
+pub use slack_pdf::{PageText, PdfError, Rgba, child_entry as pdf_child_entry, set_child_program};
 pub use slash::{
     DndArg, EphemeralRow, FEEDBACK_URL, PaneCommand, SlashInput, SlashOpen, SlashOpened,
     dnd_minutes, is_slash_command, pane_command, parse as parse_slash, runs_beside_files,
@@ -378,7 +388,7 @@ pub use snippet::{
     SnippetType, snippet_file_name, snippet_problem,
 };
 pub use source::{AppSource, ChannelAdminSource, DemoWorkspace, PeopleSource, SlackSource, Source};
-pub use spelling::spell_skip;
+pub use spelling::{spell_applied, spell_automatic, spell_skip, spell_toggled};
 pub use status::{ClearAfter, SelfStatus, StatusChip};
 pub use status_dialog::{StatusDialog, StatusSuggestion};
 pub use sync::APP_ACTIONS_AVAILABLE;
@@ -396,11 +406,13 @@ pub use sync::{
 pub use text_files::{TextDoc, TextLine, TextLoad, TextPreview, TextView};
 pub use theme::{
     APP_BADGE, APP_PRESENCE, APP_PRESENCE_DARK, CUSTOM_SWATCHES, CustomTheme, HexInput, PRESETS,
-    Palette, SharedTheme, ThemeSlot, ThemeStringError, can_import, effective_theme, hex_input,
-    palette, parse_theme, ring_on, text_on_ground, theme_in_text, theme_string,
+    Palette, RailInks, SharedTheme, ThemeSlot, ThemeStringError, can_import, effective_theme,
+    hex_input, ink_on_ground, palette, parse_theme, ring_on, text_on_ground, theme_in_text,
+    theme_string,
 };
 pub use toolbar_place::{
-    Block, VSpan, bridge, clear_of_chip, may_meet_chip, next_day_chip, toolbar_rise,
+    BesideEdit, Block, VSpan, beside_edit, bridge, clear_of_chip, may_meet_chip, next_day_chip,
+    rise_off_edit, toolbar_rise,
 };
 pub use top_slots::TopSlot;
 pub use tray::{

@@ -53,6 +53,7 @@ impl State {
             }
             self.browser = None;
             self.bulk = None;
+            self.cleanup = None;
             self.section_find = None;
             self.search_closed_by_sign_in();
             if !view.status.session_ended() {
@@ -464,7 +465,14 @@ impl State {
         let app = self.app.clone();
         move || {
             if let Some(app) = &app {
-                app.update(|s, tx| s.wake_core(tx, State::refresh));
+                app.update(|s, tx| {
+                    // A test holding the core: a late publish (a draft's write) draws nothing.
+                    #[cfg(feature = "test-support")]
+                    if s.core_held {
+                        return tx.live_only();
+                    }
+                    s.wake_core(tx, State::refresh)
+                });
             }
         }
     }
@@ -604,6 +612,7 @@ impl State {
         if let Some((below, _)) = &pin {
             tx.keep_on_screen(below.clone());
         }
+        self.saved_list_landing(&before_view, tx);
         let seq = self.folds.seq();
         let eased = std::mem::replace(&mut self.folds_eased, seq);
         let folded_all = match self.view.fold_all.clone() {
@@ -646,6 +655,7 @@ impl State {
             || notice_swapped
             || self.modal_kinds() != modals
             || self.status_ended(&before_view)
+            || history_landed(&before_view, &self.view)
             || self.channel_files_turned(&before_view)
             || list_swapped
             || menu_swapped
@@ -731,38 +741,6 @@ impl State {
         }
     }
 
-    /// Nothing is waiting on core or the decoder, and the first data and saved set are in.
-    pub fn images_settled(&self) -> bool {
-        (self.workspaces.is_empty() || self.view.status != Status::Loading)
-            && self.workspaces.iter().all(|w| w.media.settled())
-            && self.pdf_settled()
-            && self
-                .workspaces
-                .iter()
-                .all(|w| w.view.status != Status::Ready || w.view.saved_loaded)
-    }
-
-    /// [`State::images_settled`], and every load the shell draws from (channel facts, stars,
-    /// pins, bookmarks, counts) has arrived or failed and is in the view drawn: what
-    /// `--snap --settle` waits for, with the kept recordings. A load nobody asked for or the source does not serve is
-    /// not counted by core.
-    pub fn shell_settled(&self) -> bool {
-        // The count first, then the view: a load publishes before it stops counting, so a
-        // zero count means the view read next already holds its result, and a drawn view
-        // that is not core's latest has not taken it yet.
-        let loaded = self
-            .workspaces
-            .iter()
-            .all(|w| w.core.pending_loads() == 0 && Arc::ptr_eq(&w.view, &w.core.view()));
-        let opened = self.open_requested.borrow().as_ref().is_none_or(|id| {
-            self.ws().is_some_and(|w| {
-                w.view.selected.as_deref() == Some(id.as_str())
-                    || id.starts_with("dialog-") && w.view.dialog.is_some()
-            })
-        });
-        loaded && opened && self.recordings_restored() && self.images_settled()
-    }
-
     /// The team ids of the workspaces, in order, and the index of the active one. For tests.
     #[cfg(feature = "test-support")]
     pub fn workspace_teams(&self) -> (Vec<String>, usize) {
@@ -779,6 +757,12 @@ impl State {
 /// Whether a list's content changed under a surface that stayed open: both ids exist and differ.
 fn list_swap(before: Option<&str>, after: Option<&str>) -> bool {
     matches!((before, after), (Some(a), Some(b)) if a != b)
+}
+
+/// The open conversation's placeholders give way to what Slack answered.
+fn history_landed(before: &ViewState, after: &ViewState) -> bool {
+    let same = before.selected == after.selected;
+    same && before.messages.is_empty() && before.history_pending && !after.history_pending
 }
 
 /// What the right pane shows, when it shows something.

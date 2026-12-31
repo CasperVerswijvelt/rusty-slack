@@ -6,7 +6,9 @@ use super::{Signin, Slot, State, Workspace, WsUi, modal, rail};
 use rune::Tx;
 use slack_auth::SessionStore;
 use slack_core::arrange::{Side, stepped};
-use slack_core::{Command, Core, RailKey, active_after_remove, ordered_workspaces, rail_target};
+use slack_core::{
+    Command, Core, LeftOutCommand, RailKey, active_after_remove, ordered_workspaces, rail_target,
+};
 use std::path::PathBuf;
 
 impl State {
@@ -91,6 +93,13 @@ impl State {
         self.prefs = None;
         let view = core.view();
         self.drafts.forget(&view.team_id);
+        // Before a search can run.
+        let left_out = self.settings.search_excluded(&view.team_id);
+        if !left_out.is_empty() {
+            core.send(Command::LeftOut(LeftOutCommand::Channels(
+                left_out.to_vec(),
+            )));
+        }
         let ws = Workspace {
             core,
             ui: WsUi::new(self.image_cache.clone()),
@@ -133,8 +142,10 @@ impl State {
         self.tell_seen(self.pane(Slot::Channel), None);
         self.release_toast();
         self.set_held(false);
-        self.clear_vip_search();
+        self.clear_pref_searches();
         self.drop_emoji_add();
+        self.stop_add_people_lookup();
+        let cleanup_stopped = self.drop_cleanup();
         self.close_clip_viewer();
         self.leave_clip();
         // A save still out says how it went in the workspace switched to.
@@ -158,6 +169,7 @@ impl State {
         self.reaction_tip = None;
         self.reaction_due = None;
         let list = self.side_list_name();
+        self.places.opened();
         self.active = i;
         self.folding.clear();
         self.hold.rows.clear();
@@ -175,6 +187,9 @@ impl State {
         self.open.layout_full = self.pane_full();
         self.report_read(self.pane(Slot::Channel));
         self.workspace_shown();
+        if let Some(run) = cleanup_stopped {
+            self.command(Command::Cleanup(slack_core::CleanupCommand::Stopped(run)));
+        }
         self.save_active_team();
         self.prefs_theme_moved();
         menu_was_open
@@ -186,9 +201,6 @@ impl State {
         // What is dragged belongs to the old one.
         if i != self.active && tx.is_app_dragging() {
             tx.cancel_pointer();
-        }
-        if i != self.active {
-            self.stop_add_people_lookup();
         }
         if self.set_active(i) {
             tx.blur();

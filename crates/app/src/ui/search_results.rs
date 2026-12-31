@@ -13,7 +13,7 @@ use super::{
     fit, icons, messages,
     modal::{self, Kind},
     motion::Motion,
-    profile, search_controls,
+    places, profile, search_controls, search_left_out,
     switcher::{fade_through, instant},
     tabs,
     theme::*,
@@ -21,8 +21,8 @@ use super::{
 };
 use rune::{El, GrowthSpec, ScrollSpec, Spring, TextStyle, Tx, col, el, icon, row, spacer, text};
 use slack_core::{
-    BrowserRow, Command, PersonRow, SearchRow, SearchStatus, SearchTab, SearchView, TabState,
-    has_links, initial,
+    BrowserRow, Command, PersonRow, SearchRow, SearchStatus, SearchTab, SearchView, has_links,
+    initial,
 };
 use std::borrow::Cow;
 
@@ -38,11 +38,30 @@ pub(super) struct Paging {
     pub(super) at_end: bool,
     /// [`TabState::answered`] as of the last ask, per tab.
     asked: [Option<u64>; 4],
+    /// [`slack_core::LeftOut::key`] of the last view.
+    left_out: (u64, bool),
+    /// The query and tab last on screen, whether "Show" was on, and the left out results
+    /// counted.
+    shown: Option<(String, SearchTab, bool, u32)>,
 }
 
 impl State {
     /// Says how many results the shown tab has, once per search and tab.
     pub(super) fn announce_search(&mut self, tx: &mut Tx) {
+        let Some(v) = &self.view.search else { return };
+        // The line reads otherwise: "Show" or "Hide" was pressed, or a further page was hidden
+        // whole.
+        let hidden = v.hidden();
+        let now = (v.query.clone(), v.tab, v.left_out.shown, hidden.count);
+        let further = v.current().page > 1 && hidden.stalled;
+        let line = v.left_out_line();
+        let before = self.search.paging.shown.replace(now.clone());
+        let changed = before.is_some_and(|b| {
+            b.0 == now.0 && (b.2 != now.2 || (further && b.1 == now.1 && b.3 != now.3))
+        });
+        if changed && let Some(line) = line {
+            say(line, tx);
+        }
         let Some(v) = &self.view.search else { return };
         let Some(said) = v.settled_said() else { return };
         // The Channels tab's toggle changes its count.
@@ -60,6 +79,15 @@ impl State {
 impl Paging {
     pub(super) fn reset(&mut self) {
         *self = Paging::default();
+    }
+
+    /// Another list of channels left out, or "Show" pressed: paging starts again.
+    pub(super) fn left_out_taken(&mut self, key: (u64, bool)) {
+        if self.left_out != key {
+            self.left_out = key;
+            self.at_end = false;
+            self.asked = Default::default();
+        }
     }
 }
 
@@ -107,7 +135,7 @@ impl State {
             .view
             .search
             .as_ref()
-            .is_some_and(|v| v.current().wants_more(p.at_end, p.asked[index(v.tab)]))
+            .is_some_and(|v| v.wants_more(p.at_end, p.asked[index(v.tab)]))
         {
             self.search_next();
         }
@@ -171,6 +199,7 @@ pub(super) fn pane(s: &State, t: &Theme) -> Option<El> {
             .child(tab_bar(v, t))
             .child(el().w_full().h(CHROME_BORDER).fill(t.divider))
             .children(search_controls::row_of(v, t))
+            .child(search_left_out::line(v, t))
             .child(tab_content)
             .child(super::toast::slot(s, t, None)),
     )
@@ -239,6 +268,14 @@ fn body(s: &State, v: &SearchView, t: &Theme) -> (String, El) {
         SearchTab::People => !v.tabs.people.rows.is_empty(),
     };
     if !loaded {
+        // The line above says why; only the next page is left to ask for.
+        if v.all_hidden() && st.status == SearchStatus::Done {
+            let more = (v.offers_load_more()).then(|| search_left_out::load_more(t));
+            return (
+                "left-out".into(),
+                empty::block("search-empty").children(more),
+            );
+        }
         return match &st.status {
             SearchStatus::Idle | SearchStatus::Loading => (
                 "loading".into(),
@@ -283,16 +320,22 @@ fn body(s: &State, v: &SearchView, t: &Theme) -> (String, El) {
         };
     }
     let id = format!(
-        "results-{}-{:?}-{}-{}",
+        "results-{}-{:?}-{}-{:?}-{}",
         s.view.team_id,
         v.sort,
         search_controls::only_mine(v),
+        v.left_out.key(),
         v.query
     );
+    let rows = match v.tab {
+        SearchTab::Messages => "search-rows".to_string(),
+        tab => format!("search-rows-{}", name(tab).to_lowercase()),
+    };
+    let slot = format!("{}{} {id}", places::SEARCH, name(v.tab));
     let list = match v.tab {
         SearchTab::Messages => message_list(v, t),
         SearchTab::Files => virtual_list(
-            v.tab,
+            v,
             v.tabs.files.rows.len(),
             |v, i| format!("sr-file-{}", v.tabs.files.rows[i].id),
             |s, v, i, t| {
@@ -301,27 +344,24 @@ fn body(s: &State, v: &SearchView, t: &Theme) -> (String, El) {
                 let row = file_row_with(vs.downloads.get(&f.id), vs.can_download, f, t);
                 search_row(s, f, row, t)
             },
-            st,
             t,
         ),
         SearchTab::Channels => virtual_list(
-            v.tab,
+            v,
             v.tabs.channels.rows.len(),
             |v, i| format!("sr-channel-{}", v.tabs.channels.rows[i].id),
             |_, v, i, t| channel_row(&v.tabs.channels.rows[i], t),
-            st,
             t,
         ),
         SearchTab::People => virtual_list(
-            v.tab,
+            v,
             v.tabs.people.rows.len(),
             |v, i| format!("sr-person-{}", v.tabs.people.rows[i].id),
             |s, v, i, t| person_row(s, &v.tabs.people.rows[i], t),
-            st,
             t,
         ),
     };
-    (id, list)
+    (id, places::keep(list, slot, rows))
 }
 
 /// A scrolling list that reports its end, so the next page is asked for when it shows.
@@ -342,14 +382,13 @@ fn scroller(key: String) -> El {
 /// The rows of Files, Channels or People (all `FILE_ROW_H` high), drawn as they scroll into
 /// view, with the footer under the last. `key` and `row` read row `i` of the open search.
 fn virtual_list(
-    tab: SearchTab,
+    v: &SearchView,
     len: usize,
     key: fn(&SearchView, usize) -> String,
     row: fn(&State, &SearchView, usize, &Theme) -> El,
-    st: &TabState,
     t: &Theme,
 ) -> El {
-    let t = *t;
+    let (tab, st, t) = (v.tab, v.current(), *t);
     // As the message list: Rune wants a growth stack under a virtual list.
     let growth = GrowthSpec {
         spring: Spring::NONE,
@@ -374,7 +413,7 @@ fn virtual_list(
     let mut list = scroller(format!("search-list-{}", name(tab).to_lowercase()))
         .pb(LIST_BOTTOM_PAD)
         .child(rows)
-        .child(footer(st, &t));
+        .child(footer(v, &t));
     if st.partial {
         list = list.child(partial_note(&t));
     }
@@ -425,15 +464,16 @@ fn message_list(v: &SearchView, t: &Theme) -> El {
                     },
                 ),
         )
-        .child(footer(v.current(), &t))
+        .child(footer(v, &t))
 }
 
-/// Under the last result: loading more, or the page that failed with a retry.
-fn footer(v: &TabState, t: &Theme) -> El {
+/// Under the last result: loading more, the page that failed with a retry, or "Load more".
+fn footer(v: &SearchView, t: &Theme) -> El {
     let line = row().w_full().h(SEARCH_FOOTER_H).center();
-    match &v.status {
+    let st = v.current();
+    match &st.status {
         SearchStatus::Loading => line.child(
-            text(v.loading_more_label())
+            text(st.loading_more_label())
                 .font(TextStyle::new(SECONDARY_FONT, 400.0))
                 .color(t.text_tertiary),
         ),
@@ -442,7 +482,9 @@ fn footer(v: &TabState, t: &Theme) -> El {
             let failed = empty::failed("search-failed", "search-retry", msg, false, Some(again), t);
             line.child(failed.center())
         }
-        SearchStatus::Idle | SearchStatus::Done => line,
+        SearchStatus::Idle | SearchStatus::Done => {
+            line.children((v.offers_load_more()).then(|| search_left_out::load_more(t)))
+        }
     }
 }
 

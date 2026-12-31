@@ -106,7 +106,8 @@ fn body(s: &State, pane: Pane, t: &Theme) -> El {
 
 fn body_content(s: &State, pane: Pane, t: &Theme) -> (&'static str, El) {
     let (v, status) = (s.conv(pane), &s.view_state().status);
-    if v.messages.is_empty() && *status == Status::Loading {
+    let own_reply = v.ephemerals.iter().any(|r| r.thread.is_none());
+    if v.messages.is_empty() && (*status == Status::Loading || v.history_pending && !own_reply) {
         return ("loading", compact_row::placeholders(s, t));
     }
     if v.selected.is_none() {
@@ -115,8 +116,7 @@ fn body_content(s: &State, pane: Pane, t: &Theme) -> (&'static str, El) {
             empty::message("select-channel", "Select a channel", t),
         );
     }
-    let own_reply = v.ephemerals.iter().any(|r| r.thread.is_none());
-    if v.messages.is_empty() && *status == Status::Ready && !own_reply {
+    if v.messages.is_empty() && *status == Status::Ready && v.latest_known && !own_reply {
         return (
             "no-messages",
             empty::message("no-messages-text", "No messages yet", t),
@@ -197,8 +197,8 @@ fn body_content(s: &State, pane: Pane, t: &Theme) -> (&'static str, El) {
                             Some(&ListItem::Message(r)) => {
                                 Cow::Borrowed(s.conv(pane).messages[r].key())
                             }
-                            Some(&ListItem::Day { row, .. }) => {
-                                Cow::Owned(day_chip::key(pane, s.conv(pane).messages[row].key()))
+                            Some(&ListItem::Day { day, .. }) => {
+                                Cow::Owned(day_chip::key(pane, day))
                             }
                         }
                     },
@@ -207,11 +207,19 @@ fn body_content(s: &State, pane: Pane, t: &Theme) -> (&'static str, El) {
                         move |s: &State, i| match items.get(i) {
                             None => ephemeral::rows(s, &t, pane, None),
                             Some(&ListItem::Message(r)) => {
-                                message(s, &s.conv(pane).messages[r], &t, pane)
+                                let conv = s.conv(pane);
+                                let m = message(s, &conv.messages[r], &t, pane);
+                                // An older page can take this row's header off: the row below
+                                // holds the view, so what is read stays.
+                                if r == 0 && conv.has_older {
+                                    m.no_scroll_anchor()
+                                } else {
+                                    m
+                                }
                             }
-                            Some(&ListItem::Day { day, row }) => day_chip::jump_row(
+                            Some(&ListItem::Day { day, .. }) => day_chip::jump_row(
                                 pane,
-                                day_chip::key(pane, s.conv(pane).messages[row].key()),
+                                day_chip::key(pane, day),
                                 day,
                                 &items[i].chip_label(s.today).unwrap_or_default(),
                                 s.unread_bar_cover(pane),
@@ -228,7 +236,7 @@ fn body_content(s: &State, pane: Pane, t: &Theme) -> (&'static str, El) {
         )
         .children(clearance);
     // The swap re-keys its content with this id: the list keeps its own key.
-    (LIST_KEY, list)
+    (LIST_KEY, s.landing(pane, list))
 }
 
 /// The ts of the messages among the list items `range` of a list of `rows`.

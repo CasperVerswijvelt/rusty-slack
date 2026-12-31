@@ -1,6 +1,7 @@
 //! Changing the open search from its own page: the query a chip edited, or the order. None of
 //! it is kept among the recent searches.
 
+use super::left_out::LeftOutCommand;
 use super::{Load, SearchState, Tab, run, start, still_named};
 use crate::model::Model;
 use crate::search_tabs::{SearchStatus, SearchTab};
@@ -50,6 +51,24 @@ pub(super) fn begin(m: &mut Model, query: &str, sort: SearchSort) -> Option<Load
 pub(crate) fn only_mine<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, on: bool) {
     if let Some(s) = ctx.model.lock().unwrap().search.as_mut() {
         s.only_mine = on;
+    }
+    ctx.publish();
+}
+
+/// [`crate::Command::LeftOut`]: hides or shows what is loaded, so nothing is asked.
+pub(crate) fn left_out_command<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, c: LeftOutCommand) {
+    {
+        let mut m = ctx.model.lock().unwrap();
+        match c {
+            LeftOutCommand::Channels(ids) => {
+                m.search_excluded.set(ids);
+            }
+            LeftOutCommand::Show(on) => {
+                if let Some(s) = m.search.as_mut() {
+                    s.show_left_out = on;
+                }
+            }
+        }
     }
     ctx.publish();
 }

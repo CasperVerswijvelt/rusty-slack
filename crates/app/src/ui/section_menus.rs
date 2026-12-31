@@ -209,6 +209,7 @@ impl State {
                 say(muted_said(!hide), tx);
             }),
             bulk,
+            Item::new("manage-cleanup", "Clean up channels").on(|s, tx| s.open_cleanup(tx)),
         ];
         let anchor = Anchor::Element {
             key: MANAGE_KEY.into(),

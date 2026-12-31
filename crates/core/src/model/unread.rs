@@ -175,6 +175,7 @@ impl Model {
         let before = self.convs.len();
         self.convs.retain(|c| c.id != channel);
         self.changes.heard_member(channel, false);
+        self.views.leave_threads(channel);
         self.put_away(channel);
         self.convs.len() != before
     }

@@ -339,6 +339,28 @@ pub fn search_for(rt: &mut Runtime<State>, query: &str) {
     });
 }
 
+/// Results with the channel of one of them left out: the line over them.
+pub fn search_left_out(rt: &mut Runtime<State>) {
+    search_for(rt, "deploy");
+    let rows = &rt
+        .state
+        .view_state()
+        .search
+        .as_ref()
+        .unwrap()
+        .tabs
+        .messages
+        .rows;
+    let hit = rows.iter().find(|r| r.channel_label.starts_with('#'));
+    let channel = hit.expect("a channel hit").channel_id.clone();
+    let left = LeftOutCommand::Channels(vec![channel]);
+    rt.state.send(Command::LeftOut(left));
+    wait(rt, "the line", |s| {
+        let v = s.view_state().search.as_ref();
+        v.is_some_and(|v| v.left_out_line().is_some())
+    });
+}
+
 /// A result row under the pointer.
 pub fn search_result_hover(rt: &mut Runtime<State>) {
     search_for(rt, "deploy");

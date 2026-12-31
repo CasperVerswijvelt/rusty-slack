@@ -7,7 +7,7 @@ use slack_core::{Command, DemoWorkspace, SearchStatus, SearchTab, Source};
 use crate::support;
 use support::{focused_key, has_key, press, settle, type_text, wait};
 
-fn runtime() -> Runtime<State> {
+pub(crate) fn runtime() -> Runtime<State> {
     let mut state = State::new(
         None,
         Some(Source::Demo {
@@ -29,7 +29,7 @@ fn cmd(rt: &mut Runtime<State>, c: char) {
     press(rt, Key::Command(c), Mods::CMD);
 }
 
-fn searches(rt: &Runtime<State>) -> Vec<(String, u32)> {
+pub(crate) fn searches(rt: &Runtime<State>) -> Vec<(String, u32)> {
     rt.state
         .sent_commands()
         .iter()
@@ -55,7 +55,7 @@ fn done(s: &State) -> bool {
 }
 
 /// Cmd+G, the query typed, Enter, and the first page in.
-fn search_for(rt: &mut Runtime<State>, query: &str) {
+pub(crate) fn search_for(rt: &mut Runtime<State>, query: &str) {
     cmd(rt, 'g');
     type_text(rt, query);
     press(rt, Key::Enter, Mods::NONE);

@@ -349,16 +349,19 @@ fn newer_messages_load_after_jump_without_jump() {
     };
     let at_end = shown(&rt);
     assert!(!at_end.is_empty());
-    wait(&mut rt, "the newer page", |s| {
-        s.view_state().messages.len() > before
-    });
-    let after = shown(&rt);
-    for (ts, y) in &at_end {
-        let now = after.iter().find(|(t, _)| t == ts).map(|(_, y)| *y);
-        assert!(
-            now.is_some_and(|n| (n - y).abs() < 1.0),
-            "{ts} moved from {y} to {now:?}"
-        );
+    rt.state.settle_cores(std::time::Duration::from_secs(30));
+    rt.update(|s, tx| s.wake_refresh(tx, false));
+    assert!(rt.state.view_state().messages.len() > before, "no page");
+    for frame in 0..30 {
+        rt.frame(FRAME);
+        let after = shown(&rt);
+        for (ts, y) in &at_end {
+            let now = after.iter().find(|(t, _)| t == ts).map(|(_, y)| *y);
+            assert!(
+                now.is_some_and(|n| (n - y).abs() <= 1.0),
+                "frame {frame}: {ts} moved from {y} to {now:?}"
+            );
+        }
     }
     // Asked once for that page, however long the end shows.
     assert_eq!(sent(&rt, |c| matches!(c, Command::LoadNewer { .. })), 1);

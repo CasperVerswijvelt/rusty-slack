@@ -1,23 +1,18 @@
 //! Preferences > Messages: how messages are written.
 
 use super::{
-    Prefs, Section, emoji,
+    FONT, Prefs, Section, advanced, emoji,
     notifications::{note, section},
     page,
-    rows::{radio_group, radio_row, switch_row},
+    rows::{check_row, radio_group, radio_row, switch_row},
 };
-use crate::ui::{State, theme::*};
-use rune::{El, Tx};
+use crate::ui::{State, attachments::words, clickable::clickable, theme::*};
+use rune::{Color, El, TextStyle, Tx, row};
 use slack_core::clip::ClipSpeed;
-use slack_core::shortcuts::{self, Action, BoxAction, Platform};
-use slack_core::{Command, EnterKey, HourClock, MessageLayout, NameForm, Settings, UpArrow};
-use std::sync::LazyLock;
-
-/// The newline choice, naming the send chord as this platform does.
-static NEW_LINE_LABEL: LazyLock<String> = LazyLock::new(|| {
-    let send = shortcuts::label(Platform::here(), Action::Box(BoxAction::Send));
-    format!("Start a new line (use {send} to send)")
-});
+use slack_core::{
+    Command, HourClock, MessageLayout, NameForm, Settings, UpArrow, spell_applied, spell_automatic,
+    spell_toggled,
+};
 
 pub(super) const SECTION: Section = Section {
     label: "Messages",
@@ -48,10 +43,6 @@ fn pane(s: &State, _: &Prefs, t: &Theme, _: bool) -> El {
     } else {
         HourClock::TwentyFour
     };
-    let enter = |key, label, mode: EnterKey| {
-        let pick = move |s: &mut State| s.change_settings(|set| set.enter = mode);
-        radio_row(key, label, s.settings.enter == mode, pick, t)
-    };
     let media = s.settings.show_media;
     let animations = s.animations_play.get();
     let layout = |key, label, picked: MessageLayout| {
@@ -79,17 +70,6 @@ fn pane(s: &State, _: &Prefs, t: &Theme, _: bool) -> El {
         Some(move |s: &mut State| s.set_display(|set| set.clock = other)),
         None,
         t,
-    ));
-    let keys = section("When writing a message, press Enter to…", t).child(radio_group(
-        "When writing a message, press Enter to",
-        [
-            enter("prefs-enter-send", "Send the message", EnterKey::Sends),
-            enter(
-                "prefs-enter-newline",
-                NEW_LINE_LABEL.as_str(),
-                EnterKey::NewLine,
-            ),
-        ],
     ));
     let up = |key, label, choice: UpArrow| {
         let pick = move |s: &mut State| s.change_settings(|set| set.up_arrow = choice);
@@ -195,11 +175,87 @@ fn pane(s: &State, _: &Prefs, t: &Theme, _: bool) -> El {
         .child(names)
         .child(time)
         .children(emoji::sections(s, t))
-        .child(keys)
+        .child(enter_link(s, t))
         .child(arrow)
         .child(typed)
         .child(spelling)
+        .children(spell_languages(s, t))
         .child(described)
         .child(pictures)
         .child(clips)
+}
+
+/// Automatic or a pick of the installed dictionaries, where the system lists any.
+fn spell_languages(s: &State, t: &Theme) -> Option<El> {
+    let installed = s.spell_installed.as_deref().filter(|l| !l.is_empty())?;
+    let applied = spell_applied(&s.settings.spell_languages, installed);
+    let on = s.settings.spell_check;
+    let automatic = check_row(
+        "prefs-spell-auto",
+        "Automatic",
+        applied.is_empty(),
+        // Disabled while it is the state: there is nothing to untick it for.
+        (on && !applied.is_empty()).then_some(|s: &mut State, tx: &mut Tx| {
+            let installed = s.spell_installed.as_deref().unwrap_or_default();
+            // By its own press it is disabled now: the keyboard goes on to the languages.
+            if tx.focus_visible()
+                && let Some(first) = installed.first()
+            {
+                tx.focus(format!("prefs-spell-{first}"), true);
+            }
+            let next = spell_automatic(&s.settings.spell_languages, installed);
+            s.set_spell_languages(next);
+        }),
+        t,
+    );
+    let rows = installed.iter().map(|tag| {
+        let picked = tag.clone();
+        check_row(
+            &format!("prefs-spell-{tag}"),
+            &rune::spell::language_name(tag),
+            applied.contains(tag),
+            on.then_some(move |s: &mut State| {
+                let next = spell_toggled(&s.settings.spell_languages, &picked);
+                s.set_spell_languages(next);
+            }),
+            t,
+        )
+    });
+    let title = "Spell check languages";
+    Some(
+        section(title, t)
+            .role("group")
+            .label(title)
+            .child(automatic)
+            .children(rows),
+    )
+}
+
+/// Where the Enter choice was: a link to the section that has it now.
+fn enter_link(s: &State, t: &Theme) -> El {
+    let label = "The Enter key setting is in Advanced";
+    let words = words(label, s.underline_links.get().then_some(t.link))
+        .font(TextStyle::new(FONT, 400.0))
+        .color(t.link)
+        .wrap()
+        .min_w(0.0);
+    let link = clickable(
+        row()
+            .key("prefs-advanced-link")
+            .role("link")
+            .label(label)
+            .max_w_full()
+            .min_h(24.0)
+            .px(8.0)
+            .radius(6.0)
+            .center_y()
+            .child(words),
+        Color::TRANSPARENT,
+        Some(|s: &mut State, tx: &mut Tx| {
+            s.show_prefs_section(advanced::SECTION);
+            tx.focus(advanced::SECTION.nav, true);
+            tx.scroll_into_view(advanced::SECTION.nav);
+        }),
+    );
+    row().w_full().child(link)
 }

@@ -11,7 +11,7 @@ mod members;
 mod posting;
 mod settings;
 
-pub(super) use confirm::{Alone, Confirm, confirm};
+pub(super) use confirm::{Alone, Confirm, LEAVE_BODY, confirm};
 pub(super) use members::person as person_row;
 
 use super::{State, avatar, clickable::clickable, empty, icons, modal, switcher, theme::*};

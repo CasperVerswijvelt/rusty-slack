@@ -190,13 +190,13 @@ impl State {
         }
     }
 
-    /// The conversation whose sidebar row looks selected: none while a view or the New message
-    /// pane covers the conversation.
+    /// The conversation whose sidebar row looks selected: none while a view, the search results
+    /// or the New message pane covers the conversation.
     pub(super) fn selected_row(&self) -> Option<&str> {
         let v = self.view_state();
         v.selected
             .as_deref()
-            .filter(|_| v.view.is_none() && self.new_msg.is_none())
+            .filter(|_| v.view.is_none() && v.search.is_none() && self.new_msg.is_none())
     }
 
     /// Esc: the user gives the pane up, a refused one too.

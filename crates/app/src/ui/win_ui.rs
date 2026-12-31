@@ -175,6 +175,7 @@ pub struct WinUi {
     /// The Add people picker over the details, while open.
     pub(super) add_people: Option<add_people::AddPeople>,
     pub(super) bulk: Option<bulk_manage::BulkManage>,
+    pub(super) cleanup: Option<cleanup::Cleanup>,
     pub(super) section_find: Option<super::section_find::SectionFind>,
     /// The add-bookmark form waits for core's answer: the `bookmark_add.seq` it was sent after.
     pub(super) bookmark_wait: Option<u64>,
@@ -275,6 +276,7 @@ impl WinUi {
             add_people: None,
             add_people_seq: 0,
             bulk: None,
+            cleanup: None,
             section_find: None,
             bookmark_wait: None,
             fit: fit::Fit::default(),
