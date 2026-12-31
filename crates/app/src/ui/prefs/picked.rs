@@ -265,11 +265,13 @@ pub(super) fn line(a: &Adder, id: &str, content: Vec<El>, remove: Option<El>) ->
     listed(format!("{}-row-{id}", a.name), line)
 }
 
-/// The list, and `empty` said while it has no rows.
-pub(super) fn list(a: &Adder, rows: Vec<El>, empty: &str, t: &Theme) -> [El; 2] {
-    let none = rows.is_empty().then(|| (a.key("empty"), note(empty, t)));
+/// The list of `name`, and `empty` said while it has no rows.
+pub(super) fn list(name: &str, rows: Vec<El>, empty: &str, t: &Theme) -> [El; 2] {
+    let none = rows
+        .is_empty()
+        .then(|| (format!("{name}-empty"), note(empty, t)));
     let list = col()
-        .key(a.key("list"))
+        .key(format!("{name}-list"))
         .w_full()
         .mount_whole()
         .frame_motion(Motion::size(Motion::MEDIUM))

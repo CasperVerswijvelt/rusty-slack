@@ -1,5 +1,5 @@
 //! The demo's notification prefs (T10a): mentions and DMs globally, the threads channel at
-//! every message, the muted conversations in both lists, the keyword "release" and sounds on;
+//! every message, the muted conversations in both lists, a few more exceptions, the keyword "release" and sounds on;
 //! Do Not Disturb (T10b): a weekday schedule from 22:00 to 08:00, saved but off so the demo's
 //! notifications and snaps do not depend on the hour, and no snooze at start. Writes and
 //! snoozes change them in memory, so the read after a write shows them.
@@ -25,6 +25,17 @@ impl DemoNotify {
         channels.insert(p.threads.into(), json!({ "desktop": "everything" }));
         for id in p.muted {
             channels.insert((*id).into(), json!({ "muted": "true" }));
+        }
+        if p.team_id == super::MAIN.team_id {
+            // The other exceptions: a group at mentions, a DM at every message and a channel
+            // muted until tomorrow morning.
+            let morning = (crate::saved::now_secs() / 86_400 + 1) * 86_400 + 9 * 3600;
+            channels.insert("GDEMO1".into(), json!({ "desktop": "mentions_dms" }));
+            channels.insert("DDEMO2".into(), json!({ "desktop": "everything" }));
+            channels.insert(
+                "CDEMODSN".into(),
+                json!({ "temp_mute_expiration_ts": morning.to_string() }),
+            );
         }
         let all = json!({
             "global": {

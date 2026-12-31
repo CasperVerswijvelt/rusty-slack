@@ -297,6 +297,7 @@ pub const WHOLE_WINDOW: &[&str] = &[
     "pause_menu",
     "rail_paused",
     "prefs_notifications",
+    "prefs_notification_exceptions",
     "prefs_notifications_sound",
     "prefs_reminder_menu",
 ];

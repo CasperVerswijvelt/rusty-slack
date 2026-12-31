@@ -3,6 +3,7 @@
 //! `highlight_words` and `mute_sounds` (D9). Mute itself stays in [`crate::model::Model::muted`].
 
 mod dnd;
+mod exceptions;
 mod keywords;
 mod levels;
 mod schedule;
@@ -13,6 +14,7 @@ pub use dnd::{
     snooze_minutes,
 };
 pub(crate) use dnd::{dnd_active, pause_end, snooze_of};
+pub use exceptions::ExceptionRow;
 pub use schedule::{DayMode, DaySchedule, Days, DndSchedule, SCHEDULE_DAYS, half_hours};
 pub use schedule_view::{
     Choice, DayFrom, DayRowView, HoursView, ScheduleView, TimeSelect, time_label,
@@ -249,6 +251,8 @@ pub struct NotifyPane {
     pub schedule: DndSchedule,
     /// The schedule section as drawn: labels, option rows and which are checked.
     pub schedule_view: ScheduleView,
+    /// "Exceptions to the defaults", as listed.
+    pub exceptions: Vec<ExceptionRow>,
 }
 
 /// "for 1 hour", "for 45 minutes" within two hours, else "until tomorrow".
@@ -340,6 +344,7 @@ impl Model {
             mute_sounds: self.notify.mute_sounds,
             threads_off: !self.notify.followed_threads,
             schedule,
+            exceptions: Vec::new(),
         }
     }
 }

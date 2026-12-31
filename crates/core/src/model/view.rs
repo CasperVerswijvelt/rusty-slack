@@ -395,7 +395,10 @@ impl Model {
             open_status_seq: self.slash.open_status_seq,
             slash_open: self.slash.opened.clone(),
             details: self.details_view(tz),
-            notify_pane: self.notify_pane(),
+            notify_pane: crate::NotifyPane {
+                exceptions: self.notify_exceptions(now, self_tz),
+                ..self.notify_pane()
+            },
             vip: self.vip_view(),
             dnd_menu: self.dnd.menu(now, self_tz, self.display.clock),
             dnd_badge,

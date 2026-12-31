@@ -455,6 +455,10 @@ const SCENES: &[(&str, Scene)] = &[
     ("rail_paused", notify::rail_paused),
     ("prefs_notifications", notify::prefs_notifications),
     (
+        "prefs_notification_exceptions",
+        notify::prefs_notification_exceptions,
+    ),
+    (
         "prefs_notifications_sound",
         notify::prefs_notifications_sound,
     ),

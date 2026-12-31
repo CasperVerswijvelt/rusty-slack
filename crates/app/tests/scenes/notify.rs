@@ -50,11 +50,30 @@ pub fn prefs_notifications(rt: &mut Runtime<State>) {
     });
     rt.click("prefs-nav-notifications");
     frames(rt);
+    // Below the exceptions.
+    rt.update(|_, tx| tx.scroll_into_view("notif-days"));
+    frames(rt);
     rt.click("notif-days");
     rt.click("notif-days-weekdays");
     wait(rt, "the schedule", |s| {
         s.view_state().notify_pane.schedule.enabled
     });
+    frames(rt);
+}
+
+/// Preferences on Notifications, scrolled to the exceptions.
+pub fn prefs_notification_exceptions(rt: &mut Runtime<State>) {
+    sections_ready(rt);
+    rt.key(rune::KeyEvent {
+        key: rune::Key::Command(','),
+        mods: rune::Mods::CMD,
+    });
+    rt.click("prefs-nav-notifications");
+    wait(rt, "the exceptions", |s| {
+        s.view_state().notify_pane.exceptions.len() == 5
+    });
+    frames(rt);
+    rt.update(|_, tx| tx.scroll_into_view("exc-reset-DDEMO2"));
     frames(rt);
 }
 

@@ -310,9 +310,9 @@ pub use nav_prefs::{
 pub use notify::{NoticeTarget, Notification, NotifyKind, batch_sounds, flash, flash_switch};
 pub use notify_prefs::{
     BellChoice, ChannelBell, ChannelPrefs, Choice, DayFrom, DayMode, DayRowView, DaySchedule, Days,
-    DndMenu, DndSchedule, DndState, HoursView, Level, NotifyPane, NotifyPrefs, PauseFor,
-    PauseOption, SCHEDULE_DAYS, ScheduleView, TempMuteFor, TempMuteOption, TimeSelect, half_hours,
-    keyword_ranges, parse_keywords, pause_options, snooze_minutes, time_label,
+    DndMenu, DndSchedule, DndState, ExceptionRow, HoursView, Level, NotifyPane, NotifyPrefs,
+    PauseFor, PauseOption, SCHEDULE_DAYS, ScheduleView, TempMuteFor, TempMuteOption, TimeSelect,
+    half_hours, keyword_ranges, parse_keywords, pause_options, snooze_minutes, time_label,
 };
 pub use notify_sound::{NotifyChoices, SEND_SOUND, SOUND_RATE, Sound, SoundChoices};
 pub use on_view::{Choices, OnView, Prefs};

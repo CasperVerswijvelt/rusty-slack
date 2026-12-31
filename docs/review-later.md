@@ -1055,3 +1055,9 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - Colour squares also show in shared message quotes and app blocks, not in one-line previews or link titles · alt: only your workspace's own text · cost: a flag through the drawing code.
 - With emoji as text, a reaction tooltip shows a standard emoji at its text size and no picture for a custom one, while the one-click buttons on a message keep theirs · alt: names on the buttons too · cost: buttons as wide as the name.
 - With emoji as text, "Make emoji larger" is disabled · alt: hide it.
+
+## Notification exceptions
+
+- "Reset to default" writes the current default level and unmutes. Slack clears the conversation's entry instead, so when the default changes later the conversation keeps its level and is listed again · alt: clear the entry · cost: a write Slack has not been seen to take.
+- The list is the active workspace's, and only conversations known here · alt: ask Slack for the others · cost: a call per unknown conversation.
+- The rows are a plain column: 350 rebuild in about 10 ms in a release build · alt: a virtual list · cost: folding rows and focus after removal by hand.
