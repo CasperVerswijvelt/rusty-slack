@@ -48,6 +48,9 @@ pub(in crate::ui) struct ScheduledEdit {
 /// The "Scheduled for" line's height: the avatar starts below it.
 const WHEN_LINE_H: f32 = z(14.0);
 
+/// What a row not laid out yet counts as.
+const ROW_ESTIMATE_H: f32 = 96.0;
+
 /// The view's content and its id: another id fades through.
 pub(super) fn body(s: &State, data: &ViewData, t: &Theme) -> (&'static str, El) {
     let rows = data.scheduled().map(|v| v.rows.as_slice()).unwrap_or(&[]);
@@ -68,12 +71,16 @@ pub(super) fn body(s: &State, data: &ViewData, t: &Theme) -> (&'static str, El) 
         .key("scheduled-rows")
         .w_full()
         .pb(LIST_BOTTOM_PAD)
+        .growth(super::still())
+        .virtualize(ROW_ESTIMATE_H)
         .children(
             rows.iter()
                 .enumerate()
                 .map(|(n, r)| item(s, r, n > 0, focused == Some(n), t)),
         );
-    ("list", super::list_scroll().child(list))
+    let list = super::list_scroll().key("scheduled-scroll").child(list);
+    let list = crate::ui::places::keep_view(s, list, "scheduled-rows", ());
+    ("list", crate::ui::places::tabbed(list, ViewKind::Scheduled))
 }
 
 fn scheduled_ids(rows: &[ScheduledRow]) -> Vec<String> {

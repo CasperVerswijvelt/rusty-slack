@@ -4,7 +4,9 @@
 use super::{State, empty_state, error_line, footer_line, loading};
 use crate::ui::{empty, message_row, search_results, theme::*};
 use rune::{El, GrowthSpec, Spring, col, el};
-use slack_core::{Command, DraftsCommand, SearchRow, SentList, ViewData, ViewKind, ViewStatus};
+use slack_core::{
+    Command, DraftsCommand, DraftsTab, SearchRow, SentList, ViewData, ViewKind, ViewStatus,
+};
 use std::borrow::Cow;
 
 pub(super) fn row_key(r: &SearchRow) -> String {
@@ -109,15 +111,9 @@ pub(super) fn body(s: &State, data: &ViewData, t: &Theme) -> (&'static str, El) 
                 }
             },
         );
-    (
-        "list",
-        crate::ui::places::keep_view(
-            s,
-            super::list_scroll().key("sent-scroll").child(rows),
-            "sent-rows",
-            (),
-        ),
-    )
+    let list = super::list_scroll().key("sent-scroll").child(rows);
+    let list = crate::ui::places::keep_view(s, list, "sent-rows", ());
+    ("list", crate::ui::places::tabbed(list, DraftsTab::Sent))
 }
 
 /// Why the rows end here, and a retry that keeps them.

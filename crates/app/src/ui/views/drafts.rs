@@ -26,6 +26,9 @@ const MENU_KEY: &str = "drafts-row-menu";
 
 const PREVIEW_LINES: usize = 2;
 
+/// What a row not laid out yet counts as.
+const DRAFT_ROW_H: f32 = 76.0;
+
 const COPIED: &str = "Text copied";
 
 fn fold_id(key: &str) -> String {
@@ -92,15 +95,21 @@ pub(super) fn body(s: &State, data: &ViewData, t: &Theme) -> (&'static str, El) 
         .key("draft-rows")
         .w_full()
         .pb(LIST_BOTTOM_PAD)
+        .growth(super::still())
+        .virtualize(DRAFT_ROW_H)
         .children(shown.into_iter().enumerate().map(|(n, (r, gone))| {
             let id = fold_id(&r.key);
             let item = item(s, r, n > 0, focused == Some(r.key.as_str()), t);
             let open = !gone || s.fold_waits(&id);
             switcher::fold(format!("fold-{id}"), open, item)
         }));
+    let list = super::list_scroll().key("drafts-scroll").child(list);
     (
         "list",
-        super::list_scroll().key("drafts-scroll").child(list),
+        crate::ui::places::tabbed(
+            crate::ui::places::keep_view(s, list, "draft-rows", ()),
+            DraftsTab::Drafts,
+        ),
     )
 }
 

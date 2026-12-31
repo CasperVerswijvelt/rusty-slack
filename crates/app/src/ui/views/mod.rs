@@ -39,8 +39,8 @@ use super::{
     theme::*, toast,
 };
 use rune::{
-    El, ElementInfo, Key, KeyEvent, Mods, ScrollSpec, TextStyle, Tx, col, el, icon, row, spacer,
-    text,
+    El, ElementInfo, GrowthSpec, Key, KeyEvent, Mods, ScrollSpec, Spring, TextStyle, Tx, col, el,
+    icon, row, spacer, text,
 };
 use slack_core::{
     ChannelKind, Command, DraftsTab, MessageLayout, ViewData, ViewKind, ViewStatus, initial,
@@ -341,7 +341,11 @@ pub(super) fn pane(s: &State, t: &Theme) -> Option<El> {
         ViewKind::Scheduled => ("scheduled", None, scheduled::body(s, data, t)),
         ViewKind::Drafts(DraftsTab::Drafts) => ("drafts", None, drafts::body(s, data, t)),
         ViewKind::Drafts(DraftsTab::Sent) => ("drafts", None, sent::body(s, data, t)),
-        ViewKind::People => ("people", None, people::body(data.people()?, &data.state, t)),
+        ViewKind::People => (
+            "people",
+            None,
+            people::body(s, data.people()?, &data.state, t),
+        ),
         _ => return None,
     };
     let heading = text(title)
@@ -473,6 +477,14 @@ fn loading_row(s: &State, t: &Theme) -> El {
 /// `list` for a key; a side list has that too, outside the view's pane.
 pub(super) fn is_list(e: &ElementInfo) -> bool {
     e.key.as_deref() == Some("list") && e.path.contains("/view-")
+}
+
+/// Rows that come and go at once: only their own folds move.
+fn still() -> GrowthSpec {
+    GrowthSpec {
+        spring: Spring::NONE,
+        ..GrowthSpec::default()
+    }
 }
 
 /// The scroll container of a view's list: reports its end for the next page.

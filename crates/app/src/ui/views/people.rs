@@ -261,7 +261,7 @@ pub(super) fn head(s: &State, p: &PeopleView, t: &Theme) -> El {
 }
 
 /// The list and its id: another id fades through.
-pub(super) fn body(p: &PeopleView, state: &ViewStatus, t: &Theme) -> (&'static str, El) {
+pub(super) fn body(s: &State, p: &PeopleView, state: &ViewStatus, t: &Theme) -> (&'static str, El) {
     let tab = p.tab;
     let pick = |people, groups| match tab {
         PeopleTab::People => people,
@@ -287,7 +287,8 @@ pub(super) fn body(p: &PeopleView, state: &ViewStatus, t: &Theme) -> (&'static s
         .w_full()
         .pb(LIST_BOTTOM_PAD)
         .growth(growth)
-        .no_scroll_anchor()
+        // A new find's rows show from the top; further down the rows in sight hold.
+        .scroll_anchor_off_top()
         .virtual_rows(
             len(p),
             ROW_H,
@@ -311,6 +312,7 @@ pub(super) fn body(p: &PeopleView, state: &ViewStatus, t: &Theme) -> (&'static s
         .h_full()
         .scroll(ScrollSpec::default())
         .child(rows);
+    let list = crate::ui::places::keep_view(s, list, "people-rows", (tab, &p.query));
     (pick("people", "groups"), list)
 }
 

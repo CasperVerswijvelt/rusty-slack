@@ -18,7 +18,8 @@ pub(super) struct Places {
 
 impl Places {
     pub(super) fn sent(&mut self, cmd: &Command) {
-        if new_message::replaces_pane(cmd) {
+        // The People tabs change in place: the other one opens at the top, as a view's tabs do.
+        if new_message::replaces_pane(cmd) || matches!(cmd, Command::SetPeopleTab(_)) {
             let back = matches!(cmd, Command::Back | Command::Forward);
             self.back.set(back);
         }
