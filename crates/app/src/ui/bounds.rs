@@ -8,7 +8,7 @@ use rune_kit::{FloatingPlacement, Placement};
 
 /// The window below the title bar. Mounted only where Rune draws the window buttons over the
 /// view; without it popups keep to the window.
-const BELOW_BAR: &str = "below-bar";
+pub(super) const BELOW_BAR: &str = "below-bar";
 
 /// How every popover is placed: never under the window buttons. A menu of the title bar itself
 /// uses `FloatingPlacement` alone.

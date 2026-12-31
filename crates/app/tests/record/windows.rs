@@ -13,21 +13,9 @@ fn closing_its_window_keeps_it() {
     ready(&mut rt);
     let key = windows::open(&mut rt, RANDOM);
     in_window(&mut rt, &key, |w| {
-        let mic = |w: &Runtime<State>| info(w, MIC).map(|i| (i.rect, i.visible, i.disabled));
-        let before = mic(w);
         click(w, MIC);
         run(w, 1.0, 0.05);
-        let shown: Vec<_> = w
-            .elements()
-            .into_iter()
-            .filter_map(|e| e.key)
-            .filter(|k| k.contains("record") || k.contains("composer-"))
-            .collect();
-        assert!(
-            has_key(w, STOP),
-            "mic {before:?} then {:?}, shown {shown:?}",
-            mic(w)
-        );
+        assert!(has_key(w, STOP));
     });
     assert!(rt.request_close_window(&key));
     settle(&mut rt);
@@ -41,4 +29,17 @@ fn closing_its_window_keeps_it() {
         s.view_state().selected.as_deref() == Some(RANDOM)
     });
     assert!(has_key(&rt, PLAY), "it waits in the main window");
+}
+
+/// Off macOS an empty layer below the title bar, which popups keep to, lies over everything.
+#[test]
+fn a_window_with_buttons_on_its_title_bar_keeps_recording() {
+    let (_tmp, dir) = scratch();
+    let mut state = demo_state();
+    state.draw_as("windows");
+    let mut rt = rig_on(state, Box::new(FakeDevices::default()), &dir);
+    support::title_bar::set_insets(&mut rt, 0.0, support::title_bar::BUTTONS);
+    click(&mut rt, MIC);
+    run(&mut rt, 1.0, 0.05);
+    assert!(has_key(&rt, STOP));
 }
