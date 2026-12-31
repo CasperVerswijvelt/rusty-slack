@@ -84,15 +84,28 @@ impl State {
     /// The real app keeps its window's place; `restored` is what this run opened with.
     pub fn remember_window(&mut self, restored: Option<SavedWindow>) {
         self.keeps_window = true;
-        self.fit_window = restored.is_some();
+        self.fit_window |= restored.is_some();
+    }
+
+    /// Off macOS every start fits its first placement: the first size was fitted to the primary
+    /// screen, and the window may open on a smaller one.
+    pub fn fit_first_placement(&mut self) {
+        self.fit_window = true;
     }
 
     /// Notes where the window is. Written when it is hidden or closed, and at quit: a drag
-    /// reports many places. A window restored larger than its screen or off it is brought inside, once.
+    /// reports many places. A first placement larger than its screen or off it is brought inside, once.
     fn window_placed(&mut self, p: &rune::WindowPlacement, tx: &mut Tx) {
-        if !self.keeps_window {
-            return;
+        if self.keeps_window {
+            self.keep_place(p);
         }
+        let fit = std::mem::take(&mut self.fit_window);
+        if fit && !p.full_screen && !p.maximized && !p.minimized {
+            self.fit_to_screen(p, tx);
+        }
+    }
+
+    fn keep_place(&mut self, p: &rune::WindowPlacement) {
         let now = SavedWindow {
             x: p.position.0,
             y: p.position.1,
@@ -103,10 +116,6 @@ impl State {
             full_screen: p.full_screen,
         };
         self.settings.window = SavedWindow::remember(self.settings.window, now, p.minimized);
-        let fit = std::mem::take(&mut self.fit_window);
-        if fit && !p.full_screen && !p.maximized && !p.minimized {
-            self.fit_to_screen(p, tx);
-        }
     }
 
     /// Fits the size, then the place, to the screen holding most of the window, else the
@@ -121,25 +130,36 @@ impl State {
         let Some((corner, screen)) = p.logical_work_area().or_else(primary) else {
             return;
         };
-        let min = slack_core::min_window(self.zoom_factor(), Some(screen));
+        let scale = p.scale.max(1.0);
+        let at = p.logical_position();
+        let inner = (
+            f64::from(p.content_position.0) / scale,
+            f64::from(p.content_position.1) / scale,
+        );
+        // A system title bar takes of the height. macOS keeps the whole screen for the content.
+        let title = match self.os {
+            "macos" => 0.0,
+            _ => (inner.1 - at.1).max(0.0) as f32,
+        };
+        let room = (screen.0, screen.1 - title);
+        let min = slack_core::min_window(self.zoom_factor(), Some(room));
         let mut size = p.logical_content_size();
-        if let Some(to) = slack_core::fitted_to_screen(size, screen, min) {
+        if let Some(to) = slack_core::fitted_to_screen(size, room, min) {
             tx.resize_window_instant(to);
             size = to;
         }
-        let title = f64::from(p.content_position.1 - p.position.1) / p.scale;
-        let outer = (f64::from(size.0), f64::from(size.1) + title.max(0.0));
         let area = (corner, (f64::from(screen.0), f64::from(screen.1)));
-        let to = slack_core::moved_onto_screen(p.logical_position(), outer, area);
+        let size = (f64::from(size.0), f64::from(size.1));
+        let to = slack_core::window_onto_screen(at, inner, size, area);
         if let (Some(to), Some(app)) = (to, &self.app) {
             app.set_logical_position(to);
         }
     }
 
-    /// Grows the window in turn back to its minimum, once per undersized result, and keeps it on
-    /// its screen.
+    /// Grows the window in turn back to its minimum, once per undersized result. Rune's resize
+    /// keeps it on its screen.
     fn grow_back(&mut self, p: &rune::WindowPlacement, tx: &mut Tx) {
-        let Some((corner, screen)) = p.logical_work_area() else {
+        let Some((_, screen)) = p.logical_work_area() else {
             return;
         };
         let (zoom, size) = (self.zoom_factor(), p.logical_content_size());
@@ -151,12 +171,6 @@ impl State {
             return;
         };
         tx.resize_window_instant(to);
-        let area = (corner, (f64::from(screen.0), f64::from(screen.1)));
-        let outer = (f64::from(to.0), f64::from(to.1));
-        let at = slack_core::moved_onto_screen(p.logical_position(), outer, area);
-        if let (Some(at), Some(window)) = (at, turn_window(self)) {
-            window.set_logical_position(at);
-        }
     }
 
     /// Writes the window's place when it moved since the last write.
@@ -266,8 +280,15 @@ impl State {
         // The zoom moved in another window, or the system's text size while the app runs: the
         // minimum follows.
         let zoom = self.zoom_factor();
-        if self.frame.min_zoom.is_some_and(|z| z != zoom) {
+        // Off macOS the text size is taken before any placement too, as Wayland gives none.
+        let first =
+            self.os != "macos" && self.frame.min_zoom.is_none() && self.text_scale.get() != 1.0;
+        if first || self.frame.min_zoom.is_some_and(|z| z != zoom) {
             sync_min_size(self, tx);
+        }
+        if first {
+            // The first placement sets it once more, for its screen, and grows the window.
+            self.frame.min_screen = None;
         }
         self.apply_edit_reveal(tx);
         self.flash_poll(tx);

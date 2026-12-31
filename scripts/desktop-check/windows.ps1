@@ -76,10 +76,11 @@ function Assert-Fits {
     $area = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
     $r = Rect
     Note "work area $($area.Width)x$($area.Height), window $(Show-Rect $r)"
-    # The invisible resize borders may hang over the edges.
-    $edge = [int][Math]::Ceiling(8 * [W]::GetDpiForWindow($hwnd) / 96)
-    if ($r.Right - $r.Left -gt $area.Width + 2 * $edge -or $r.Bottom -gt $area.Bottom + $edge) {
-        throw "the window $(Show-Rect $r) does not fit the work area $($area.Width)x$($area.Height)"
+    # The content, not the frame: its invisible resize borders may hang over the edges.
+    $c = ClientRect
+    Note "content right $($c.Right) of $($area.Right), bottom $($c.Bottom) of $($area.Bottom)"
+    if ($c.Left -lt $area.Left -or $c.Right -gt $area.Right -or $c.Bottom -gt $area.Bottom) {
+        throw "the content $(Show-Rect $c) does not end within the work area $($area.Width)x$($area.Height)"
     }
 }
 # Snaps with Win and an arrow, then waits for a window that has its minimum size again, is on

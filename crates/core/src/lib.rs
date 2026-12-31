@@ -429,7 +429,7 @@ pub use views::{
     UnreadSort, ViewBody, ViewData, ViewKind, ViewStatus, Visible, name_matches,
 };
 pub use window::{DayScroll, HighlightPane};
-pub use window_memory::{SavedWindow, fitted_to_screen, moved_onto_screen};
+pub use window_memory::{SavedWindow, fitted_to_screen, moved_onto_screen, window_onto_screen};
 pub use words::word_at;
 pub use workspaces::{
     RailKey, RailPolicy, active_after_remove, count_label, rail_policy, rail_target,

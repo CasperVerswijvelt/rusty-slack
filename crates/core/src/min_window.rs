@@ -229,17 +229,6 @@ mod tests {
     }
 
     #[test]
-    fn a_grown_window_stays_in_a_work_area_off_the_origin() {
-        let to = Undersized::default().grow((498.0, 360.0), MIN_WINDOW);
-        let size = to.map(|(w, h)| (f64::from(w), f64::from(h))).unwrap();
-        let area = ((1920.0, 40.0), (1024.0, 720.0));
-        assert_eq!(
-            crate::moved_onto_screen((2436.0, 400.0), size, area),
-            Some((2212.0, 220.0))
-        );
-    }
-
-    #[test]
     fn screen_points_divide_by_the_scale() {
         assert_eq!(screen_points((2880, 1750), 2.0), (1440.0, 875.0));
         assert_eq!(screen_points((1920, 1080), 0.5), (1920.0, 1080.0));

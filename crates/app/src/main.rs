@@ -163,6 +163,9 @@ fn main() {
             if remembers {
                 state.remember_window(window);
             }
+            if fits_screen {
+                state.fit_first_placement();
+            }
             state.set_notifier(notifier);
             // The only place our sounds can reach the speakers from.
             state.set_sound_player(sound::player_for(|k| std::env::var_os(k), mode));
