@@ -115,16 +115,19 @@ function BarPoint($what) {
     }
     @([int]$x, [int]($c.Top + 20 * $s))
 }
-function Drag($x, $y, $dx, $dy) {
+# Typed: an argument such as -100 arrives as text otherwise.
+function Drag([int]$x, [int]$y, [int]$dx, [int]$dy) {
     [void][W]::SetCursorPos($x, $y)
     Start-Sleep -Milliseconds 500
     [W]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero)
-    foreach ($i in 1..5) {
-        [void][W]::SetCursorPos($x + $dx * $i / 5, $y + $dy * $i / 5)
-        [W]::mouse_event(1, 0, 0, 0, [UIntPtr]::Zero)
-        Start-Sleep -Milliseconds 100
-    }
-    [W]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
+    # A button left down would leave the window in its size or move loop.
+    try {
+        foreach ($i in 1..5) {
+            [void][W]::SetCursorPos($x + $dx * $i / 5, $y + $dy * $i / 5)
+            [W]::mouse_event(1, 0, 0, 0, [UIntPtr]::Zero)
+            Start-Sleep -Milliseconds 100
+        }
+    } finally { [W]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero) }
     Start-Sleep 2
 }
 # A system menu of the app is on screen.
