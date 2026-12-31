@@ -268,6 +268,9 @@ fn build<'a>(
                     styled(r, style, color)
                 });
                 cur.strike(start, style);
+                if s.settings.color_swatches && !style.code && cur.lined.is_none() {
+                    swatches(&mut cur, start, text, t);
+                }
             }
             Span::QuoteStart => {
                 cur.flush(t, &mut out);
@@ -418,6 +421,25 @@ fn build<'a>(
     }
     cur.flush(t, &mut out);
     out
+}
+
+/// A square of each hex value in `text`, which starts at byte `start`: a box glued to the value,
+/// with no text of its own to read or copy.
+fn swatches(cur: &mut Inline, start: usize, text: &str, t: &Theme) {
+    for (range, rgb) in slack_core::hex_colors(text) {
+        let at = start + range.end;
+        let square = el()
+            .size(SWATCH, SWATCH)
+            .radius(SWATCH_RADIUS)
+            .fill(opaque(rgb))
+            .border(1.0, t.border_strong)
+            .key(format!("swatch-{at}"));
+        let slot = InlineBox::new(SWATCH_GAP + SWATCH, SWATCH)
+            .align(InlineAlign::TextCenter)
+            .keep_with_prev(true);
+        let held = row().pl(SWATCH_GAP).child(square);
+        cur.boxes.push((at, slot, held));
+    }
 }
 
 /// A quote: what it holds behind a bar, as the composer draws one. An empty one keeps a line.

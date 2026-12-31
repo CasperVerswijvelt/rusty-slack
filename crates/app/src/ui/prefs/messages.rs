@@ -104,6 +104,17 @@ fn pane(s: &State, _: &Prefs, t: &Theme, _: bool) -> El {
         None,
         t,
     );
+    let swatches = s.settings.color_swatches;
+    let colors = switch_row(
+        "prefs-color-swatches",
+        "Display color swatches next to hexadecimal values",
+        swatches,
+        Some(move |s: &mut State, tx: &mut Tx| {
+            s.change_row_heights(move |set| set.color_swatches = !swatches, tx)
+        }),
+        None,
+        t,
+    );
     let spell = s.settings.spell_check;
     let spelling = switch_row(
         "prefs-spell-check",
@@ -188,6 +199,7 @@ fn pane(s: &State, _: &Prefs, t: &Theme, _: bool) -> El {
         .child(arrow)
         .child(typed)
         .child(who)
+        .child(colors)
         .child(spelling)
         .children(spell_languages(s, t))
         .child(described)

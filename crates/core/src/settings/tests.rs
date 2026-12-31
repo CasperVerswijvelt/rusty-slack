@@ -145,6 +145,7 @@ fn settings_roundtrip() {
         confirm_mark_all: true,
         large_emoji: false,
         show_typing: false,
+        color_swatches: false,
         one_click: OneClick::Own(["eyes", "fire", "+1"].map(str::to_string)),
         skin_tone: Some(1),
         sidebar_width: Some(300),

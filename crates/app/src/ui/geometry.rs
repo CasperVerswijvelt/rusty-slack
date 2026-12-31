@@ -155,6 +155,10 @@ pub fn content_inset(layout: MessageLayout, clock: HourClock) -> f32 {
 /// Body text: 15 at 100% (`docs/reference/chrome.md`, "Message text", measured against the
 /// official client: the old 13 at the 80% shots read about a pixel too big).
 pub const BODY_FONT: f32 = 15.0;
+/// The square after a hex colour value.
+pub const SWATCH: f32 = 12.0;
+pub const SWATCH_GAP: f32 = 3.0;
+pub const SWATCH_RADIUS: f32 = 2.0;
 /// Body text: line height 25 at 100% (official, same section).
 pub const BODY_LINE_H: f32 = 25.0;
 /// Header row (`docs/reference/messages.md`): name line height and lift, equal fill padding.

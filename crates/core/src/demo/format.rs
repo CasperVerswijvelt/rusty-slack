@@ -60,7 +60,12 @@ pub(super) fn extend(data: &mut Data) {
         end,
         20,
     );
-    let mut shared = message("UDEMO1", "The vendor wrote back.", end, 10);
+    let mut shared = message(
+        "UDEMO1",
+        "The vendor wrote back. Their button is #1264A3 on #FFFFFF",
+        end,
+        10,
+    );
     shared.attachments = vec![AttachmentRecord {
         id: Some(1),
         author_name: Some("Build service".into()),
