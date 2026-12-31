@@ -1061,3 +1061,4 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - "Reset to default" writes the current default level and unmutes. Slack clears the conversation's entry instead, so when the default changes later the conversation keeps its level and is listed again · alt: clear the entry · cost: a write Slack has not been seen to take.
 - The list is the active workspace's, and only conversations known here · alt: ask Slack for the others · cost: a call per unknown conversation.
 - The rows are a plain column: 350 rebuild in about 10 ms in a release build · alt: a virtual list · cost: folding rows and focus after removal by hand.
+- The VIP sound is one choice for all workspaces, taken by each one's own VIPs; a batch still picks by kind, so a VIP's sound can lose to a direct message's · alt: let a VIP's lead the batch.

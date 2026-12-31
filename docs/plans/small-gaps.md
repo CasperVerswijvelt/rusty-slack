@@ -22,10 +22,10 @@ Tests: core finds hex values (edges above, several in one line, next to emoji an
 
 Source: help 360056534254 and 34963579361683. Page: Preferences > Notifications.
 
-- [ ] Section "Exceptions to the defaults" below the defaults: every conversation with its own level or muted, muted ones included, sorted by name, channels first, then DMs. Each row: name (as the sidebar writes it), a group of three icon toggles in Slack's order: megaphone "All new messages" wording as our bell menu has it, mention, mute; then close "Reset to default". The active one is pressed. A temporary mute shows its "Muted until" label.
-- [ ] Changing and removing use the writes of the bell menu (level and mute), with their guards, optimistic change and failure toast. Reset clears level and mute both. No new call.
-- [ ] A conversation not known here (left, not loaded) is not listed. None: one line saying so. A row that goes hands the focus to the next row's same control, else the previous row, else the page's nearest control. Long lists scroll with the page, must stay fast with 300 rows.
-- [ ] Menu "Notification sound (VIP messages only)" with the other sound menus. First choice "Same as other messages" (default), then the known sounds. A notification from a VIP uses it, whatever its kind; mute all sounds and "no sound for the open conversation" win over it. Batches pick as today.
+- [x] Section "Exceptions to the defaults" below the defaults: every conversation with its own level or muted, muted ones included, sorted by name, channels first, then DMs. Each row: name (as the sidebar writes it), a group of three icon toggles in Slack's order: megaphone "All new messages" wording as our bell menu has it, mention, mute; then close "Reset to default". The active one is pressed. A temporary mute shows its "Muted until" label.
+- [x] Changing and removing use the writes of the bell menu (level and mute), with their guards, optimistic change and failure toast. Reset clears level and mute both. No new call.
+- [x] A conversation not known here (left, not loaded) is not listed. None: one line saying so. A row that goes hands the focus to the next row's same control, else the previous row, else the page's nearest control. Long lists scroll with the page, must stay fast with 300 rows.
+- [x] Menu "Notification sound (VIP messages only)" with the other sound menus. First choice "Same as other messages" (default), then the known sounds. A notification from a VIP uses it, whatever its kind; mute all sounds and "no sound for the open conversation" win over it. Batches pick as today.
 
 Tests: core list (level only, mute only, both, temp mute, unknown, order), reset, VIP sound chosen per kind, VIP off, muted sounds, batch. App: change and remove by keyboard, focus after remove, empty state, sound menu.
 

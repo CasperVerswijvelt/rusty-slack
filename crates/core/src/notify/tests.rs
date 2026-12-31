@@ -111,6 +111,7 @@ fn run_held(
             now: 0,
             dnd,
             vip,
+            from_vip: false,
             followed: None,
         },
     )
@@ -177,6 +178,7 @@ fn a_notification_calls_people_by_the_picked_name() {
                 now: 0,
                 dnd: false,
                 vip: false,
+                from_vip: false,
                 followed: None,
             },
         )
@@ -299,6 +301,7 @@ struct Ask<'a> {
     open: Option<&'a str>,
     muted: bool,
     dnd: bool,
+    from_vip: bool,
 }
 
 fn should_ask(conv: &ConversationRecord, msg: &MessageRecord, a: &Ask) -> Option<Notification> {
@@ -322,6 +325,7 @@ fn should_ask(conv: &ConversationRecord, msg: &MessageRecord, a: &Ask) -> Option
         now: 0,
         dnd: a.dnd,
         vip: false,
+        from_vip: a.from_vip,
         followed: a.followed,
     };
     should_notify(msg, &ctx)
@@ -393,6 +397,7 @@ fn each_kind_takes_its_own_sound_and_mute_takes_all() {
         direct: Sound::Ping,
         mention: Sound::Chime,
         other: Sound::Knock,
+        vip: None,
     };
     a.prefs.set_keywords(vec!["release".into()]);
     let direct = (NotifyKind::Direct, Sound::Ping);
@@ -423,6 +428,56 @@ fn each_kind_takes_its_own_sound_and_mute_takes_all() {
         assert_eq!(n.sound, Sound::None);
         assert_eq!(batch_sounds(&mut [n]), None);
     }
+}
+
+#[test]
+fn a_vips_sound_takes_over_every_kind_but_no_silence() {
+    let c = conv("C1", "general", ConversationKind::Channel);
+    let dm = conv("D1", "", ConversationKind::Im);
+    let mut a = Ask {
+        followed: Some(true),
+        from_vip: true,
+        ..Ask::default()
+    };
+    a.local.sounds.direct = Sound::Ping;
+    a.local.sounds.other = Sound::Knock;
+    let cases = [
+        (&dm, msg("D1", "U1", "hi"), Sound::Ping),
+        (&c, msg("C1", "U1", "<@U0>"), Sound::System),
+        (&c, reply("C1", "plain"), Sound::Knock),
+    ];
+    let sound = |a: &Ask, conv, m| should_ask(conv, m, a).map(|n| n.sound);
+    // "Same as other messages": the kind's own.
+    for (conv, m, own) in &cases {
+        assert_eq!(sound(&a, conv, m), Some(*own), "{}", m.text);
+    }
+    for vip in [Sound::Chime, Sound::None] {
+        a.local.sounds.vip = Some(vip);
+        for (conv, m, own) in &cases {
+            assert_eq!(sound(&a, conv, m), Some(vip), "{}", m.text);
+            a.from_vip = false;
+            assert_eq!(sound(&a, conv, m), Some(*own), "not a VIP");
+            a.from_vip = true;
+        }
+    }
+    a.local.sounds.vip = Some(Sound::Chime);
+    // The batch still picks by kind: the direct message's, here not a VIP's.
+    a.from_vip = false;
+    let direct = should_ask(&dm, &msg("D1", "U1", "hi"), &a).unwrap();
+    a.from_vip = true;
+    let other = should_ask(&c, &reply("C1", "plain"), &a).unwrap();
+    assert_eq!(batch_sounds(&mut [other, direct]), Some(Sound::Ping));
+    // The conversation on screen: nothing without its switch, the VIP sound with it.
+    a.focused = true;
+    a.open = Some("D1");
+    let hi = msg("D1", "U1", "hi");
+    assert_eq!(sound(&a, &dm, &hi), None);
+    a.local.focused_sound = true;
+    assert_eq!(sound(&a, &dm, &hi), Some(Sound::Chime));
+    a.prefs.mute_sounds = true;
+    assert_eq!(sound(&a, &dm, &hi), None);
+    a.focused = false;
+    assert_eq!(sound(&a, &dm, &hi), Some(Sound::None));
 }
 
 #[test]

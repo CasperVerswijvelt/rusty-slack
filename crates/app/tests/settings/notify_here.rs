@@ -56,6 +56,24 @@ fn picking_one_of_ours_saves_it_and_plays_it_once() {
 }
 
 #[test]
+fn the_vip_sound_is_the_kinds_own_until_one_is_picked() {
+    let (_tmp, dir) = support::scratch();
+    let sounds = RecordingPlayer::default();
+    let mut rt = pane(&dir, &sounds);
+    let said = |rt: &Runtime<State>| info(rt, "here-sound-vip").and_then(|e| e.label);
+    let same = "Same as other messages, Notification sound (VIP messages only)";
+    assert_eq!(said(&rt).as_deref(), Some(same));
+    pick(&mut rt, "here-sound-vip", "chime");
+    assert_eq!(saved(&dir).sounds.vip, Some(Sound::Chime));
+    assert_eq!(sounds.played(), [Sound::Chime]);
+    pick(&mut rt, "here-sound-vip", "none");
+    assert_eq!(saved(&dir).sounds.vip, Some(Sound::None));
+    pick(&mut rt, "here-sound-vip", "same");
+    assert_eq!(saved(&dir).sounds.vip, None);
+    assert_eq!(sounds.played(), [Sound::Chime]);
+}
+
+#[test]
 fn the_switches_are_saved() {
     let (_tmp, dir) = support::scratch();
     let mut rt = pane(&dir, &RecordingPlayer::default());
@@ -79,6 +97,7 @@ fn what_slack_turned_off_is_drawn_disabled() {
         "here-sound-direct",
         "here-sound-mention",
         "here-sound-other",
+        "here-sound-vip",
     ];
     assert!(!off(&rt, "here-thread-replies"));
     assert!(menus.iter().all(|k| !off(&rt, k)));

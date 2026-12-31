@@ -35,6 +35,8 @@ pub struct SoundChoices {
     pub direct: Sound,
     pub mention: Sound,
     pub other: Sound,
+    /// For a VIP's messages, whatever the kind; `None`: the same as other messages.
+    pub vip: Option<Sound>,
 }
 
 impl SoundChoices {
@@ -43,6 +45,14 @@ impl SoundChoices {
             NotifyKind::Direct => self.direct = sound,
             NotifyKind::Mention => self.mention = sound,
             NotifyKind::Other => self.other = sound,
+        }
+    }
+
+    /// The sound of a message of this kind, `from_vip` when a VIP wrote it.
+    pub(crate) fn for_message(&self, kind: NotifyKind, from_vip: bool) -> Sound {
+        match self.vip {
+            Some(sound) if from_vip => sound,
+            _ => self.of(kind),
         }
     }
 
@@ -102,6 +112,8 @@ impl NotifyChoices {
                 direct: sound("direct"),
                 mention: sound("mention"),
                 other: sound("other"),
+                vip: (get("sounds").and_then(|s| s.get("vip")).cloned())
+                    .and_then(|v| serde_json::from_value(v).ok()),
             },
             focused_sound: get("focused_sound")
                 .and_then(Value::as_bool)
