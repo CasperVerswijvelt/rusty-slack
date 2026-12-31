@@ -72,6 +72,13 @@ From the plan review:
 - Mockup: Casper is away, the look is a default, noted in `docs/review-later.md` with snaps from the demo.
 - Task 2.7: leaving a window or conversation already pays what was in view (`on_view.rs:169`), so quit counts as leaving: the pending mark is sent through `auto_mark_allowed`, plus owed marks. Inside the existing flush wait (`core_handle.rs:433`), alongside its network call, with a quit flag as `FlushDrafts` also runs on window close. Offline stays lost. Reword the comment in `sync/quit.rs:1`.
 
+From 1b, first half:
+- The pill lies 8 (zoomed) above the box on the toast's anchor, and by 48 more while a toast shows.
+- Return presses it, as Space does.
+- A send from a jumped channel pane does not scroll the old window first; a slash command there does not jump.
+- What is seen comes from the rows the list reports with the composer's cover left out, and the newest row at the bottom.
+- The demo scrolls up for a snap with `--script` and a `wheel` event; no env variable was added.
+
 ## Interfaces for 1b
 All from `slack_core`.
 
@@ -101,4 +108,4 @@ cargo test --release -p rusty-slack --test bench --no-run
 | 2 | 9,176,064,880 | 0.98 / 3.12 ms | 0.01 / 0.01 ms |
 
 ## State
-- [x] 1a  - [ ] 1b  - [ ] review 1  - [ ] land 1  - [ ] task 2  - [ ] review 2  - [ ] land 2
+- [x] 1a  - [ ] 1b (pill, press, jumped window, tests done. Left: End in a jumped window (`DayScroll.focus` is ignored so far), hover toolbar meeting the pill, snaps in all sizes, docs, README, review-later, bench)  - [ ] review 1  - [ ] land 1  - [ ] task 2  - [ ] review 2  - [ ] land 2

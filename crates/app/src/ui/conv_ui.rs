@@ -130,6 +130,8 @@ pub(super) struct ConvUi {
     pub(super) top_recheck: Option<u64>,
     /// How far the message list is from its end, as it last reported it.
     pub(super) list_from_end: f64,
+    /// What the pill of each list has seen, and where the list stands.
+    pub(super) pills: latest_pill::Pills,
     /// The oldest loaded ts an older page was last asked for: one request per page.
     pub(super) older_asked: Option<String>,
     /// The jump to a message: its flash and the newer page asked.
@@ -220,6 +222,7 @@ impl ConvUi {
             top_reports: 0,
             top_recheck: None,
             list_from_end: 0.0,
+            pills: Default::default(),
             older_asked: None,
             flash: jump::Flash::default(),
             day_jump: day_jump::DayJump::default(),

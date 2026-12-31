@@ -65,6 +65,7 @@ mod icon_shapes;
 mod icons;
 mod jump;
 mod keys;
+mod latest_pill;
 mod link_dialog;
 mod links;
 mod list_counts;

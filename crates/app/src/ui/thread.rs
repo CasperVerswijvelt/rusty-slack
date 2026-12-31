@@ -2,10 +2,12 @@
 //! composer. Numbers in `slack-ui.md` ("Thread side pane"). The pane it sits in is `side_pane.rs`.
 
 use super::{
-    Pane, Slot, State, compact_row, composer, composer_room, day_chip, ephemeral, messages,
-    motion::Motion, pending_files, side_pane, switcher::fade_through, theme::*,
+    Pane, Slot, State, compact_row, composer, composer_room, day_chip, ephemeral, latest_pill,
+    messages, motion::Motion, pending_files, side_pane, switcher::fade_through, theme::*,
 };
-use rune::{El, GrowthSpec, ScrollSpec, Spring, TextStyle, Tx, col, el, row, text};
+use rune::{
+    El, GrowthSpec, ScrollPos, ScrollSpec, Spring, TextStyle, Tx, VisibleRows, col, el, row, text,
+};
 use slack_core::{ListItem, ThreadView, feed_label, header_items, list_items, reply_label};
 use std::borrow::Cow;
 use std::sync::Arc;
@@ -51,6 +53,11 @@ pub(super) fn view(s: &State, pane: Pane, t: &Theme) -> El {
         .child(rule)
         .child(body(s, pane, thread, t))
         .children(composer::thread_view(s, pane, t));
+    let anchor = match s.composer_bar(pane) {
+        Some(bar) => super::join_bar::card_key(bar).to_string(),
+        None => format!("{}composer", pane.prefix()),
+    };
+    let column = column.child(latest_pill::slot(s, t, pane, &anchor));
     pending_files::drop_target(s, t, pane, column)
 }
 
@@ -125,6 +132,11 @@ fn list(s: &State, pane: Pane, root: &str, count: usize, t: &Theme) -> El {
         .on_layout(move |s: &mut State, r: [f32; 4]| s.list_moved(pane, r))
         .scroll_margin(day_chip::CLEAR_OF_CHIP)
         .scroll(ScrollSpec::stick_bottom())
+        .on_scroll_offset_state(move |s: &mut State, pos: ScrollPos, tx: &mut Tx| {
+            if !s.pill_placed(pane, pos) {
+                tx.live_only();
+            }
+        })
         .on_mount(move |s: &mut State, tx: &mut Tx| s.flash_list_mounted(pane, tx))
         // Reports on a change only, and never rebuilds the view. Kept by root: a list that comes
         // back during its exit fade does not report again.
@@ -205,6 +217,16 @@ fn list(s: &State, pane: Pane, root: &str, count: usize, t: &Theme) -> El {
                     }
                 })
                 .virtual_sticky_headers(headers)
+                .visible_rows_inset(0.0, composer::hidden_under_box(THREAD_COMPOSER_MARGIN_TOP))
+                .on_visible_rows_detail({
+                    let items = items.clone();
+                    move |s: &mut State, seen: VisibleRows| {
+                        let rows = s.thread_shown(pane).map(|th| th.rows.as_slice());
+                        let rows = rows.unwrap_or(&[]);
+                        let newest = messages::newest_shown(&items, rows, seen.overlapping);
+                        s.pill_seen(pane, newest)
+                    }
+                })
                 .on_visible_rows(move |s: &mut State, range| {
                     let rows = s.thread_shown(pane).map(|th| th.rows.as_slice());
                     let shown = messages::shown_rows(&items, rows.unwrap_or(&[]), range);

@@ -1,14 +1,16 @@
 //! The message pane: channel header, status banners and the message list.
 
 use super::{
-    Pane, State, banners, compact_row, composer, composer_room, day_chip, ephemeral,
+    Pane, State, banners, compact_row, composer, composer_room, day_chip, ephemeral, latest_pill,
     motion::Motion,
     switcher::{covered, fade_through, instant},
     theme::*,
     unread_bar,
 };
 use crate::ui::empty;
-use rune::{El, GrowthSpec, ScrollPos, ScrollSpec, Spring, Transition, Tx, col, el, row};
+use rune::{
+    El, GrowthSpec, ScrollPos, ScrollSpec, Spring, Transition, Tx, VisibleRows, col, el, row,
+};
 use slack_core::{ListItem, MessageRow, Status, feed_label, header_items, list_items};
 use std::borrow::Cow;
 use std::ops::Range;
@@ -87,7 +89,10 @@ pub(super) fn pane(s: &State, pane: Pane, t: &Theme, composer: Option<El>) -> El
         .min_h(0.0)
         .child(covered(conversation.children(composer), files))
         .children(tab);
+    // Before the toast: that paints over it.
+    let latest = (anchor.as_deref()).map(|a| latest_pill::slot(s, t, pane, a));
     c.child(area)
+        .children(latest)
         .child(super::toast::slot(s, t, anchor.as_deref()))
 }
 
@@ -178,7 +183,9 @@ fn body_content(s: &State, pane: Pane, t: &Theme) -> (&'static str, El) {
             s.list_near_top(pane, pos.offset[1] < LOAD_OLDER_DISTANCE);
             let end = pos.max[1] - LOAD_NEWER_DISTANCE;
             s.list_at_end(pane, pos.max[1] > 0.0 && pos.offset[1] >= end);
-            tx.live_only();
+            if !s.pill_placed(pane, pos) {
+                tx.live_only();
+            }
         })
         .child(
             col()
@@ -229,6 +236,15 @@ fn body_content(s: &State, pane: Pane, t: &Theme) -> (&'static str, El) {
                     },
                 )
                 .virtual_sticky_headers(headers)
+                // What the composer covers is not seen.
+                .visible_rows_inset(0.0, COMPOSER_OVERLAP)
+                .on_visible_rows_detail({
+                    let items = items.clone();
+                    move |s: &mut State, seen: VisibleRows| {
+                        let newest = newest_shown(&items, &s.conv(pane).messages, seen.overlapping);
+                        s.pill_seen(pane, newest)
+                    }
+                })
                 .on_visible_rows(move |s: &mut State, range| {
                     let shown = shown_rows(&items, &s.conv(pane).messages, range);
                     s.channel_rows_shown(pane, shown)
@@ -255,6 +271,20 @@ pub(super) fn shown_rows(
         // A run's row shows each of its messages.
         .flat_map(|m| m.all_ts().map(str::to_string))
         .collect()
+}
+
+/// The ts of the last message among the list items `range` of a list of `rows`.
+pub(super) fn newest_shown(
+    items: &[ListItem],
+    rows: &[Arc<MessageRow>],
+    range: Range<usize>,
+) -> Option<String> {
+    let end = range.end.min(items.len());
+    let items = items.get(range.start..end).unwrap_or(&[]).iter();
+    items.rev().find_map(|i| match i {
+        ListItem::Message(r) => rows.get(*r).map(|m| m.ts.clone()),
+        ListItem::Day { .. } => None,
+    })
 }
 
 /// How a list under its composer ends: the growth stack's bottom padding, and what follows the

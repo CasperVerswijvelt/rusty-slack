@@ -518,6 +518,7 @@ impl State {
         let bodies = (self.group_list_id(), self.full_profile_body_id());
         let before_view = self.view.clone();
         let pane_before = pane_content(&self.view);
+        let pills = self.pills_shown();
         let menu_body = self.control_popover_body();
         if self.in_main() {
             self.folds_eased = self.folds.seq();
@@ -651,6 +652,7 @@ impl State {
             || dialog_moved
             || sidebar_moved
             || gifs_swapped
+            || (before_view.selected == self.view.selected && pills != self.pills_shown())
             || saved.is_some()
             || self.snippet_moved(&before_view)
             || texts_moved
