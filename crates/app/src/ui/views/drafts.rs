@@ -35,6 +35,11 @@ fn fold_id(key: &str) -> String {
     row_fold("drafts", key)
 }
 
+/// The key of the row's element in the virtual list.
+fn list_key(key: &str) -> String {
+    format!("fold-{}", fold_id(key))
+}
+
 /// The tabs under the header. Scheduled is one of them while scheduling is on.
 pub(super) fn head(kind: ViewKind, t: &Theme) -> El {
     let all = [
@@ -96,12 +101,15 @@ pub(super) fn body(s: &State, data: &ViewData, t: &Theme) -> (&'static str, El) 
         .w_full()
         .pb(LIST_BOTTOM_PAD)
         .growth(super::still())
+        // A new row at the top shows; further down the rows in sight hold.
+        .scroll_anchor_off_top()
         .virtualize(DRAFT_ROW_H)
         .children(shown.into_iter().enumerate().map(|(n, (r, gone))| {
             let id = fold_id(&r.key);
+            let key = list_key(&r.key);
             let item = item(s, r, n > 0, focused == Some(r.key.as_str()), t);
             let open = !gone || s.fold_waits(&id);
-            switcher::fold(format!("fold-{id}"), open, item)
+            switcher::fold(key, open, item)
         }));
     let list = super::list_scroll().key("drafts-scroll").child(list);
     (
@@ -293,12 +301,12 @@ impl State {
         };
         match key {
             Key::Up | Key::Down => {
-                let prefix = if data.sent().is_some() {
-                    "sent-row-"
+                let row: fn(&str) -> String = if data.sent().is_some() {
+                    |id| format!("sent-row-{id}")
                 } else {
-                    "draft-row-"
+                    list_key
                 };
-                self.move_focus(prefix, &ids, *key == Key::Down, tx)
+                self.move_focus(row, &ids, *key == Key::Down, tx)
             }
             _ if !self.view_ui.keyed => false,
             Key::Enter => {
@@ -309,6 +317,8 @@ impl State {
                 true
             }
             _ if space && data.sent().is_none() => {
+                // The menu hangs from the row, which the wheel may have left behind.
+                tx.scroll_into_view(list_key(&ids[at]));
                 self.open_draft_menu(&data.drafts()[at], None);
                 true
             }

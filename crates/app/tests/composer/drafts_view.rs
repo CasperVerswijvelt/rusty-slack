@@ -512,3 +512,84 @@ fn a_failed_message_opens_its_place_and_is_deleted_as_a_message() {
     assert_eq!(rt.state.composer_text(), LUNCH);
     assert_eq!(sends(&rt), 0);
 }
+
+/// Publishes the Drafts list as `n` copies of the DM's row, keyed `many-{i}`, after `first`.
+fn publish_many(rt: &mut Runtime<State>, first: Option<&str>, n: usize) {
+    let mut view = rt.state.view_state().clone();
+    let data = Arc::make_mut(view.view.as_mut().unwrap());
+    let ViewBody::Drafts(rows) = &mut data.body else {
+        panic!("no drafts");
+    };
+    let row = rows[0].clone();
+    let keys = (0..n).map(|i| format!("many-{i}"));
+    *rows = (first.map(String::from).into_iter().chain(keys))
+        .map(|key| {
+            let mut r = row.clone();
+            r.key = key;
+            r
+        })
+        .collect();
+    rt.state.publish_view(Arc::new(view));
+    rt.invalidate();
+    settle(rt);
+}
+
+fn shows_whole(rt: &Runtime<State>, key: &str) -> bool {
+    let list = support::info(rt, "drafts-scroll")
+        .expect("the list")
+        .visible;
+    support::info(rt, &format!("draft-row-{key}"))
+        .is_some_and(|e| e.visible[3] >= e.rect[3] - 0.5 && e.rect[1] >= list[1] - 0.5)
+}
+
+fn wheel_to_end(rt: &mut Runtime<State>) {
+    let list = support::info(rt, "drafts-scroll")
+        .expect("the list")
+        .visible;
+    rt.wheel(list[0] + list[2] / 2.0, list[1] + list[3] / 2.0, -100_000.0);
+    settle(rt);
+}
+
+fn forty_drafts() -> Runtime<State> {
+    let mut rt = demo_runtime_keys();
+    rt.poll = Some(ui::poll);
+    wait_synced(&mut rt);
+    open_list(&mut rt);
+    publish_many(&mut rt, None, 40);
+    rt
+}
+
+/// The list is virtual: the focused row is not mounted once the wheel has left it behind.
+#[test]
+fn a_key_brings_the_focused_row_back_after_the_wheel_left_it() {
+    let mut rt = forty_drafts();
+    press(&mut rt, Key::Down, Mods::NONE);
+    press(&mut rt, Key::Down, Mods::NONE);
+    wheel_to_end(&mut rt);
+    assert!(!shows_whole(&rt, "many-1"), "the wheel did not leave it");
+    press(&mut rt, Key::Down, Mods::NONE);
+    settle(&mut rt);
+    assert!(shows_whole(&rt, "many-2"));
+    // Its menu too: it hangs from the row.
+    wheel_to_end(&mut rt);
+    press(&mut rt, Key::Text(" ".into()), Mods::NONE);
+    settle(&mut rt);
+    assert!(shows_whole(&rt, "many-2"));
+    let row = support::info(&rt, "draft-row-many-2")
+        .expect("the row")
+        .rect;
+    let menu = support::info(&rt, "drafts-row-menu")
+        .expect("the menu")
+        .rect;
+    assert!(
+        (menu[1] - row[1]).abs() < 100.0,
+        "menu {menu:?}, row {row:?}"
+    );
+}
+
+#[test]
+fn a_new_draft_shows_in_a_list_standing_at_its_top() {
+    let mut rt = forty_drafts();
+    publish_many(&mut rt, Some("new"), 40);
+    assert!(shows_whole(&rt, "new"));
+}

@@ -70,8 +70,7 @@ impl State {
             if self.view.selected.is_some() {
                 self.drop_new_message();
             }
-            self.open.saved_glide.clear();
-            self.open.pane_turned = false;
+            self.open.rest_list_end();
             // An edit, menu or confirm belongs to the conversation it was opened in. The
             // edit waits there. The sidebar's menus belong to none.
             self.park_edit(true);

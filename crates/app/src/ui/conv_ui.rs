@@ -176,6 +176,12 @@ impl ConvUi {
         }
     }
 
+    /// Nothing of the list eases any more: it ends as it does at rest (`messages::list_end`).
+    pub(super) fn rest_list_end(&mut self) {
+        self.saved_glide.clear();
+        self.pane_turned = false;
+    }
+
     pub(super) fn new() -> ConvUi {
         ConvUi {
             edit_reveal: None,

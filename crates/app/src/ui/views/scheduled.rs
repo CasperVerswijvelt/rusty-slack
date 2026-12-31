@@ -72,6 +72,8 @@ pub(super) fn body(s: &State, data: &ViewData, t: &Theme) -> (&'static str, El) 
         .w_full()
         .pb(LIST_BOTTOM_PAD)
         .growth(super::still())
+        // A new row at the top shows; further down the rows in sight hold.
+        .scroll_anchor_off_top()
         .virtualize(ROW_ESTIMATE_H)
         .children(
             rows.iter()
@@ -405,7 +407,7 @@ impl State {
     /// Up or Down. False with no row.
     pub(super) fn move_scheduled_focus(&mut self, down: bool, tx: &mut Tx) -> bool {
         let ids = scheduled_ids(self.scheduled_rows());
-        self.move_focus("scheduled-row-", &ids, down, tx)
+        self.move_focus(|id| format!("scheduled-row-{id}"), &ids, down, tx)
     }
 
     /// Enter or Space on the focused row: its actions as a menu, the first one highlighted.

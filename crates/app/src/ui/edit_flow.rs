@@ -78,8 +78,7 @@ impl State {
             return;
         };
         // The list ends as an edit box needs it (`messages::list_end`).
-        self.conv_ui_mut(pane).saved_glide.clear();
-        self.conv_ui_mut(pane).pane_turned = false;
+        self.conv_ui_mut(pane).rest_list_end();
         if let Some(mut e) = (self.parked_edits).remove(&(at.clone(), pane.slot, ts.to_string())) {
             e.pane = pane;
             e.edit.focused = focused;
@@ -223,8 +222,7 @@ impl State {
         if let Some(mut e) = key.and_then(|k| self.parked_edits.remove(&k)) {
             // Left in any window, it is this one's now.
             e.pane = self.pane(e.pane.slot);
-            self.open.saved_glide.clear();
-            self.open.pane_turned = false;
+            self.open.rest_list_end();
             self.editing = Some(e);
             return;
         }
@@ -370,8 +368,7 @@ impl State {
         if ui.edit_within == Some(Field::Edit) {
             ui.edit_within = None;
         }
-        ui.saved_glide.clear();
-        ui.pane_turned = false;
+        ui.rest_list_end();
     }
 
     /// Enter or Save in the edit field. Blank text asks to delete the message (D16); text that

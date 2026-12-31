@@ -625,16 +625,22 @@ impl State {
         (!ids.is_empty()).then(|| at.min(ids.len() - 1))
     }
 
-    /// Up or Down among the rows `ids`, keyed `prefix` and id, as [`step`] does. False with no
-    /// row.
-    fn move_focus(&mut self, prefix: &str, ids: &[String], down: bool, tx: &mut Tx) -> bool {
+    /// Up or Down among the rows `ids`, as [`step`] does; `key` names a row's element in the
+    /// list, which is the one a virtual list can scroll to. False with no row.
+    fn move_focus(
+        &mut self,
+        key: impl Fn(&str) -> String,
+        ids: &[String],
+        down: bool,
+        tx: &mut Tx,
+    ) -> bool {
         let Some(at) = self.focused_row(ids) else {
             return false;
         };
         let to = step(self.view_ui.keyed, down, at, ids.len());
         // A control left focused would be read instead of the row, and take the next Enter.
         tx.blur();
-        tx.scroll_into_view(format!("{prefix}{}", ids[to]));
+        tx.scroll_into_view(key(&ids[to]));
         self.view_ui.focus_id = Some(ids[to].clone());
         self.view_ui.focus_idx = to;
         true
