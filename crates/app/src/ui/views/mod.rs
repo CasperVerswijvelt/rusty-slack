@@ -236,7 +236,7 @@ impl State {
             (Key::Up | Key::Down, ViewKind::Scheduled) => {
                 self.move_scheduled_focus(ev.key == Key::Down, tx)
             }
-            (Key::Enter, ViewKind::Scheduled) => self.open_scheduled_menu(),
+            (Key::Enter, ViewKind::Scheduled) => self.open_scheduled_menu(tx),
             (Key::Up | Key::Down, ViewKind::People) => {
                 self.people_move(ev.key == Key::Down, tx);
                 true
@@ -250,7 +250,7 @@ impl State {
                 self.people_clear(tx);
                 true
             }
-            (_, ViewKind::Scheduled) if space => self.open_scheduled_menu(),
+            (_, ViewKind::Scheduled) if space => self.open_scheduled_menu(tx),
             (Key::Escape, ViewKind::Unreads) => {
                 self.mark_focused_group(&data);
                 true

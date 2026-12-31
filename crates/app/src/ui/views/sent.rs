@@ -72,6 +72,8 @@ pub(super) fn body(s: &State, data: &ViewData, t: &Theme) -> (&'static str, El) 
         .w_full()
         .pb(LIST_BOTTOM_PAD)
         .growth(growth)
+        // A new message shows at the top; further down the rows in sight hold.
+        .scroll_anchor_off_top()
         .virtual_rows(
             n,
             VIEW_ITEM_EST,

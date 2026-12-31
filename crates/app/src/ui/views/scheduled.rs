@@ -412,7 +412,7 @@ impl State {
 
     /// Enter or Space on the focused row: its actions as a menu, the first one highlighted.
     /// False until a row shows the focus.
-    pub(super) fn open_scheduled_menu(&mut self) -> bool {
+    pub(super) fn open_scheduled_menu(&mut self, tx: &mut Tx) -> bool {
         let rows = self.scheduled_rows();
         let Some(r) = self
             .focused_row(&scheduled_ids(rows))
@@ -459,6 +459,8 @@ impl State {
             placement: Placement::BottomEnd,
             gap: MENU_GAP,
         };
+        // The menu hangs from the row, which the wheel may have left behind.
+        tx.scroll_into_view(format!("scheduled-row-{id}"));
         self.open_menu(Menu::new(MENU_KEY, anchor, items).target(&id).keyed());
         true
     }

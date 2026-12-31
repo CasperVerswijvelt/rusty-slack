@@ -593,3 +593,42 @@ fn a_new_draft_shows_in_a_list_standing_at_its_top() {
     publish_many(&mut rt, Some("new"), 40);
     assert!(shows_whole(&rt, "new"));
 }
+
+#[test]
+fn a_new_sent_message_shows_in_a_list_standing_at_its_top() {
+    let mut rt = demo_runtime();
+    wait_synced(&mut rt);
+    open_list(&mut rt);
+    open_sent(&mut rt);
+    let many = |rt: &mut Runtime<State>, ids: Vec<String>| {
+        let mut view = rt.state.view_state().clone();
+        let data = Arc::make_mut(view.view.as_mut().unwrap());
+        let ViewBody::Sent(list) = &mut data.body else {
+            panic!("no sent list");
+        };
+        let row = list.rows[0].clone();
+        list.rows = (ids.into_iter())
+            .map(|ts| {
+                let mut r = row.clone();
+                r.ts = ts;
+                r
+            })
+            .collect();
+        list.more = false;
+        rt.state.publish_view(Arc::new(view));
+        rt.invalidate();
+        settle(rt);
+    };
+    let old: Vec<String> = (0..40).map(|i| format!("many-{i}")).collect();
+    many(&mut rt, old.clone());
+    many(&mut rt, [vec!["new".to_string()], old].concat());
+    let ts = |d: &str| format!("sent-row-{}-{d}", row_channel(&rt));
+    let list = support::info(&rt, "sent-scroll").expect("the list").visible;
+    let row = support::info(&rt, &ts("new")).expect("the new row");
+    assert!(row.rect[1] >= list[1] - 0.5, "{:?} {list:?}", row.rect);
+}
+
+fn row_channel(rt: &Runtime<State>) -> String {
+    let view = rt.state.view_state().view.as_ref().unwrap();
+    view.sent().unwrap().rows[0].channel_id.clone()
+}
