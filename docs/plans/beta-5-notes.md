@@ -207,6 +207,12 @@ Fifth beta of 0.2.0, with voice messages, a much larger Preferences, custom them
 - Back and Forward return to the same place in search results and lists.
 - The Threads list catches up after a lost connection.
 - Drafts keep underlined text.
+- Clean up channels you no longer read: leave or mute several at once (Manage my sidebar).
+- Messages of apps with headings, tables and task lists show as they should.
+- Files opens on what you viewed last.
+- Add several people to a channel by pasting names or email addresses.
+- Unread messages can be limited to chosen sections, and a section can be searched.
+- A thread can open in its own window.
 - Channels can be left out of search results (Preferences, Advanced).
 - Text stays readable with any custom theme.
 - Screen readers can read the text of PDF pages in the preview.
