@@ -158,6 +158,7 @@ impl Model {
         let typing = self
             .typing
             .iter()
+            .filter(|_| !self.choices.hide_typing)
             .map(|t| TypingEntry {
                 channel: t.channel.clone(),
                 thread_ts: t.thread_ts.clone(),
