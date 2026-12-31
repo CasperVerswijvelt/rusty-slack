@@ -24,7 +24,15 @@ fn main() {
     };
     let demo = mode.demo;
     #[cfg(target_os = "linux")]
-    rusty_slack::linux::identify(mode);
+    rusty_slack::linux::identify();
+    // Windows: the title bar, the taskbar and Alt+Tab (the exe has no icon). Linux: where no
+    // installed desktop entry has the app id. The Mac's comes from the bundle.
+    if !cfg!(target_os = "macos")
+        && !mode.headless
+        && let Err(e) = rune::set_app_icon(include_bytes!("../assets/icon-512.png").as_slice())
+    {
+        eprintln!("rusty-slack: {e}");
+    }
     // Simulated demo events: on unless "0".
     let live = std::env::var_os("RUSTY_SLACK_DEMO_LIVE").is_none_or(|v| v != "0");
     // A second launch shows the running app instead (never in a demo, a snap or a test).

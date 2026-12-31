@@ -1,33 +1,20 @@
-//! Linux desktop integration: the app id, the window icon, the notifications' identity and the
-//! quit signals.
+//! Linux desktop integration: the app id, the notifications' identity and the quit signals.
 
 use crate::lifecycle::{QuitStep, Quits, hangup_ignored};
-use crate::startup::RunMode;
 use crate::ui::State;
+use crate::ui::motion::Motion;
 use rune::AppHandle;
 use slack_core::APP_NAME;
 use std::future::poll_fn;
 use std::task::Poll;
-use std::time::Duration;
 use tokio::signal::unix::{SignalKind, signal};
-
-/// A quit that hangs ends here: on a display server that is gone, say. Longer than the bounded
-/// waits of `ui::on_quit`.
-const QUIT_DEADLINE: Duration = Duration::from_secs(20);
 
 /// The name of `packaging/linux/rusty-slack.desktop`, which compositors look up by this id.
 const DESKTOP_ID: &str = "rusty-slack";
-const ICON: &[u8] = include_bytes!("../assets/icon-512.png");
 
 /// Before the window opens.
-pub fn identify(mode: RunMode) {
+pub fn identify() {
     rune::set_app_id(DESKTOP_ID);
-    // Shown where no installed desktop entry has the app id.
-    if !mode.headless
-        && let Err(e) = rune::set_app_icon(ICON)
-    {
-        eprintln!("rusty-slack: {e}");
-    }
 }
 
 /// Gives notifications the app's name, and its desktop entry, which the icon comes from.
@@ -85,7 +72,7 @@ fn listen(app: AppHandle<State>) -> std::io::Result<()> {
                 QuitStep::Quit => {
                     app.quit();
                     std::thread::spawn(move || {
-                        std::thread::sleep(QUIT_DEADLINE);
+                        std::thread::sleep(Motion::QUIT_DEADLINE);
                         std::process::exit(status);
                     });
                 }
