@@ -17,4 +17,4 @@ Each is dropped with a reason in `docs/review-later.md` when it turns out large.
 - Task 2.7: leaving a window or conversation already pays what was in view (`on_view.rs:169`), so quit counts as leaving: the pending mark is sent through `auto_mark_allowed`, plus owed marks. Inside the existing flush wait (`core_handle.rs:433`), alongside its network call, with a quit flag as `FlushDrafts` also runs on window close. Offline stays lost. Reword the comment in `sync/quit.rs:1`.
 
 ## State
-- [ ] 2a: items 1, 3, 4, 5, 6  - [ ] 2b: item 2  - [ ] 2c: item 7 (Model: opus)  - [ ] review  - [ ] land
+- [x] 2a: items 1, 3, 4, 5, 6  - [ ] 2b: item 2  - [ ] 2c: item 7 (Model: opus)  - [ ] review  - [ ] land

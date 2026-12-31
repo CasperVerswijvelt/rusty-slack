@@ -179,3 +179,54 @@ fn a_neighbouring_rows_toolbar_stays_off_the_edit_box() {
         windows::in_window(&mut rt, &key, |w| both_sides(w, Place::Window));
     }
 }
+
+/// A one-line row is less tall than its toolbar rises: two below the edit, the toolbar would
+/// still reach into the edited row.
+#[test]
+fn a_toolbar_two_rows_from_the_edit_box_stays_off_its_row() {
+    let mut rt = windows::launch();
+    pick(&mut rt, MessageLayout::Compact);
+    rt.click("CDEMOGEN");
+    wait(&mut rt, "the channel", |s| {
+        s.view_state().selected.as_deref() == Some("CDEMOGEN")
+    });
+    settle(&mut rt);
+    let all = rows(rt.state.view_state(), Place::List);
+    let low = all
+        .iter()
+        .rposition(|m| {
+            info(&rt, &format!("line-{}", m.ts)).is_some_and(|i| i.rect[1] + i.rect[3] < 620.0)
+        })
+        .expect("a row in sight");
+    let [first, mid, last] = [low - 2, low - 1, low].map(|i| all[i].ts.clone());
+    windows::hold_core(&mut rt);
+    for ts in [&first, &mid, &last] {
+        rt.state.edit_view(|v| make_own(v, ts));
+    }
+    // The middle row as short as the last: no line about it, one line of text.
+    rt.state.edit_view(|v| {
+        let line = v.open.messages.iter().find(|m| m.ts == last);
+        let mut line = MessageRow::clone(line.expect("the last row"));
+        line.ts = mid.clone();
+        let row = v.open.messages.iter_mut().find(|m| m.ts == mid);
+        *row.expect("the middle row") = Arc::new(line);
+    });
+    rt.invalidate();
+    settle(&mut rt);
+    let height = rect(&rt, &format!("line-{mid}"))[3];
+    assert!(height < 35.0, "a one-line row: {height}");
+    support::hover(&mut rt, &format!("line-{first}"));
+    settle(&mut rt);
+    rt.click(&format!("more-{first}"));
+    settle(&mut rt);
+    rt.click("menu-edit");
+    settle(&mut rt);
+    support::hover(&mut rt, &format!("line-{last}"));
+    settle(&mut rt);
+    let bar = rect(&rt, &format!("actions-{last}"));
+    let edited = rect(&rt, &format!("line-{first}"));
+    assert!(
+        bar[1] >= edited[1] + edited[3] - 0.5,
+        "toolbar {bar:?} over the edited row {edited:?}"
+    );
+}
