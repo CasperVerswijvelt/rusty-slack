@@ -26,6 +26,7 @@ fn message(author: &str, text: &str) -> Arc<MessageRow> {
         ts: "1.0".into(),
         author: author.into(),
         time_label: "10:42".into(),
+        dated_time: None,
         full_time: String::new(),
         date_label: String::new(),
         day: None,

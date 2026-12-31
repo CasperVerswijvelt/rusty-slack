@@ -605,9 +605,15 @@ fn find_button(sec: &SidebarSection, shown: bool, t: &Theme) -> El {
         .center()
         .child(icon(&icons::SEARCH_16, SECTION_FILTER_SIZE).color(t.sidebar_text))
         .group_opacity(if shown { 1.0 } else { 0.0 }, 1.0);
+    // A header lit by its menu already has the hover fill: a second layer would darken it.
+    let hover = if shown {
+        Color::TRANSPARENT
+    } else {
+        t.hover_sidebar
+    };
     clickable(
         button,
-        t.hover_sidebar,
+        hover,
         Some(move |s: &mut State, tx: &mut Tx| s.open_section_find(&id, tx)),
     )
     .focusable(false)

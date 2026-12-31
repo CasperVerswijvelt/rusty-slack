@@ -672,3 +672,47 @@ fn a_date_label_leaves_out_the_year_it_is_in_your_zone() {
     let got = label(east, "2026-12-30T03:00:00Z", "2026-12-31T23:30:00Z");
     assert_eq!(got.as_deref(), Some("Dec 30th, 2026"));
 }
+
+/// A message not sent stays at the bottom, so its day must not come back under a later one.
+#[test]
+fn a_failed_message_of_an_earlier_day_gets_no_day_line_below_a_newer_one() {
+    const DAY: i64 = 86_400;
+    let now = 1_700_000_000;
+    let local = |id: u64, secs: i64, failed: bool| crate::model::Local {
+        id,
+        rec: rec(secs, ME, "mine"),
+        broadcast: false,
+        failed,
+        lost: false,
+        draft: None,
+        stored: None,
+        unkept: None,
+        out: None,
+        echo: None,
+        echo_by_text: false,
+        unnamed: false,
+        rich: None,
+    };
+    let mut m = Model {
+        self_id: Some(ME.into()),
+        ..Model::default()
+    };
+    m.open(CH.into(), vec![rec(now, "U1", "today")], false);
+    m.local = vec![local(1, now - DAY, true), local(2, now + 60, false)];
+    let rows = m.view(chrono_tz::Tz::UTC).open.messages;
+
+    let days: Vec<bool> = rows.iter().map(|r| r.day.is_some()).collect();
+    assert_eq!(days, [true, false, false]);
+    let failed = &rows[1];
+    assert!(failed.show_header, "not under the other author's name");
+    let dated = format!("{} at 22:13", failed.date_label);
+    assert_eq!(failed.header_time(), dated);
+    assert_eq!(failed.time_label, "22:13", "what the compact column holds");
+    assert!(rows[2].show_header);
+    assert_eq!(rows[2].time_label, "22:14");
+
+    // A newer day than the last sent message still gets its line.
+    m.local = vec![local(3, now + DAY, true)];
+    let rows = m.view(chrono_tz::Tz::UTC).open.messages;
+    assert!(rows[1].day.is_some());
+}

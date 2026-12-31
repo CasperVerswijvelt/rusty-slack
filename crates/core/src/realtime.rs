@@ -290,6 +290,15 @@ async fn catch_up_once<S: SlackSource + 'static>(
             },
         }
     }
+    if let Err(e) = crate::sync::threads_reconnected(ctx).await {
+        match e.retry_after() {
+            Some(wait) => return Some(wait),
+            None => {
+                pass.unreached |= e.unreached();
+                thread_fetch_failed(ctx, e)
+            }
+        }
+    }
     pass.unreached.then_some(UNREACHED)
 }
 

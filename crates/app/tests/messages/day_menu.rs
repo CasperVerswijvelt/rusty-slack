@@ -258,7 +258,13 @@ fn a_jump_puts_the_chip_at_the_top_with_its_first_message_under_it() {
         rt.set_wall_time(DateTime::from_timestamp(last, 0).unwrap().into());
         let to = jump_with(&mut rt, entry).expect("a message");
         let list = rect(&rt, LIST).unwrap();
-        let chip = rect(&rt, &format!("jump-day-{to}")).expect("the day's chip");
+        let rows = &rt.state.view_state().messages;
+        let day = rows
+            .iter()
+            .find(|m| m.ts == to)
+            .and_then(|m| m.day)
+            .unwrap();
+        let chip = rect(&rt, &format!("jump-day-{day}")).expect("the day's chip");
         let message = rect(&rt, &to).expect("its first message");
         assert!(
             chip[1] - list[1] < 10.0 && chip[1] >= list[1],

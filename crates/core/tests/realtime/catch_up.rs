@@ -174,3 +174,45 @@ async fn rate_limited_sync_in_catch_up_retries() {
     r.until(|v| v.status == Status::Ready).await;
     assert_eq!(count(&calls, "boot"), 2, "the whole catch-up again");
 }
+
+/// Lets one held call go.
+fn one(gate: &Gate) {
+    gate.lock().unwrap().as_ref().unwrap().add_permits(1);
+}
+
+/// An opened conversation's own fetch fails while the catch-up's is in flight, and that one is
+/// rate limited twice: nothing is on its way, so nothing waits.
+#[tokio::test(start_paused = true)]
+async fn a_history_that_only_rate_limits_after_a_failure_ends_the_wait() {
+    let (f, gw) = fake();
+    let (calls, limits, fails, gate) = (
+        f.calls.clone(),
+        f.history_limits.clone(),
+        f.history_fails.clone(),
+        f.history_gate.clone(),
+    );
+    let r = start(f, gw).await;
+    hold(&gate);
+    r.send(Command::OpenChannel("C1".into()));
+    r.until(|v| v.history_pending).await;
+    reconnect(&r).await;
+    r.settle().await;
+    assert_eq!(count(&calls, "history C1"), 2, "both on their way");
+    let lost = slack_api::Error::Slack { code: "no".into() };
+    fails.lock().unwrap().insert("C1".into(), lost);
+    one(&gate);
+    r.settle().await;
+    let limited = slack_api::Error::RateLimited {
+        retry_after: Duration::from_secs(30),
+    };
+    fails.lock().unwrap().insert("C1".into(), limited);
+    *limits.lock().unwrap() = vec![Duration::from_secs(30)];
+    one(&gate);
+    tokio::time::sleep(Duration::from_secs(120)).await;
+    assert_eq!(count(&calls, "history C1"), 3);
+    // Another window's answer clears the error: C1 must not look on its way again.
+    release(&gate);
+    r.send(Command::Window(WindowCommand::Open("C2".into())));
+    let v = r.until(|v| v.status == Status::Ready).await;
+    assert!(!v.history_pending && !v.latest_known);
+}

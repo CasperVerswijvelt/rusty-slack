@@ -18,8 +18,12 @@ pub(super) const DRAFT_BLOCK: &str = "!block";
 /// only where they would mean something (a list number, a link label).
 pub(super) const DRAFT_ESCAPED: &[char] = &['\\', '*', '_', '~', '`', '<', '>', ':', '•', '.', '|'];
 
-/// Marker characters in nesting order: bold, italic, strike, code.
-const MARKS: [char; 4] = ['*', '_', '~', '`'];
+/// A draft's underline marker is a backslash and this. A typed backslash is always written
+/// twice, so no text of this or an older draft reads as it.
+pub(super) const DRAFT_UNDERLINE: char = '+';
+
+/// Markers in nesting order: underline (drafts only), bold, italic, strike, code.
+const MARKS: [&str; 5] = ["\\+", "*", "_", "~", "`"];
 
 impl Doc {
     /// The mrkdwn Slack shows for the same blocks: `*bold*`, `_italic_`, `~strike~`,
@@ -43,7 +47,7 @@ impl Doc {
 
     /// The draft text of the document (D2): mrkdwn with every literal marker escaped by a
     /// backslash and no entities, after [`DRAFT_MARK`]. [`Doc::from_draft`] gives the
-    /// document back without underline. Empty for an empty document.
+    /// document back. Empty for an empty document.
     pub fn to_draft(&self) -> String {
         if self.is_empty() {
             return String::new();
@@ -269,14 +273,15 @@ fn guard_number(line: String, mode: Mode) -> String {
     line
 }
 
-/// The markers a style draws, in [`MARKS`] order; underline has none.
-fn marks(s: Style) -> [bool; 4] {
-    [s.bold, s.italic, s.strike, s.code]
+/// The markers a style draws, in [`MARKS`] order; mrkdwn has none for underline.
+fn marks(s: Style, mode: Mode) -> [bool; 5] {
+    let underline = s.underline && mode == Mode::Draft;
+    [underline, s.bold, s.italic, s.strike, s.code]
 }
 
 /// A mention's or emoji's markers: no code, which would show its token as text.
-fn pill_marks(s: Style) -> [bool; 4] {
-    marks(Style { code: false, ..s })
+fn pill_marks(s: Style, mode: Mode) -> [bool; 5] {
+    marks(Style { code: false, ..s }, mode)
 }
 
 enum Seg {
@@ -286,12 +291,12 @@ enum Seg {
     Atom(String),
 }
 
-fn segments(inlines: &[Inline], mode: Mode) -> Vec<(Seg, [bool; 4])> {
-    let plain = [false; 4];
-    let mut segs: Vec<(Seg, [bool; 4])> = Vec::new();
+fn segments(inlines: &[Inline], mode: Mode) -> Vec<(Seg, [bool; 5])> {
+    let plain = [false; 5];
+    let mut segs: Vec<(Seg, [bool; 5])> = Vec::new();
     for inline in inlines {
         let (seg, m) = match inline {
-            Inline::Text { text, style } => (Seg::Text(text.clone()), marks(*style)),
+            Inline::Text { text, style } => (Seg::Text(text.clone()), marks(*style, mode)),
             Inline::Link { url, text, style } => {
                 let label = text
                     .as_deref()
@@ -299,14 +304,18 @@ fn segments(inlines: &[Inline], mode: Mode) -> Vec<(Seg, [bool; 4])> {
                     .map(|t| format!("|{}", escape_token(t, mode)))
                     .unwrap_or_default();
                 let token = format!("<{}{label}>", escape_token(url, mode));
-                (Seg::Atom(token), marks(*style))
+                (Seg::Atom(token), marks(*style, mode))
             }
-            Inline::User(id, style) => (Seg::Atom(format!("<@{id}>")), pill_marks(*style)),
-            Inline::Channel(id, style) => (Seg::Atom(format!("<#{id}>")), pill_marks(*style)),
-            Inline::Group(id, style) => (Seg::Atom(format!("<!subteam^{id}>")), pill_marks(*style)),
-            Inline::Broadcast(b, style) => {
-                (Seg::Atom(format!("<!{}>", b.word())), pill_marks(*style))
-            }
+            Inline::User(id, style) => (Seg::Atom(format!("<@{id}>")), pill_marks(*style, mode)),
+            Inline::Channel(id, style) => (Seg::Atom(format!("<#{id}>")), pill_marks(*style, mode)),
+            Inline::Group(id, style) => (
+                Seg::Atom(format!("<!subteam^{id}>")),
+                pill_marks(*style, mode),
+            ),
+            Inline::Broadcast(b, style) => (
+                Seg::Atom(format!("<!{}>", b.word())),
+                pill_marks(*style, mode),
+            ),
             Inline::Emoji {
                 name,
                 skin_tone,
@@ -315,7 +324,10 @@ fn segments(inlines: &[Inline], mode: Mode) -> Vec<(Seg, [bool; 4])> {
                 let tone = skin_tone
                     .map(|t| format!(":skin-tone-{t}:"))
                     .unwrap_or_default();
-                (Seg::Atom(format!(":{name}:{tone}")), pill_marks(*style))
+                (
+                    Seg::Atom(format!(":{name}:{tone}")),
+                    pill_marks(*style, mode),
+                )
             }
             Inline::Other(v) if mode == Mode::Draft => {
                 (Seg::Atom(kept_token(DRAFT_ELEMENT, v)), plain)
@@ -361,13 +373,13 @@ fn write_line(inlines: &[Inline], mode: Mode) -> String {
         pending.push_str(lead);
         let keep = open.iter().take_while(|&&f| m[f]).count();
         while open.len() > keep {
-            out.push(MARKS[open.pop().expect("longer than keep")]);
+            out.push_str(MARKS[open.pop().expect("longer than keep")]);
         }
         out.push_str(&pending);
         pending.clear();
         for f in 0..MARKS.len() {
             if m[f] && !open.contains(&f) {
-                out.push(MARKS[f]);
+                out.push_str(MARKS[f]);
                 open.push(f);
             }
         }
@@ -375,7 +387,7 @@ fn write_line(inlines: &[Inline], mode: Mode) -> String {
         pending.push_str(trail);
     }
     while let Some(f) = open.pop() {
-        out.push(MARKS[f]);
+        out.push_str(MARKS[f]);
     }
     out.push_str(&pending);
     out

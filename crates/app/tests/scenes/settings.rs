@@ -96,6 +96,8 @@ pub fn prefs_sidebar(rt: &mut Runtime<State>) {
 pub fn rail_icons(rt: &mut Runtime<State>) {
     prefs_at(rt, "prefs-nav-navigation");
     rt.click("prefs-rail-icons");
+    rt.state
+        .edit_view(|v| (v.activity_unread, v.later_due) = (2, 1));
     close(rt);
 }
 

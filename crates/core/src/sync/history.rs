@@ -143,6 +143,19 @@ impl<S> Landing<S> {
         m.cached_all(joined)
     }
 
+    /// Request `fetch` is over, however it ended. With no other on its way, a window that
+    /// counts on it and got no rows stops waiting.
+    fn settle(&self, id: &str, fetch: u64) {
+        let mut m = self.ctx.model.lock().unwrap();
+        let idle = fetch > m.open.opened_fetch && !m.fetching(id);
+        let w = &m.open.window;
+        // A jump has a wait of its own.
+        let waits = !w.latest_known && !w.active;
+        if idle && waits && m.open.selected.as_deref() == Some(id) {
+            m.open.window.history_failed = true;
+        }
+    }
+
     /// Gives up on the page, unless the rows are in or another request may still bring them.
     fn failed(&self, id: &str) {
         let mut m = self.ctx.model.lock().unwrap();
@@ -243,6 +256,7 @@ pub(crate) async fn fetch_history_in_pass<S: SlackSource + 'static>(
             m.failed_fetch = m.failed_fetch.max(fetch);
         }
     }
+    windows.iter().for_each(|w| w.settle(&id, fetch));
     match r {
         Ok(resync) => {
             ctx.publish();

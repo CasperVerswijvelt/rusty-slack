@@ -141,6 +141,7 @@ pub use scheduled::SCHEDULING_AVAILABLE;
 pub use scheduled_command::ScheduledCommand;
 pub(crate) use sent::Sent;
 pub(crate) use views::UnreadLoad;
+pub(crate) use views::threads_reconnected;
 mod files_command;
 mod files_recent;
 pub(crate) use files_recent::looked as looked_at_file;

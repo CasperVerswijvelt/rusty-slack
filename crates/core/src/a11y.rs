@@ -241,7 +241,7 @@ impl MessageRow {
         if !self.broadcast {
             return label;
         }
-        let at = format!("{}, {}", self.author, self.time_label).len();
+        let at = format!("{}, {}", self.author, self.header_time()).len();
         let said = replied_to(self.root_preview.as_deref());
         format!("{}, {said}{}", &label[..at], &label[at..])
     }
@@ -250,8 +250,9 @@ impl MessageRow {
     /// tada 2. 3 replies". A send says "sending" or "not sent" first of the states. Built when
     /// the row is drawn. `today` words the thread's last reply.
     pub fn a11y_label(&self, today: chrono::NaiveDate) -> String {
+        let time = self.header_time();
         if let Some(run) = &self.run {
-            return format!("{}, {}", run.names, self.time_label);
+            return format!("{}, {time}", run.names);
         }
         let (text, cut) = read_text(&self.spans);
         // A `/me` message is one sentence, "10:42, Ana waves".
@@ -266,8 +267,8 @@ impl MessageRow {
             false => (text, cut),
         };
         let mut s = match me {
-            true => self.time_label.clone(),
-            false => format!("{}, {}", self.author, self.time_label),
+            true => time.to_string(),
+            false => format!("{}, {time}", self.author),
         };
         if !text.is_empty() {
             s.push_str(", ");

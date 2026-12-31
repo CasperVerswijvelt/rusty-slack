@@ -71,6 +71,40 @@ pub(super) fn saved_line_change(
     }
 }
 
+impl State {
+    /// The saved list landing puts its lines on rows already drawn. Left alone, a list at its
+    /// end jumps up by their height and eases back, so the message lists take this one commit at
+    /// once. Never `Tx::instant`: that takes the motion of whatever else shares the frame.
+    pub(super) fn saved_list_landing(&mut self, before: &ViewState, tx: &mut Tx) {
+        if before.saved_arrived != self.view.saved_arrived {
+            self.open.saved_landing = true;
+            // Another workspace may be shown by the time the frame is out.
+            let (team, win) = (self.view.team_id.clone(), self.win_id());
+            tx.after_presented(move |s: &mut State, _, _| s.saved_list_landed(&team, win));
+        }
+    }
+
+    fn saved_list_landed(&mut self, team: &str, id: WinId) {
+        let ws = self.workspaces.iter_mut().find(|w| w.view.team_id == team);
+        let Some(ui) = ws.map(|w| &mut w.ui) else {
+            return;
+        };
+        let mut wins = [&mut ui.win].into_iter().chain(&mut ui.others);
+        if let Some(w) = wins.find(|w| w.id == id) {
+            w.open.saved_landing = false;
+        }
+    }
+
+    /// `list`, a message list of `pane`, as [`State::saved_list_landing`] has it.
+    pub(super) fn landing(&self, pane: Pane, list: El) -> El {
+        if self.conv_ui(pane).saved_landing {
+            list.instant_changes()
+        } else {
+            list
+        }
+    }
+}
+
 /// When the "Pinned" line of the first row of `shown` came or went: the key of the row under
 /// it, and how much taller that first row got.
 pub(super) fn pin_line_moved(

@@ -169,6 +169,7 @@ impl State {
         self.reaction_tip = None;
         self.reaction_due = None;
         let list = self.side_list_name();
+        self.places.opened();
         self.active = i;
         self.folding.clear();
         self.hold.rows.clear();

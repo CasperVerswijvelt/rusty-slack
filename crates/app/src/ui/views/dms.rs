@@ -50,7 +50,15 @@ pub(super) fn body(s: &State, data: &ViewData, t: &Theme) -> (&'static str, El) 
                 None => el(),
             },
         );
-    ("list", side::scroll("Direct messages").child(rows))
+    (
+        "list",
+        crate::ui::places::keep_view(
+            s,
+            side::scroll("Direct messages").child(rows),
+            DM_ROWS,
+            (list.unreads, &s.dm_query.text),
+        ),
+    )
 }
 
 /// No row to draw: the query first, else the Unreads switch.

@@ -2,7 +2,9 @@
 //! with its messages after the read cursor. The list is virtual: a group is a header and its rows.
 //! Up and Down move the focused group, Esc marks it read, Left and Right fold it.
 
-use super::{State, conversation_name, count_pill, empty_state, loading_row, small_button};
+use super::{
+    State, conversation_name, count_pill, empty_state, loading, loading_row, small_button,
+};
 use crate::ui::announce::say;
 use crate::ui::{
     channel_browser::chooser,
@@ -216,6 +218,9 @@ fn nothing(empty: UnreadEmpty, heading: &'static str, t: &Theme) -> (&'static st
 /// The view's content and its id: another id fades through.
 pub(super) fn body(s: &State, data: &ViewData, t: &Theme) -> (&'static str, El) {
     let groups = data.unreads();
+    if data.state == ViewStatus::Loading {
+        return ("loading", loading(t));
+    }
     if let Some(list) = data.unread_list()
         && let Some(empty) = list.empty
     {
@@ -266,6 +271,12 @@ pub(super) fn body(s: &State, data: &ViewData, t: &Theme) -> (&'static str, El) 
         });
     }
     let list = super::list_scroll().child(rows);
+    let list = crate::ui::places::keep_view(
+        s,
+        list,
+        "unread-rows",
+        data.unread_list().map(|l| (l.sort, l.filter)),
+    );
     ("list", list)
 }
 

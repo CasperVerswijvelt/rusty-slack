@@ -54,6 +54,8 @@ pub(crate) struct Window {
     /// Slack sent the rows up to the newest message since the conversation opened: what
     /// `+:emoji:` needs.
     pub latest_known: bool,
+    /// The latest page did not come: nothing is on its way, and nothing says it is empty.
+    pub history_failed: bool,
     /// The window or a newer page is loading.
     pub loading: bool,
     /// The last newer page did not arrive.
@@ -248,6 +250,7 @@ async fn load_window<S: SlackSource + 'static>(
                     let thread = m.open.thread.take();
                     m.open(channel, cached, false);
                     m.open.thread = thread;
+                    m.open.window.history_failed = true;
                 }
             }
             ctx.fail(e);

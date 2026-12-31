@@ -26,43 +26,35 @@ fn broadcast_mentions_styled_as_self() {
     assert_eq!(names, vec!["here", "channel", "everyone"]);
 }
 
-#[test]
-fn mrkdwn_unmatched_markers_linear() {
-    fn time(chars: usize) -> std::time::Duration {
-        // Every marker opens (a word follows) and none closes (a space precedes).
-        let text = "*a _a ~a ".repeat(chars / 9);
-        let start = std::time::Instant::now();
-        let spans = parse_mrkdwn(&text, &Names);
-        let took = start.elapsed();
-        assert!(!spans.is_empty());
-        took
-    }
-    // A 16x input is 16x the work when linear and 256x when quadratic, so the bound of 64x
-    // separates them even when a loaded machine slows single runs. Best of seven.
-    let best = |chars| (0..7).map(|_| time(chars)).min().unwrap();
-    let small = best(10_000).max(std::time::Duration::from_micros(50));
-    let big = best(160_000);
-    assert!(big <= small * 64, "{big:?} vs {small:?}");
-}
-
-#[test]
-fn mrkdwn_unmatched_backtick_and_angle_linear() {
-    fn time(unit: &str, chars: usize) -> std::time::Duration {
+/// Parsing `unit` repeated must take time linear in the length of the text.
+fn assert_parses_linearly(unit: &str) {
+    let time = |chars: usize| {
         let text = unit.repeat(chars / unit.len());
         let start = std::time::Instant::now();
         let spans = parse_mrkdwn(&text, &Names);
         let took = start.elapsed();
         assert!(!spans.is_empty());
         took
-    }
+    };
+    // A 64x input is 64x the work when linear and 4096x when quadratic. A linear run has
+    // measured well above its 64x on a CI runner, so the bound of 512x leaves 8x of room on
+    // both sides. Best of seven: a loaded runner only ever slows a run down.
+    let best = |chars| (0..7).map(|_| time(chars)).min().unwrap();
+    let small = best(10_000).max(std::time::Duration::from_micros(50));
+    let big = best(640_000);
+    assert!(big <= small * 512, "{unit:?}: {big:?} vs {small:?}");
+}
+
+#[test]
+fn mrkdwn_unmatched_markers_linear() {
+    // Every marker opens (a word follows) and none closes (a space precedes).
+    assert_parses_linearly("*a _a ~a ");
+}
+
+#[test]
+fn mrkdwn_unmatched_backtick_and_angle_linear() {
     // `<` never closes; fences and ticks pair up or stay adjacent, all must stay linear.
-    // A 16x input is 16x the work when linear and 256x when quadratic, so the bound of 64x
-    // separates them by a wide margin even when a loaded machine slows single runs.
     for unit in ["``` a ", "< a ", "`` "] {
-        // Best of seven: a loaded runner only ever slows a run down, never speeds it up.
-        let best = |chars| (0..7).map(|_| time(unit, chars)).min().unwrap();
-        let small = best(10_000).max(std::time::Duration::from_micros(50));
-        let big = best(160_000);
-        assert!(big <= small * 64, "{unit:?}: {big:?} vs {small:?}");
+        assert_parses_linearly(unit);
     }
 }
