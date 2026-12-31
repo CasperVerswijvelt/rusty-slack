@@ -53,6 +53,11 @@ pub fn on_quit(s: &mut State, tx: &mut Tx) {
     s.clear_badge();
     s.save_window();
     s.remove_demo_media();
+    // What `scripts/desktop-check` looks for: a demo saves nothing a script could read.
+    #[cfg(debug_assertions)]
+    if s.demo {
+        eprintln!("rusty-slack: quit cleanup done");
+    }
 }
 
 /// The computer sleeps, its screen locks or another user takes over: a recording stops. Coming

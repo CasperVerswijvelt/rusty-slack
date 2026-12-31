@@ -38,6 +38,42 @@ pub fn tray_allowed(env: impl Fn(&str) -> Option<OsString>, mode: RunMode) -> bo
         && real_allowed(env, mode)
 }
 
+/// What a quit signal (Linux) does.
+#[derive(Debug, PartialEq, Eq)]
+pub enum QuitStep {
+    /// Quit as Quit does, without its question.
+    Quit,
+    /// End now, cleanup or not: asked twice.
+    End,
+    /// Nothing: the quit under way goes on.
+    Wait,
+}
+
+/// The quit signals so far.
+#[derive(Default)]
+pub struct Quits {
+    asked: bool,
+}
+
+impl Quits {
+    /// `hangup` is SIGHUP. It never ends a quit under way: a logout sends it right after SIGTERM.
+    pub fn signal(&mut self, hangup: bool) -> QuitStep {
+        match (std::mem::replace(&mut self.asked, true), hangup) {
+            (false, _) => QuitStep::Quit,
+            (true, false) => QuitStep::End,
+            (true, true) => QuitStep::Wait,
+        }
+    }
+}
+
+/// Whether the process started with SIGHUP ignored (`nohup`), from `/proc/self/status`: bit 0 of
+/// its `SigIgn` mask.
+pub fn hangup_ignored(status: &str) -> bool {
+    let mask = status.lines().find_map(|l| l.strip_prefix("SigIgn:"));
+    mask.and_then(|m| u64::from_str_radix(m.trim(), 16).ok())
+        .is_some_and(|m| m & 1 != 0)
+}
+
 fn store(flag: &Mutex<bool>, read: impl FnOnce() -> bool) -> bool {
     let mut flag = flag.lock().unwrap_or_else(PoisonError::into_inner);
     *flag = read();
@@ -57,6 +93,31 @@ mod tests {
             true
         }));
         assert!(*flag.lock().unwrap());
+    }
+
+    #[test]
+    fn a_first_signal_quits_and_a_second_ends_at_once() {
+        let mut quits = Quits::default();
+        assert_eq!(quits.signal(false), QuitStep::Quit);
+        assert_eq!(quits.signal(false), QuitStep::End);
+    }
+
+    /// A logout sends a hangup right after the termination: that must not cut the cleanup short.
+    #[test]
+    fn a_hangup_after_a_signal_leaves_the_quit_running() {
+        let mut quits = Quits::default();
+        assert_eq!(quits.signal(true), QuitStep::Quit);
+        assert_eq!(quits.signal(true), QuitStep::Wait);
+        assert_eq!(quits.signal(false), QuitStep::End);
+    }
+
+    #[test]
+    fn an_ignored_hangup_is_read_from_the_process_status() {
+        let status = |mask: &str| format!("Name:\trusty-slack\nSigIgn:\t{mask}\nSigCgt:\t0\n");
+        assert!(hangup_ignored(&status("0000000000000001")));
+        assert!(hangup_ignored(&status("0000000000001003")));
+        assert!(!hangup_ignored(&status("0000000000001000")));
+        assert!(!hangup_ignored(""));
     }
 
     #[test]

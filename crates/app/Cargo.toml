@@ -32,6 +32,10 @@ serde_json.workspace = true
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSRunningApplication"] }
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSString"] }
 
+# The quit signals (`src/linux.rs`).
+[target.'cfg(target_os = "linux")'.dependencies]
+tokio = { workspace = true, features = ["signal"] }
+
 [dev-dependencies]
 tempfile.workspace = true
 secrecy.workspace = true

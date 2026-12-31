@@ -103,6 +103,11 @@ fn main() {
             .into_iter()
             .fold(app, |app, item| app.menu_item(item));
         let handle = Some(app.handle());
+        // Not in a tooling run, which ends by itself and a test or script may stop as it likes.
+        #[cfg(target_os = "linux")]
+        if !mode.headless {
+            rusty_slack::linux::quit_on_signals(app.handle());
+        }
         // A status item is made on the main thread once AppKit runs: here, not in `init`.
         let ready = app.handle();
         let app = app.on_ready(move |_| ready.update(|s: &mut ui::State, _| s.tray_ready()));
