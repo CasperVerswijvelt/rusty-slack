@@ -317,13 +317,31 @@ impl State {
     }
 
     /// The To text changed: asks core for the matches, the first one highlighted.
-    fn field_changed(&mut self) {
+    fn field_changed(&mut self, tx: &mut Tx) {
         let Some(n) = &mut self.new_msg else {
             return;
         };
         n.selected = 0;
         let query = n.to.text.clone();
+        self.person_reveal(tx);
         self.command(Command::PeopleSearch { query });
+    }
+
+    /// Core's answer replaced the rows: the highlighted one stays in view.
+    pub(super) fn new_message_answered(&self, before: &ViewState, tx: &mut Tx) {
+        let ids = |v: &ViewState| v.people.iter().map(|p| p.id.clone()).collect::<Vec<_>>();
+        if before.people_for != self.view.people_for || ids(before) != ids(&self.view) {
+            self.person_reveal(tx);
+        }
+    }
+
+    /// The highlighted person stays in view in the dropdown, which scrolls.
+    fn person_reveal(&self, tx: &mut Tx) {
+        let rows = self.person_rows();
+        let selected = self.new_msg.as_ref().map_or(0, |n| n.selected);
+        if let Some(p) = rows.get(selected.min(rows.len().saturating_sub(1))) {
+            tx.scroll_into_view(person_key(&p.id));
+        }
     }
 
     /// Up or Down in the dropdown, wrapping.
@@ -336,10 +354,7 @@ impl State {
             } else {
                 (at + count - 1) % count
             };
-            let at = n.selected;
-            if let Some(p) = self.person_rows().get(at) {
-                tx.scroll_into_view(person_key(&p.id));
-            }
+            self.person_reveal(tx);
         }
     }
 
@@ -553,7 +568,7 @@ pub(super) fn pane(s: &State, t: &Theme) -> Option<El> {
             true
         })
         .on_submit(|s: &mut State, tx: &mut Tx| s.field_enter(tx));
-    let field = list_counts::counted(field, |s, _| s.field_changed());
+    let field = list_counts::counted(field, |s, tx| s.field_changed(tx));
     let to = row().w_full().px(INSET).py(ROW_PAD_Y).child(
         row()
             .key(BOX_KEY)

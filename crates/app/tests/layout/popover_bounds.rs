@@ -158,3 +158,46 @@ fn the_last_person_scrolls_into_the_capped_new_message_list() {
     settle(&mut rt);
     assert_row_shown(&rt, "new-message-dropdown", &last, 387.5);
 }
+
+/// The New message list for "a", scrolled to its last person with Up.
+fn people_scrolled_to_the_end() -> Runtime<State> {
+    let mut rt = windows((640.0, 387.5));
+    press(&mut rt, Key::Command('n'), support::primary());
+    type_text(&mut rt, "a");
+    wait(&mut rt, "the people", |s| s.view_state().people_for == "a");
+    press(&mut rt, Key::Up, Mods::NONE);
+    settle(&mut rt);
+    rt
+}
+
+/// The first person, the one Enter adds, shows in a list that still scrolls. A space changes the
+/// query and keeps all its matches.
+fn assert_first_person_shows(rt: &Runtime<State>) {
+    let people = &rt.state.view_state().people;
+    assert!(people.len() >= 5, "too few people: {}", people.len());
+    let first = format!("new-person-{}", people[0].id);
+    assert_row_shown(rt, "new-message-dropdown", &first, 387.5);
+}
+
+#[test]
+fn typing_brings_the_first_person_back_into_the_new_message_list() {
+    let mut rt = people_scrolled_to_the_end();
+    type_text(&mut rt, " ");
+    settle(&mut rt);
+    assert_eq!(rt.state.view_state().people_for, "a ");
+    assert_first_person_shows(&rt);
+}
+
+#[test]
+fn an_answer_brings_the_first_person_into_a_wheeled_new_message_list() {
+    let mut rt = people_scrolled_to_the_end();
+    type_text(&mut rt, " ");
+    // Wheeled over the old rows, before core answers.
+    let list = info(&rt, "new-message-dropdown").expect("the list").visible;
+    rt.wheel(list[0] + list[2] / 2.0, list[1] + list[3] / 2.0, -10_000.0);
+    rt.frame(1.0 / 60.0);
+    // Not `wait`: it takes the view outside the app's wake-up.
+    settle(&mut rt);
+    assert_eq!(rt.state.view_state().people_for, "a ");
+    assert_first_person_shows(&rt);
+}

@@ -543,6 +543,7 @@ impl State {
             self.open_windows(tx);
         }
         self.add_people_taken(tx);
+        self.new_message_answered(&before_view, tx);
         self.recheck_top(self.pane(Slot::Channel), tx);
         self.announce_emoji_picture(&before_view, tx);
         self.answer_rows_asked(tx);
