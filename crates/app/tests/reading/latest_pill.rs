@@ -33,13 +33,14 @@ fn scroll_up(rt: &mut Runtime<State>, by: f32) {
     settle(rt);
 }
 
-/// `n` messages others wrote arrive in the open conversation.
+/// `n` messages others wrote arrive in the open conversation. In one already read, core asks which
+/// rows are on screen (`rows_asked`), and only a drawn frame answers: [`wait`] would hang on it.
 fn arrive(rt: &mut Runtime<State>, n: usize) {
     let newest = |s: &State| s.view_state().messages.last().unwrap().ts.clone();
     let before = newest(&rt.state);
     rt.state.demo_miss(n);
     // Not by the number of rows: a list that just loaded a page may keep its length.
-    wait(rt, "the arrivals", |s| {
+    woken(rt, "arrivals", |s| {
         newest(s) != before && s.view_state().rows_asked.is_none()
     });
 }
@@ -222,6 +223,11 @@ fn jump_back(rt: &mut Runtime<State>) {
 #[test]
 fn after_a_jump_the_press_loads_the_latest_page() {
     let mut rt = opened();
+    // In view for a second, which a slow run always is: the jump then opens it without a bar.
+    wait(&mut rt, "the read mark", |s| {
+        let mut rows = s.view_state().sections.iter().flat_map(|x| &x.rows);
+        rows.any(|r| r.id == CHANNEL && !r.unread)
+    });
     jump_back(&mut rt);
     click(&mut rt, "latest-pill");
     woken(&mut rt, "the latest page", |s| !s.view_state().has_newer);
