@@ -82,7 +82,7 @@ impl LatestPill {
         match self {
             LatestPill::New(1) => "1 new message below, go to it".into(),
             LatestPill::New(_) => format!("{} below, go to them", self.text()),
-            LatestPill::Latest => "Go to the latest messages".into(),
+            LatestPill::Latest => "Latest messages, go to them".into(),
         }
     }
 }

@@ -100,13 +100,18 @@ fn scroll_mounts_only(rt: &mut Runtime<State>, what: &str) {
 
 /// [`scroll_mounts_only`] for the list under `(x, y)`.
 fn scroll_mounts_only_at(rt: &mut Runtime<State>, what: &str, (x, y): (f32, f32)) {
-    let before = rt.stats;
+    let pills =
+        |rt: &Runtime<State>| ["latest-pill", "thread-latest-pill"].map(|k| info(rt, k).is_some());
+    let (before, had) = (rt.stats, pills(rt));
     for _ in 0..60 {
         rt.wheel(x, y, 40.0);
         rt.frame(1.0 / 60.0);
     }
+    // The pill that comes as the end gets far is the one run of the view allowed.
+    let came = u64::from(had != pills(rt));
     assert_eq!(
-        rt.stats.rebuilds, before.rebuilds,
+        rt.stats.rebuilds,
+        before.rebuilds + came,
         "{what}: the view rebuilt"
     );
     assert!(rt.stats.remounts > before.remounts, "{what}: rows entered");

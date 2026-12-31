@@ -467,6 +467,6 @@ fn what_the_pill_says() {
     assert_eq!(words(LatestPill::New(100)).0, "99+ new messages");
     assert_eq!(
         words(LatestPill::Latest),
-        both("Latest messages", "Go to the latest messages")
+        both("Latest messages", "Latest messages, go to them")
     );
 }

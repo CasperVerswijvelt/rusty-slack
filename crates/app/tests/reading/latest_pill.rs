@@ -79,7 +79,7 @@ fn far_up_with_nothing_new_offers_the_latest_messages() {
     scroll_up(&mut rt, 100.0);
     assert!(!has_key(&rt, "latest-pill"), "within one view height");
     scroll_up(&mut rt, 3000.0);
-    assert!(says(&rt, "Go to the latest messages"));
+    assert!(says(&rt, "Latest messages, go to them"));
     click(&mut rt, "latest-pill");
     settle(&mut rt);
     assert!(!has_key(&rt, "latest-pill"));
@@ -216,7 +216,7 @@ fn jump_back(rt: &mut Runtime<State>) {
         let v = s.view_state();
         v.has_newer && v.search.is_none()
     });
-    assert!(says(rt, "Go to the latest messages"));
+    assert!(says(rt, "Latest messages, go to them"));
 }
 
 #[test]
