@@ -54,6 +54,10 @@ jobs:
           printf '[profile.dev.package.slack-core]\nopt-level = 0\n' >.cargo/config.toml
       - name: Build
         run: cargo build --locked -p rusty-slack --bin rusty-slack
+      # The Show in Explorer step calls slack-core's own function through an ignored test.
+      - name: Build the Explorer step's test
+        if: runner.os == 'Windows'
+        run: cargo test --locked -p slack-core --lib --no-run
       - name: Check (Linux)
         if: runner.os == 'Linux'
         run: scripts/desktop-check/linux "$PWD/target/debug/rusty-slack" "$RUNNER_TEMP/desktop"

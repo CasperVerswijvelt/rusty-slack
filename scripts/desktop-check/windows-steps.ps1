@@ -154,48 +154,71 @@ Step 'maximise-double-click' {
 }
 Step 'close-button-to-tray' {
     Alive
-    [void][W]::ShowWindow($hwnd, 9); Focus
-    $x, $y = BarPoint 'close'
-    Click $x $y
-    if (-not (WaitFor 10 { @(AppWindows).Count -eq 0 })) { throw 'the window is still there' }
-    Start-Sleep 3
-    Alive
+    [void][W]::ShowWindow($hwnd, 9)
+    Close-ToTray
 }
 Step 'tray-reopen' {
     Alive
-    $desktop = [W]::Windows((Get-Process explorer)[0].Id) | Where-Object { [W]::Class($_) -eq 'Shell_TrayWnd' }
-    $icon = if ($desktop) { Find 'Button' 'Rusty Slack' $desktop }
-    if ($desktop -and -not $icon) {
-        $chevron = Find 'Button' 'Hidden Icons|Chevron' $desktop
-        if ($chevron) {
-            Click-Node $chevron
-            $root = [System.Windows.Automation.AutomationElement]::RootElement
-            $icon = Walk $root 0 (Get-Date).AddSeconds(40) | Where-Object { $_.Name -match 'Rusty Slack|^Demo' -and
-                $_.Type -eq 'Button' } | Select-Object -First 1
-        }
-    }
-    if (-not $icon) { Note 'recorded only: UI Automation found no tray icon on this runner'; return }
-    Click-Node $icon
-    if (-not (WaitFor 10 { @(AppWindows).Count -eq 1 })) { throw 'a click on the tray icon did not bring the window back' }
-    $script:hwnd = @(AppWindows)[0]
-    Keys 0x1B # The overflow flyout.
+    if (-not (Open-FromTray)) { Note 'recorded only: UI Automation found no tray icon on this runner' }
 }
 Stop-App
 Step 'session-end' {
     Launch 'session-end'
-    $result = [IntPtr]::Zero
-    $tops = @([W]::Windows($proc.Id) | Where-Object { [W]::Class($_) -eq 'RuneSession' -or [W]::IsWindowVisible($_) })
-    # Read before the messages: the windows go with them.
-    $classes = @{}
-    foreach ($top in $tops) { $classes[$top] = [W]::Class($top) }
-    foreach ($message in 0x11, 0x16) {
-        foreach ($top in $tops) {
-            [void][W]::SendMessageTimeout($top, $message, 1, [IntPtr]::Zero, 2, 8000, [ref]$result)
-            Note ("message 0x{0:x} to {1}: {2}" -f $message, $classes[$top], $result)
-        }
-    }
-    if (-not (WaitFor 10 { $proc.HasExited })) { throw 'still running 10 s after WM_ENDSESSION' }
-    Note "exit $($proc.ExitCode)"
+    Send-SessionEnd 1
+    Assert-Ends 'session-end'
+}
+Stop-App
+Step 'session-end-in-tray' {
+    Launch 'session-end-tray'
+    Close-ToTray
+    Send-SessionEnd 1
+    Assert-Ends 'session-end-tray'
+}
+Stop-App
+# Another app refuses the shutdown: the app goes on, with its drafts and its tray.
+Step 'session-cancelled' {
+    Launch 'session-cancelled'
+    Send-SessionEnd 0
+    Start-Sleep 3
+    Alive
+    if ((Cleanups 'session-cancelled') -ne 1) { throw "$(Cleanups 'session-cancelled') cleanups after the question, not 1" }
+    Focus
+    [void]@(Nodes); Start-Sleep 2
+    $composer = Find 'Edit' '^Message '
+    if (-not $composer) { throw 'no composer' }
+    $channel = $composer.Name -replace '^Message #?'
+    Click-Node $composer
+    foreach ($key in 0x4B, 0x45, 0x50, 0x54) { Keys $key }
+    $other = Find 'Button' '^random($|,)'
+    if (-not $other) { throw "no sidebar row 'random'" }
+    Click-Node $other
+    if (-not (Find 'Button' "^$channel, .*draft")) { throw "no draft on '$channel' after the cancelled shutdown" }
+    Close-ToTray
+    if (-not (Open-FromTray)) { throw 'no tray icon after the cancelled shutdown' }
+    Send-SessionEnd 1
+    Assert-Ends 'session-cancelled'
+}
+Stop-App
+# Preferences > Advanced turns the tray icon off: closing then ends the app.
+Step 'tray-off' {
+    Launch 'tray-off'
+    Keys 0x11, 0xBC
+    [void]@(Nodes); Start-Sleep 2
+    $tab = Find '.' '^Advanced$'
+    if (-not $tab) { throw 'no Advanced tab in Preferences' }
+    Click-Node $tab
+    # The switch is the last section of the tab: the wheel, far down.
+    $r = Rect
+    [void][W]::SetCursorPos([int](($r.Left + $r.Right) / 2), [int](($r.Top + $r.Bottom) / 2))
+    foreach ($i in 1..20) { [W]::mouse_event(0x800, 0, 0, [uint32]4294967176, [UIntPtr]::Zero); Start-Sleep -Milliseconds 50 }
+    Start-Sleep 1
+    $switch = Find '.' '^Show tray icon'
+    if (-not $switch) { throw 'no tray icon switch' }
+    Click-Node $switch
+    Keys 0x1B
+    $x, $y = BarPoint 'close'
+    Click $x $y
+    Assert-Ends 'tray-off'
 }
 Stop-App
 Step 'ctrl-q' {
@@ -206,6 +229,34 @@ Step 'ctrl-q' {
     if ($proc.ExitCode -ne 0) { throw "exit $($proc.ExitCode)" }
 }
 Stop-App
+# Show in Explorer, through the app's own function: the file is selected, odd name and all.
+Step 'reveal-in-explorer' {
+    $folder = (New-Item -ItemType Directory -Force (Join-Path $env:RUNNER_TEMP 'shown files, (1) & more')).FullName
+    $file = Join-Path $folder 'Ünï code, a  b & (1) 日本.txt'
+    Set-Content -LiteralPath $file 'x'
+    $env:RUSTY_SLACK_REVEAL = $file
+    cargo test --locked -p slack-core --lib -- --ignored --exact media::open::tests::reveal_for_the_desktop_check *> "$Out/reveal.log"
+    if ($LASTEXITCODE) { throw "the app's function failed, see reveal.log" }
+    $shell = New-Object -ComObject Shell.Application
+    $script:window = $null
+    $script:picked = @()
+    $found = WaitFor 30 {
+        foreach ($w in @($shell.Windows())) {
+            try {
+                if ($w.Document.Folder.Self.Path -ne $folder) { continue }
+                $script:window = $w
+                $script:picked = @($w.Document.SelectedItems() | ForEach-Object { $_.Path })
+            } catch { } # A window still loading, or one that is no folder.
+        }
+        $script:picked -ccontains $file
+    }
+    Start-Sleep 2
+    Note "Explorer window on the folder: $($null -ne $script:window), selected: $($script:picked -join ' | ')"
+    if (-not $found) { throw 'the file is not selected' }
+}
+foreach ($w in @((New-Object -ComObject Shell.Application).Windows())) {
+    if ($w.LocationName -match 'shown files') { $w.Quit() }
+}
 # Last: it changes the display for good.
 Step 'scale-150' {
     $set = [W]::SystemParametersInfo(0x9F, 2, [IntPtr]::Zero, 1)

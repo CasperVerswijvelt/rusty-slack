@@ -232,12 +232,60 @@ s_close_without_tray() {
   reap 10 || { why="the process is still running without a tray"; return 1; }
   note "exit $status"
 }
-s_sigterm() {
-  launch sigterm || return 1
-  kill -TERM "$pid"
-  reap 5 || { why="still running 5 s after SIGTERM"; return 1; }
+# ends_by <label> <signal>: the signal ends the app with status 0, after the quit cleanup.
+ends_by() {
+  kill -"$2" "$pid"
+  reap 5 || { why="still running 5 s after SIG$2"; return 1; }
   note "exit $status"
   [ "$status" -eq 0 ] || { why="killed by the signal (exit $status): no quit cleanup ran"; return 1; }
+  cleaned "$1"
+}
+# The line a debug demo prints at the end of the quit cleanup.
+cleaned() {
+  grep -q 'rusty-slack: quit cleanup done' "$OUT/app-$1.log" || { why="no quit cleanup ran"; return 1; }
+}
+s_sigterm() { launch sigterm && ends_by sigterm TERM; }
+s_sigint() { launch sigint && ends_by sigint INT; }
+s_sighup() {
+  launch sighup || return 1
+  note "$(grep SigIgn "/proc/$pid/status" | tr '\t' ' ')"
+  ends_by sighup HUP
+}
+# As under nohup: a hangup the app was started to ignore stays ignored.
+s_sighup_ignored() {
+  (trap '' HUP && exec "$APP") >>"$OUT/app-nohup.log" 2>&1 &
+  pid=$!
+  until_ok 30 window_count 1 || { why="no window in 30 s"; return 1; }
+  sleep 4
+  kill -HUP "$pid"
+  sleep 3
+  alive || { why="SIGHUP ended an app started with it ignored"; return 1; }
+  ends_by nohup TERM
+}
+s_sigterm_in_tray() {
+  launch sigterm-tray || return 1
+  sleep 2
+  close_window
+  until_ok 10 window_count 0 || { why="the window did not close"; return 1; }
+  sleep 1
+  alive || { why="closing ended the app: no tray to hide to"; return 1; }
+  ends_by sigterm-tray TERM
+}
+# Preferences > Advanced turns the tray icon off: closing then ends the app.
+s_tray_off() {
+  launch tray-off || return 1
+  press ctrl+comma
+  click_node 1 '.' '^Advanced$' || { why="no Advanced tab in Preferences"; return 1; }
+  geometry "$wid"
+  # The switch is the last section of the tab.
+  xdotool mousemove $((x + width / 2)) $((y + height / 2)) click --repeat 30 --delay 30 5
+  sleep 1
+  click_node 1 '.' '^Show tray icon' || { why="no tray icon switch"; return 1; }
+  press Escape
+  close_window
+  reap 10 || { why="still running without its tray icon"; return 1; }
+  note "exit $status"
+  cleaned tray-off
 }
 s_ctrl_q() {
   launch quit || return 1
@@ -279,9 +327,21 @@ if alive; then
 fi
 stop_app
 host_stop
+host_start || note "the tray host did not start"
+step sigterm-in-tray s_sigterm_in_tray
+stop_app
+step tray-off s_tray_off
+stop_app
+host_stop
 step close-without-tray s_close_without_tray
 stop_app
 step sigterm s_sigterm
+stop_app
+step sigint s_sigint
+stop_app
+step sighup s_sighup
+stop_app
+step sighup-ignored s_sighup_ignored
 stop_app
 step ctrl-q s_ctrl_q
 stop_app

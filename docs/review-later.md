@@ -1067,3 +1067,5 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - The window buttons are no Tab stops and the accessibility checks leave them out, as for a system's own title bar · alt: ask Rune for keyboard reach.
 - A start with no window (at login, to the tray) on Windows and Linux now prepares the graphics device and drops it again, as Rune does for a window factory · alt: skip the screen fit for that start.
 - Where window buttons lie over the title bar, every menu and popover keeps 8 below the whole bar, even one that would open clear of the buttons · alt: push down only those that would reach a button.
+- On Linux a second SIGTERM or SIGINT ends the app at once, but a SIGHUP after another signal does not: a logout sends one right after SIGTERM and would cut the cleanup short · alt: any second signal ends it.
+- A quit by signal that has not ended after 20 seconds is ended, for a display server that is gone · alt: wait for as long as it takes.

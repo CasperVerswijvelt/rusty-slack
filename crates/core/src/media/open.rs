@@ -103,6 +103,14 @@ fn command(action: OpenAction, path: &Path) -> Command {
 mod tests {
     use super::*;
 
+    /// `scripts/desktop-check` runs this one on Windows and reads what Explorer selected.
+    #[test]
+    #[ignore = "opens the file manager"]
+    fn reveal_for_the_desktop_check() {
+        let path = std::env::var_os("RUSTY_SLACK_REVEAL").expect("RUSTY_SLACK_REVEAL");
+        assert!(system(OpenAction::Reveal, Path::new(&path)));
+    }
+
     #[test]
     fn select_arg_quotes_only_the_path() {
         let p = Path::new(r"C:\Users\me\My Files\a b.txt");

@@ -153,6 +153,65 @@ function Drag([int]$x, [int]$y, [int]$dx, [int]$dy) {
     } finally { [W]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero) }
     Start-Sleep 2
 }
+# How often the launch of this label ran the quit cleanup to its end (a debug demo prints it).
+function Cleanups($label) {
+    @(Select-String -Path "$Out/app-$label.err.log" -Pattern 'rusty-slack: quit cleanup done' -SimpleMatch).Count
+}
+# WM_QUERYENDSESSION to the app's windows, then WM_ENDSESSION: 1 ends the session, 0 says another
+# app refused.
+function Send-SessionEnd([int]$ending) {
+    $result = [IntPtr]::Zero
+    $tops = @([W]::Windows($proc.Id) | Where-Object { [W]::Class($_) -eq 'RuneSession' -or [W]::IsWindowVisible($_) })
+    # Read before the messages: the windows go with them.
+    $classes = @{}
+    foreach ($top in $tops) { $classes[$top] = [W]::Class($top) }
+    foreach ($message in 0x11, 0x16) {
+        $w = if ($message -eq 0x16) { $ending } else { 0 }
+        foreach ($top in $tops) {
+            [void][W]::SendMessageTimeout($top, $message, $w, [IntPtr]::Zero, 2, 8000, [ref]$result)
+            Note ("message 0x{0:x}({1}) to {2}: {3}" -f $message, $w, $classes[$top], $result)
+        }
+    }
+}
+function Assert-Ends($label) {
+    if (-not (WaitFor 10 { $proc.HasExited })) { throw 'still running after 10 s' }
+    Note "exit $($proc.ExitCode)"
+    if ($proc.ExitCode -ne 0) { throw "exit $($proc.ExitCode)" }
+    if ((Cleanups $label) -lt 1) { throw 'no quit cleanup ran' }
+}
+function Close-ToTray {
+    Focus
+    $x, $y = BarPoint 'close'
+    Click $x $y
+    if (-not (WaitFor 10 { @(AppWindows).Count -eq 0 })) { throw 'the window is still there' }
+    Start-Sleep 3
+    Alive
+}
+# Clicks the tray icon and waits for the window. False when UI Automation finds no icon.
+function Open-FromTray {
+    $desktop = [W]::Windows((Get-Process explorer)[0].Id) | Where-Object { [W]::Class($_) -eq 'Shell_TrayWnd' }
+    $icon = if ($desktop) { Find 'Button' 'Rusty Slack' $desktop }
+    if ($desktop -and -not $icon) {
+        $chevron = Find 'Button' 'Hidden Icons|Chevron' $desktop
+        if ($chevron) {
+            Click-Node $chevron
+            $root = [System.Windows.Automation.AutomationElement]::RootElement
+            $icon = Walk $root 0 (Get-Date).AddSeconds(40) | Where-Object { $_.Name -match 'Rusty Slack|^Demo' -and
+                $_.Type -eq 'Button' } | Select-Object -First 1
+        }
+    }
+    if (-not $icon) { return $false }
+    # What Windows keeps of an icon by program: its first tooltip.
+    Get-ChildItem 'HKCU:\Control Panel\NotifyIconSettings' -ErrorAction SilentlyContinue |
+        ForEach-Object { Get-ItemProperty $_.PSPath } | Where-Object { $_.ExecutablePath -match 'rusty-slack' } |
+        ForEach-Object { Note "NotifyIconSettings InitialTooltip: '$($_.InitialTooltip)'" }
+    Click-Node $icon
+    if (-not (WaitFor 10 { @(AppWindows).Count -eq 1 })) { throw 'a click on the tray icon did not bring the window back' }
+    $script:hwnd = @(AppWindows)[0]
+    Keys 0x1B # The overflow flyout.
+    return $true
+}
+
 # A system menu of the app is on screen.
 function MenuShown { @([W]::Windows($proc.Id) | Where-Object { [W]::IsWindowVisible($_) -and [W]::Class($_) -eq '#32768' }).Count -gt 0 }
 
