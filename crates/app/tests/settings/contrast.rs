@@ -437,6 +437,17 @@ fn chrome(t: &Theme) -> Vec<Line> {
             3.0,
         );
     }
+    // The sidebar grip's ring, on both sides of it. Where no colour reaches 3:1 on both, it
+    // holds it on the pane (the thread's grip has this colour too) and takes what that leaves.
+    let best = (0..=255u32)
+        .map(|v| encoded(Color::srgb(v * 0x010101)))
+        .filter(|&grey| contrast_of(grey, encoded(t.pane_bg)) >= 3.0)
+        .map(|grey| contrast_of(grey, encoded(side)))
+        .fold(0.0, f32::max);
+    for (name, ground, min) in [("sidebar", side, best.min(3.0)), ("pane", t.pane_bg, 3.0)] {
+        let name = format!("sidebar grip ring on the {name}");
+        add(&name, ground, &[], t.grip_ring(), 1.0, min);
+    }
     add("muted row", side, &[], t.sidebar_text, t.muted_opacity, 4.5);
     add(
         "muted unread row",

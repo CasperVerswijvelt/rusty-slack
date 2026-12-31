@@ -59,22 +59,22 @@ fn off_latest(s: &State, ts: &str, pane: Pane, rise: f32) -> f32 {
         return rise;
     };
     let bar = bar_x(s, pane, row.x[1]);
+    // Under the edit box it rises off the pill no higher than the box's bottom.
+    let under = s.edited_row(pane).map(|e| e.y.bottom);
     let ceiling = list.y.top + s.list_cover(pane);
+    let ceiling = under
+        .filter(|&b| b <= row.y.top + 0.5)
+        .map_or(ceiling, |b| ceiling.max(b));
     slack_core::clear_of_pill(rise, row.y, bar, BAR_HEIGHT, pill, ceiling)
 }
 
 /// `rise` of the toolbar of row `ts`, moved off the edit box of the row above or below it.
 pub(super) fn off_edit(s: &State, ts: &str, pane: Pane, rise: f32) -> f32 {
-    let edit = s.editing.as_ref().filter(|e| e.pane == pane);
-    let side = edit.zip(s.pane_info(pane)).and_then(|(e, p)| {
-        slack_core::beside_edit(p.rows.iter().map(|r| r.ts.as_str()), ts, &e.ts)
-    });
-    let Some(side) = side else {
+    let row = s.conv_ui(pane).toolbar_room.row(pane, ts);
+    let Some((row, edit)) = row.zip(s.edited_row(pane)) else {
         return rise;
     };
-    let row = s.conv_ui(pane).toolbar_room.row(pane, ts);
-    let height = row.map(|r| r.y.bottom - r.y.top);
-    slack_core::rise_off_edit(rise, side, height, BAR_HEIGHT, EDIT_BAND_PAD)
+    slack_core::rise_off_edit(rise, row.y, edit.y, BAR_HEIGHT, EDIT_BAND_PAD)
 }
 
 /// [`layout_top`], cleared of the day chips.
@@ -205,15 +205,34 @@ impl State {
         })
     }
 
+    /// The message of `pane` with an open edit box.
+    pub(super) fn editing_in(&self, pane: Pane) -> Option<&str> {
+        let edit = self.editing.as_ref().filter(|e| e.pane == pane);
+        edit.map(|e| e.ts.as_str())
+    }
+
+    /// Where the row of that message is, once it reported.
+    fn edited_row(&self, pane: Pane) -> Option<Block> {
+        let room = &self.conv_ui(pane).toolbar_room;
+        room.row(pane, self.editing_in(pane)?)
+    }
+
+    /// Whether the row of message `ts` reports where it is: it builds a toolbar, or other
+    /// toolbars keep off its edit box.
+    pub(super) fn places_toolbars(&self, pane: Pane, ts: &str) -> bool {
+        self.has_toolbar(pane, ts) || self.editing_in(pane) == Some(ts)
+    }
+
     /// Whether the toolbar of a row of `pane` is placed by where the row is, which the row then
-    /// reports. A row that reports runs the view once as scrolling unmounts it, so in a wide
+    /// reports. An open edit box places them all. A row that reports runs the view once as scrolling unmounts it, so in a wide
     /// pane of the clean layout none does.
     pub(super) fn toolbar_follows(&self, pane: Pane) -> bool {
         // A card's toolbar sits where its row does: its title is room enough above.
-        !pane.is_card()
-            && (self.settings.layout != MessageLayout::Clean
-                || self.may_meet_chip(pane)
-                || self.may_meet_latest(pane))
+        self.editing_in(pane).is_some()
+            || !pane.is_card()
+                && (self.settings.layout != MessageLayout::Clean
+                    || self.may_meet_chip(pane)
+                    || self.may_meet_latest(pane))
     }
 
     /// Where the latest pill of `pane` lies, while it shows.
@@ -251,6 +270,7 @@ impl State {
             Slot::Card(_) => String::new(),
         };
         let line = right_click::line_key(pane, &ts);
+        let edited = self.editing_in(pane).map(str::to_string);
         tx.read_elements(move |s: &mut State, elements, _| {
             let find = |key: &str| {
                 elements
@@ -261,6 +281,14 @@ impl State {
             s.take_hover(pane, ts.clone());
             if let Some(list) = find(&list) {
                 s.list_moved(pane, list);
+            }
+            if let Some(edited) = &edited {
+                let shown = find(&right_click::line_key(pane, edited));
+                let rows = &mut s.conv_ui_mut(pane).toolbar_room.rows;
+                rows.retain(|(p, t, _)| *p != pane || t != edited);
+                if let Some(row) = shown {
+                    s.put_row(pane, edited, block(row));
+                }
             }
             if let Some(row) = find(&line) {
                 s.put_row(pane, &ts, block(row));
@@ -290,20 +318,25 @@ impl State {
 
     fn put_row(&mut self, pane: Pane, ts: &str, row: Block) {
         let mut rows = std::mem::take(&mut self.conv_ui_mut(pane).toolbar_room.rows);
-        rows.retain(|(p, t, _)| (*p, t.as_str()) != (pane, ts) && self.has_toolbar(*p, t));
+        rows.retain(|(p, t, _)| (*p, t.as_str()) != (pane, ts) && self.places_toolbars(*p, t));
         rows.push((pane, ts.to_string(), row));
         self.conv_ui_mut(pane).toolbar_room.rows = rows;
     }
 
-    /// The row of message `ts`, one that builds a toolbar, is at `rect`: a scroll, a new message
-    /// or a resize moved it. The view runs again only when that moves the toolbar.
+    /// The row of message `ts`, one that places toolbars, is at `rect`: a scroll, a new message
+    /// or a resize moved it. The view runs again only when that moves a toolbar.
     pub(super) fn row_moved(&mut self, pane: Pane, ts: &str, rect: [f32; 4], tx: &mut Tx) {
-        if !self.has_toolbar(pane, ts) {
+        if !self.places_toolbars(pane, ts) {
             return tx.live_only();
         }
-        let before = self.toolbar_place_of(pane, ts);
+        let edited = self.editing_in(pane) == Some(ts);
+        let places = |s: &State| match edited {
+            true => s.toolbar_places(pane),
+            false => vec![s.toolbar_place_of(pane, ts)],
+        };
+        let before = places(self);
         self.put_row(pane, ts, block(rect));
-        if self.toolbar_place_of(pane, ts) == before {
+        if places(self) == before {
             tx.live_only();
         }
     }

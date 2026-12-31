@@ -31,11 +31,11 @@ pub fn on_close(s: &mut State, tx: &mut Tx) {
     tx.set_animated_images_paused(true);
 }
 
-/// The app quits (Cmd+Q, the app or Dock menu, logout, shutdown): drafts are written, a
-/// recording is finished, and the badge and the demo's clips go. Never blocks the quit for long:
-/// a microphone or camera that hangs is given up after 5 s.
+/// The app quits (Cmd+Q, the app or Dock menu, logout, shutdown): drafts are written, the read
+/// marks due are sent, a recording is finished, and the badge and the demo's clips go. Never
+/// blocks the quit for long: a microphone or camera that hangs is given up after 5 s.
 pub fn on_quit(s: &mut State, tx: &mut Tx) {
-    s.flush_drafts();
+    s.flush(true);
     // What core knows of its sends by now: a recording that was sent must not come back.
     s.refresh();
     if s.take_recording_outcomes(tx) {

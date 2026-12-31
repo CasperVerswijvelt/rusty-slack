@@ -149,7 +149,7 @@ pub(super) fn focus<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, front: Option<W
 }
 
 /// The window in front is about to leave: what it already counted as read is marked at once.
-fn mark_read_here<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
+pub(super) fn mark_read_here<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>) {
     let window = {
         let m = ctx.model.lock().unwrap();
         ctx.at(match &m.front.0 {

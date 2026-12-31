@@ -259,7 +259,7 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
     // has none, where its place depends on that at all. From its row's top or lower it lies over
     // the next one, and higher than it reaches over those before: this row is raised for it, the
     // hovered or held one only, so that a fading one takes no pointer from another.
-    let follows = list.is_some_and(|p| s.has_toolbar(p, &m.ts) && s.toolbar_follows(p));
+    let follows = list.is_some_and(|p| s.places_toolbars(p, &m.ts) && s.toolbar_follows(p));
     let hovered = || {
         let h = s.conv_ui(pane).hover_msg.as_ref();
         h.is_some_and(|(p, t)| *p == pane && *t == m.ts)

@@ -3,7 +3,7 @@
 
 use rune::{Env, Key, Mods, Runtime};
 use rusty_slack::ui::{self, State};
-use slack_core::{Command, LaterTab, ViewKind, ViewStatus};
+use slack_core::{Command, DraftsTab, LaterTab, PeopleTab, ViewKind, ViewStatus};
 
 use crate::support;
 use support::{open_tab, press, step, wait};
@@ -155,4 +155,206 @@ fn each_later_tab_keeps_a_place_of_its_own() {
     back(&mut rt);
     listed(&mut rt, LaterTab::InProgress, items.len() - done);
     assert_eq!(rows(&rt)[0], left);
+}
+
+/// A window of `height`, past the first sync.
+fn pane(height: f32) -> Runtime<State> {
+    let mut rt = Runtime::new(
+        support::demo_state(),
+        ui::view,
+        (1200.0, height),
+        Env::new(true, 1.0),
+    );
+    rt.on_key = Some(ui::on_key);
+    rt.poll = Some(ui::poll);
+    rt.frame(0.0);
+    support::wait_synced(&mut rt);
+    // A first visit: Back from a view opened next has somewhere to go.
+    rt.state.send(Command::OpenChannel("CDEMORND".into()));
+    wait(&mut rt, "the channel", |s| {
+        s.view_state().selected.as_deref() == Some("CDEMORND")
+    });
+    rt
+}
+
+/// The rows keyed `prefix` in sight, top first.
+fn seen(rt: &Runtime<State>, prefix: &str) -> Vec<(String, f32)> {
+    let mut rows: Vec<_> = (rt.elements().into_iter())
+        .filter(|e| !e.exiting && e.visible[3] > 1.0)
+        .filter_map(|e| Some((e.key?, e.rect[1])))
+        .filter(|(key, _)| key.starts_with(prefix))
+        .collect();
+    rows.sort_by(|a, b| a.1.total_cmp(&b.1));
+    rows
+}
+
+fn scroll_pane(rt: &mut Runtime<State>, height: f32, by: f32) {
+    rt.wheel(700.0, height - 60.0, by);
+    frames(rt);
+}
+
+fn forward(rt: &mut Runtime<State>) {
+    press(rt, Key::Command(']'), Mods::CMD);
+}
+
+fn gone(rt: &mut Runtime<State>) {
+    wait(rt, "the conversation", |s| s.view_state().view.is_none());
+    frames(rt);
+}
+
+fn there(rt: &mut Runtime<State>, kind: ViewKind) {
+    wait(rt, "the view", |s| {
+        s.view_state().view.as_ref().is_some_and(|d| d.kind == kind)
+    });
+    frames(rt);
+}
+
+#[test]
+fn back_and_forward_return_drafts_to_their_place() {
+    const H: f32 = 300.0;
+    let drafts = ViewKind::Drafts(DraftsTab::Drafts);
+    let mut rt = pane(H);
+    rt.click("top-drafts");
+    there(&mut rt, drafts);
+    let top = seen(&rt, "draft-open-")[0].clone();
+    scroll_pane(&mut rt, H, -100.0);
+    let left = seen(&rt, "draft-open-")[0].clone();
+    assert_ne!(left, top, "the list scrolled");
+
+    let open = seen(&rt, "draft-open-")[1].0.clone();
+    rt.click(&open);
+    gone(&mut rt);
+    back(&mut rt);
+    there(&mut rt, drafts);
+    assert_eq!(seen(&rt, "draft-open-")[0], left);
+    forward(&mut rt);
+    gone(&mut rt);
+    back(&mut rt);
+    there(&mut rt, drafts);
+    assert_eq!(seen(&rt, "draft-open-")[0], left);
+    // Forward onto the list, too.
+    back(&mut rt);
+    gone(&mut rt);
+    forward(&mut rt);
+    there(&mut rt, drafts);
+    assert_eq!(seen(&rt, "draft-open-")[0], left);
+
+    // Another tab and back opens from the top.
+    let sent = ViewKind::Drafts(DraftsTab::Sent);
+    rt.click("drafts-tab-sent");
+    there(&mut rt, sent);
+    let newest = seen(&rt, "sent-row-")[0].clone();
+    scroll_pane(&mut rt, H, -100.0);
+    assert_ne!(seen(&rt, "sent-row-")[0], newest, "Sent scrolled");
+    rt.click("drafts-tab-drafts");
+    there(&mut rt, drafts);
+    assert_eq!(seen(&rt, "draft-open-")[0], top, "a tab switch");
+    rt.click("drafts-tab-sent");
+    there(&mut rt, sent);
+    assert_eq!(seen(&rt, "sent-row-")[0], newest, "a tab switch");
+    rt.click("drafts-tab-drafts");
+    there(&mut rt, drafts);
+    scroll_pane(&mut rt, H, -100.0);
+    let left = seen(&rt, "draft-open-")[0].0.clone();
+
+    // The row left at the top goes: the list starts at its top.
+    home(&mut rt);
+    gone(&mut rt);
+    let key = left.trim_start_matches("draft-open-").to_string();
+    let text = String::new();
+    rt.state.send(Command::SaveDraft { key, text });
+    frames(&mut rt);
+    back(&mut rt);
+    there(&mut rt, drafts);
+    let now = seen(&rt, "draft-open-");
+    assert!(now.iter().all(|r| r.0 != left), "{now:?}");
+    assert_eq!(now[0].1, top.1);
+}
+
+#[test]
+fn back_returns_scheduled_to_its_place() {
+    const H: f32 = 200.0;
+    let mut rt = pane(H);
+    rt.state.send(Command::OpenView(ViewKind::Scheduled));
+    there(&mut rt, ViewKind::Scheduled);
+    let top = seen(&rt, "scheduled-row-")[0].clone();
+    scroll_pane(&mut rt, H, -40.0);
+    let left = seen(&rt, "scheduled-row-")[0].clone();
+    assert_ne!(left, top, "the list scrolled");
+    // The rail is out of reach in so low a window.
+    let general = Command::OpenChannel("CDEMOGEN".into());
+    rt.state.send(general);
+    gone(&mut rt);
+    back(&mut rt);
+    there(&mut rt, ViewKind::Scheduled);
+    assert_eq!(seen(&rt, "scheduled-row-")[0], left);
+}
+
+fn people(s: &State) -> Option<&slack_core::PeopleView> {
+    s.view_state().view.as_ref()?.people()
+}
+
+#[test]
+fn back_and_forward_return_people_to_their_place() {
+    const H: f32 = 360.0;
+    let mut rt = pane(H);
+    rt.click("top-people");
+    wait(&mut rt, "the people", |s| {
+        people(s).is_some_and(|p| p.people.len() > 5)
+    });
+    frames(&mut rt);
+    let top = seen(&rt, "people-row-")[0].clone();
+    scroll_pane(&mut rt, H, -150.0);
+    let left = seen(&rt, "people-row-")[0].clone();
+    assert_ne!(left, top, "the list scrolled");
+
+    home(&mut rt);
+    gone(&mut rt);
+    back(&mut rt);
+    there(&mut rt, ViewKind::People);
+    assert_eq!(seen(&rt, "people-row-")[0], left);
+    forward(&mut rt);
+    gone(&mut rt);
+    back(&mut rt);
+    there(&mut rt, ViewKind::People);
+    assert_eq!(seen(&rt, "people-row-")[0], left);
+    // Forward onto the list, too.
+    back(&mut rt);
+    gone(&mut rt);
+    forward(&mut rt);
+    there(&mut rt, ViewKind::People);
+    assert_eq!(seen(&rt, "people-row-")[0], left);
+
+    // Another tab and back opens from the top.
+    for (slug, tab) in [
+        ("people-tab-User groups", PeopleTab::Groups),
+        ("people-tab-People", PeopleTab::People),
+    ] {
+        rt.click(slug);
+        wait(&mut rt, "the tab", |s| {
+            people(s).is_some_and(|p| p.tab == tab)
+        });
+        frames(&mut rt);
+    }
+    assert_eq!(seen(&rt, "people-row-")[0], top, "a tab switch");
+    scroll_pane(&mut rt, H, -150.0);
+
+    // The sidebar row opens it from the top.
+    home(&mut rt);
+    gone(&mut rt);
+    rt.click("top-people");
+    there(&mut rt, ViewKind::People);
+    assert_eq!(seen(&rt, "people-row-")[0], top, "a fresh open");
+
+    // A search changed in between starts at the top.
+    scroll_pane(&mut rt, H, -150.0);
+    home(&mut rt);
+    gone(&mut rt);
+    let query = "a".to_string();
+    rt.state.send(Command::SetPeopleQuery { query });
+    frames(&mut rt);
+    back(&mut rt);
+    there(&mut rt, ViewKind::People);
+    let now = seen(&rt, "people-row-");
+    assert_eq!(now[0].1, top.1, "{now:?}");
 }

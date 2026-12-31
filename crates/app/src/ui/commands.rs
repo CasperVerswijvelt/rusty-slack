@@ -144,11 +144,14 @@ impl State {
 
     /// Writes the drafts still waiting out their delay (quit).
     pub fn flush_drafts(&self) {
+        self.flush(false);
+    }
+
+    /// [`State::flush_drafts`]; `quit` also sends the read marks due.
+    pub(super) fn flush(&self, quit: bool) {
         #[cfg(feature = "test-support")]
         self.flushes.set(self.flushes.get() + 1);
-        for w in &self.workspaces {
-            w.core.flush_drafts();
-        }
+        Core::flush_all(self.workspaces.iter().map(|w| &w.core), quit);
     }
 
     /// The light or dark choice.

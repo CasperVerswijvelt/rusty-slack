@@ -136,11 +136,11 @@ pub(super) fn wait_without_session(
                 shared.unsaved.handled(&key);
                 write(shared, store.as_deref_mut(), m);
             }
-            Some(Command::FlushDrafts(FlushTicket(t))) => {
+            Some(Command::FlushDrafts(FlushTicket { ticket, .. })) => {
                 write(shared, store.as_deref_mut(), m);
                 let left = store.as_deref().map_or(0, |s| shared.refused_texts(|| s));
                 shared.unwritten.store(left, Ordering::SeqCst);
-                shared.flushed(t);
+                shared.flushed(ticket);
             }
             Some(Command::SetChoices(c)) => prefs.choices = c,
             Some(Command::SetDisplay(d)) => prefs.display = d,
