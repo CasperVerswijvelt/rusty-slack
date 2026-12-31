@@ -12,8 +12,8 @@ use super::{
 };
 use chrono::{DateTime, Datelike, NaiveDate, Utc};
 use rune::{El, Tx, WakeKey, Weekday, col};
-use rune_kit::{DatePicker, DatePickerState, DateValue, FloatingPlacement, Kit, Placement};
-use slack_core::{Command, JumpTarget, ViewState, day_in, next_midnight};
+use rune_kit::{DatePicker, DatePickerState, DateValue, Kit, Placement};
+use slack_core::{Command, DayScroll, JumpTarget, ViewState, day_in, next_midnight};
 
 /// The wake at the next local midnight.
 const MIDNIGHT: WakeKey = WakeKey::new(1);
@@ -24,9 +24,8 @@ const MENU_W: f32 = z(300.0);
 pub struct DayJump {
     /// The last `DayScroll::seq` taken from the view.
     seen: u64,
-    /// A scroll to do on the next wake-up: the ts (`None`: the bottom), and whether it is the
-    /// message's row and not its day's chip.
-    pending: Option<(Option<String>, bool)>,
+    /// A scroll to do on the next wake-up.
+    pending: Option<DayScroll>,
     /// The calendar's month, focus and selection.
     calendar: DatePickerState,
     /// The key of the chip the open calendar hangs under.
@@ -43,8 +42,14 @@ impl State {
             .filter(|d| d.seq != self.open.day_jump.seen)
         {
             self.open.day_jump.seen = d.seq;
-            self.open.day_jump.pending = (!self.taking_hidden).then(|| (d.to.clone(), d.row));
+            self.open.day_jump.pending = (!self.taking_hidden).then(|| d.clone());
         }
+    }
+
+    /// Whether End's scroll waits, which moves the message focus to the newest of the page
+    /// that came: the focused one is not there any more, and that is no delete.
+    pub(super) fn end_focus_waits(&self) -> bool {
+        self.open.day_jump.pending.as_ref().is_some_and(|p| p.focus)
     }
 
     /// Another conversation opened: a scroll still waiting was for the old one.
@@ -68,8 +73,8 @@ impl State {
     pub(super) fn apply_day_scroll(&mut self, tx: &mut Tx) -> bool {
         let pending = self.open.day_jump.pending.take();
         let jumped = pending.is_some();
-        match pending {
-            Some((Some(ts), row)) => {
+        match pending.map(|p| (p.to, p.row, p.focus)) {
+            Some((Some(ts), row, _)) => {
                 // A list that sticks to its end would take the row back down.
                 tx.release_stick_bottom(LIST_KEY);
                 // The unread bar lies over the top of the list.
@@ -83,7 +88,16 @@ impl State {
                     }
                 }
             }
-            Some((None, _)) => tx.scroll_to_bottom_instant(LIST_KEY),
+            Some((None, _, focus)) => {
+                tx.scroll_to_bottom_instant(LIST_KEY);
+                // End: the newest message of the page that came takes the focus, unless it
+                // moved off the messages meanwhile.
+                let pane = self.pane(Slot::Channel);
+                let held = self.conv_ui(pane).msg_focus.is_some() && tx.focused().is_none();
+                if focus && held {
+                    self.focus_newest_message(pane, tx);
+                }
+            }
             None => {}
         }
         jumped
@@ -238,7 +252,7 @@ pub(super) fn calendar_surface(
 /// The popover under the element keyed `anchor`.
 pub(super) fn under(surface: El, anchor: &str) -> El {
     appear_now(
-        FloatingPlacement::new(Placement::BottomStart)
+        bounds::placed(Placement::BottomStart)
             .gap(CAL_GAP)
             .apply(surface, anchor),
     )

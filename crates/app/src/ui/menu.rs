@@ -8,7 +8,7 @@
 use super::menu_peek::{self as peek, Peek};
 use super::{Pane, State, bounds, switcher::appear_now, theme::*};
 use rune::{El, Icon, Key, KeyEvent, Mods, TextStyle, Tx, col, row, text};
-use rune_kit::{FloatingPlacement, Placement};
+use rune_kit::Placement;
 use slack_core::Span;
 use std::sync::Arc;
 
@@ -615,7 +615,7 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
             );
         // Flush with the parent menu's edge (the row ends one padding inside it) and the first
         // item level with the parent row (the surface starts one padding above it).
-        let placed = FloatingPlacement::new(Placement::RightStart)
+        let placed = bounds::placed(Placement::RightStart)
             .gap(-MENU_PAD)
             .apply(col().child(sub.mt(-MENU_PAD)), &parent.1.key);
         surface = surface.child(appear_now(placed));
@@ -646,10 +646,8 @@ pub(super) fn view(s: &State, t: &Theme) -> Option<El> {
             key,
             placement,
             gap,
-        } => FloatingPlacement::new(*placement)
-            .gap(*gap)
-            .apply(surface, key),
-        Anchor::Point(x, y) => FloatingPlacement::new(Placement::BottomStart)
+        } => bounds::placed(*placement).gap(*gap).apply(surface, key),
+        Anchor::Point(x, y) => bounds::placed(Placement::BottomStart)
             .gap(0.0)
             .apply_rect(surface, [*x, *y, 0.0, 0.0]),
     };

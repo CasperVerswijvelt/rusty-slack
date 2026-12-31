@@ -42,6 +42,7 @@ Cmd+Shift+W (Ctrl+Shift+W on Windows and Linux) reopens the conversation window 
 - A command: does it act in the window it came from (`acts_in`), or does it show something only the main window has (`Win::shows_in_main`)? A function of the second kind starts with `hand_to_main` when `!in_main()`.
 - A state field: per window (`WinUi`), per workspace and shared (`WsUi`), or the app's and the main window's (`State`)?
 - A dialog or popup: add it to the extra window's `popups` (`conv_window.rs`), in the main window's order, one line each (a small stack overflows otherwise). Decide what closing that window does with typed text.
+- The scrolled up pill is per window and per list (`ConvUi::pills`): what each pane has seen and where its list stands. The read cursor is one per channel, so a window at the bottom clears another's count.
 - A toast or a screen reader sentence goes to one window (`news_window`).
 - A close asks `another_open` first: with another window open, closing quits nothing.
 

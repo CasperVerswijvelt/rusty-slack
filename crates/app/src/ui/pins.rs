@@ -12,7 +12,6 @@ use super::{
     theme::*,
 };
 use rune::{El, TextStyle, Tx, col, icon, row, text};
-use rune_kit::FloatingPlacement;
 use slack_core::{Command, MessageRow, PinsStatus, has_links};
 
 /// Pixels at 100% (slack-ui.md "Pinned list popover").
@@ -185,9 +184,7 @@ pub(super) fn popover(s: &State, t: &Theme, pane: Pane) -> Option<El> {
             s.conv_ui_mut(pane).pins_open = None
         });
     let (anchor, placement) = s.pins_anchor(pane);
-    let placed = FloatingPlacement::new(placement)
-        .gap(4.0)
-        .apply(surface, anchor);
+    let placed = bounds::placed(placement).gap(4.0).apply(surface, anchor);
     Some(appear_now(placed))
 }
 

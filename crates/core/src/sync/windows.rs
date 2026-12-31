@@ -212,6 +212,7 @@ pub(super) fn acts_in(cmd: &Command, key: &str) -> bool {
         | Command::JumpToMessage { channel, .. }
         | Command::JumpToDate { channel, .. }
         | Command::LoadNewer { channel }
+        | Command::JumpToLatest(crate::LatestJump { channel, .. })
         | Command::ViewedLatest { channel }
         | Command::ScrolledAway { channel }
         | Command::MarkRead { channel }

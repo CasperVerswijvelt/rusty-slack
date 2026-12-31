@@ -387,6 +387,7 @@ pub(super) async fn serve<S: SlackSource + 'static>(
                 tz,
             } => window::jump_to_date(&ctx, channel, crate::jump_point(target, now, tz)),
             Command::LoadNewer { channel } => window::load_newer(&ctx, channel),
+            Command::JumpToLatest(jump) => window::jump_to_latest(&ctx, jump),
             Command::CreateSection { .. }
             | Command::RenameSection { .. }
             | Command::DeleteSection { .. }

@@ -24,7 +24,7 @@ use rune::{
     El, GrowthSpec, KeyEvent, ScrollPos, Spring, SurfaceFit, TextEdit, TextStyle, Transition, Tx,
     col, edit_access_opt, el, icon, row, spacer, text, text_input,
 };
-use rune_kit::{FloatingPlacement, Placement};
+use rune_kit::Placement;
 use slack_core::{
     Command, EmojiGroup, EmojiRef, FREQUENT, GifCommand, ListCount, ViewState, in_tone,
     picker_groups, search_emoji, spoken_emoji,
@@ -342,7 +342,7 @@ pub(super) fn popover(s: &State, t: &Theme, over_modals: bool) -> Option<El> {
         .child(fade_through(id, content).w_full().grow(1.0).min_h(0.0))
         // Esc and a press outside close it.
         .modal(true, |s: &mut State| s.close_picker());
-    let placed = FloatingPlacement::new(Placement::BottomStart)
+    let placed = bounds::placed(Placement::BottomStart)
         .gap(z(4.0))
         .apply(surface, &p.anchor);
     Some(appear_now(placed))

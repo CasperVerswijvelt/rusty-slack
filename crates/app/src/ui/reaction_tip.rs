@@ -2,6 +2,7 @@
 //! emoji large, the names, and "reacted with :tada:". Rune's own tooltips (`tooltip.rs`) hold
 //! text only.
 
+use super::bounds;
 use super::{
     Pane, State,
     emoji_picker::glyph,
@@ -11,7 +12,7 @@ use super::{
     theme::*,
 };
 use rune::{Align, El, Side, Span as Run, TextStyle, Tx, col, el, memo, rich};
-use rune_kit::{FloatingPlacement, Placement};
+use rune_kit::Placement;
 use slack_core::{Command, ReactionRow};
 
 const KEY: &str = "reaction-tip";
@@ -138,7 +139,7 @@ pub(super) fn view(s: &State, t: &Theme) -> Vec<El> {
         .rotate(std::f32::consts::FRAC_PI_4)
         .fill(t.reaction_tip_bg);
     let at = |e: El, side: Placement, gap: f32| {
-        appear_now(FloatingPlacement::new(side).gap(gap).apply(e, &anchor))
+        appear_now(bounds::placed(side).gap(gap).apply(e, &anchor))
     };
     vec![
         at(body, Placement::Top, REACTION_TIP_GAP),

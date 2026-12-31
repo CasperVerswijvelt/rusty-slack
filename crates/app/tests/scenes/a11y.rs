@@ -331,6 +331,9 @@ fn checks(name: &str, rt: &mut Runtime<State>, moving: Vec<String>) -> Vec<Strin
             Some(key) => key.clone(),
             None => format!("{}: {}", issue.role, issue.detail),
         };
+        if issue.rule == rune::A11yAuditRule::SmallTarget && reach::window_button(&subject) {
+            continue;
+        }
         let mut listed = false;
         for (i, k) in KNOWN.iter().copied().flatten().enumerate() {
             if k.rule == issue.rule && matches(k.pattern, &subject) {

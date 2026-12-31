@@ -30,3 +30,16 @@ fn closing_its_window_keeps_it() {
     });
     assert!(has_key(&rt, PLAY), "it waits in the main window");
 }
+
+/// Off macOS an empty layer below the title bar, which popups keep to, lies over everything.
+#[test]
+fn a_window_with_buttons_on_its_title_bar_keeps_recording() {
+    let (_tmp, dir) = scratch();
+    let mut state = demo_state();
+    state.draw_as("windows");
+    let mut rt = rig_on(state, Box::new(FakeDevices::default()), &dir);
+    support::title_bar::set_insets(&mut rt, 0.0, support::title_bar::BUTTONS);
+    click(&mut rt, MIC);
+    run(&mut rt, 1.0, 0.05);
+    assert!(has_key(&rt, STOP));
+}

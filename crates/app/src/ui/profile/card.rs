@@ -4,7 +4,7 @@
 use super::{facts, photo, vip_control};
 use crate::ui::{State, bounds, modal, switcher::appear_now, theme::*};
 use rune::{El, TextStyle, Tx, col, row, text};
-use rune_kit::{FloatingPlacement, Placement};
+use rune_kit::Placement;
 use slack_core::{Command, ProfileView, initial};
 
 /// Pixels at 100% (slack-ui.md "Profile popover").
@@ -81,7 +81,7 @@ pub(crate) fn popover(s: &State, t: &Theme, window_h: f32) -> Option<El> {
         .border(TOOLBAR_RING, t.popup_ring)
         .shadow(8.0, 24.0, t.modal_shadow)
         // Never taller than the window: the photo and text scroll, the buttons stay.
-        .max_h(window_h - WINDOW_GAP)
+        .max_h(window_h - WINDOW_GAP - (t.dialog_top - 8.0))
         .child(bounds::scrolling(
             col().w_full().gap(PAD).child(tile).child(body),
         ))
@@ -91,7 +91,7 @@ pub(crate) fn popover(s: &State, t: &Theme, window_h: f32) -> Option<El> {
     // Beside the opener, top aligned, so the clicked name stays visible: to its right, or to its
     // left where there is no room. The vertical clamp shifts the card to keep it whole inside the
     // window. No fit: shrinking would cut its padding, border and shadow.
-    let placed = FloatingPlacement::new(Placement::RightStart)
+    let placed = bounds::placed(Placement::RightStart)
         .gap(8.0)
         .flip(true)
         .fit(false)

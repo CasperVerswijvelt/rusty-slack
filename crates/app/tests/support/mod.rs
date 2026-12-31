@@ -3,6 +3,7 @@
 
 pub mod dialog;
 pub mod folds;
+pub mod title_bar;
 pub mod windows;
 
 use rune::text::TextSystem;

@@ -231,6 +231,10 @@ What still fails:
 
 Not measured: painting on the GPU, a real account, and the network's part of a full sync.
 
+## The scrolled up pill
+
+`scroll_bench` messages against `06d403b2`, 7 alternating runs each: instructions retired, median, 12.65e9 before and 12.77e9 after (+0.9%), p50 0.56 and 0.59 ms, rebuilds per frame 0.00 both.
+
 ## To repeat
 
 For 12-22, copy the bench files into that commit and adapt them.

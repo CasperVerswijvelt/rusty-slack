@@ -7,22 +7,20 @@
 //! its Send waits or was refused.
 
 mod handover;
+mod people;
+
+pub(super) use people::dropdown;
+use people::person_key;
 
 use super::announce::say;
 use super::{
-    Slot, State, avatar,
-    clickable::{clickable, roomy},
-    composer, composer_room,
-    edit_flow::Return,
-    empty, fit, icons, list_counts, pending_files, pick_list, richtext_edit,
-    switcher::appear_now,
-    theme::*,
+    Slot, State, avatar, clickable::roomy, composer, composer_room, edit_flow::Return, empty,
+    icons, list_counts, pending_files, richtext_edit, theme::*,
 };
 use rune::{
     El, Key, KeyEvent, Mods, TextEdit, TextStyle, Tx, col, edit_access_opt, el, icon, row, text,
     text_input,
 };
-use rune_kit::{FloatingPlacement, Placement};
 use slack_core::recipient_said;
 use slack_core::{
     Command, Doc, FilesCommand, MPIM_MAX, MediaKey, NEW_MESSAGE_KEY, PaneCommand, PersonRow,
@@ -46,7 +44,6 @@ const ROW_PAD_Y: f32 = 12.0;
 const CHIP_H: f32 = 24.0;
 const CHIP_AVATAR: f32 = 20.0;
 const CHIP_RADIUS: f32 = 4.0;
-const AVATAR: f32 = 28.0;
 
 /// One picked person.
 struct Chip {
@@ -130,6 +127,7 @@ pub(super) fn replaces_pane(cmd: &Command) -> bool {
             // Later pages load by themselves, also while the pane covers the results.
             | Command::Search { page: 1, .. }
             | Command::JumpToMessage { .. }
+            | Command::JumpToLatest(_)
             | Command::OpenLinked { .. }
             | Command::OpenThreadFromView { .. }
             | Command::OpenSavedItem { .. }
@@ -319,17 +317,35 @@ impl State {
     }
 
     /// The To text changed: asks core for the matches, the first one highlighted.
-    fn field_changed(&mut self) {
+    fn field_changed(&mut self, tx: &mut Tx) {
         let Some(n) = &mut self.new_msg else {
             return;
         };
         n.selected = 0;
         let query = n.to.text.clone();
+        self.person_reveal(tx);
         self.command(Command::PeopleSearch { query });
     }
 
+    /// Core's answer replaced the rows: the highlighted one stays in view.
+    pub(super) fn new_message_answered(&self, before: &ViewState, tx: &mut Tx) {
+        let ids = |v: &ViewState| v.people.iter().map(|p| p.id.clone()).collect::<Vec<_>>();
+        if before.people_for != self.view.people_for || ids(before) != ids(&self.view) {
+            self.person_reveal(tx);
+        }
+    }
+
+    /// The highlighted person stays in view in the dropdown, which scrolls.
+    fn person_reveal(&self, tx: &mut Tx) {
+        let rows = self.person_rows();
+        let selected = self.new_msg.as_ref().map_or(0, |n| n.selected);
+        if let Some(p) = rows.get(selected.min(rows.len().saturating_sub(1))) {
+            tx.scroll_into_view(person_key(&p.id));
+        }
+    }
+
     /// Up or Down in the dropdown, wrapping.
-    fn field_move(&mut self, down: bool) {
+    fn field_move(&mut self, down: bool, tx: &mut Tx) {
         let count = self.person_rows().len();
         if let (Some(n), true) = (&mut self.new_msg, count > 0) {
             let at = n.selected.min(count - 1);
@@ -338,6 +354,7 @@ impl State {
             } else {
                 (at + count - 1) % count
             };
+            self.person_reveal(tx);
         }
     }
 
@@ -536,8 +553,8 @@ pub(super) fn pane(s: &State, t: &Theme) -> Option<El> {
                 return false;
             }
             match ev.key {
-                Key::Down => s.field_move(true),
-                Key::Up => s.field_move(false),
+                Key::Down => s.field_move(true, tx),
+                Key::Up => s.field_move(false, tx),
                 Key::Escape => s.dismiss_new_message(),
                 Key::Backspace if s.new_msg.as_ref().is_some_and(|n| n.to.text.is_empty()) => {
                     let last = s.new_msg.as_ref().and_then(|n| n.chips.last());
@@ -551,7 +568,7 @@ pub(super) fn pane(s: &State, t: &Theme) -> Option<El> {
             true
         })
         .on_submit(|s: &mut State, tx: &mut Tx| s.field_enter(tx));
-    let field = list_counts::counted(field, |s, _| s.field_changed());
+    let field = list_counts::counted(field, |s, tx| s.field_changed(tx));
     let to = row().w_full().px(INSET).py(ROW_PAD_Y).child(
         row()
             .key(BOX_KEY)
@@ -674,108 +691,6 @@ fn chip(s: &State, c: &Chip, t: &Theme) -> El {
             // A press leaves the focus in the field; Tab still comes here.
             .keyboard_focus_only(),
         )
-}
-
-/// The people under the To field, while a query has matches.
-pub(super) fn dropdown(s: &State, t: &Theme) -> Option<El> {
-    let rows = s.person_rows();
-    if rows.is_empty() {
-        return None;
-    }
-    let n = s.new_msg.as_ref()?;
-    let selected = n.selected.min(rows.len() - 1);
-    // As wide as the field, which is laid out in window points; the overlay is in zoomed ones.
-    let width = s.new_msg.as_ref().map_or(0.0, |n| n.field_w) / s.zoom_factor();
-    let mut surface = col()
-        .key("new-message-dropdown")
-        .role("listbox")
-        .label("People")
-        .w(width)
-        .padding(MENU_PAD)
-        .radius(SEARCH_DROPDOWN_RADIUS)
-        .fill(t.popup_bg)
-        .border(TOOLBAR_RING, t.popup_ring)
-        .shadow(6.0, 18.0, t.modal_shadow);
-    for (i, p) in rows.into_iter().enumerate() {
-        surface = surface.child(person_row(s, p, (i == selected, n.to.focused), t));
-    }
-    let placed = FloatingPlacement::new(Placement::BottomStart)
-        .gap(4.0)
-        .apply(surface, BOX_KEY);
-    Some(appear_now(placed))
-}
-
-fn person_row(s: &State, p: &PersonRow, (selected, field_focused): (bool, bool), t: &Theme) -> El {
-    let tile = avatar::tile(
-        s,
-        p.avatar.as_ref(),
-        initial(&p.name),
-        AVATAR,
-        z(4.0),
-        SECONDARY_FONT,
-        (t.badge_text, t.badge_bg),
-    );
-    let dot = avatar::Dot {
-        place: avatar::Place::Pane,
-        size: PRESENCE_DOT_LARGE,
-        ring: 0.0,
-        ring_color: t.popup_bg,
-        away_ink: t.text_secondary,
-    };
-    let mut line = row()
-        .key(format!("new-person-{}", p.id))
-        .role("option")
-        .label(p.a11y_label())
-        .w_full()
-        .h(z(36.0))
-        .px(MENU_ITEM_PAD_X)
-        .gap(z(10.0))
-        .radius(MENU_ITEM_RADIUS)
-        .center_y()
-        .child(
-            avatar::with_presence(
-                &format!("new-person-{}", p.id),
-                tile,
-                AVATAR,
-                p.presence,
-                dot,
-                t,
-            )
-            .a11y_hidden(),
-        )
-        .child(
-            fit::name(
-                p.name.clone(),
-                TextStyle::new(SIDEBAR_FONT, 700.0),
-                t.text_strong,
-            )
-            .a11y_hidden(),
-        );
-    if !p.second_name.is_empty() {
-        line = line.child(
-            text(p.second_name.clone())
-                .font(TextStyle::new(SIDEBAR_FONT, 400.0))
-                .color(t.text_tertiary)
-                .truncate()
-                .a11y_hidden(),
-        );
-    }
-    let mut line = pick_list::active_option(line, selected, field_focused);
-    if selected {
-        line = line.fill(t.hover_pane);
-    }
-    let person = p.clone();
-    // Not focusable: a press must not take the focus from the field.
-    clickable(
-        line,
-        if selected {
-            rune::Color::TRANSPARENT
-        } else {
-            t.hover_pane
-        },
-        Some(move |s: &mut State, tx: &mut Tx| s.add_chip(&person, tx)),
-    )
-    .focusable(false)
 }
 
 #[cfg(test)]

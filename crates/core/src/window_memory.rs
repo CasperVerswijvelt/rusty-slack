@@ -94,6 +94,21 @@ pub fn moved_onto_screen(
     (to != position).then_some(to)
 }
 
+/// Where to move a window whose frame is at `frame` and content of `size` at `content`, so the
+/// content lies inside `area` across and it starts no higher than its title bar (the room above
+/// the content, none where the app draws its own). Side borders may hang over. In points.
+pub fn window_onto_screen(
+    frame: (f64, f64),
+    content: (f64, f64),
+    size: (f64, f64),
+    area: ((f64, f64), (f64, f64)),
+) -> Option<(f64, f64)> {
+    let inset = (content.0 - frame.0, (content.1 - frame.1).max(0.0));
+    let shown = (size.0, size.1 + inset.1);
+    let to = moved_onto_screen((content.0, frame.1), shown, area)?;
+    Some((to.0 - inset.0, to.1))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -203,6 +218,26 @@ mod tests {
         assert_eq!(
             moved_onto_screen((-200.0, 100.0), size, left),
             Some((-800.0, 0.0))
+        );
+    }
+
+    #[test]
+    fn the_content_ends_on_the_screen_and_the_title_bar_stays_on_it() {
+        let area = ((0.0, 0.0), (1024.0, 720.0));
+        let at = |frame, content, size| window_onto_screen(frame, content, size, area);
+        // Windows: 8 of unseen border beside the content, which may hang over the edge.
+        let full = (1024.0, 720.0);
+        assert_eq!(at((0.0, 0.0), (8.0, 0.0), full), Some((-8.0, 0.0)));
+        assert_eq!(at((-8.0, 0.0), (0.0, 0.0), full), None);
+        assert_eq!(
+            at((500.0, 100.0), (508.0, 100.0), (800.0, 500.0)),
+            Some((216.0, 100.0))
+        );
+        // A system title bar 30 high above the content never leaves the screen.
+        assert_eq!(at((0.0, 0.0), (1.0, 30.0), (900.0, 690.0)), None);
+        assert_eq!(
+            at((50.0, 200.0), (51.0, 230.0), (900.0, 600.0)),
+            Some((50.0, 90.0))
         );
     }
 

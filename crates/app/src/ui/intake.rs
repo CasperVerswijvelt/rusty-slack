@@ -138,10 +138,11 @@ impl State {
         self.view_swapped(&view);
         self.track_thread(&view);
         self.follow_runs(&view);
+        // Before what drops the stale: it says whether End's scroll waits.
+        self.day_scroll_taken(&view);
         self.drop_stale(&view);
         self.card_box_view_taken(&view);
         self.flash_view_taken(&view);
-        self.day_scroll_taken(&view);
         self.keywords_view_taken(&view);
         self.search_field_follows(&view);
         let refocus = self.dialog_view_taken(&view);
@@ -246,7 +247,7 @@ impl State {
             .open
             .msg_focus
             .as_ref()
-            .filter(|f| gone(f.0, &f.2))
+            .filter(|f| gone(f.0, &f.2) && !(f.0.slot == Slot::Channel && self.end_focus_waits()))
             .map(|f| (f.0, f.2.clone()))
         {
             let removed = match (self.pane_info(pane), info_in(&cards, next, pane.slot)) {
@@ -532,6 +533,7 @@ impl State {
         let bodies = (self.group_list_id(), self.full_profile_body_id());
         let before_view = self.view.clone();
         let pane_before = pane_content(&self.view);
+        let pills = self.pills_shown();
         let menu_body = self.control_popover_body();
         if self.in_main() {
             self.folds_eased = self.folds.seq();
@@ -543,6 +545,7 @@ impl State {
             self.open_windows(tx);
         }
         self.add_people_taken(tx);
+        self.new_message_answered(&before_view, tx);
         self.recheck_top(self.pane(Slot::Channel), tx);
         self.announce_emoji_picture(&before_view, tx);
         self.answer_rows_asked(tx);
@@ -666,6 +669,7 @@ impl State {
             || dialog_moved
             || sidebar_moved
             || gifs_swapped
+            || (before_view.selected == self.view.selected && pills != self.pills_shown())
             || saved.is_some()
             || self.snippet_moved(&before_view)
             || texts_moved

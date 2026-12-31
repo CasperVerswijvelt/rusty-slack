@@ -66,7 +66,7 @@ pub(super) struct ConvUi {
     /// The row hovered before `hover_msg`: its toolbar stays built to fade out.
     pub(super) hover_prev: Option<(Pane, String)>,
     /// Where those two rows and the message lists are on screen: what places a compact toolbar.
-    pub(super) toolbar_room: message_actions::Room,
+    pub(super) toolbar_room: toolbar_room::Room,
     /// The card whose box an update took with the focus in it (`thread_reply.rs`).
     pub(super) box_lost: Option<Pane>,
     /// The composer the focus is inside of (its box, any control in it), kept by the box's
@@ -130,6 +130,8 @@ pub(super) struct ConvUi {
     pub(super) top_recheck: Option<u64>,
     /// How far the message list is from its end, as it last reported it.
     pub(super) list_from_end: f64,
+    /// What the pill of each list has seen, and where the list stands.
+    pub(super) pills: latest_pill::Pills,
     /// The oldest loaded ts an older page was last asked for: one request per page.
     pub(super) older_asked: Option<String>,
     /// The jump to a message: its flash and the newer page asked.
@@ -220,6 +222,7 @@ impl ConvUi {
             top_reports: 0,
             top_recheck: None,
             list_from_end: 0.0,
+            pills: Default::default(),
             older_asked: None,
             flash: jump::Flash::default(),
             day_jump: day_jump::DayJump::default(),

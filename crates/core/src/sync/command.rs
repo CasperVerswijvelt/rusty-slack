@@ -241,8 +241,8 @@ pub enum Command {
     LoadNewer {
         channel: String,
     },
-    /// The tint of `pane` ended its fade: clears that pane's highlight
-    /// ([`crate::ConvView::highlight`] or [`crate::ConvView::thread_highlight`]), the other stays.
+    JumpToLatest(window::LatestJump),
+    /// The tint of `pane` faded out: clears that pane's highlight, the other stays.
     HighlightSeen {
         pane: window::HighlightPane,
     },

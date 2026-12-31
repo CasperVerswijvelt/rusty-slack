@@ -10,7 +10,7 @@ use super::{
     switcher::{fade_through, fade_through_slot},
     system_row::system_row,
     theme::*,
-    theme_offer, thread_line,
+    theme_offer, thread_line, toolbar_room,
 };
 use rune::{Color, El, Mods, TextStyle, Transition, Tx, col, el, icon, row, text};
 use slack_core::{MessageLayout, MessageRow, SendState, has_links, starts_with_paragraph};
@@ -257,8 +257,8 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
     let focused = list.is_some() && s.is_message_focused(pane, &m.ts);
     // A toolbar follows its row, which reports where it is also while it is out of sight and
     // has none, where its place depends on that at all. From its row's top or lower it lies over
-    // the next one: this row is raised for it, the hovered or held one only, so that a fading one
-    // takes no pointer from the next.
+    // the next one, and higher than it reaches over those before: this row is raised for it, the
+    // hovered or held one only, so that a fading one takes no pointer from another.
     let follows = list.is_some_and(|p| s.has_toolbar(p, &m.ts) && s.toolbar_follows(p));
     let hovered = || {
         let h = s.conv_ui(pane).hover_msg.as_ref();
@@ -267,11 +267,12 @@ fn row_in(s: &State, m: &MessageRow, t: &Theme, list: Option<Pane>) -> El {
     let mut strip = None;
     if list.is_some()
         && (hovered() || held)
-        && message_actions::toolbar_top(s, m, pane).is_some_and(|top| top <= 0.0)
+        && toolbar_room::toolbar_top(s, m, pane)
+            .is_some_and(|top| top <= 0.0 || toolbar_room::rose_off(top))
     {
         c = c.paint_order(HOVERED_ORDER);
         let reach = list.filter(|_| toolbar.is_some());
-        strip = reach.and_then(|p| message_actions::bridge(s, m, p));
+        strip = reach.and_then(|p| toolbar_room::bridge(s, m, p));
     }
     let mut line = eased(col(), glide)
         .w_full()

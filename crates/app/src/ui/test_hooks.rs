@@ -3,6 +3,12 @@
 use super::*;
 
 impl State {
+    /// Lays the window out as on `os` ("macos", "linux", "windows").
+    #[doc(hidden)]
+    pub fn draw_as(&mut self, os: &'static str) {
+        self.os = os;
+    }
+
     /// Demo only: the next simulated event of workspace `team`, drawn or not.
     pub fn demo_tick_in(&self, team: &str) {
         self.send_to(team, Command::DemoTick);

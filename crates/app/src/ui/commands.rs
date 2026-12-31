@@ -294,7 +294,9 @@ impl State {
                 broadcast,
             });
         }
-        self.after_send(pane, &key, tx);
+        if !self.latest_after_send(pane) {
+            self.after_send(pane, &key, tx);
+        }
     }
 
     /// The new message comes into sight: the end of the list, or the card's box.

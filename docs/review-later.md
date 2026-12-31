@@ -89,6 +89,12 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - One-click reactions start as your most used · alt: three of your own, or none.
 - Skin tone is your account's until picked here; it applies to picker, `:` and one-click inserts · alt: per emoji.
 - In a narrow pane the hover toolbar drops below the stuck day chip, and the next day's chip on its way up · alt: over the chip.
+- Scrolled up, a pill above the box says "N new messages" (accent, "99+" above 99) or "Latest messages" (neutral), in the day chip's look with a down arrow. Built without a mockup · alt: other words or look.
+- It is centred, 8 above the box (over a toast while one shows), 28 high and as wide as its words (all at 125%) · alt: at the right; a taller press target.
+- A toolbar that would lie over the pill sits just above it, off its row · alt: the pill steps aside (it then cannot be reached from the rows under it).
+- "Latest messages" shows only more than a view height from the bottom. The count starts at the newest message known when the list opened: what was unread then belongs to the New line and the bar · alt: count the unread too.
+- A window jumped into history always offers it, counting what arrived since the jump. End on a focused message there loads the latest page and focuses the newest message; in any other window End goes to the newest loaded one as before · alt: End leaves a jumped window alone.
+- Not counted: arrivals missed during a reconnect while jumped, or in a conversation the sidebar lacks, and a reply sent to the channel after its post in a jumped window. A jumped channel does not announce new messages · alt: count and say them · cost: a request after each reconnect.
 - Beside an open edit box the row below keeps its toolbar at its own row's top, over its own first line, and the row above keeps it from reaching past the box's top · alt: no toolbar on those rows.
 
 ## Threads
@@ -1079,3 +1085,16 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - Header tabs come, go and swap at once, without the small fade: their row serves every conversation and folds in narrow and low windows, both instant · alt: fade after a change from the dialog · cost: bookkeeping per commit for a change behind a scrim.
 - A hidden tab can still be moved in the dialog · alt: only shown ones move.
 - The dialog has "Done" and no close cross · alt: add one.
+
+## Linux and Windows desktops
+
+- The desktop check sets the Windows runner to 1920x1080 after its first launch steps: at its own 1024x768 the window does not fit and nothing can snap to half · alt: run every step at 1024x768.
+- Where window buttons lie over the title bar, every dialog keeps 40 from the top instead of 8, so a tall one is shorter and a centred one sits lower · alt: move only the dialogs that would reach a button.
+- A conversation window keeps as much room left of its name as right of it, so the name stays centred · alt: use the free side and let the name sit off centre.
+- The window buttons keep Rune's look and names, stay lit over a dialog's scrim, and Windows does not drag the window while a dialog is open · alt: none without changing Rune.
+- The window opens centred on Windows and X11, so it lies on the screen whole, not where the system would cascade it · alt: centre only a window that was made smaller to fit.
+- A window snapped or set below its minimum on Windows grows back once, and Rune keeps it on the screen. If the system refuses, it stays until it meets the minimum again · alt: leave it as the system put it.
+- Nothing grows back on Linux, where a tiling window manager would fight it · alt: grow back under the known stacking desktops.
+- The window buttons are no Tab stops and the accessibility checks leave them out, as for a system's own title bar · alt: ask Rune for keyboard reach.
+- A start with no window (at login, to the tray) on Windows and Linux now prepares the graphics device and drops it again, as Rune does for a window factory · alt: skip the screen fit for that start.
+- Where window buttons lie over the title bar, every menu and popover keeps 8 below the whole bar, even one that would open clear of the buttons · alt: push down only those that would reach a button.

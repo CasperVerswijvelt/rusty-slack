@@ -478,8 +478,8 @@ fn layer_tx(
         .fill(t.scrim);
     let l = match top {
         // Top-anchored: the panel keeps the 8 px popover edge gap at the bottom.
-        Some(top) => l.items_center().pt(top).pb(8.0).px(8.0),
-        None => l.center().px(8.0).py(8.0),
+        Some(top) => l.items_center().pt(top.max(t.dialog_top)).pb(8.0).px(8.0),
+        None => l.center().px(8.0).pt(t.dialog_top).pb(8.0),
     };
     // A window smaller than the surface shrinks it, 8 px inside the window all round; its own
     // scroll areas or `scrim`'s scroll take the rest.

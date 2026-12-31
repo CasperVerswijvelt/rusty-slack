@@ -182,6 +182,8 @@ pub struct MessageRow {
     pub me: bool,
     /// Written by the signed-in user.
     pub is_own: bool,
+    /// The pill counts it: sent, written by someone else or an app, no system line.
+    pub countable: bool,
     /// Your own message only: what the edit field starts with ([`crate::edit_text`] of the raw text).
     pub edit_text: Option<String>,
     /// Your own message only: what the rich edit starts with ([`crate::edit_doc`]: its
@@ -302,7 +304,7 @@ pub enum SendState {
 }
 
 /// The open thread: its parent first, then the replies, oldest first.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct ThreadView {
     pub channel: String,
     pub root_ts: String,
@@ -319,6 +321,8 @@ pub struct ThreadView {
     /// The thread's newest message, the root when it has no reply; `None` until Slack sent
     /// the replies.
     pub latest_ts: Option<String>,
+    /// What [`crate::pill`] counts from over `rows`.
+    pub pill: crate::PillList,
     /// Stands in for the reply composer in a channel you are not in, or an archived one.
     pub composer_bar: Option<crate::ComposerBar>,
 }

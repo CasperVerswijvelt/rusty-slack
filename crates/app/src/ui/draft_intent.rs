@@ -66,6 +66,7 @@ impl DraftsUi {
                 | C::OpenActivityItem { .. }
                 | C::JumpToMessage { .. }
                 | C::JumpToDate { .. }
+                | C::JumpToLatest(_)
                 | C::Back
                 | C::Forward
                 | C::OpenView(_)

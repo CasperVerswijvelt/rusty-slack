@@ -29,6 +29,7 @@ pub(super) fn navigates(cmd: &Command) -> bool {
             | Command::OpenSavedItem { .. }
             | Command::JumpToMessage { .. }
             | Command::JumpToDate { .. }
+            | Command::JumpToLatest(_)
             | Command::Search { .. }
             | Command::SearchTab { .. }
             | Command::RefineSearch { .. }

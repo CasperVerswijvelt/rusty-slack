@@ -10,6 +10,7 @@ use super::full::sync;
 use super::serve::{Ctx, SyncError};
 use super::users::{authors, records};
 use super::{HISTORY_LIMIT, Status, THREAD_CAP, THREAD_PAGE};
+use crate::latest_pill::Counted;
 use crate::left_off::LeftOff;
 use crate::model::{Model, Thread, insert_sorted};
 use crate::on_view;
@@ -130,10 +131,17 @@ impl<S> Landing<S> {
         let mut m = self.ctx.model.lock().unwrap();
         // Too late: a newer request's answer is in, or a jump asked since showed its messages.
         let late = !m.may_land(fetch) || fetch < m.open.window.landed;
-        if self.jumped || late || !m.shows_latest(id) {
+        // One that was jumped and has jumped to the latest since takes it: the page may hold
+        // what that jump's did not.
+        let jumped = self.jumped && !m.open.window.to_latest;
+        if jumped || late || !m.shows_latest(id) {
             return Vec::new();
         }
         let arrived = m.arrivals(fetch, &recs);
+        // The first page: what it brings was there as the conversation opened.
+        if !m.open.window.latest_known {
+            recs.iter().for_each(|r| m.open.counted.raise(&r.ts));
+        }
         // Asked before the link came back: it may end before what was missed, or the target.
         let old = fetch <= m.link_fetch;
         m.caught_up(id, &recs, has_more, old);
@@ -206,9 +214,6 @@ pub(crate) async fn fetch_history_in_pass<S: SlackSource + 'static>(
             .await?;
         ctx.model.lock().unwrap().fetched(&id, &page.messages);
         let recs = records(&id, page.messages);
-        // The page covers everything from its oldest message on, or the
-        // whole history when there is no more.
-        let oldest = recs.first();
         let cached_older = {
             let mut m = ctx.model.lock().unwrap();
             if !m.may_land(fetch) {
@@ -216,12 +221,7 @@ pub(crate) async fn fetch_history_in_pass<S: SlackSource + 'static>(
             }
             let arrived = m.cached_all(m.arrivals(fetch, &recs));
             let store = ctx.store.lock().unwrap();
-            if !page.has_more || oldest.is_some() {
-                let from = oldest.map(|m| m.ts.as_str()).filter(|_| page.has_more);
-                let all: Vec<_> = recs.iter().chain(&arrived).cloned().collect();
-                store.replace_messages(&id, &all, from)?;
-            }
-            let cached_older = cached_before(&store, &id, oldest)?;
+            let cached_older = cache_latest(&store, &id, &recs, &arrived, page.has_more)?;
             m.landed(fetch);
             cached_older
         };
@@ -382,7 +382,14 @@ pub(crate) async fn open_thread<S: SlackSource + 'static>(
         if !m.open.is_extra() {
             m.full_profile.open = None;
         }
+        // The newest reply known as it opens: the cache's, or what the parent says.
+        let parent = m.find(&channel, &ts).and_then(|p| p.latest_reply.clone());
+        let known = (msgs.last().map(|r| r.ts.as_str()))
+            .into_iter()
+            .chain(parent.as_deref());
+        let counted = Counted::opened(m.seqs.next(), known);
         m.open.thread = Some(Thread {
+            counted,
             channel: channel.clone(),
             root_ts: ts.clone(),
             messages: msgs.into(),
@@ -522,6 +529,10 @@ async fn fetch_thread_inner<S: SlackSource + 'static>(
     let threads: Vec<_> = threads.filter(|t| t.is(channel, ts)).collect();
     let answers = std::iter::repeat_n((recs, arrived), threads.len());
     for (t, (recs, arrived)) in threads.into_iter().zip(answers) {
+        // The first load: what it brings was there as the thread opened.
+        if !t.complete {
+            recs.iter().for_each(|r| t.counted.raise(&r.ts));
+        }
         t.messages.set(recs);
         for rec in arrived {
             insert_sorted(&mut t.messages, rec);
@@ -529,6 +540,25 @@ async fn fetch_thread_inner<S: SlackSource + 'static>(
         t.complete = true;
     }
     Ok(())
+}
+
+/// Writes latest page `recs` of `id` to the cache, with what `arrived` while it was asked for:
+/// what Slack no longer has goes. The page covers everything from its oldest message on, or the
+/// whole history when there is no more. Returns whether the cache holds rows older than it.
+pub(crate) fn cache_latest(
+    store: &Store,
+    id: &str,
+    recs: &[MessageRecord],
+    arrived: &[MessageRecord],
+    has_more: bool,
+) -> Result<bool, SyncError> {
+    let oldest = recs.first();
+    if !has_more || oldest.is_some() {
+        let from = oldest.map(|m| m.ts.as_str()).filter(|_| has_more);
+        let all: Vec<_> = recs.iter().chain(arrived).cloned().collect();
+        store.replace_messages(id, &all, from)?;
+    }
+    cached_before(store, id, oldest)
 }
 
 /// Whether the cache holds top-level messages of `id` older than `first`.

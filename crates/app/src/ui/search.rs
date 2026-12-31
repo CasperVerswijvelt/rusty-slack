@@ -8,7 +8,7 @@ use super::{
     search_menu, search_results::Paging, theme::*,
 };
 use rune::{
-    Color, El, Icon, InputPress, Key, KeyEvent, Mods, TextEdit, TextStyle, Tx, col,
+    ChromeInsets, Color, El, Icon, InputPress, Key, KeyEvent, Mods, TextEdit, TextStyle, Tx, col,
     edit_access_opt, icon, row, text, text_input,
 };
 use slack_core::shortcuts::{self, Action, Platform, WindowAction};
@@ -568,14 +568,14 @@ pub(super) fn shortcut_hint(hint: Color, open: bool) -> El {
 
 /// The title bar's content: drag stretches around the history buttons. The search bar itself is
 /// `search_menu::surface`, drawn over the window.
-pub(super) fn title_bar_content(s: &State, t: &Theme) -> [El; 3] {
+pub(super) fn title_bar_content(s: &State, t: &Theme, ends: ChromeInsets) -> [El; 3] {
     [
-        nav_bar::drag("title-drag-start", NAV_X),
+        nav_bar::drag("title-drag-start", bar_start(s.os, ends.leading)),
         nav_bar::buttons(s, t),
         col()
             .key("title-drag")
             .grow(1.0)
-            .mr(CHROME_FRAME)
+            .mr(ends.trailing + CHROME_FRAME)
             .h_full()
             .window_drag(),
     ]

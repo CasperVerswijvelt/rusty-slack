@@ -6,6 +6,7 @@
 //! While a dialog is open its scrim covers the pane, so the window draws the pill over it instead,
 //! without the action: the dialog takes every press.
 
+use super::bounds;
 use super::{
     State,
     clickable::clickable,
@@ -13,7 +14,7 @@ use super::{
     theme::*,
 };
 use rune::{El, TextStyle, Tx, el, row, text};
-use rune_kit::{FloatingPlacement, Placement};
+use rune_kit::Placement;
 use slack_core::{Command, ViewState};
 use std::hash::{DefaultHasher, Hash, Hasher};
 
@@ -101,7 +102,7 @@ impl State {
     }
 
     /// The toast, in the one window that shows it.
-    fn toast(&self) -> Option<&slack_core::Toast> {
+    pub(super) fn toast(&self) -> Option<&slack_core::Toast> {
         (self.view.toast.as_ref()).filter(|_| self.toast_in == self.win.id)
     }
 
@@ -165,7 +166,7 @@ pub(super) fn slot(s: &State, t: &Theme, composer: Option<&str>) -> El {
     match composer {
         // As wide as its pill, centred on the composer; the pill may take most of the pane, so a
         // margin stays on each side and the placement's window clamp never shifts it.
-        Some(key) => FloatingPlacement::new(Placement::Top)
+        Some(key) => bounds::placed(Placement::Top)
             .gap(TOAST_GAP_ABOVE)
             .apply(slot.max_w_frac(TOAST_MAX_FRAC), key),
         // Lower in a low window, clear of the empty view's button.
