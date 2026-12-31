@@ -309,7 +309,8 @@ s_voice() {
   sound_start || { why="no sound server, see pulse.log"; return 1; }
   RUSTY_SLACK_DEMO_DEVICES=1 launch voice || return 1
   click_node 1 'button' '^Record audio clip' || { why="no enabled record button"; return 1; }
-  sleep 1
+  # Long enough that its playback can be caught under way.
+  sleep 4
   shot voice-recording
   click_node 1 'button' '^Stop recording' || { why="not recording"; return 1; }
   local file
@@ -325,7 +326,10 @@ sys.exit(not 1 <= s <= 15)' "$file" 2>&1)
   note "$said"
   [ "$fits" -eq 0 ] || { why="the file does not hold 1 to 15 s"; return 1; }
   click_node 1 'button' '^Play voice clip' || { why="no play button"; return 1; }
-  a11y find 'slider' 'Position, 0:0[1-9] of' >/dev/null || { why="the preview does not play"; return 1; }
+  # The first playback waits for GStreamer to look through its plugins.
+  until_ok 20 a11y find 'slider' 'Position, 0:0[1-9] of' ||
+    { note "$(a11y dump | grep -E 'Position|Can.t play|voice clip' | tr -s ' ' | tr '\n' ';')"
+      why="the preview does not play"; return 1; }
 }
 s_voice_cut_short() {
   alive || { why="the process is gone"; return 1; }
