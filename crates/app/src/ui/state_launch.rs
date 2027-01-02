@@ -14,7 +14,7 @@ impl State {
         let mut s = State::new(app, None, tz);
         s.demo = true;
         s.set_devices(Box::new(super::FakeDevices::default()));
-        s.set_recording_of_this_system();
+        s.set_recording_of(std::env::consts::OS);
         s.downloads = DownloadFolder::new(downloads);
         let prefs = s.settings.prefs();
         let cores = Core::demo_workspaces(live, tz, s.downloads.clone(), prefs, s.core_wake());
@@ -53,7 +53,7 @@ impl State {
         // so it never reads the saved settings.
         s.load_settings(&data_dir);
         // The record buttons stay disabled until `main` gives it the real devices.
-        s.set_recording_of_this_system();
+        s.set_recording_of(std::env::consts::OS);
         s.apply_color_scheme();
         s.downloads = DownloadFolder::new(downloads_dir());
         s.downloads.set_chosen(s.settings.download_dir.clone());

@@ -642,20 +642,27 @@ fn without_recording_support_the_controls_are_disabled() {
     assert!(disabled(&rt, "record-audio") && disabled(&rt, "record-video"));
 }
 
-/// The demo as it starts: voice on every system, video on the Mac.
+/// The demo as it starts: voice on every system, video on the Mac. Each system is asked for, so
+/// that every gate sees all three.
 #[test]
 fn the_demo_records_voice_everywhere_and_video_on_the_mac() {
-    let tmp = tempfile::tempdir().unwrap();
-    let mut state = demo_state();
-    state.set_recording(Box::new(FakeDevices::default()), tmp.path().to_path_buf());
-    let mut rt = launch(state, true);
-    ready(&mut rt);
-    assert!(!disabled(&rt, MIC));
-    let video = !cfg!(target_os = "macos");
-    assert_eq!(disabled(&rt, VIDEO), video);
-    if video {
-        let help = info(&rt, VIDEO).unwrap().help;
-        assert_eq!(help.as_deref(), Some(UNSUPPORTED_HELP));
+    for os in [None, Some("macos"), Some("linux"), Some("windows")] {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut state = State::demo(None, false, chrono_tz::Tz::UTC, None);
+        state.record_commands();
+        if let Some(os) = os {
+            state.set_recording_of(os);
+        }
+        state.set_recording(Box::new(FakeDevices::default()), tmp.path().to_path_buf());
+        let mut rt = launch(state, true);
+        ready(&mut rt);
+        assert!(!disabled(&rt, MIC), "{os:?}");
+        let video = os.unwrap_or(std::env::consts::OS) != "macos";
+        assert_eq!(disabled(&rt, VIDEO), video, "{os:?}");
+        if video {
+            let help = info(&rt, VIDEO).unwrap().help;
+            assert_eq!(help.as_deref(), Some(UNSUPPORTED_HELP), "{os:?}");
+        }
     }
 }
 

@@ -34,6 +34,7 @@ objc2-foundation = { version = "0.3", default-features = false, features = ["std
 
 # The quit signals (`src/linux.rs`).
 [target.'cfg(target_os = "linux")'.dependencies]
+libc.workspace = true
 tokio = { workspace = true, features = ["signal"] }
 
 [dev-dependencies]

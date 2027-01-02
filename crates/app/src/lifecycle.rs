@@ -53,25 +53,31 @@ pub enum QuitStep {
 #[derive(Default)]
 pub struct Quits {
     asked: bool,
+    /// Only hangups so far: the next other signal is the system's own, not a second ask.
+    only_hangup: bool,
 }
 
 impl Quits {
-    /// `hangup` is SIGHUP. It never ends a quit under way: a logout sends it right after SIGTERM.
+    /// `hangup` is SIGHUP. It never ends a quit under way, and one that started the quit leaves
+    /// it running through the next other signal too: a logout sends both, in either order.
     pub fn signal(&mut self, hangup: bool) -> QuitStep {
-        match (std::mem::replace(&mut self.asked, true), hangup) {
-            (false, _) => QuitStep::Quit,
-            (true, false) => QuitStep::End,
-            (true, true) => QuitStep::Wait,
+        if !std::mem::replace(&mut self.asked, true) {
+            self.only_hangup = hangup;
+            return QuitStep::Quit;
         }
+        if hangup || std::mem::take(&mut self.only_hangup) {
+            return QuitStep::Wait;
+        }
+        QuitStep::End
     }
 }
 
-/// Whether the process started with SIGHUP ignored (`nohup`), from `/proc/self/status`: bit 0 of
-/// its `SigIgn` mask.
-pub fn hangup_ignored(status: &str) -> bool {
+/// Whether the process started with signal `number` ignored (`nohup`, a script's `&`), from
+/// `/proc/self/status`: bit `number - 1` of its `SigIgn` mask.
+pub fn signal_ignored(status: &str, number: i32) -> bool {
     let mask = status.lines().find_map(|l| l.strip_prefix("SigIgn:"));
     mask.and_then(|m| u64::from_str_radix(m.trim(), 16).ok())
-        .is_some_and(|m| m & 1 != 0)
+        .is_some_and(|m| m & (1 << (number - 1)) != 0)
 }
 
 fn store(flag: &Mutex<bool>, read: impl FnOnce() -> bool) -> bool {
@@ -106,18 +112,33 @@ mod tests {
     #[test]
     fn a_hangup_after_a_signal_leaves_the_quit_running() {
         let mut quits = Quits::default();
+        assert_eq!(quits.signal(false), QuitStep::Quit);
+        assert_eq!(quits.signal(true), QuitStep::Wait);
+        assert_eq!(quits.signal(false), QuitStep::End);
+    }
+
+    /// Or the hangup comes first, as the terminal dies: the termination after it waits too.
+    #[test]
+    fn the_first_other_signal_after_a_hangup_waits() {
+        let mut quits = Quits::default();
         assert_eq!(quits.signal(true), QuitStep::Quit);
+        assert_eq!(quits.signal(true), QuitStep::Wait);
+        assert_eq!(quits.signal(false), QuitStep::Wait);
         assert_eq!(quits.signal(true), QuitStep::Wait);
         assert_eq!(quits.signal(false), QuitStep::End);
     }
 
     #[test]
-    fn an_ignored_hangup_is_read_from_the_process_status() {
+    fn ignored_signals_are_read_from_the_process_status() {
+        const HUP: i32 = 1;
+        const INT: i32 = 2;
         let status = |mask: &str| format!("Name:\trusty-slack\nSigIgn:\t{mask}\nSigCgt:\t0\n");
-        assert!(hangup_ignored(&status("0000000000000001")));
-        assert!(hangup_ignored(&status("0000000000001003")));
-        assert!(!hangup_ignored(&status("0000000000001000")));
-        assert!(!hangup_ignored(""));
+        assert!(signal_ignored(&status("0000000000000001"), HUP));
+        assert!(!signal_ignored(&status("0000000000000001"), INT));
+        assert!(signal_ignored(&status("0000000000001003"), HUP));
+        assert!(signal_ignored(&status("0000000000001002"), INT));
+        assert!(!signal_ignored(&status("0000000000001000"), HUP));
+        assert!(!signal_ignored("", HUP));
     }
 
     #[test]

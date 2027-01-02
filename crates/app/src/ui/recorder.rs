@@ -157,9 +157,10 @@ impl State {
         self.recordings.no_video = !supported;
     }
 
-    pub(super) fn set_recording_of_this_system(&mut self) {
+    /// What a build for `os` can record.
+    pub fn set_recording_of(&mut self, os: &str) {
         self.set_recording_supported(rune::Recorder::supported());
-        self.recordings.no_video = !video_supported(std::env::consts::OS);
+        self.recordings.no_video = !video_supported(os);
     }
 
     /// The help of the record button of `kind`: its name, or why it is off.

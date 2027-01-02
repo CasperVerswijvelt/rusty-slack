@@ -245,7 +245,17 @@ cleaned() {
   grep -q 'rusty-slack: quit cleanup done' "$OUT/app-$1.log" || { why="no quit cleanup ran"; return 1; }
 }
 s_sigterm() { launch sigterm && ends_by sigterm TERM; }
-s_sigint() { launch sigint && ends_by sigint INT; }
+# A script's `&` starts the app with SIGINT ignored, which the app leaves so: put it back first.
+s_sigint() {
+  /usr/bin/python3 -I -c 'import os, signal, sys
+signal.signal(signal.SIGINT, signal.SIG_DFL)
+os.execv(sys.argv[1], sys.argv[1:])' "$APP" >>"$OUT/app-sigint.log" 2>&1 &
+  pid=$!
+  until_ok 30 window_count 1 || { why="no window in 30 s"; return 1; }
+  sleep 4
+  note "$(grep SigIgn "/proc/$pid/status" | tr '\t' ' ')"
+  ends_by sigint INT
+}
 s_sighup() {
   launch sighup || return 1
   note "$(grep SigIgn "/proc/$pid/status" | tr '\t' ' ')"

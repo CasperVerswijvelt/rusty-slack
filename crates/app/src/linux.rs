@@ -1,6 +1,6 @@
 //! Linux desktop integration: the app id, the notifications' identity and the quit signals.
 
-use crate::lifecycle::{QuitStep, Quits, hangup_ignored};
+use crate::lifecycle::{QuitStep, Quits, signal_ignored};
 use crate::ui::State;
 use crate::ui::motion::Motion;
 use rune::AppHandle;
@@ -26,7 +26,8 @@ pub fn name_notifications() {
 }
 
 /// SIGTERM, SIGINT and SIGHUP (a logout, `kill`, Ctrl+C, a closed terminal) run the quit cleanup,
-/// so drafts and a recording are kept. Not for a tooling run.
+/// so drafts and a recording are kept. An ignored SIGINT or SIGHUP stays ignored. Not for a
+/// tooling run.
 pub fn quit_on_signals(app: AppHandle<State>) {
     if let Err(e) = listen(app) {
         eprintln!("rusty-slack: quit signals: {e}");
@@ -41,16 +42,17 @@ fn listen(app: AppHandle<State>) -> std::io::Result<()> {
     // Registered before this returns, on the runtime that will read them.
     let mut streams = {
         let _inside = runtime.enter();
-        let mut kinds = vec![
+        let kinds = [
             (SignalKind::terminate(), false),
             (SignalKind::interrupt(), false),
+            (SignalKind::hangup(), true),
         ];
-        // Listening would undo `nohup`.
-        if !hangup_ignored(&status) {
-            kinds.push((SignalKind::hangup(), true));
-        }
+        // Listening would undo `nohup`, or a shell's `&`.
         kinds
             .into_iter()
+            .filter(|(kind, _)| {
+                *kind == SignalKind::terminate() || !signal_ignored(&status, kind.as_raw_value())
+            })
             .map(|(kind, hangup)| Ok((signal(kind)?, kind, hangup)))
             .collect::<std::io::Result<Vec<_>>>()?
     };
@@ -71,12 +73,15 @@ fn listen(app: AppHandle<State>) -> std::io::Result<()> {
             match quits.signal(hangup) {
                 QuitStep::Quit => {
                     app.quit();
+                    // Says which step hangs. Its message panics its thread when the terminal is
+                    // gone, so ours, a little later, ends the process without a word.
+                    rune::exit_deadline(Motion::QUIT_DEADLINE);
                     std::thread::spawn(move || {
-                        std::thread::sleep(Motion::QUIT_DEADLINE);
-                        std::process::exit(status);
+                        std::thread::sleep(Motion::QUIT_DEADLINE + Motion::QUIT_DEADLINE_GRACE);
+                        end_now(status);
                     });
                 }
-                QuitStep::End => std::process::exit(status),
+                QuitStep::End => end_now(status),
                 QuitStep::Wait => {}
             }
         }
@@ -85,4 +90,10 @@ fn listen(app: AppHandle<State>) -> std::io::Result<()> {
         .name("signals".into())
         .spawn(move || runtime.block_on(wait))?;
     Ok(())
+}
+
+/// Ends the process here: no `atexit` handlers, which can hang with the UI and GPU threads alive.
+fn end_now(status: i32) -> ! {
+    // SAFETY: `_exit` runs nothing of this process's and does not return.
+    unsafe { libc::_exit(status) }
 }

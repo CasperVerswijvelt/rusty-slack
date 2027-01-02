@@ -70,9 +70,15 @@ impl Motion {
     /// Not motion: how long the quit hook may flush drafts before the app exits.
     pub const QUIT_CLEANUP: Duration = Duration::from_secs(3);
     /// Not motion: a quit by signal that hangs ends here, on a display server that is gone, say.
-    /// Longer than the bounded waits of `ui::on_quit`.
+    /// Longer than the bounded waits of a quit with 8 workspaces. Three flushes (the cleanup hook,
+    /// `ui::on_quit` and its second one after a failed send), each 1 s for the core threads
+    /// together (the read marks' half second inside) and 2 s per workspace for a busy cache,
+    /// then 5 s for a capture: 8 s and 6 s per workspace, 56 s.
     #[cfg(target_os = "linux")]
-    pub const QUIT_DEADLINE: Duration = Duration::from_secs(20);
+    pub const QUIT_DEADLINE: Duration = Duration::from_secs(60);
+    /// Not motion: how much later the last resort ends a quit by signal.
+    #[cfg(target_os = "linux")]
+    pub const QUIT_DEADLINE_GRACE: Duration = Duration::from_secs(1);
     /// How often the sound thread looks whether its sound ended, and how long past the sound's
     /// own length it waits for that. Not durations of movement.
     pub const SOUND_POLL: Duration = Duration::from_millis(20);
