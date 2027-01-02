@@ -1,9 +1,12 @@
 //! What the compact layout adds to a message row: the time column, the placeholders, the height
 //! estimate and the switch between layouts. The row itself is `message_row`'s.
 
-use super::{Pane, Slot, State, messages, motion::Motion, theme::*, tooltip, views};
+use super::{
+    Pane, Slot, State, messages, motion::Motion, search_results, theme::*, tooltip, views,
+};
 use rune::{El, ElementInfo, TextStyle, Tx, col, el, row, spacer, text};
 use slack_core::{MessageLayout, MessageRow, Settings};
+use std::collections::HashSet;
 use std::time::Duration;
 
 /// The time column, `line` tall: its text ends at the column's right edge.
@@ -122,22 +125,27 @@ pub(super) fn placeholders(s: &State, t: &Theme) -> El {
     }
 }
 
-/// The path of the first message row whose top is in sight in the list that `list` picks. Two
-/// conversations in one view may each have a message of the same ts, so not its key.
+/// The path of the first row keyed as `row` says whose top is in sight in the list that `list`
+/// picks. Two conversations in one view may each have a message of the same ts, so not its key.
 fn top_row(
     elements: &[ElementInfo],
     list: impl Fn(&ElementInfo) -> bool,
-    pane: Pane,
+    row: impl Fn(&str) -> bool,
 ) -> Option<String> {
     let viewport = elements.iter().find(|e| !e.exiting && list(e))?;
     let inside = format!("{}/", viewport.path);
-    let prefix = format!("{}line-", pane.prefix());
     elements
         .iter()
         .filter(|e| !e.exiting && e.path.starts_with(&inside) && e.rect[1] >= viewport.rect[1])
-        .filter(|e| e.key.as_ref().is_some_and(|k| k.starts_with(&prefix)))
+        .filter(|e| e.key.as_deref().is_some_and(&row))
         .min_by(|a, b| a.rect[1].total_cmp(&b.rect[1]))
         .map(|e| e.path.clone())
+}
+
+/// Whether a key is a message row's of `pane`.
+fn line_of(pane: Pane) -> impl Fn(&str) -> bool {
+    let prefix = format!("{}line-", pane.prefix());
+    move |key| key.starts_with(&prefix)
 }
 
 impl State {
@@ -161,18 +169,29 @@ impl State {
             let keyed = |key: String| move |e: &ElementInfo| e.key.as_deref() == Some(&key);
             if s.open.at_bottom == Some(false) {
                 let list = keyed(messages::LIST_KEY.into());
-                held.extend(top_row(elements, list, s.pane(Slot::Channel)));
+                held.extend(top_row(elements, list, line_of(s.pane(Slot::Channel))));
             }
             if let Some(th) = s.thread_shown(s.pane(Slot::Thread))
                 && s.thread_at_bottom(s.pane(Slot::Thread)) == Some(false)
             {
                 let list = keyed(super::thread::list_key(&th.root_ts));
-                held.extend(top_row(elements, list, s.pane(Slot::Thread)));
+                held.extend(top_row(elements, list, line_of(s.pane(Slot::Thread))));
             }
             // A view's rows are keyed as the channel's, which it covers, a card's as its pane's
             // (any card names the prefix).
             for slot in [Slot::Channel, Slot::Card(0)] {
-                held.extend(top_row(elements, views::is_list, s.pane(slot)));
+                held.extend(top_row(elements, views::is_list, line_of(s.pane(slot))));
+            }
+            // The search results, whose rows are keyed by their message.
+            if let Some(v) = &s.view.search {
+                let rows = v.tabs.messages.rows.iter();
+                let keys: HashSet<String> =
+                    rows.map(|r| format!("{}-{}", r.channel_id, r.ts)).collect();
+                let list = |e: &ElementInfo| {
+                    let key = e.key.as_deref();
+                    key.is_some_and(|k| k.starts_with(search_results::RESULTS_KEY))
+                };
+                held.extend(top_row(elements, list, |k| keys.contains(k)));
             }
             s.change_settings(change);
             s.pause_undrawn_clip();

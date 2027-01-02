@@ -17,6 +17,7 @@ mod advanced;
 mod appearance;
 mod custom_theme;
 mod emoji;
+mod exceptions;
 mod mark_read;
 mod messages;
 mod navigation;

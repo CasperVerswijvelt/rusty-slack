@@ -143,15 +143,19 @@ fn resizing_across_the_threshold_swaps_at_once() {
 }
 
 /// Frames from now until `done` holds and for a second more, as core's answers wake the view: what
-/// `KEYS` are in each.
-fn play(rt: &mut Runtime<State>, done: impl Fn(&State) -> bool) -> Vec<Marks> {
+/// what `look` sees in each.
+fn play<T>(
+    rt: &mut Runtime<State>,
+    done: impl Fn(&State) -> bool,
+    look: impl Fn(&Runtime<State>) -> T,
+) -> Vec<T> {
     let mut frames = Vec::new();
     let mut after = 0;
     for _ in 0..600 {
         std::thread::sleep(Duration::from_millis(5));
         rt.update(|s, tx: &mut Tx| s.wake_refresh(tx, false));
         step(rt, 1.0 / 60.0);
-        frames.push(marks(rt));
+        frames.push(look(rt));
         if done(&rt.state) {
             after += 1;
         }
@@ -194,10 +198,10 @@ fn opening_and_closing_a_thread_keeps_its_motion() {
         let ts = rt.state.view_state().messages.last().unwrap().ts.clone();
         hover(&mut rt, &ts);
         press(&mut rt, &format!("reply-{ts}"));
-        let opening = play(&mut rt, |s| s.view_state().thread.is_some());
+        let opening = play(&mut rt, |s| s.view_state().thread.is_some(), marks);
         assert!(looks(&opening) > 4, "{w}: the thread opens with motion");
         press(&mut rt, "thread-close");
-        let closing = play(&mut rt, |s| s.view_state().thread.is_none());
+        let closing = play(&mut rt, |s| s.view_state().thread.is_none(), marks);
         assert!(looks(&closing) > 4, "{w}: the thread closes with motion");
     }
 }
@@ -708,5 +712,67 @@ fn a_closed_thread_leaves_no_focus_for_the_next() {
         settle(&mut rt);
         assert!(!thread_composer_focused(&rt), "the header has the focus");
         assert!(!swap_there_and_back(&mut rt), "no stale focus");
+    }
+}
+
+/// Where the row the channel holds on to is drawn: the newest at the end, else the top one.
+fn held(rt: &Runtime<State>, ts: &str) -> f32 {
+    info(rt, ts).expect("the held row").rect[1]
+}
+
+/// Opening and closing a thread narrows and widens the channel, and messages wrap anew. The
+/// row the list holds on to stays where it is in every frame, at the end and scrolled up.
+#[test]
+fn a_thread_leaves_the_channel_in_its_place() {
+    for up in [false, true] {
+        let mut rt = start((1200.0, 800.0), 0);
+        rt.click("CDEMOGEN");
+        // The bookmarks bar pushes the list down by its height when it arrives.
+        wait(&mut rt, "the channel", |s| {
+            s.view_state().selected.as_deref() == Some("CDEMOGEN")
+                && !s.view_state().bookmarks.is_empty()
+        });
+        rt.settle_all();
+        settle(&mut rt);
+        if up {
+            let to = rt.scroll_max_f64(LIST).unwrap().1 - 700.0;
+            rt.update(|_, tx| {
+                tx.release_stick_bottom(LIST);
+                tx.scroll_to_instant(LIST, 0.0, to as f32);
+            });
+            rt.settle_all();
+            settle(&mut rt);
+        }
+        let list = info(&rt, LIST).expect("the list").rect;
+        let mut shown: Vec<_> = support::message_rows(&rt)
+            .into_iter()
+            .filter(|(_, r)| r[1] > list[1] && r[1] + r[3] < list[1] + list[3] - 60.0)
+            .collect();
+        shown.sort_by(|a, b| a.1[1].total_cmp(&b.1[1]));
+        let top = shown.first().expect("a row in sight").0.clone();
+        let reply_to = shown.last().expect("a row in sight").0.clone();
+        let anchor = match up {
+            true => top,
+            false => rt.state.view_state().messages.last().unwrap().ts.clone(),
+        };
+        let at = held(&rt, &anchor);
+        for open in [true, false] {
+            if open {
+                hover(&mut rt, &reply_to);
+                press(&mut rt, &format!("reply-{reply_to}"));
+            } else {
+                press(&mut rt, "thread-close");
+            }
+            let done = |s: &State| s.view_state().thread.is_some() == open;
+            for (frame, y) in play(&mut rt, done, |rt| held(rt, &anchor))
+                .into_iter()
+                .enumerate()
+            {
+                assert!(
+                    (y - at).abs() < 0.5,
+                    "up {up}, open {open}, frame {frame}: {at} to {y}"
+                );
+            }
+        }
     }
 }

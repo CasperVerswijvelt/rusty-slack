@@ -11,7 +11,7 @@ mod tests;
 
 pub use custom::{APP_BADGE, APP_PRESENCE, APP_PRESENCE_DARK, CustomTheme};
 pub use edit::{HexInput, ThemeSlot, can_import, hex_input};
-pub use grounds::{RailInks, ink_on_ground, text_on_ground};
+pub use grounds::{RailInks, ink_between, ink_on_ground, text_on_ground};
 pub(crate) use share::theme_in_message;
 pub use share::{SharedTheme, ThemeStringError, parse_theme, theme_in_text, theme_string};
 

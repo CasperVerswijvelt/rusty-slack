@@ -30,6 +30,10 @@ impl State {
         if key == toast::UNDO_KEY && seq(before) != seq(&self.view) {
             return self.focus_rest(channel, tx);
         }
+        // A header tab hidden from another window while it holds the focus here.
+        if before.selected == self.view.selected && self.tab_gone(&key, channel) {
+            return self.focus_rest(channel, tx);
+        }
         // "Try again" and "Sign in again", gone with their banner.
         if key.starts_with("banner-") && before.status != self.view.status {
             let now = match self.view.status {

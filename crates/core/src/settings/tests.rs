@@ -39,6 +39,7 @@ fn notification_choices_roundtrip_and_bad_values_reset_one_field() {
                 direct: Sound::Ping,
                 mention: Sound::None,
                 other: Sound::Pop,
+                vip: Some(Sound::None),
             },
         },
         ..Settings::default()
@@ -46,7 +47,7 @@ fn notification_choices_roundtrip_and_bad_values_reset_one_field() {
     s.save(&d).unwrap();
     assert_eq!(Settings::load(&d).notifications, s.notifications);
     let file = r#"{"notifications":{"thread_replies":"no","show_text":false,
-        "sounds":{"direct":"gong","mention":"knock","other":3}}}"#;
+        "sounds":{"direct":"gong","mention":"knock","other":3,"vip":"gong"}}}"#;
     std::fs::write(d.join(FILE), file).unwrap();
     let got = Settings::load(&d).notifications;
     assert_eq!((got.thread_replies, got.show_text), (true, false));
@@ -56,6 +57,7 @@ fn notification_choices_roundtrip_and_bad_values_reset_one_field() {
         (got.sounds.direct, got.sounds.mention, got.sounds.other),
         (Sound::System, Sound::Knock, Sound::System)
     );
+    assert_eq!(got.sounds.vip, None);
 }
 
 #[test]
@@ -144,6 +146,9 @@ fn settings_roundtrip() {
         on_view: OnView::NewestUnread,
         confirm_mark_all: true,
         large_emoji: false,
+        show_typing: false,
+        color_swatches: false,
+        emoji_as_text: true,
         one_click: OneClick::Own(["eyes", "fire", "+1"].map(str::to_string)),
         skin_tone: Some(1),
         sidebar_width: Some(300),

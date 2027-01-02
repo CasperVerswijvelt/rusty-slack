@@ -173,6 +173,12 @@ pub struct Settings {
     pub confirm_mark_all: bool,
     /// A message of nothing but emoji draws them large.
     pub large_emoji: bool,
+    /// Who is typing shows under a message box.
+    pub show_typing: bool,
+    /// A square of the colour follows a hex value in a message.
+    pub color_swatches: bool,
+    /// Emoji in messages and reactions are text: a custom one is `:name:`, none is large.
+    pub emoji_as_text: bool,
     /// The one-click reactions on a message.
     pub one_click: OneClick,
     /// The default skin tone (1 is none, 2 to 6 the tones); `None` is the account's.
@@ -246,6 +252,9 @@ impl Default for Settings {
             on_view: OnView::default(),
             confirm_mark_all: false,
             large_emoji: true,
+            show_typing: true,
+            color_swatches: true,
+            emoji_as_text: false,
             one_click: OneClick::default(),
             skin_tone: None,
             sidebar_width: None,
@@ -265,6 +274,11 @@ impl Default for Settings {
 }
 
 impl Settings {
+    /// Whether a message draws its emoji large; `only_emoji` says it holds nothing else.
+    pub fn draws_large(&self, only_emoji: bool) -> bool {
+        only_emoji && self.large_emoji && !self.emoji_as_text
+    }
+
     /// Whether animated pictures move by themselves. `system_reduced` is the system's Reduce
     /// Motion; ours counts the same.
     pub fn animations_play(&self, system_reduced: bool) -> bool {
@@ -365,6 +379,15 @@ impl Settings {
             large_emoji: field("large_emoji")
                 .and_then(|v| v.as_bool())
                 .unwrap_or(d.large_emoji),
+            show_typing: field("show_typing")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(d.show_typing),
+            color_swatches: field("color_swatches")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(d.color_swatches),
+            emoji_as_text: field("emoji_as_text")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(d.emoji_as_text),
             one_click: field("one_click")
                 .and_then(|v| serde_json::from_value(v).ok())
                 .unwrap_or(d.one_click),
@@ -450,6 +473,7 @@ impl Settings {
             skin_tone: self.skin_tone,
             notifications: self.notifications.clone(),
             hidden_top: self.hidden_top.clone(),
+            hide_typing: !self.show_typing,
         }
     }
 

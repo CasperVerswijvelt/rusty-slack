@@ -1,6 +1,6 @@
 //! The GIF picker: its searches, and the GIFs a composer sends.
 
-use super::Command;
+use super::GifCommand;
 use super::outgoing::send_local;
 use super::serve::Ctx;
 use crate::compose::Outgoing;
@@ -17,10 +17,10 @@ use std::time::Duration;
 /// How long typing must rest before a search goes out, as in the web client.
 pub(super) const SEARCH_DELAY: Duration = Duration::from_millis(360);
 
-pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) {
+pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: GifCommand) {
     match cmd {
-        Command::SearchGifs { query } => search(ctx, query.trim().to_string()),
-        Command::StopGifSearch => {
+        GifCommand::Search { query } => search(ctx, query.trim().to_string()),
+        GifCommand::Stop => {
             {
                 let mut m = ctx.model.lock().unwrap();
                 let shown = m.gifs.as_ref();
@@ -32,7 +32,7 @@ pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) 
             }
             ctx.publish();
         }
-        Command::AttachGif { key, tile } => {
+        GifCommand::Attach { key, tile } => {
             {
                 let mut m = ctx.model.lock().unwrap();
                 let c = m.uploads.composers.get(&key);
@@ -45,7 +45,6 @@ pub(super) fn handle<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, cmd: Command) 
             unsent::keep_gifs(ctx, &key);
             ctx.publish();
         }
-        _ => {}
     }
 }
 

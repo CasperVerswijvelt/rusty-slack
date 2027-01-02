@@ -3,7 +3,7 @@
 //! once and fades out over `Motion::SHORT`. Esc or a press outside closes it.
 
 use super::{
-    Pane, State, attachments, avatar, bounds,
+    Pane, State, avatar, bounds,
     clickable::clickable,
     empty, fit, icons,
     motion::Motion,
@@ -256,7 +256,7 @@ fn pin_row(s: &State, pane: Pane, channel: &str, m: &MessageRow, rule: bool, t: 
             // The formatted text on one line, cut with an ellipsis.
             .child({
                 let body = col().w_full().h(ROW_TEXT_H).clip_soft(0.0).children(
-                    attachments::spans(s, &slack_core::one_line(&m.spans), t)
+                    super::inline::preview_line(s, &m.spans, t)
                         .into_iter()
                         .take(1)
                         .map(|e| e.max_lines(1)),

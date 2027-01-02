@@ -4,6 +4,7 @@
 use super::{hover_key, open_channel, right_click, wait};
 use rune::{Key, KeyEvent, Mods, Runtime};
 use rusty_slack::ui::State;
+use slack_core::{Command, HeaderTab, TabChange};
 
 /// #general: bookmarks bar, pin count in the header, pinned rows with their line and tint.
 pub fn channel(rt: &mut Runtime<State>) {
@@ -31,6 +32,45 @@ pub fn list(rt: &mut Runtime<State>) {
 
 fn click(rt: &mut Runtime<State>, key: &str) {
     rt.click(key);
+    for _ in 0..10 {
+        rt.frame(0.05);
+    }
+}
+
+/// "Edit tabs" with Pins hidden in it.
+pub fn edit_tabs(rt: &mut Runtime<State>) {
+    channel(rt);
+    // A narrow or low window has "Edit tabs" in the header menu.
+    let more = !crate::support::has_key(rt, "header-tab-add");
+    click(
+        rt,
+        if more {
+            "header-kebab"
+        } else {
+            "header-tab-add"
+        },
+    );
+    click(rt, "header-edit-tabs");
+    click(rt, "tabs-eye-pins");
+    wait(rt, "Pins hidden", |s| {
+        let rows = s.view_state().tabs.rows();
+        rows.iter().any(|r| !r.shown)
+    });
+    for _ in 0..10 {
+        rt.frame(0.05);
+    }
+}
+
+/// The header once Pins is hidden.
+pub fn pins_hidden(rt: &mut Runtime<State>) {
+    channel(rt);
+    rt.state.send(Command::ChangeTabs {
+        conversation: "CDEMOGEN".into(),
+        change: TabChange::Show(HeaderTab::Pins, false),
+    });
+    wait(rt, "Pins hidden", |s| {
+        s.view_state().tabs.rows().iter().any(|r| !r.shown)
+    });
     for _ in 0..10 {
         rt.frame(0.05);
     }

@@ -9,7 +9,7 @@ use crate::media::{ClipKey, MediaKey};
 use crate::record::RecordTarget;
 use crate::richtext::Doc;
 use crate::sync::{
-    BookmarkCommand, ChannelAdminCommand, EmojiAddCommand, FilesCommand, PdfCommand,
+    BookmarkCommand, ChannelAdminCommand, EmojiAddCommand, FilesCommand, GifCommand, PdfCommand,
     ScheduledCommand, ShareCommand, SnippetCommand, TextFilesCommand, ThreadsCommand, VipCommand,
     WindowCommand,
 };
@@ -166,6 +166,12 @@ pub enum Command {
     /// ([`crate::ConvView::channel_files`]). Opening a conversation (also the open one) and a jump
     /// to a message or day go back to the messages.
     SetChannelTab(crate::ChannelTab),
+    /// Hides, shows or moves a header tab of `conversation`, kept on this computer
+    /// ([`crate::ConvView::tabs`]). Hiding "Files and links" goes back to the messages.
+    ChangeTabs {
+        conversation: String,
+        change: crate::TabChange,
+    },
     /// The next rows of the "Files and links" tab.
     LoadMoreChannelFiles,
     /// Asks again for what the tab could not load.
@@ -701,19 +707,8 @@ pub enum Command {
     TextFiles(TextFilesCommand),
     Pdf(PdfCommand),
     Window(WindowCommand),
-    /// The GIF picker's results for `query` once typing rests, the featured GIFs when it is
-    /// blank: [`ViewState::gifs`].
-    SearchGifs {
-        query: String,
-    },
-    /// The GIF picker closed: a search that has not answered is dropped.
-    StopGifSearch,
-    /// Adds a GIF of the picker to composer `key` ([`composer_key`], not the New message
-    /// pane's), sent with its next [`Command::Send`]; refused with a toast next to files.
-    AttachGif {
-        key: String,
-        tile: crate::gifs::GifTile,
-    },
+    /// The GIF picker.
+    Gif(GifCommand),
     /// A composer's people search (`@` query, sent when [`crate::autocomplete::Autocomplete`]
     /// asks): edge `users/search` in `channel`. The answer, whose `composer` and `seq` are
     /// these, is [`ViewState::autocomplete_search`]; the people found are known to the core
@@ -785,7 +780,7 @@ pub enum Command {
         key: u64,
         all: bool,
     },
-    /// [`Core::flush_drafts`]: saves drafts, drops the strips' refused-share files, acks.
+    /// [`Core::flush_drafts`]: saves drafts, drops refused-share files, sends marks (quit).
     #[doc(hidden)]
     FlushDrafts(FlushTicket),
     #[cfg(feature = "test-support")]

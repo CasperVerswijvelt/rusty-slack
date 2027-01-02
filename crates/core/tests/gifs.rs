@@ -27,10 +27,10 @@ fn tile(n: u32) -> GifTile {
 }
 
 fn attach(n: u32) -> Command {
-    Command::AttachGif {
+    Command::Gif(GifCommand::Attach {
         key: composer_key("C1", None),
         tile: tile(n),
-    }
+    })
 }
 
 fn send_text(text: &str) -> Command {
@@ -43,9 +43,9 @@ fn send_text(text: &str) -> Command {
 }
 
 fn search(r: &Run, query: &str) {
-    r.send(Command::SearchGifs {
+    r.send(Command::Gif(GifCommand::Search {
         query: query.into(),
-    });
+    }));
 }
 
 async fn opened() -> Run {
@@ -309,7 +309,7 @@ async fn closing_the_picker_drops_a_waiting_search() {
     let r = opened().await;
     search(&r, "cat");
     r.until(|v| v.gifs.is_some()).await;
-    r.send(Command::StopGifSearch);
+    r.send(Command::Gif(GifCommand::Stop));
     tokio::time::sleep(Duration::from_secs(2)).await;
     assert!(r.s.gif_calls.lock().unwrap().is_empty());
     r.settle().await;
@@ -338,10 +338,10 @@ async fn chosen_gifs_are_kept_over_a_restart() {
     let r = reopened(&path).await;
     r.send(attach(1));
     r.send(attach(2));
-    r.send(Command::AttachGif {
+    r.send(Command::Gif(GifCommand::Attach {
         key: thread.clone(),
         tile: tile(3),
-    });
+    }));
     r.settle().await;
     let chosen = strip(&r.core.view()).unwrap().gifs[0].tile.clone();
     drop(r);

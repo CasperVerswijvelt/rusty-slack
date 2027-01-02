@@ -9,7 +9,7 @@ Cmd+Shift+W (Ctrl+Shift+W on Windows and Linux) reopens the conversation window 
 "Open thread in new window" (the button in the thread pane's header, or a message's More menu) opens a window the thread fills: its header, replies and reply box, titled "Thread in #channel". Asking again brings it forward.
 
 - Its key in `Model.extra` is the channel and the root ts (`thread_window_key`, `window_parts`). It is a conversation window of that channel whose thread pane covers the messages, so drafts, reopen, sign-out and leaving the channel work as for any window.
-- The channel is never drawn there (`Model::shown_in`), so the window marks nothing in it read. A link or command for anything but this thread goes to the main window.
+- The channel is never drawn there (`Model::shown_in`), so the window marks nothing in it read. A link or command for anything but this thread goes to the main window. "Copy link" on its first message names the thread there, so that link stays.
 - The thread cannot be closed, only the window.
 
 ## Core

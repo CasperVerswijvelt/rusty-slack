@@ -20,6 +20,7 @@ mod named_group;
 mod own_presence;
 mod plus_target;
 mod presence;
+mod quit_marks;
 mod reply_bar;
 mod sidebar_filter;
 mod take_back;

@@ -18,7 +18,8 @@ pub(super) struct Places {
 
 impl Places {
     pub(super) fn sent(&mut self, cmd: &Command) {
-        if new_message::replaces_pane(cmd) {
+        // The People tabs change in place: the other one opens at the top, as a view's tabs do.
+        if new_message::replaces_pane(cmd) || matches!(cmd, Command::SetPeopleTab(_)) {
             let back = matches!(cmd, Command::Back | Command::Forward);
             self.back.set(back);
         }
@@ -34,13 +35,34 @@ impl Places {
     }
 }
 
+impl Places {
+    /// Back or Forward changed the pane last.
+    pub(super) fn returning(&self) -> bool {
+        self.back.get()
+    }
+
+    /// The place kept for [`keep_view`]'s list.
+    pub(super) fn of_view(
+        &self,
+        team: &str,
+        rows: &str,
+        shows: impl Debug,
+    ) -> Option<&ScrollAnchor> {
+        self.at.get(&view_slot(team, rows, shows))
+    }
+}
+
+fn view_slot(team: &str, rows: &str, shows: impl Debug) -> String {
+    format!("{team} {rows} {shows:?}")
+}
+
 /// Starts the slot of a search tab's list.
 pub(super) const SEARCH: &str = "search ";
 
 /// [`keep`] for a view's or a side list's `rows`, of the shown workspace. `shows` is the tab,
 /// sort and filters picked, each with a place of its own.
 pub(super) fn keep_view(s: &State, list: El, rows: &str, shows: impl Debug) -> El {
-    let slot = format!("{} {rows} {shows:?}", s.view.team_id);
+    let slot = view_slot(&s.view.team_id, rows, shows);
     keep(list, slot, rows.into())
 }
 

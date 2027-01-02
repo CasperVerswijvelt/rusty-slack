@@ -129,7 +129,7 @@ fn list_section(s: &State, t: &Theme) -> El {
         .w_full()
         .gap(8.0)
         .child(heading(t, "Your VIPs"))
-        .children(picked::list(&ADDER, rows.collect(), "No VIPs yet", t))
+        .children(picked::list(ADDER.name, rows.collect(), "No VIPs yet", t))
 }
 
 fn face(s: &State, r: &VipRow, t: &Theme) -> El {

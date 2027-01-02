@@ -584,6 +584,7 @@ fn every_layer_over_the_window_is_judged() {
         "form_modal::view",
         "details::confirm",
         "link_dialog::view",
+        "edit_tabs::view",
         "workspace_menu::popover",
         "nav_bar::popover",
         "new_message::dropdown",

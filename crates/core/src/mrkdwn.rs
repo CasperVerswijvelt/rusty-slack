@@ -60,6 +60,25 @@ pub enum Span {
     Emoji(EmojiRef),
 }
 
+impl Span {
+    /// The first and last character it shows on its line; none for what breaks the line.
+    pub fn edges(&self) -> (Option<char>, Option<char>) {
+        let ends = |sign: Option<char>, text: &str| {
+            let first = sign.or_else(|| text.chars().next());
+            (first, text.chars().next_back().or(sign))
+        };
+        match self {
+            Span::Text { text, .. } | Span::Link { text, .. } => ends(None, text),
+            Span::UserMention { name, .. }
+            | Span::GroupMention { name, .. }
+            | Span::Broadcast { name, .. } => ends(Some('@'), name),
+            Span::ChannelMention { name, .. } => ends(Some('#'), name),
+            Span::Emoji(_) => (Some(':'), Some(':')),
+            Span::QuoteStart | Span::QuoteEnd | Span::CodeBlock(_) => (None, None),
+        }
+    }
+}
+
 /// An emoji in text or in a reaction. `name` is Slack's, without colons and with
 /// any skin tone (`+1::skin-tone-3`). A standard emoji has `unicode`; a custom one has
 /// `custom`, its image. Neither: unknown, drawn as `:name:`.
@@ -68,6 +87,14 @@ pub struct EmojiRef {
     pub name: String,
     pub unicode: Option<String>,
     pub custom: Option<MediaKey>,
+}
+
+impl EmojiRef {
+    /// The emoji as text: its character, or `:name:` without one (custom and unknown).
+    pub fn as_text(&self) -> String {
+        let code = || format!(":{}:", self.name);
+        self.unicode.clone().unwrap_or_else(code)
+    }
 }
 
 /// Whether a message's text begins as running text, so that a name fits in front of it: not
@@ -654,6 +681,24 @@ mod tests {
         }
         fn channel(&self, _: &str) -> Option<String> {
             None
+        }
+    }
+
+    #[test]
+    fn an_emoji_as_text_is_its_character_or_its_code() {
+        let custom = |name: &str| match name {
+            "party" => Some(CustomTarget::Image(MediaKey("u".into()))),
+            "yes" => Some(CustomTarget::Standard("+1".into())),
+            _ => None,
+        };
+        for (name, want) in [
+            ("+1", "\u{1f44d}"),
+            ("+1::skin-tone-3", "\u{1f44d}\u{1f3fc}"),
+            ("party", ":party:"),
+            ("yes", "\u{1f44d}"),
+            ("nope", ":nope:"),
+        ] {
+            assert_eq!(emoji_ref_with(name, custom).as_text(), want, "{name}");
         }
     }
 

@@ -39,6 +39,8 @@ pub struct Choices {
     pub notifications: NotifyChoices,
     /// Items the sidebar's top group leaves out.
     pub hidden_top: Vec<TopSlot>,
+    /// Nobody typing shows.
+    pub hide_typing: bool,
 }
 
 /// The settings a core starts with ([`crate::Settings::prefs`]).
@@ -90,7 +92,8 @@ impl Model {
         }
         let shows = (&self.choices.one_click, self.choices.skin_tone)
             != (&choices.one_click, choices.skin_tone)
-            || self.choices.hidden_top != choices.hidden_top;
+            || self.choices.hidden_top != choices.hidden_top
+            || self.choices.hide_typing != choices.hide_typing;
         let same_view = self.choices.on_view == choices.on_view;
         self.choices = choices;
         if same_view {
@@ -216,6 +219,16 @@ impl Model {
         Some(self.wish(channel, Wish::Read))
     }
 
+    /// [`Model::pay_mark`] for all that is owed, before its second is over (the app quits).
+    /// Returns whether the drain must start.
+    pub(crate) fn pay_all_marks(&mut self) -> bool {
+        let mut start = false;
+        for (channel, ts) in self.reads.owed.clone() {
+            start |= self.pay_mark(&channel, &ts) == Some(true);
+        }
+        start
+    }
+
     /// The window of the open conversation is no longer the one in front: no mark waits out its
     /// second, and missed messages count as not seen. Returns whether there were any.
     pub(crate) fn leave_front(&mut self) -> bool {
@@ -326,5 +339,31 @@ mod tests {
         assert!(m.set_choices(tone.clone()), "the view changed");
         assert_eq!((m.choices_gen, m.open.pending_mark.is_some()), (0, true));
         assert!(!m.set_choices(tone));
+    }
+
+    /// Who is typing leaves the view while the line is off, and comes back.
+    #[test]
+    fn typing_shows_only_while_on() {
+        let mut m = Model::default();
+        m.typing.push(crate::typing::Typing {
+            channel: "C1".into(),
+            thread_ts: None,
+            user: "U1".into(),
+            until: tokio::time::Instant::now() + crate::typing::TYPING_SHOWN,
+        });
+        let line = |m: &mut Model| m.view(chrono_tz::Tz::UTC).typing_line("C1", None);
+        assert!(line(&mut m).is_some());
+        let saved = crate::Settings {
+            show_typing: false,
+            ..Default::default()
+        };
+        let off = Choices {
+            hide_typing: saved.choices().hide_typing,
+            ..Choices::default()
+        };
+        assert!(m.set_choices(off), "the view changed");
+        assert_eq!(line(&mut m), None);
+        assert!(m.set_choices(Choices::default()), "and back");
+        assert!(line(&mut m).is_some());
     }
 }

@@ -55,8 +55,9 @@ pub struct Fake {
     pub post_calls: AtomicUsize,
     /// When set, `conversation_history` waits for a permit after it is recorded.
     pub history_gate: Gate,
-    /// The same for `history_range`.
+    /// The same for `history_range` and `mark`.
     pub older_gate: Gate,
+    pub mark_gate: Gate,
     /// When set, `replies` waits for a permit after it is recorded.
     pub replies_gate: Gate,
     /// When set, `replies` says the thread is gone.
@@ -357,6 +358,7 @@ impl SlackSource for Fake {
     }
     async fn mark(&self, channel: &str, ts: &str) -> slack_api::Result<()> {
         self.call(format!("mark {channel} {ts}"));
+        pass(&self.mark_gate).await;
         Ok(())
     }
     async fn leave(&self, channel: &str) -> slack_api::Result<()> {
@@ -617,6 +619,7 @@ pub fn fake() -> (Fake, UnboundedSender<GatewayEvent>) {
         post_calls: AtomicUsize::new(0),
         history_gate: Arc::default(),
         older_gate: Arc::default(),
+        mark_gate: Arc::default(),
         replies_gate: Arc::default(),
         replies_gone: Arc::default(),
         boot_gate: Arc::default(),

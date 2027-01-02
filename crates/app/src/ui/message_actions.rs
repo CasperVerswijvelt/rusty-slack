@@ -461,21 +461,6 @@ impl State {
         self.open_menu(Menu::new("link-menu", anchor, items).owned_by(pane, ts));
     }
 
-    /// Copy link: the message's link (built by `slack_core::permalink`) on the clipboard, and a
-    /// toast. A reply's link carries its thread.
-    fn copy_link(&mut self, pane: Pane, ts: &str, tx: &mut Tx) {
-        let (Some(channel), Some(m)) = (self.pane_channel(pane), self.message_in(pane, ts)) else {
-            return;
-        };
-        let link = slack_core::permalink(
-            &self.view.workspace_url,
-            channel,
-            ts,
-            m.thread_ts.as_deref(),
-        );
-        self.copy_confirmed(link, "Link copied", tx);
-    }
-
     /// `text` on the clipboard, and a toast saying so.
     pub(super) fn copy_confirmed(&mut self, text: String, toast: &str, tx: &mut Tx) {
         self.copy_text(text, tx);

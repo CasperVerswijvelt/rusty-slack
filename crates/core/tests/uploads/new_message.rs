@@ -233,7 +233,7 @@ async fn a_gif_waiting_there_keeps_it_all_in_the_pane() {
     let f = Fake::default();
     let completed = f.completed.clone();
     let run = Run::start(f).await;
-    run.core.send(Command::AttachGif {
+    run.core.send(Command::Gif(GifCommand::Attach {
         key: "D9".into(),
         tile: GifTile {
             gif: Gif {
@@ -245,7 +245,7 @@ async fn a_gif_waiting_there_keeps_it_all_in_the_pane() {
             },
             picture: MediaKey("demo:gif-1".into()),
         },
-    });
+    }));
     let _files7 = attached(&run, NEW, &["new.txt"]).await;
     send_new(&run, &["U1"], "hello");
     run.until(|v| outcome(v) == Some(None)).await;

@@ -1,10 +1,13 @@
 //! A quit while text the user typed cannot be written, because the disk refuses it: the UI asks
-//! before it goes. A slow core thread and other data (read marks, choices) never hold a quit.
+//! before it goes. A slow core thread and other data (choices) never hold a quit. The read marks
+//! due are sent on the way out: Slack gets half of [`FLUSH_WAIT`] to answer, then they are lost.
 
-use super::{Core, Ctx, FLUSH_WAIT, Shared};
+use super::{Core, Ctx, FLUSH_WAIT, Shared, read_marks, windows};
 use crate::outbox;
+use crate::source::SlackSource;
 use slack_store::Store;
 use std::ops::Deref;
+use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
@@ -51,7 +54,7 @@ impl Core {
     }
 
     /// How long a quit waits for the core thread.
-    fn quit_wait(&self) -> Duration {
+    pub(super) fn quit_wait(&self) -> Duration {
         #[cfg(feature = "test-support")]
         if let Some(wait) = *self.shared.quit_wait.lock().unwrap() {
             return wait;
@@ -90,6 +93,15 @@ impl Shared {
             _ => 0,
         }
     }
+}
+
+/// The app quits: marks what leaving the window in front marks, and what is owed without its
+/// second. Waits up to `wait` for Slack to take them, and those already on their way.
+pub(super) async fn send_marks<S: SlackSource + 'static>(ctx: &Arc<Ctx<S>>, wait: Duration) {
+    windows::mark_read_here(ctx);
+    let start = ctx.model.lock().unwrap().pay_all_marks();
+    read_marks::send_wishes(ctx, start);
+    read_marks::sent(ctx, wait).await;
 }
 
 /// What is left after a flush: drafts and edits, and messages the outbox did not take.

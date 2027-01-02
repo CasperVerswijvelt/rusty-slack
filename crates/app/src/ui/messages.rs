@@ -291,11 +291,13 @@ pub(super) fn newest_shown(
 /// stack in the viewport. Rune takes a pinned list's new extent at once when something follows
 /// the stack, which an opening edit box needs to grow upwards (`edit_motion.rs`), and follows the
 /// drawn rows when nothing does, which a saved toggle needs so that no row jumps
-/// (`saved_motion.rs`). So the composer's room (`COMPOSER_OVERLAP`) is an element of its own,
-/// except from a saved toggle or a fold until an edit box opens or closes or another conversation
+/// (`saved_motion.rs`). A thread opening or closing needs that too: the rows wrap anew.
+/// So the composer's room (`COMPOSER_OVERLAP`) is an element of its own,
+/// except from a saved toggle, a fold or a thread until an edit box opens or closes or another conversation
 /// opens. Anything else that ends a list is a row of it.
 pub(super) fn list_end(s: &State, pane: Pane) -> (f32, Option<El>) {
-    if !s.conv_ui(pane).saved_glide.is_empty() {
+    let ui = s.conv_ui(pane);
+    if !ui.saved_glide.is_empty() || ui.pane_turned {
         (COMPOSER_LIST_PAD + COMPOSER_OVERLAP, None)
     } else {
         let room = el().key("composer-clearance").w_full().h(COMPOSER_OVERLAP);

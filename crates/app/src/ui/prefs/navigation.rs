@@ -6,14 +6,14 @@ use crate::ui::{
     arrange_drag::{Axis, ListDrag},
     checkbox::checkbox,
     clickable::{DISABLED, clickable},
-    icons,
     motion::Motion,
     rail,
+    step_buttons::{step_buttons, stepped},
     theme::*,
 };
-use rune::{Color, El, Icon, LiveRegion, TextStyle, Tx, col, icon, row, spacer, text};
+use rune::{Color, El, TextStyle, Tx, col, icon, row, spacer, text};
 use slack_core::arrange::Side;
-use slack_core::{NavRow, RailTab, nav_rows, place_said, set_tab_shown};
+use slack_core::{NavRow, RailTab, nav_rows, set_tab_shown};
 
 pub(super) const SECTION: Section = Section {
     label: "Navigation",
@@ -25,7 +25,6 @@ pub(super) const SECTION: Section = Section {
 const BOX: f32 = 16.0;
 const GLYPH: f32 = 20.0;
 const ROW_H: f32 = 34.0;
-const BUTTON: f32 = 28.0;
 /// The space above each row, which the drop line is drawn in.
 const ROW_GAP: f32 = 2.0;
 
@@ -40,18 +39,17 @@ impl State {
         self.change_settings(|s| slack_core::move_tab(s, tab, anchor, side));
     }
 
-    /// Says where a button put `tab`. At the end of its way the button is disabled: the other
-    /// one takes the focus.
+    /// Says where a button put `tab`, and keeps the focus on a button that works.
     fn tab_moved(&mut self, tab: RailTab, up: bool, tx: &mut Tx) {
         let rows = nav_rows(&self.settings);
         let Some(at) = rows.iter().position(|r| r.tab == tab) else {
             return;
         };
-        tx.announce(place_said(tab.label(), at, rows.len()), LiveRegion::Polite);
         let done = if up { rows[at].up } else { rows[at].down };
-        if done.is_none() && tx.by_keys() {
-            let other = if up { "down" } else { "up" };
-            tx.focus(format!("nav-{other}-{}", tab.id()), true);
+        let place = (at, rows.len());
+        let ended = done.is_none();
+        if let Some(key) = stepped("nav", tab.id(), tab.label(), place, up, ended, tx) {
+            tx.focus(key, true);
         }
     }
 }
@@ -158,27 +156,12 @@ fn tab_row(s: &State, r: NavRow, t: &Theme) -> El {
         // Nothing in it takes the press: the row has it.
         face
     };
-    let step = |way: &str, glyph: &'static Icon, to: Option<(RailTab, Side)>| {
-        let words = format!("Move {} {way}", tab.label());
-        let button = row()
-            .key(format!("nav-{way}-{id}"))
-            .role("button")
-            .label(words.clone())
-            .help(words)
-            .size(BUTTON, BUTTON)
-            .radius(TOOLBAR_BUTTON_RADIUS)
-            .center()
-            .child(icon(glyph, 16.0).color(t.toolbar_glyph))
-            .press_on_return();
-        let up = way == "up";
-        let press = to.map(|(anchor, side)| {
-            move |s: &mut State, tx: &mut Tx| {
-                s.move_tab(tab, anchor, side);
-                s.tab_moved(tab, up, tx);
-            }
-        });
-        clickable(button, t.hover_pane, press)
-    };
+    let to = [r.up, r.down];
+    let [up, down] = step_buttons("nav", id, tab.label(), to, t, move |s, to, up, tx| {
+        let (anchor, side) = to;
+        s.move_tab(tab, anchor, side);
+        s.tab_moved(tab, up, tx);
+    });
     row()
         .key(format!("nav-row-{id}"))
         .w_full()
@@ -190,6 +173,6 @@ fn tab_row(s: &State, r: NavRow, t: &Theme) -> El {
         .frame_motion(Motion::size(Motion::INSTANT))
         .child(toggle)
         .child(spacer())
-        .child(step("up", &icons::CHEVRON_UP_16, r.up))
-        .child(step("down", &icons::CHEVRON_DOWN_16, r.down))
+        .child(up)
+        .child(down)
 }

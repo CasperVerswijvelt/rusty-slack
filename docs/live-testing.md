@@ -58,6 +58,10 @@ By hand in the app (`scripts/run`), writing only in a test channel or the self-D
 - Cmd+K.
 - Emoji picker sections.
 - Scheduling, scheduled list and editing an older scheduled message (waits for #69).
+- "Exceptions to the defaults": Reset and the toggles show the same in Slack.
+- How Slack shows a profile link of ours.
+- A VIP's message plays the VIP sound.
+- What a rich text `color` element looks like.
 
 ## Conversation windows, by hand
 

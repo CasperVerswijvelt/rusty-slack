@@ -2,8 +2,8 @@
 //! on demo data.
 
 use crate::support;
-use rune::{Key, Mods, Runtime};
-use rusty_slack::ui::State;
+use rune::{Env, Key, Mods, Runtime};
+use rusty_slack::ui::{self, State};
 use slack_core::{Command, PeopleTab, PeopleView, ViewKind};
 use support::{count, demo_runtime_keys, focused_key, has_text, press, settle, type_text, wait};
 
@@ -207,4 +207,68 @@ fn the_find_field_follows_the_workspace() {
         shown(s).is_some_and(|p| p.query.is_empty())
     });
     assert_eq!(field(&rt), "");
+}
+
+/// Leaves People for Threads and comes Back.
+fn away_and_back(rt: &mut Runtime<State>) {
+    press(rt, Key::Command('t'), CMD_SHIFT);
+    wait(rt, "Threads", |s| s.shown_view() == Some(ViewKind::Threads));
+    press(rt, Key::Command('['), Mods::CMD);
+    wait(rt, "People again", |s| shown(s).is_some());
+    settle(rt);
+}
+
+fn low() -> Runtime<State> {
+    let mut rt = Runtime::new(
+        support::demo_state(),
+        ui::view,
+        (1200.0, 420.0),
+        Env::new(true, 1.0),
+    );
+    rt.on_key = Some(ui::on_key);
+    rt.frame(0.0);
+    rt.frame(1.0 / 60.0);
+    press(&mut rt, Key::Command('e'), CMD_SHIFT);
+    wait(&mut rt, "the people", |s| {
+        shown(s).is_some_and(|p| p.people.len() > 6)
+    });
+    settle(&mut rt);
+    rt
+}
+
+fn in_sight(rt: &Runtime<State>, id: &str) -> bool {
+    support::info(rt, &format!("people-row-{id}")).is_some_and(|e| e.visible[3] > e.rect[3] / 2.0)
+}
+
+#[test]
+fn back_keeps_the_highlight_with_the_place() {
+    let mut rt = low();
+    let people = view(&rt).people;
+    let last = people.last().unwrap().person.user.clone();
+    // Up from the first wraps to the last, far down the list.
+    press(&mut rt, Key::Up, Mods::NONE);
+    settle(&mut rt);
+    away_and_back(&mut rt);
+    assert!(in_sight(&rt, &last));
+    press(&mut rt, Key::Enter, Mods::NONE);
+    assert_eq!(opened_profiles(&rt, &last), 1);
+}
+
+/// Scrolled by the wheel with no row picked, Enter after Back opens one in view.
+#[test]
+fn back_to_a_wheeled_list_highlights_a_person_in_view() {
+    let mut rt = low();
+    let first = view(&rt).people[0].person.user.clone();
+    let list = support::info(&rt, "people-rows").expect("the list").visible;
+    rt.wheel(list[0] + list[2] / 2.0, list[1] + list[3] / 2.0, -100_000.0);
+    settle(&mut rt);
+    assert!(!in_sight(&rt, &first), "the list did not scroll");
+    away_and_back(&mut rt);
+    press(&mut rt, Key::Enter, Mods::NONE);
+    let opened = rt.state.sent_commands().iter().find_map(|c| match c {
+        Command::OpenFullProfile { user_id } => Some(user_id.clone()),
+        _ => None,
+    });
+    let opened = opened.expect("a profile");
+    assert!(in_sight(&rt, &opened), "{opened} is out of sight");
 }

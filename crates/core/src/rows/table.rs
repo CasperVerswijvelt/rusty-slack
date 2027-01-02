@@ -17,6 +17,8 @@ const MAX_W: f32 = 280.0;
 const PAD_W: f32 = 18.0;
 const FONT: f32 = 15.0;
 const BOLD: f32 = 1.07;
+/// The colour square after a hex value, and the gap before it.
+const SWATCH_W: f32 = 15.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TableAlign {
@@ -193,11 +195,17 @@ fn longest_line(spans: &[Span]) -> f32 {
                 if block {
                     end(&mut width);
                 }
+                // Counted also with the setting off: rather over than under.
+                let swatched = matches!(span, Span::Text { style, .. } if !style.code);
                 for (i, line) in text.split('\n').enumerate() {
                     if i > 0 {
                         end(&mut width);
                     }
                     width += text_width(line);
+                    if swatched {
+                        let found = crate::hex_colors(line, (None, None));
+                        width += SWATCH_W * found.len() as f32;
+                    }
                 }
                 if block {
                     end(&mut width);
@@ -222,4 +230,25 @@ fn text_width(line: &str) -> f32 {
         _ => 0.57,
     };
     line.chars().map(em).sum::<f32>() * FONT
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_hex_value_leaves_room_for_its_swatch() {
+        let width = |code| {
+            let style = crate::TextStyle {
+                code,
+                ..Default::default()
+            };
+            let text = "#1264A3".to_string();
+            let cell = vec![Span::Text { text, style }];
+            // A row under an empty header, which is not bold.
+            view_of(vec![vec![vec![]], vec![cell]], &[], None, None).columns[0].width
+        };
+        // A value in code has no swatch.
+        assert_eq!(width(false) - width(true), SWATCH_W);
+    }
 }

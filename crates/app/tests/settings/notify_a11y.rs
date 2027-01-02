@@ -105,6 +105,9 @@ fn a_select_says_its_value_and_what_it_sets_and_its_menu_reads_by_arrows() {
 #[test]
 fn a_schedule_time_menu_opens_at_its_ticked_time() {
     let mut rt = pane();
+    // Below the exceptions.
+    rt.update(|_, tx| tx.scroll_into_view("notif-days"));
+    settle(&mut rt);
     rt.click("notif-days");
     settle(&mut rt);
     rt.click("notif-days-every");
@@ -127,6 +130,8 @@ fn a_schedule_time_menu_opens_at_its_ticked_time() {
         ticked("notif-to", &hours.to),
     ];
     for (field, row) in menus {
+        rt.update(|_, tx| tx.scroll_into_view(field.clone()));
+        settle(&mut rt);
         rt.click(&field);
         settle(&mut rt);
         let e = info(&rt, &row).unwrap_or_else(|| panic!("{row}"));

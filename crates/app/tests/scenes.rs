@@ -410,6 +410,8 @@ const SCENES: &[(&str, Scene)] = &[
     ("t10-channel", pins::channel),
     ("t10-pins", pins::list),
     ("t10-add", pins::add),
+    ("edit-tabs", pins::edit_tabs),
+    ("tabs-pins-hidden", pins::pins_hidden),
     ("bookmark-chip-menu", pins::chip_menu),
     ("bookmark-folder-menu", pins::folder_menu),
     ("bookmark-folder-link-menu", pins::folder_link_menu),
@@ -454,6 +456,10 @@ const SCENES: &[(&str, Scene)] = &[
     ("pause_menu", notify::pause_menu),
     ("rail_paused", notify::rail_paused),
     ("prefs_notifications", notify::prefs_notifications),
+    (
+        "prefs_notification_exceptions",
+        notify::prefs_notification_exceptions,
+    ),
     (
         "prefs_notifications_sound",
         notify::prefs_notifications_sound,

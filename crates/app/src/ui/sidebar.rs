@@ -73,8 +73,9 @@ fn header(s: &State, t: &Theme) -> El {
             t.sidebar_text_unread,
         ))
         .child(icon(&icons::CHEVRON_DOWN_14, WORKSPACE_CHEVRON_SIZE).color(t.sidebar_text_unread));
+    // The ring inside: the header is at the card's top edge, which would cut one around it.
     let name = clickable(
-        t.on_sidebar(name),
+        t.sidebar_row(name, false),
         t.hover_sidebar,
         Some(|s: &mut State, tx: &mut Tx| {
             let team = s.view_state().team_id.clone();

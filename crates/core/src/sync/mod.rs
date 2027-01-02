@@ -32,8 +32,10 @@ mod file_delete;
 mod file_edit;
 mod files;
 mod full;
+mod gif_command;
 mod gifs;
 mod groups;
+mod header_tabs;
 mod history;
 mod in_turn;
 mod interact;
@@ -123,6 +125,7 @@ pub(crate) use dm_notice::{
 };
 pub(crate) use dnd::refresh as refresh_dnd;
 pub(crate) use full::{sync_fresh, sync_fresh_or_limit, sync_or_limit};
+pub use gif_command::GifCommand;
 pub(crate) use history::{
     Pass, cache_latest, cached_before, fetch_history_in_pass, fetch_thread, open_thread,
     thread_fetch_failed,
@@ -203,7 +206,11 @@ const KEYCHAIN_UNREADABLE: &str = "Couldn't read your saved Slack session from t
 /// Said at the start, and shown after the first sync, when the cache file could not be opened.
 const MEMORY_CACHE: &str = "Cache unavailable: drafts will not be kept.";
 
-/// A [`Command::FlushDrafts`] ticket. Its field is private: only [`Core::flush_drafts`] makes one.
+/// A [`Command::FlushDrafts`] ticket. Its fields are private: only [`Core`] makes one.
 #[doc(hidden)]
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct FlushTicket(u64);
+pub struct FlushTicket {
+    ticket: u64,
+    /// The app quits: the read marks due are sent too ([`Core::flush_all`]).
+    quit: bool,
+}

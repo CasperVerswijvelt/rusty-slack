@@ -18,7 +18,8 @@ use rune::{
     edit_access_opt, el, row, text, text_input,
 };
 use slack_core::{
-    Command, GifResults, GifStatus, GifTile, GridAt, GridKey, ViewState, gif_count_label, grid_step,
+    Command, GifCommand, GifResults, GifStatus, GifTile, GridAt, GridKey, ViewState,
+    gif_count_label, grid_step,
 };
 use std::borrow::Cow;
 use std::sync::Arc;
@@ -86,7 +87,7 @@ impl State {
             let query = p.gif_search.text.trim().to_string();
             p.gif_asked = query.clone();
             p.gif_active = None;
-            self.command(Command::SearchGifs { query });
+            self.command(Command::Gif(GifCommand::Search { query }));
         }
     }
 
@@ -192,10 +193,10 @@ impl State {
             .map(|i| i.id);
         self.close_picker();
         if let Some(key) = key {
-            self.command(Command::AttachGif {
+            self.command(Command::Gif(GifCommand::Attach {
                 key,
                 tile: tile.clone(),
-            });
+            }));
         }
     }
 }

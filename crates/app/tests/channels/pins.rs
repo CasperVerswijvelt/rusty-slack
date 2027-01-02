@@ -440,7 +440,16 @@ fn bookmarks_of_an_archived_channel_only_open_and_copy() {
         let e = info(rt, key).unwrap_or_else(|| panic!("{key} not shown"));
         e.disabled
     };
-    assert!(off(&rt, "bookmark-add") && off(&rt, "header-tab-add"));
+    assert!(off(&rt, "bookmark-add"));
+    // "+" also holds "Edit tabs", so only its bookmark items are off.
+    rt.click("header-tab-add");
+    settle(&mut rt);
+    for key in ["header-add-bookmark", "header-add-folder"] {
+        assert!(off(&rt, key), "{key}");
+    }
+    assert!(!off(&rt, "header-edit-tabs"));
+    press(&mut rt, Key::Escape, Mods::NONE);
+    settle(&mut rt);
     right_click(&mut rt, "bookmark-BkDemo1");
     for key in ["edit", "left", "right", "remove"] {
         assert!(off(&rt, &format!("bookmark-{key}")), "{key}");

@@ -245,6 +245,7 @@ fn notification(
         now,
         dnd: crate::notify_prefs::dnd_active(m, now, tz),
         vip: m.vip.breaks_through(rec.user.as_deref()),
+        from_vip: rec.user.as_deref().is_some_and(|u| m.vip.has(u)),
         followed,
     };
     let note = should_notify(rec, &ctx)?;

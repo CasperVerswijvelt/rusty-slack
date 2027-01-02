@@ -4,7 +4,7 @@
 //! write is reverted and toasted by core.
 
 use super::{
-    FIELD_H, FONT, Prefs, Section, heading, notify_here, page,
+    FIELD_H, FONT, Prefs, Section, exceptions, heading, notify_here, page,
     rows::{escape_closes_prefs, input_box, radio_row, switch_row},
 };
 use crate::ui::{
@@ -44,7 +44,7 @@ const DAY_ROW_H: f32 = 36.0;
 const DAY_GAP: f32 = 16.0;
 const MENU_MAX_H: f32 = 260.0;
 
-const LEVELS: [(Level, &str); 3] = [
+pub(super) const LEVELS: [(Level, &str); 3] = [
     (Level::Everything, "notif-level-everything"),
     (Level::Mentions, "notif-level-mentions"),
     (Level::Nothing, "notif-level-nothing"),
@@ -96,6 +96,7 @@ fn pane(s: &State, p: &Prefs, t: &Theme, _: bool) -> El {
             t,
         ))
         .child(level_section(pane.global, t))
+        .child(exceptions::view(s, t))
         .child(keywords_section(p, t))
         .child(schedule_section(&pane.schedule_view, t))
         .child(sound_section(

@@ -65,6 +65,8 @@ pub struct WinUi {
     pub(super) viewer_thread: Option<String>,
     /// The link dialog (Cmd+Shift+U), while open.
     pub(super) link_dialog: Option<link_dialog::LinkDialog>,
+    /// "Edit tabs", while open.
+    pub(super) tabs_dialog: Option<super::edit_tabs::TabsDialog>,
     /// Set while the open form is the create channel one.
     pub(super) creating: Option<channel_browser::CreateWatch>,
     /// The channel browser, while open.
@@ -220,6 +222,7 @@ impl WinUi {
             pdf_page: Default::default(),
             viewer_thread: None,
             link_dialog: None,
+            tabs_dialog: None,
             creating: None,
             browser: None,
             confirm_delete: None,

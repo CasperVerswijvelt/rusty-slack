@@ -32,8 +32,12 @@ pub fn is_mention_link(url: &str) -> bool {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LinkRoute {
-    /// The person's profile.
-    Profile(String),
+    /// The person's profile: of a mention (`team` is `None`), else of a profile link of
+    /// workspace `team`.
+    Profile {
+        team: Option<String>,
+        user: String,
+    },
     /// The user group's dialog.
     Group(String),
     /// A conversation of workspace `team` (`None`: the one the link is in).
@@ -58,7 +62,10 @@ pub struct LinkWorkspace<'a> {
 /// Routes `url`, clicked in workspace `active` of the rail's `workspaces`.
 pub fn route_link(url: &str, workspaces: &[LinkWorkspace], active: usize) -> LinkRoute {
     if let Some(id) = url.strip_prefix(USER) {
-        return LinkRoute::Profile(id.into());
+        return LinkRoute::Profile {
+            team: None,
+            user: id.into(),
+        };
     }
     if let Some(id) = url.strip_prefix(GROUP) {
         return LinkRoute::Group(id.into());
@@ -71,7 +78,7 @@ pub fn route_link(url: &str, workspaces: &[LinkWorkspace], active: usize) -> Lin
             thread_ts: None,
         };
     }
-    message_link(url, workspaces, active).unwrap_or(LinkRoute::Browser)
+    address_link(url, workspaces, active).unwrap_or(LinkRoute::Browser)
 }
 
 /// The host, path (without its first slash) and query of http(s) address `url`.
@@ -85,9 +92,10 @@ pub(crate) fn host_and_path(url: &str) -> Option<(&str, &str, &str)> {
     Some((host, path, query))
 }
 
-/// `https://<workspace>/archives/<channel>[/p<ts>][?thread_ts=<ts>]` of a signed-in workspace
-/// (what [`crate::permalink`] builds). `None` for anything else.
-fn message_link(url: &str, workspaces: &[LinkWorkspace], active: usize) -> Option<LinkRoute> {
+/// An address of a signed-in workspace that the app shows itself: a message or conversation
+/// (what [`crate::permalink`] builds) or a profile ([`crate::profile_url`]). `None` for
+/// anything else.
+fn address_link(url: &str, workspaces: &[LinkWorkspace], active: usize) -> Option<LinkRoute> {
     let (host, path, query) = host_and_path(url)?;
     let signed_in = |w: &&LinkWorkspace| {
         !matches!(w.status, Status::SignedOut { .. } | Status::NoSession)
@@ -99,9 +107,34 @@ fn message_link(url: &str, workspaces: &[LinkWorkspace], active: usize) -> Optio
         .filter(signed_in)
         .or_else(|| workspaces.iter().find(signed_in))?;
     let mut parts = path.trim_end_matches('/').split('/');
-    if parts.next() != Some("archives") {
-        return None;
+    match parts.next() {
+        Some("archives") => message_link(parts, query, workspace.team),
+        Some("team") => {
+            let user = parts.next().filter(|u| is_id(u, ['U', 'W']))?;
+            parts.next().is_none().then(|| LinkRoute::Profile {
+                team: Some(workspace.team.into()),
+                user: user.into(),
+            })
+        }
+        _ => None,
     }
+}
+
+/// Whether `id` is one of Slack's: one of `first`, then capitals and digits.
+fn is_id<const N: usize>(id: &str, first: [char; N]) -> bool {
+    id.len() > 1
+        && id.starts_with(first)
+        && id
+            .chars()
+            .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit())
+}
+
+/// `<channel>[/p<ts>][?thread_ts=<ts>]`, what follows `/archives/`.
+fn message_link<'a>(
+    mut parts: impl Iterator<Item = &'a str>,
+    query: &str,
+    team: &str,
+) -> Option<LinkRoute> {
     let channel = parts.next().filter(|c| {
         c.starts_with(['C', 'D', 'G'])
             && c.chars()
@@ -125,7 +158,7 @@ fn message_link(url: &str, workspaces: &[LinkWorkspace], active: usize) -> Optio
         None => None,
     };
     Some(LinkRoute::Open {
-        team: Some(workspace.team.into()),
+        team: Some(team.into()),
         channel: channel.into(),
         ts,
         thread_ts,
@@ -180,7 +213,7 @@ mod tests {
 
     #[test]
     fn mentions_go_to_the_profile_or_the_channel() {
-        assert_eq!(route(&user_link("U1")), LinkRoute::Profile("U1".into()));
+        assert_eq!(route(&user_link("U1")), profile(None, "U1"));
         assert_eq!(
             route(&channel_link("C1")),
             LinkRoute::Open {
@@ -259,6 +292,48 @@ mod tests {
         ] {
             assert_eq!(route(url), LinkRoute::Browser, "{url}");
         }
+    }
+
+    fn profile(team: Option<&str>, user: &str) -> LinkRoute {
+        LinkRoute::Profile {
+            team: team.map(Into::into),
+            user: user.into(),
+        }
+    }
+
+    #[test]
+    fn a_profile_link_of_a_signed_in_workspace_opens_the_profile() {
+        for (url, team, user) in [
+            ("https://acme.slack.com/team/U01AB", "T1", "U01AB"),
+            ("https://acme.slack.com/team/W01/", "T1", "W01"),
+            ("https://Other.slack.com/team/U02?tab=about#x", "T2", "U02"),
+        ] {
+            assert_eq!(route(url), profile(Some(team), user), "{url}");
+        }
+        let link = crate::profile_url("acme.slack.com", "U01").unwrap();
+        assert_eq!(route(&link), profile(Some("T1"), "U01"));
+    }
+
+    #[test]
+    fn other_team_addresses_go_to_the_browser() {
+        for url in [
+            "https://acme.slack.com/team",
+            "https://acme.slack.com/team/",
+            "https://acme.slack.com/team/U",
+            "https://acme.slack.com/team/T01",
+            "https://acme.slack.com/team/B01",
+            "https://acme.slack.com/team/u01",
+            "https://acme.slack.com/team/U01-x",
+            "https://acme.slack.com/team/U01/more",
+            "https://elsewhere.slack.com/team/U01",
+            "https://acme.slack.com@example.com/team/U01",
+        ] {
+            assert_eq!(route(url), LinkRoute::Browser, "{url}");
+        }
+        let ended = Status::SignedOut { by_user: false };
+        let out = [team("T1", "acme.slack.com", &ended)];
+        let url = "https://acme.slack.com/team/U01";
+        assert_eq!(route_link(url, &out, 0), LinkRoute::Browser);
     }
 
     #[test]

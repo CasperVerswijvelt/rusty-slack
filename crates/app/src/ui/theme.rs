@@ -4,7 +4,7 @@
 
 use rune::{Color, El, el};
 use slack_core::{
-    APP_BADGE, APP_PRESENCE, APP_PRESENCE_DARK, Palette, Rgb, ink_on_ground, ring_on,
+    APP_BADGE, APP_PRESENCE, APP_PRESENCE_DARK, Palette, Rgb, ink_between, ink_on_ground, ring_on,
     text_on_ground,
 };
 
@@ -430,6 +430,13 @@ impl Theme {
             focus_ring: on(self.focus_ring, 3.0),
             ..*self
         }
+    }
+
+    /// The ring of the split's grips: the sidebar's has the sidebar on one side of it and the
+    /// pane on the other.
+    pub fn grip_ring(&self) -> Color {
+        let [ink, side, pane] = [self.focus_ring, self.sidebar_bg, self.pane_bg].map(rgb_of);
+        opaque(ink_between(ink, side, pane, 3.0))
     }
 
     /// The blue of a mark on the sidebar: an unread dot, a drop line.

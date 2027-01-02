@@ -741,3 +741,17 @@ fn a_custom_dot_is_corrected_for_the_rail_apart_from_the_sidebar() {
         }
     }
 }
+
+#[test]
+fn a_ring_between_two_grounds_shows_on_both() {
+    let white = Rgb(255, 255, 255);
+    let blue = Rgb(29, 155, 209);
+    // Both reach it: 3:1 on each.
+    let ring = ink_between(blue, Rgb(20, 20, 20), white, 3.0);
+    assert!(ring.contrast(white) >= 3.0 && ring.contrast(Rgb(20, 20, 20)) >= 3.0);
+    // No colour does: it holds on the second and takes what that leaves of the first.
+    let side = Rgb(160, 160, 160);
+    let ring = ink_between(blue, side, white, 3.0);
+    assert!(ring.contrast(white) >= 3.0);
+    assert!(ring.contrast(side) > 2.4);
+}

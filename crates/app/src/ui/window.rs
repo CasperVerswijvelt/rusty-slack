@@ -294,6 +294,7 @@ impl State {
         self.flash_poll(tx);
         self.poll_dialog_focus(tx);
         self.channel_tab_poll(tx);
+        self.tabs_dialog_poll(tx);
         let invited = self.absent_poll(tx);
         self.say_dm_notice(tx);
         self.keep_open_edit();
@@ -434,7 +435,7 @@ pub(super) fn conversation(s: &State, t: &Theme) -> El {
 pub(super) fn panes(s: &State, t: &Theme, dark: bool, pane: El, label: String) -> El {
     // The split's grips are Rune's own elements: the kit gives them their ring.
     let mut kit = Kit::neutral(dark);
-    kit.c.border_focus = t.focus_ring;
+    kit.c.border_focus = t.grip_ring();
     let full = s.pane_full();
     let side_label = if side_pane::profile_shown(s).is_some() {
         "Profile"
@@ -636,6 +637,7 @@ fn main_window(
     over.extend(form_modal::view(s, t));
     over.extend(snippet_modal::view(s, t));
     over.extend(link_dialog::view(s, t));
+    over.extend(edit_tabs::view(s, t));
     over.extend(workspace_menu::popover(s, t));
     over.extend(nav_bar::popover(s, t));
     over.extend(new_message::dropdown(s, t));

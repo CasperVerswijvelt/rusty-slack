@@ -38,7 +38,8 @@ Defaults taken while you were away, for you to judge: the choice, `alt:` the alt
 - A move or star removes the channel from every section that lists it, and still inserts into a target that already has it · alt: only the shown one; skip the insert.
 - Option+Up/Down walk visible rows (Shift: unread only) from the shown place, without wrapping; from the composer too, not under menus · alt: wrap.
 - Beside a DMs, Activity or Later list, Option+Up/Down walk its conversations once each and open the channel, not the item · alt: open the item as a click does.
-- Back and Forward keep 50 places per workspace (not thread panes) with their side list, and the search results, Unreads, Threads, Files, Sent and side lists return to their scroll place (a row and an offset; any other open starts at the top; Drafts, Scheduled and People do not); the sidebar row is not selected under a view or the search results · alt: unbounded, restore on every open.
+- Back and Forward keep 50 places per workspace (not thread panes) with their side list, and the search results, view lists and side lists return to their scroll place (a row and an offset; any other open starts at the top); the sidebar row is not selected under a view or the search results · alt: unbounded, restore on every open.
+- Back to People keeps the highlighted person. With none kept it is the first person in view there · alt: no highlight until a key.
 - Back and Forward skip conversations you left; Recent lists the same visits as Cmd+K · alt: a full history list.
 - The rail has Later; More opens Unreads, Threads and Browse channels beside its item, and the sidebar's hidden top items (below).
 - DMs, Activity and Later list in the sidebar column with the pick beside it; Unreads, Threads and Files take the pane (the rail then selects nothing) · alt: all in the pane.
@@ -88,6 +89,7 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - The animation switch is in Messages, under Pictures · alt: Accessibility, as Slack.
 - One-click reactions start as your most used · alt: three of your own, or none.
 - Skin tone is your account's until picked here; it applies to picker, `:` and one-click inserts · alt: per emoji.
+- The emoji picker takes the window's height only where it cannot fit whole in the window (below about 534 pt). Just above that it gets the room beside its button, which can be less than a lower window gives it · alt: take the taller of the two · cost: needs the button's place, which the view does not have.
 - In a narrow pane the hover toolbar drops below the stuck day chip, and the next day's chip on its way up · alt: over the chip.
 - Scrolled up, a pill above the box says "N new messages" (accent, "99+" above 99) or "Latest messages" (neutral), in the day chip's look with a down arrow. Built without a mockup · alt: other words or look.
 - It is centred, 8 above the box (over a toast while one shows), 28 high and as wide as its words (all at 125%) · alt: at the right; a taller press target.
@@ -95,7 +97,7 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - "Latest messages" shows only more than a view height from the bottom. The count starts at the newest message known when the list opened: what was unread then belongs to the New line and the bar · alt: count the unread too.
 - A window jumped into history always offers it, counting what arrived since the jump. End on a focused message there loads the latest page and focuses the newest message; in any other window End goes to the newest loaded one as before · alt: End leaves a jumped window alone.
 - Not counted: arrivals missed during a reconnect while jumped, or in a conversation the sidebar lacks, and a reply sent to the channel after its post in a jumped window. A jumped channel does not announce new messages · alt: count and say them · cost: a request after each reconnect.
-- Beside an open edit box the row below keeps its toolbar at its own row's top, over its own first line, and the row above keeps it from reaching past the box's top · alt: no toolbar on those rows.
+- Near an open edit box a toolbar under it goes no higher than the box's row, over its own row's first lines and, just above the latest pill, over the pill; one above it reaches no further than where the box starts · alt: no toolbar on those rows.
 
 ## Threads
 
@@ -507,7 +509,7 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - Gateway event shapes come from public docs, partly confirmed live; connected means `hello` arrived.
 - "Connecting to Slack" shows after 3 s offline.
 - Read events from other clients apply as they are, older cursors too · alt: only with an unread count.
-- Unsent read marks live in memory; quitting loses them · alt: persist · cost: a table and replay.
+- Unsent read marks live in memory. A quit sends the ones due and waits up to half a second for Slack; offline or later than that they are lost · alt: persist · cost: a table and replay.
 - A sync keeps local marks made during the fetch and still raises queued ones if the store write fails.
 - A stale fetch never overwrites a locally changed read state (record cleared past 1024 channels) · alt: forward-only, breaks Mark unread.
 - A failed sync reruns only if asked again meanwhile · alt: retry with backoff.
@@ -1009,7 +1011,8 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - "Reopen last closed window" goes back through the last 10 closed windows of the workspace in view, and passes over those open again. Signing out starts that list over, so what it closed cannot be reopened after signing in again.
 - "How long ago" in the picture viewer of a conversation window moves only when that window redraws, not with events elsewhere · alt: redraw it each minute.
 - A covered or minimised window keeps the view it has yet to take, so each publish copies the view twice to compare with it · alt: remember that it was already told · cost: more state per window.
-- A mark owed for what showed read goes out as its second ends, not the moment you scroll up or switch, so a quit within that second loses it · alt: send at once · cost: a call in each place that leaves a conversation.
+- A mark owed for what showed read goes out as its second ends or at a quit, not the moment you scroll up or switch · alt: send at once · cost: a call in each place that leaves a conversation.
+- An unread conversation quit within its first second in view stays unread, as when you leave it that soon · alt: mark it read at a quit · cost: read by a glance only when quitting.
 
 ## Threads view: live threads
 
@@ -1054,6 +1057,37 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - The retry button on a side list hovers like a sidebar row · alt: the pane's hover · cost: no text reads on both the sidebar and that hover for some custom greys.
 - The Unreads switch's track moves, or gets an edge, where the sidebar is close to its colour · alt: keep it flat · cost: it fades into some custom sidebars.
 - The find box's focus ring and the Manage button's fill are not fitted to custom sidebars · alt: fit them too · cost: two more tokens.
+
+## Message display
+
+- The typing switch hides the line under message boxes only; yours is still sent · alt: stop sending it too · cost: others no longer see you type, which the setting does not say.
+- Colour squares also show in shared message quotes and app blocks, not in one-line previews or link titles · alt: only your workspace's own text · cost: a flag through the drawing code.
+- With emoji as text, a reaction tooltip shows a standard emoji at its text size and no picture for a custom one, while the one-click buttons on a message keep theirs · alt: names on the buttons too · cost: buttons as wide as the name.
+- With emoji as text, "Make emoji larger" is disabled · alt: hide it.
+
+## Notification exceptions
+
+- "Reset to default" writes the current default level and unmutes. Slack clears the conversation's entry instead, so when the default changes later the conversation keeps its level and is listed again · alt: clear the entry · cost: a write Slack has not been seen to take.
+- With the default at Nothing, a conversation's own level cannot be reset: Slack reads a written `nothing` as mentions, so "Reset to default" is off and says to mute. An own `nothing` is listed there too · alt: reset mutes it · cost: a reset that does more than clear.
+- The list is the active workspace's, and only conversations known here · alt: ask Slack for the others · cost: a call per unknown conversation.
+- The rows are a plain column: 350 rebuild in about 10 ms in a release build · alt: a virtual list · cost: folding rows and focus after removal by hand.
+- The VIP sound is one choice for all workspaces, taken by each one's own VIPs; a batch still picks by kind, so a VIP's sound can lose to a direct message's · alt: let a VIP's lead the batch.
+
+## Links
+
+- A profile link's address (`/team/<id>`) is Slack's known one, not one its help pages give. A query after it is ignored · alt: send such links to the browser.
+- A profile link opens the full profile in the main window, also from a conversation window. A mention still opens its card · alt: the card for links too · cost: a card with no name to hang from after a workspace switch.
+- "Copy link" on a thread's first message names the thread only in that thread's own window · alt: everywhere in the thread pane · cost: two links for one message there.
+
+## Header tabs
+
+- Tabs are yours, per conversation, on this computer · alt: Slack's own tabs, which change for everybody · cost: an undocumented write.
+- Tabs are not dragged in the header, only in "Edit tabs" · alt: drag there too · cost: a drag on buttons that press on release.
+- Hiding Files also takes a window of the same conversation that shows it back to Messages · alt: leave that window on Files · cost: a tab kept per window.
+- "Edit tabs" is in the header's "+" and the header menu, not in the bookmarks bar's "+" · alt: both.
+- Header tabs come, go and swap at once, without the small fade: their row serves every conversation and folds in narrow and low windows, both instant · alt: fade after a change from the dialog · cost: bookkeeping per commit for a change behind a scrim.
+- A hidden tab can still be moved in the dialog · alt: only shown ones move.
+- The dialog has "Done" and no close cross · alt: add one.
 
 ## Linux and Windows desktops
 

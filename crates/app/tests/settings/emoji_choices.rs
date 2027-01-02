@@ -48,6 +48,8 @@ fn a_choice_in_the_pane_changes_the_toolbar() {
     wait(&mut rt, "your own set", |_| true);
     assert_eq!(quick(&rt), used, "it starts as what showed");
     // The picker a slot opens lies over Preferences and takes the pick.
+    rt.update(|_, tx| tx.scroll_into_view("prefs-one-click-0".to_string()));
+    settle(&mut rt);
     rt.click("prefs-one-click-0");
     settle(&mut rt);
     type_text(&mut rt, "rocket");

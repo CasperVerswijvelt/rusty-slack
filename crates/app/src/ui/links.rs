@@ -1,6 +1,7 @@
-//! A click on a link in a message. Where it goes is `slack_core::route_link`'s call.
+//! A click on a link in a message, and "Copy link" on one. Where a link goes is
+//! `slack_core::route_link`'s call.
 
-use super::State;
+use super::{Pane, State};
 use rune::Tx;
 use slack_core::{Command, LinkRoute, LinkWorkspace};
 
@@ -23,7 +24,12 @@ impl State {
             })
             .collect();
         let route = slack_core::route_link(url, &workspaces, self.active);
-        if !self.in_main() && matches!(route, LinkRoute::Open { .. }) {
+        // A profile link and a conversation may belong to the main window.
+        let for_main = matches!(
+            route,
+            LinkRoute::Open { .. } | LinkRoute::Profile { team: Some(_), .. }
+        );
+        if !self.in_main() && for_main {
             if !self.follow_here(&route) {
                 let url = url.to_string();
                 self.hand_to_main(move |s, tx| s.follow_link(&url, tx));
@@ -31,11 +37,16 @@ impl State {
             return;
         }
         match route {
-            LinkRoute::Profile(user) => {
+            LinkRoute::Profile { team: None, user } => {
                 // No element to follow: the card hangs from where the mention was.
                 let rect = tx.link_rect();
                 self.open_profile(&user, "mention".into());
                 self.profile_anchor_rect = rect;
+            }
+            // A profile link: the full profile, in the workspace the link names.
+            LinkRoute::Profile { team, user } => {
+                self.switch_to_team(team, tx);
+                self.open_full_profile(&user, tx);
             }
             LinkRoute::Group(id) => self.open_group(id, tx),
             LinkRoute::Open {
@@ -44,11 +55,7 @@ impl State {
                 ts,
                 thread_ts,
             } => {
-                let other =
-                    team.and_then(|t| self.workspaces.iter().position(|w| w.view.team_id == t));
-                if let Some(i) = other {
-                    self.switch_to(i, tx);
-                }
+                self.switch_to_team(team, tx);
                 self.command(Command::OpenLinked {
                     channel,
                     ts,
@@ -59,5 +66,28 @@ impl State {
                 let _ = tx.open_url(url);
             }
         }
+    }
+
+    fn switch_to_team(&mut self, team: Option<String>, tx: &mut Tx) {
+        let other = team.and_then(|t| self.workspaces.iter().position(|w| w.view.team_id == t));
+        if let Some(i) = other {
+            self.switch_to(i, tx);
+        }
+    }
+
+    /// Copy link: the message's link (built by `slack_core`) on the clipboard, and a toast. A
+    /// reply's link carries its thread.
+    pub(super) fn copy_link(&mut self, pane: Pane, ts: &str, tx: &mut Tx) {
+        let (Some(channel), Some(m)) = (self.pane_channel(pane), self.message_in(pane, ts)) else {
+            return;
+        };
+        let link = slack_core::copied_link(
+            &self.view.workspace_url,
+            channel,
+            ts,
+            m.thread_ts.as_deref(),
+            self.window_thread(),
+        );
+        self.copy_confirmed(link, "Link copied", tx);
     }
 }

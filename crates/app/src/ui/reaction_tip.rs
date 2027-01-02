@@ -148,8 +148,13 @@ pub(super) fn view(s: &State, t: &Theme) -> Vec<El> {
 }
 
 /// The emoji in its square; none for a custom emoji without an image (its name is in the text).
+/// With emoji as text, a standard one is at text size and a custom one is only its name.
 fn emoji_box(s: &State, r: &ReactionRow, t: &Theme) -> Option<El> {
     let e = &r.emoji;
+    if s.settings.emoji_as_text {
+        let small = |_| emoji(e, REACTION_TIP_FONT, t.tooltip_text);
+        return e.unicode.as_ref().map(small);
+    }
     let size = match e.unicode {
         Some(_) => REACTION_TIP_EMOJI,
         None => REACTION_TIP_IMAGE,

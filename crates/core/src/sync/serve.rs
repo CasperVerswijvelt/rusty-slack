@@ -11,10 +11,10 @@ use super::{Command, FlushTicket, NoticeCommand, display};
 use super::{
     absent, ac, activity, add_list, attach, availability, back, bookmarks, channel_admin,
     channel_files, channels, cleanup, closed_dms, details, dialogs, disk, dnd, emoji, files, gifs,
-    groups, interact, kept_files, later, link_open, notify, options, outgoing, pdf, people, pins,
-    profile, profile_full, read_marks, recording, reminders, scheduled, section_layout,
-    section_writes, sections, sent, share, side_choices, sidebar_filter, slash, snippet, status,
-    take_back, text_files, thread_cards, unfurl, views, vip, windows,
+    groups, header_tabs, interact, kept_files, later, link_open, notify, options, outgoing, pdf,
+    people, pins, profile, profile_full, read_marks, recording, reminders, scheduled,
+    section_layout, section_writes, sections, sent, share, side_choices, sidebar_filter, slash,
+    snippet, status, take_back, text_files, thread_cards, unfurl, views, vip, windows,
 };
 use crate::compose::Outgoing;
 use crate::demo;
@@ -185,6 +185,10 @@ pub(super) async fn serve<S: SlackSource + 'static>(
             Command::SetChannelTab(_)
             | Command::LoadMoreChannelFiles
             | Command::RetryChannelFiles => channel_files::handle(&ctx, cmd),
+            Command::ChangeTabs {
+                conversation,
+                change,
+            } => header_tabs::change(&ctx, conversation, change),
             Command::Share(cmd) => share::handle(&ctx, cmd),
             Command::Files(cmd) => files::handle(&ctx, cmd),
             Command::AttachFiles { .. }
@@ -200,9 +204,7 @@ pub(super) async fn serve<S: SlackSource + 'static>(
             Command::Threads(cmd) => thread_cards::handle(&ctx, cmd),
             Command::TextFiles(cmd) => text_files::handle(&ctx, cmd),
             Command::Pdf(cmd) => pdf::handle(&ctx, cmd),
-            Command::SearchGifs { .. } | Command::StopGifSearch | Command::AttachGif { .. } => {
-                gifs::handle(&ctx, cmd)
-            }
+            Command::Gif(cmd) => gifs::handle(&ctx, cmd),
             Command::BrowseChannels { .. }
             | Command::BrowseSortBy(_)
             | Command::BrowseKindOf(_)
@@ -334,9 +336,15 @@ pub(super) async fn serve<S: SlackSource + 'static>(
             // The inbox kept it.
             #[cfg(feature = "test-support")]
             Command::Idle(_) => {}
-            Command::FlushDrafts(FlushTicket(ticket)) => {
+            Command::FlushDrafts(FlushTicket { ticket, quit }) => {
                 disk::flush(&ctx);
-                attach::delete_orphans(&ctx, super::FLUSH_WAIT / 2).await;
+                let wait = super::FLUSH_WAIT / 2;
+                let marks = async {
+                    if quit {
+                        quit::send_marks(&ctx, wait).await;
+                    }
+                };
+                tokio::join!(attach::delete_orphans(&ctx, wait), marks);
                 let left = quit::count(&ctx);
                 ctx.shared.unwritten.store(left, Ordering::SeqCst);
                 ctx.shared.flushed(ticket);

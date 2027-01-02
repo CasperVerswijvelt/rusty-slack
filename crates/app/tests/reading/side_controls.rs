@@ -4,7 +4,8 @@
 use crate::support;
 use rune::{Key, Mods, Runtime};
 use rusty_slack::ui::State;
-use slack_core::{ActivityKind, Command, ViewStatus};
+use slack_core::{ActivityKind, Command, ViewBody, ViewStatus};
+use std::sync::Arc;
 use support::folds::answered;
 use support::{
     click, demo_runtime_keys, focused_key, has_key, info, pointer_away, press, settle, step,
@@ -338,4 +339,67 @@ fn enter_and_space_on_a_control_beside_the_list_open_no_item() {
             .any(|c| matches!(c, Command::OpenActivityItem { .. }));
         assert!(!opened, "{key:?}: {sent:?}");
     }
+}
+
+/// The side list of `rt` with `change` made to its view data.
+fn publish_side(rt: &mut Runtime<State>, change: impl FnOnce(&mut ViewBody)) {
+    let mut view = rt.state.view_state().clone();
+    change(&mut Arc::make_mut(view.side.as_mut().expect("a side list")).body);
+    rt.state.publish_view(Arc::new(view));
+    rt.invalidate();
+    settle(rt);
+}
+
+fn shows_whole(rt: &Runtime<State>, key: &str) -> bool {
+    info(rt, key).is_some_and(|e| e.visible[3] >= e.rect[3] - 0.5)
+}
+
+#[test]
+fn a_new_dm_shows_in_a_list_standing_at_its_top() {
+    let mut rt = dms();
+    let many = |rt: &mut Runtime<State>, ids: Vec<String>| {
+        publish_side(rt, |body| {
+            let ViewBody::Dms(list) = body else {
+                panic!("no DMs");
+            };
+            let row = list.rows[0].clone();
+            list.rows = (ids.into_iter())
+                .map(|id| {
+                    let mut r = row.clone();
+                    r.id = id;
+                    r
+                })
+                .collect();
+        });
+    };
+    let ids: Vec<String> = (0..30).map(|i| format!("many-{i}")).collect();
+    many(&mut rt, ids.clone());
+    assert!(shows_whole(&rt, "fold-row-side-dms-many-0"));
+    many(&mut rt, [vec!["new".to_string()], ids].concat());
+    assert!(shows_whole(&rt, "fold-row-side-dms-new"));
+}
+
+#[test]
+fn a_new_item_shows_in_an_activity_list_standing_at_its_top() {
+    let mut rt = activity();
+    let many = |rt: &mut Runtime<State>, keys: Vec<String>| {
+        publish_side(rt, |body| {
+            let ViewBody::Activity(list) = body else {
+                panic!("no activity");
+            };
+            let item = list.items[0].clone();
+            list.items = (keys.into_iter())
+                .map(|key| {
+                    let mut i = item.clone();
+                    i.key = key;
+                    i
+                })
+                .collect();
+        });
+    };
+    let keys: Vec<String> = (0..30).map(|i| format!("many-{i}")).collect();
+    many(&mut rt, keys.clone());
+    assert!(shows_whole(&rt, "fold-row-side-activity-many-0"));
+    many(&mut rt, [vec!["new".to_string()], keys].concat());
+    assert!(shows_whole(&rt, "fold-row-side-activity-new"));
 }

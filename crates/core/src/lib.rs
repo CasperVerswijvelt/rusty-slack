@@ -55,7 +55,10 @@ mod gifs;
 mod grid;
 mod groups;
 mod header;
+mod header_tabs;
+mod hex_color;
 mod hidden_files;
+pub use hex_color::hex_colors;
 mod idle;
 mod image_fold;
 mod in_turn;
@@ -271,6 +274,7 @@ pub use header::{
     APP_NAME, ChannelHeader, HEADER_FACES, HeaderFace, HeaderPeople, TitleRoom, fit_leading,
     title_room,
 };
+pub use header_tabs::{HeaderTab, TabChange, TabLayout, TabRow};
 #[cfg(feature = "test-support")]
 pub use idle::{core_delay, set_command_hold, set_core_delay};
 pub use image_fold::{FILES_FOLD_ID, FoldAll, ImageFold, image_fold};
@@ -311,16 +315,16 @@ pub use nav_prefs::{
 pub use notify::{NoticeTarget, Notification, NotifyKind, batch_sounds, flash, flash_switch};
 pub use notify_prefs::{
     BellChoice, ChannelBell, ChannelPrefs, Choice, DayFrom, DayMode, DayRowView, DaySchedule, Days,
-    DndMenu, DndSchedule, DndState, HoursView, Level, NotifyPane, NotifyPrefs, PauseFor,
-    PauseOption, SCHEDULE_DAYS, ScheduleView, TempMuteFor, TempMuteOption, TimeSelect, half_hours,
-    keyword_ranges, parse_keywords, pause_options, snooze_minutes, time_label,
+    DndMenu, DndSchedule, DndState, ExceptionRow, HoursView, Level, NotifyPane, NotifyPrefs,
+    PauseFor, PauseOption, SCHEDULE_DAYS, ScheduleView, TempMuteFor, TempMuteOption, TimeSelect,
+    half_hours, keyword_ranges, parse_keywords, pause_options, snooze_minutes, time_label,
 };
 pub use notify_sound::{NotifyChoices, SEND_SOUND, SOUND_RATE, Sound, SoundChoices};
 pub use on_view::{Choices, OnView, Prefs};
 pub use pane_width::{SidePane, list_has_room, list_over_width, pane_widths, saved_width};
 pub use pdf::{PdfDraw, PdfPages, PdfPicture, PdfView};
 pub use people_view::{GroupRow, PeopleTab, PeopleView, PersonHit};
-pub use permalink::{channel_url, permalink};
+pub use permalink::{channel_url, copied_link, permalink, profile_url};
 pub use pins::{PinsStatus, PinsView};
 pub use profile::ProfileView;
 pub use profile::edit::{
@@ -402,20 +406,20 @@ pub use sync::quit_question;
 pub use sync::team_media_dir;
 pub use sync::{
     Availability, BookmarkCommand, ChannelAdminCommand, Command, ConvView, Core, EmojiAddCommand,
-    FilesCommand, ForwardTarget, NoticeCommand, PdfCommand, RailBadge, ScheduledCommand,
-    ShareCommand, SnippetCommand, Status, TextFilesCommand, ThreadsCommand, Toast, ViewState,
-    VipCommand, Win, WindowCommand,
+    FilesCommand, ForwardTarget, GifCommand, NoticeCommand, PdfCommand, RailBadge,
+    ScheduledCommand, ShareCommand, SnippetCommand, Status, TextFilesCommand, ThreadsCommand,
+    Toast, ViewState, VipCommand, Win, WindowCommand,
 };
 pub use text_files::{TextDoc, TextLine, TextLoad, TextPreview, TextView};
 pub use theme::{
     APP_BADGE, APP_PRESENCE, APP_PRESENCE_DARK, CUSTOM_SWATCHES, CustomTheme, HexInput, PRESETS,
     Palette, RailInks, SharedTheme, ThemeSlot, ThemeStringError, can_import, effective_theme,
-    hex_input, ink_on_ground, palette, parse_theme, ring_on, text_on_ground, theme_in_text,
-    theme_string,
+    hex_input, ink_between, ink_on_ground, palette, parse_theme, ring_on, text_on_ground,
+    theme_in_text, theme_string,
 };
 pub use toolbar_place::{
-    BesideEdit, Block, VSpan, beside_edit, bridge, bridge_above, clear_of_chip, clear_of_pill,
-    may_meet_chip, next_day_chip, rise_off_edit, toolbar_rise,
+    Block, VSpan, bridge, bridge_above, clear_of_chip, clear_of_pill, may_meet_chip, next_day_chip,
+    rise_off_edit, toolbar_rise,
 };
 pub use top_slots::TopSlot;
 pub use tray::{

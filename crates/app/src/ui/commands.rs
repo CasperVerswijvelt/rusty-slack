@@ -6,7 +6,7 @@ use super::*;
 use slack_core::{Sending, ThemeChoice, VipCommand};
 
 /// How many modals `State::modal_kinds` has a bit for; the details are bit 0, their confirm the last.
-const MODAL_KINDS: usize = 37;
+const MODAL_KINDS: usize = 38;
 
 impl State {
     /// Sends `cmd` to `Core`, from the window in turn.
@@ -144,11 +144,14 @@ impl State {
 
     /// Writes the drafts still waiting out their delay (quit).
     pub fn flush_drafts(&self) {
+        self.flush(false);
+    }
+
+    /// [`State::flush_drafts`]; `quit` also sends the read marks due.
+    pub(super) fn flush(&self, quit: bool) {
         #[cfg(feature = "test-support")]
         self.flushes.set(self.flushes.get() + 1);
-        for w in &self.workspaces {
-            w.core.flush_drafts();
-        }
+        Core::flush_all(self.workspaces.iter().map(|w| &w.core), quit);
     }
 
     /// The light or dark choice.
@@ -503,6 +506,7 @@ impl State {
             self.open.bookmark_bar.confirm.is_some(),
             self.form.is_some(),
             self.link_dialog.is_some(),
+            self.tabs_dialog.is_some(),
             self.viewer.is_some(),
             self.status_modal.is_some(),
             self.schedule_modal.is_some(),

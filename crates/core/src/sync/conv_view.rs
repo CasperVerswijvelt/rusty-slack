@@ -38,6 +38,8 @@ pub struct ConvView {
     pub thread_window: bool,
     /// The open conversation's tab.
     pub channel_tab: crate::ChannelTab,
+    /// The header tabs of the open conversation ([`Command::ChangeTabs`]).
+    pub tabs: crate::TabLayout,
     /// The invite the member check's question started.
     pub absent_invite: crate::AbsentInvite,
     /// The list of its "Files and links" tab while that shows.

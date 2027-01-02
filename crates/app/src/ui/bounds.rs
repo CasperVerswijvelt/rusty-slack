@@ -18,11 +18,20 @@ pub(super) fn placed(placement: Placement) -> FloatingPlacement {
 
 /// The element [`placed`] keeps popups in, for a window with its buttons on the view.
 pub(super) fn area(t: &Theme) -> Option<El> {
-    (t.dialog_top >= TITLE_BAR_H).then(|| {
+    (top(t) > 0.0).then(|| {
         el().key(BELOW_BAR)
             .a11y_hidden()
-            .pin(Some(0.0), Some(TITLE_BAR_H), Some(0.0), Some(0.0))
+            .pin(Some(0.0), Some(top(t)), Some(0.0), Some(0.0))
     })
+}
+
+/// How much of the window's top popups keep out of.
+pub(super) fn top(t: &Theme) -> f32 {
+    if t.dialog_top >= TITLE_BAR_H {
+        TITLE_BAR_H
+    } else {
+        0.0
+    }
 }
 
 /// The popover's scrolling list: it takes the room the surface leaves (never more than its

@@ -188,7 +188,7 @@ fn search_options(s: &State, p: &Prefs, t: &Theme) -> El {
             t,
         ))
         .children(picked::list(
-            &LEFT_OUT,
+            LEFT_OUT.name,
             rows.collect(),
             "No channels left out",
             t,

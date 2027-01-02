@@ -289,6 +289,8 @@ fn more_button(p: &FullProfileView, t: &Theme) -> El {
                 Item::new(key, label)
                     .on(move |s: &mut State, tx: &mut Tx| s.copy_confirmed(what.clone(), toast, tx))
             };
+            let link = slack_core::profile_url(&s.view.workspace_url, &user);
+            let (known, link) = (link.is_some(), link.unwrap_or_default());
             let items = vec![
                 copy("full-profile-copy-name", "Copy name", &name, "Name copied"),
                 copy(
@@ -296,6 +298,12 @@ fn more_button(p: &FullProfileView, t: &Theme) -> El {
                     "Copy member ID",
                     &user,
                     "Member ID copied",
+                ),
+                Item::new("full-profile-copy-link", "Copy link to profile").on_if(
+                    known,
+                    move |s: &mut State, tx: &mut Tx| {
+                        s.copy_confirmed(link.clone(), "Link copied", tx)
+                    },
                 ),
             ];
             let anchor = Anchor::Element {

@@ -179,6 +179,73 @@ fn a_link_to_another_channel_leaves_the_thread_window() {
     });
 }
 
+/// The address "Copy link" gives for the thread's first message, from the More menu of the
+/// window `rt` draws, in the pane with `prefix`.
+fn copy_first(rt: &mut Runtime<State>, root: &str) -> String {
+    settle(rt);
+    support::hover(rt, &format!("thread-{root}"));
+    settle(rt);
+    click(rt, &format!("thread-more-{root}"));
+    click(rt, "menu-copy-link");
+    settle(rt);
+    rt.take_copy_request().expect("copied").to_string()
+}
+
+#[test]
+fn the_first_message_copied_in_a_thread_window_is_a_link_that_stays_there() {
+    let (mut rt, root, of, key) = thread_beside();
+    let plain = link_to(&rt, &of, &root, None);
+    // Beside the channel it is the message's own link.
+    assert_eq!(copy_first(&mut rt, &root), plain);
+    let thread = |s: &State| s.view_state().extra[&of].thread.clone();
+    wait(&mut rt, "its replies", |s| {
+        thread(s).is_some_and(|t| t.rows.len() > 1)
+    });
+    let mut copied = String::new();
+    in_window(&mut rt, &key, |w| {
+        settle_frames(w);
+        copied = copy_first(w, &root);
+    });
+    let channel = slack_core::window_parts(&of).0;
+    assert_eq!(copied, format!("{plain}?thread_ts={root}&cid={channel}"));
+    in_window(&mut rt, &key, |w| follow(w, &copied));
+    handed(&mut rt);
+    assert!(!went_to_main(&rt));
+}
+
+#[test]
+fn a_profile_link_in_a_thread_window_opens_the_profile_in_the_main_one() {
+    let (mut rt, _, _, key) = thread_beside();
+    let here = rt.state.view_state().workspace_url.clone();
+    let url = slack_core::profile_url(&here, "UDEMO6").unwrap();
+    in_window(&mut rt, &key, |w| follow(w, &url));
+    handed(&mut rt);
+    wait(&mut rt, "the profile", |s| {
+        let p = s.view_state().full_profile.as_ref();
+        p.is_some_and(|p| p.user_id == "UDEMO6")
+    });
+    assert!(rt.take_url_requests().is_empty());
+}
+
+#[test]
+fn a_profile_link_of_another_workspace_switches_to_it() {
+    let (mut rt, _, _, key) = thread_beside();
+    rt.state.add_second_demo();
+    wait(&mut rt, "the second workspace", |s| {
+        s.view_in("TDEMO2").is_some_and(|v| v.selected.is_some())
+    });
+    let there = rt.state.view_in("TDEMO2").unwrap().workspace_url.clone();
+    // Nobody this workspace knows: the profile still opens and loads.
+    let url = slack_core::profile_url(&there, "UNOBODY").unwrap();
+    in_window(&mut rt, &key, |w| follow(w, &url));
+    handed(&mut rt);
+    wait(&mut rt, "their profile there", |s| {
+        let v = s.view_state();
+        let p = v.full_profile.as_ref();
+        v.team_id == "TDEMO2" && p.is_some_and(|p| p.user_id == "UNOBODY")
+    });
+}
+
 #[test]
 fn a_link_to_another_workspace_leaves_the_thread_window() {
     let (mut rt, root, of, key) = thread_beside();

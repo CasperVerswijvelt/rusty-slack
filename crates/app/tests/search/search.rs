@@ -390,3 +390,60 @@ fn a_channel_result_you_are_not_in_previews() {
     press(&mut rt, Key::Enter, Mods::NONE);
     assert_eq!(sent(&rt), (1, 0), "Enter on Join");
 }
+
+/// The first result that starts in sight: its key and where.
+fn top_result(rt: &Runtime<State>) -> (String, f32) {
+    let results = |e: &rune::ElementInfo| {
+        let key = e.key.as_deref();
+        key.is_some_and(|k| k.starts_with("results-"))
+    };
+    let list = rt.elements().into_iter().find(results);
+    let list = list.expect("the results").rect;
+    let results = &rt.state.view_state().search.as_ref().unwrap().tabs.messages;
+    let keys = results.rows.iter();
+    let keys = keys.map(|r| format!("{}-{}", r.channel_id, r.ts));
+    let at = keys.filter_map(|k| support::info(rt, &k).map(|e| (k, e.rect[1])));
+    let in_sight = at.filter(|(_, y)| *y >= list[1]);
+    in_sight
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .expect("a result")
+}
+
+#[test]
+fn a_switch_that_changes_row_heights_keeps_the_results_in_place() {
+    let mut rt = runtime();
+    search_for(&mut rt, "the");
+    // Enough values that their squares wrap each result onto more lines.
+    rt.state.edit_view(|v| {
+        let search = v.search.as_mut().unwrap();
+        for r in std::sync::Arc::make_mut(&mut search.tabs.messages.rows) {
+            r.spans.truncate(1);
+            r.spans[0].highlights.clear();
+            r.spans[0].span = slack_core::Span::Text {
+                text: "#1264A3 ".repeat(40),
+                style: Default::default(),
+            };
+        }
+    });
+    rt.invalidate();
+    settle(&mut rt);
+    for _ in 0..6 {
+        rt.wheel(600.0, 400.0, -200.0);
+        rt.frame(1.0 / 60.0);
+    }
+    settle(&mut rt);
+    let before = top_result(&rt);
+    cmd(&mut rt, ',');
+    settle(&mut rt);
+    rt.click("prefs-nav-messages");
+    settle(&mut rt);
+    rt.update(|_, tx| tx.scroll_into_view("prefs-color-swatches".to_string()));
+    settle(&mut rt);
+    rt.click("prefs-color-swatches");
+    settle(&mut rt);
+    press(&mut rt, Key::Escape, Mods::NONE);
+    settle(&mut rt);
+    let after = top_result(&rt);
+    assert_eq!(after.0, before.0);
+    assert!((after.1 - before.1).abs() < 1.0, "{before:?} {after:?}");
+}

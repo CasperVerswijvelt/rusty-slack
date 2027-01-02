@@ -199,6 +199,8 @@ pub(crate) struct Model {
     pub(crate) filters: crate::sync::FilterChoices,
     /// The DMs and Activity lists' filters.
     pub(crate) side_choices: crate::views::SideChoices,
+    /// The header tabs of the conversations that differ from the default.
+    pub(crate) tab_layouts: std::collections::BTreeMap<String, crate::TabLayout>,
     /// The sections Unreads is limited to, as chosen; one may be gone.
     pub(crate) unread_sections: Vec<String>,
     /// The shown toast (P1).

@@ -39,8 +39,8 @@ use super::{
     theme::*, toast,
 };
 use rune::{
-    El, ElementInfo, Key, KeyEvent, Mods, ScrollSpec, TextStyle, Tx, col, el, icon, row, spacer,
-    text,
+    El, ElementInfo, GrowthSpec, Key, KeyEvent, Mods, ScrollSpec, Spring, TextStyle, Tx, col, el,
+    icon, row, spacer, text,
 };
 use slack_core::{
     ChannelKind, Command, DraftsTab, MessageLayout, ViewData, ViewKind, ViewStatus, initial,
@@ -236,7 +236,7 @@ impl State {
             (Key::Up | Key::Down, ViewKind::Scheduled) => {
                 self.move_scheduled_focus(ev.key == Key::Down, tx)
             }
-            (Key::Enter, ViewKind::Scheduled) => self.open_scheduled_menu(),
+            (Key::Enter, ViewKind::Scheduled) => self.open_scheduled_menu(tx),
             (Key::Up | Key::Down, ViewKind::People) => {
                 self.people_move(ev.key == Key::Down, tx);
                 true
@@ -250,7 +250,7 @@ impl State {
                 self.people_clear(tx);
                 true
             }
-            (_, ViewKind::Scheduled) if space => self.open_scheduled_menu(),
+            (_, ViewKind::Scheduled) if space => self.open_scheduled_menu(tx),
             (Key::Escape, ViewKind::Unreads) => {
                 self.mark_focused_group(&data);
                 true
@@ -341,7 +341,11 @@ pub(super) fn pane(s: &State, t: &Theme) -> Option<El> {
         ViewKind::Scheduled => ("scheduled", None, scheduled::body(s, data, t)),
         ViewKind::Drafts(DraftsTab::Drafts) => ("drafts", None, drafts::body(s, data, t)),
         ViewKind::Drafts(DraftsTab::Sent) => ("drafts", None, sent::body(s, data, t)),
-        ViewKind::People => ("people", None, people::body(data.people()?, &data.state, t)),
+        ViewKind::People => (
+            "people",
+            None,
+            people::body(s, data.people()?, &data.state, t),
+        ),
         _ => return None,
     };
     let heading = text(title)
@@ -473,6 +477,14 @@ fn loading_row(s: &State, t: &Theme) -> El {
 /// `list` for a key; a side list has that too, outside the view's pane.
 pub(super) fn is_list(e: &ElementInfo) -> bool {
     e.key.as_deref() == Some("list") && e.path.contains("/view-")
+}
+
+/// Rows that come and go at once: only their own folds move.
+fn still() -> GrowthSpec {
+    GrowthSpec {
+        spring: Spring::NONE,
+        ..GrowthSpec::default()
+    }
 }
 
 /// The scroll container of a view's list: reports its end for the next page.
@@ -613,16 +625,22 @@ impl State {
         (!ids.is_empty()).then(|| at.min(ids.len() - 1))
     }
 
-    /// Up or Down among the rows `ids`, keyed `prefix` and id, as [`step`] does. False with no
-    /// row.
-    fn move_focus(&mut self, prefix: &str, ids: &[String], down: bool, tx: &mut Tx) -> bool {
+    /// Up or Down among the rows `ids`, as [`step`] does; `key` names a row's element in the
+    /// list, which is the one a virtual list can scroll to. False with no row.
+    fn move_focus(
+        &mut self,
+        key: impl Fn(&str) -> String,
+        ids: &[String],
+        down: bool,
+        tx: &mut Tx,
+    ) -> bool {
         let Some(at) = self.focused_row(ids) else {
             return false;
         };
         let to = step(self.view_ui.keyed, down, at, ids.len());
         // A control left focused would be read instead of the row, and take the next Enter.
         tx.blur();
-        tx.scroll_into_view(format!("{prefix}{}", ids[to]));
+        tx.scroll_into_view(key(&ids[to]));
         self.view_ui.focus_id = Some(ids[to].clone());
         self.view_ui.focus_idx = to;
         true

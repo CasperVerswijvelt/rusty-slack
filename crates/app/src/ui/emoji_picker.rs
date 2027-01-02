@@ -26,8 +26,8 @@ use rune::{
 };
 use rune_kit::Placement;
 use slack_core::{
-    Command, EmojiGroup, EmojiRef, FREQUENT, ListCount, ViewState, in_tone, picker_groups,
-    search_emoji, spoken_emoji,
+    Command, EmojiGroup, EmojiRef, FREQUENT, GifCommand, ListCount, ViewState, in_tone,
+    picker_groups, search_emoji, spoken_emoji,
 };
 use std::borrow::Cow;
 use std::rc::Rc;
@@ -209,7 +209,7 @@ impl State {
     pub(super) fn close_picker(&mut self) {
         if let Some(p) = self.picker.take() {
             if matches!(p.target, Target::Composer(_)) {
-                self.command(Command::StopGifSearch);
+                self.command(Command::Gif(GifCommand::Stop));
             }
             self.focus_picker_origin(&p);
         }
@@ -309,6 +309,9 @@ impl State {
     }
 }
 
+/// What Rune keeps between an anchored surface and the window's edge.
+const WINDOW_MARGIN: f32 = 8.0;
+
 /// The picker and nothing else, while one is open. `over_modals` asks for the one the form or
 /// Preferences opened, which lies over that modal; the others lie under every modal but their own.
 pub(super) fn popover(s: &State, t: &Theme, over_modals: bool) -> Option<El> {
@@ -334,7 +337,6 @@ pub(super) fn popover(s: &State, t: &Theme, over_modals: bool) -> Option<El> {
         .role("dialog")
         .label(label)
         .w(PICKER_W)
-        .h(kinds_h + PICKER_H + PICKER_FOOTER_H)
         .radius(PICKER_RADIUS)
         .fill(t.pane_bg_raised)
         .border(z(0.8), t.popup_ring)
@@ -342,9 +344,19 @@ pub(super) fn popover(s: &State, t: &Theme, over_modals: bool) -> Option<El> {
         .child(fade_through(id, content).w_full().grow(1.0).min_h(0.0))
         // Esc and a press outside close it.
         .modal(true, |s: &mut State| s.close_picker());
-    let placed = bounds::placed(Placement::BottomStart)
+    let full = kinds_h + PICKER_H + PICKER_FOOTER_H;
+    // A window too low for the whole picker: it takes the window's height, over what it was
+    // opened from, not only the room beside that.
+    let room = s.frame.window_h - bounds::top(t) - 2.0 * WINDOW_MARGIN;
+    let low = s.frame.window_h > 0.0 && full > room;
+    let (side, h) = match low {
+        true => (Placement::TopStart, room),
+        false => (Placement::BottomStart, full),
+    };
+    let placed = bounds::placed(side)
         .gap(z(4.0))
-        .apply(surface, &p.anchor);
+        .fit(!low)
+        .apply(surface.h(h), &p.anchor);
     Some(appear_now(placed))
 }
 

@@ -168,6 +168,8 @@ pub(crate) struct NotifyCtx<'a> {
     pub dnd: bool,
     /// The author is a VIP who comes through it.
     pub vip: bool,
+    /// The author is a VIP, breaking through or not.
+    pub from_vip: bool,
     /// Whether you follow the message's thread; `None`: not known, or no reply.
     pub followed: Option<bool>,
 }
@@ -277,7 +279,7 @@ pub(crate) fn should_notify(msg: &MessageRecord, ctx: &NotifyCtx) -> Option<Noti
         NotifyKind::Other
     };
     let mut sound = if ctx.prefs.sound() {
-        ctx.local.sounds.of(why)
+        ctx.local.sounds.for_message(why, ctx.from_vip)
     } else {
         Sound::None
     };

@@ -84,10 +84,26 @@ impl State {
 
     /// The find field takes core's text as the view appears.
     pub(super) fn people_appeared(&mut self, next: &slack_core::ViewState) {
-        let query = next.view.as_ref().and_then(|d| d.people());
-        let query = query.map_or("", |p| p.query.as_str());
+        let listed = next.view.as_ref().and_then(|d| d.people());
+        let at = self.people.at.take();
         self.people = PeopleUi::default();
-        self.people.field.insert(query);
+        self.people
+            .field
+            .insert(listed.map_or("", |p| p.query.as_str()));
+        // Back and Forward return to the place: the highlight comes with it, else it is the
+        // first person in view there.
+        if self.places.returning() {
+            self.people.at = at.or_else(|| {
+                let p = listed?;
+                let shows = (p.tab, &p.query);
+                let top = self.places.of_view(&next.team_id, "people-rows", shows)?;
+                let first =
+                    (0..len(p)).find(|i| id_at(p, *i).map(row_key) == Some(top.key.clone()));
+                // A row mostly above the list is not the one in view.
+                let cut = usize::from(top.local_offset > f64::from(ROW_H) / 2.0);
+                id_at(p, first? + cut).map(str::to_string)
+            });
+        }
     }
 
     fn people_find_changed(&mut self, tx: &mut Tx) {
@@ -261,7 +277,7 @@ pub(super) fn head(s: &State, p: &PeopleView, t: &Theme) -> El {
 }
 
 /// The list and its id: another id fades through.
-pub(super) fn body(p: &PeopleView, state: &ViewStatus, t: &Theme) -> (&'static str, El) {
+pub(super) fn body(s: &State, p: &PeopleView, state: &ViewStatus, t: &Theme) -> (&'static str, El) {
     let tab = p.tab;
     let pick = |people, groups| match tab {
         PeopleTab::People => people,
@@ -287,7 +303,8 @@ pub(super) fn body(p: &PeopleView, state: &ViewStatus, t: &Theme) -> (&'static s
         .w_full()
         .pb(LIST_BOTTOM_PAD)
         .growth(growth)
-        .no_scroll_anchor()
+        // A new find's rows show from the top; further down the rows in sight hold.
+        .scroll_anchor_off_top()
         .virtual_rows(
             len(p),
             ROW_H,
@@ -311,6 +328,7 @@ pub(super) fn body(p: &PeopleView, state: &ViewStatus, t: &Theme) -> (&'static s
         .h_full()
         .scroll(ScrollSpec::default())
         .child(rows);
+    let list = crate::ui::places::keep_view(s, list, "people-rows", (tab, &p.query));
     (pick("people", "groups"), list)
 }
 

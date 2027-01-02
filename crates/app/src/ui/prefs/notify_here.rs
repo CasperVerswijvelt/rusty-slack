@@ -7,11 +7,13 @@ use super::{
 };
 use crate::sound::SoundPlayer;
 use crate::ui::{State, menu::Item, theme::*};
-use rune::{El, Tx, el, row};
+use rune::{El, Tx, col, el, row};
 use slack_core::{NotifyKind, RemindTime, Sound};
 use std::sync::Arc;
 
 const LABEL_W: f32 = 180.0;
+/// Wide enough for "Same as other messages".
+const VIP_SELECT_W: f32 = 210.0;
 
 const MENUS: [(NotifyKind, &str, &str); 3] = [
     (NotifyKind::Direct, "here-sound-direct", "Direct messages"),
@@ -32,6 +34,18 @@ impl State {
     /// A sound chosen from a menu: saved, and ours is heard once.
     fn pick_sound(&mut self, kind: NotifyKind, sound: Sound) {
         self.set_choices(|set| set.notifications.sounds.set(kind, sound));
+        self.hear(sound);
+    }
+
+    /// The same for a VIP's messages; `None`: the same as other messages.
+    fn pick_vip_sound(&mut self, sound: Option<Sound>) {
+        self.set_choices(|set| set.notifications.sounds.vip = sound);
+        if let Some(sound) = sound {
+            self.hear(sound);
+        }
+    }
+
+    fn hear(&self, sound: Sound) {
         if sound.is_own() {
             self.sound_player.play(sound);
         }
@@ -81,6 +95,7 @@ pub(super) fn view(s: &State, t: &Theme) -> El {
     for (kind, key, label) in MENUS {
         c = c.child(menu_row(kind, key, label, here.sounds.of(kind), !muted, t));
     }
+    c = c.child(vip_row(here.sounds.vip, !muted, t));
     let focused = here.focused_sound;
     c = c.child(switch_row(
         "here-focused-sound",
@@ -139,6 +154,37 @@ fn remind_row(s: &State, t: &Theme) -> El {
         ))
 }
 
+/// A menu row's key: `{key}-{sound}`.
+fn sound_key(key: &str, sound: Sound) -> String {
+    format!("{key}-{}", sound.label().to_lowercase().replace(' ', "-"))
+}
+
+/// The sound of a VIP's notifications: first the one their kind has anyway.
+fn vip_row(current: Option<Sound>, enabled: bool, t: &Theme) -> El {
+    const KEY: &str = "here-sound-vip";
+    const SAME: &str = "Same as other messages";
+    let items = move || {
+        let choices = [None].into_iter().chain(Sound::ALL.map(Some));
+        choices
+            .map(|sound| {
+                let name = sound.map_or_else(|| format!("{KEY}-same"), |v| sound_key(KEY, v));
+                Item::new(name, sound.map_or(SAME, Sound::label))
+                    .checked(sound == current)
+                    .on(move |s: &mut State, _: &mut Tx| s.pick_vip_sound(sound))
+            })
+            .collect()
+    };
+    sound_row(
+        KEY,
+        "Notification sound (VIP messages only)",
+        current.map_or(SAME, Sound::label),
+        VIP_SELECT_W,
+        enabled,
+        t,
+        items,
+    )
+}
+
 /// The name of a kind of notification and the menu of its sound.
 fn menu_row(
     kind: NotifyKind,
@@ -152,27 +198,31 @@ fn menu_row(
         Sound::ALL
             .iter()
             .map(|&sound| {
-                let name = format!("{key}-{}", sound.label().to_lowercase().replace(' ', "-"));
-                Item::new(name, sound.label())
+                Item::new(sound_key(key, sound), sound.label())
                     .checked(sound == current)
                     .on(move |s: &mut State, _: &mut Tx| s.pick_sound(kind, sound))
             })
             .collect()
     };
+    sound_row(key, label, current.label(), SELECT_W, enabled, t, items)
+}
+
+/// A label and the menu of sounds beside it, showing `value`.
+fn sound_row(
+    key: &str,
+    label: &str,
+    value: &str,
+    w: f32,
+    enabled: bool,
+    t: &Theme,
+    items: impl Fn() -> Vec<Item> + 'static,
+) -> El {
     row()
         .w_full()
         .px(8.0)
         .gap(12.0)
         .flex_wrap()
         .center_y()
-        .child(el().w(LABEL_W).child(body_text(label, t)))
-        .child(select(
-            key,
-            current.label(),
-            label,
-            SELECT_W,
-            enabled,
-            t,
-            items,
-        ))
+        .child(col().w(LABEL_W).child(body_text(label, t).w_full().wrap()))
+        .child(select(key, value, label, w, enabled, t, items))
 }

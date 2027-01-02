@@ -6,7 +6,7 @@ use crate::windows_live::{both, start_with};
 
 const F: &str = "1700000600.000100";
 
-fn front(r: &Run, win: Option<Win>) {
+pub fn front(r: &Run, win: Option<Win>) {
     r.send(Command::WindowFocus(win));
 }
 
@@ -14,7 +14,7 @@ fn conv(channel: &str) -> Option<Win> {
     Some(Win::Conv(channel.into()))
 }
 
-fn viewed(channel: &str) -> Command {
+pub fn viewed(channel: &str) -> Command {
     let channel = channel.into();
     Command::ViewedLatest { channel }
 }
@@ -24,19 +24,24 @@ fn seen(channel: &str) -> Command {
 }
 
 /// C1 with B unread, C2 read.
-fn unread() -> (Fake, UnboundedSender<GatewayEvent>, Calls) {
+pub fn unread() -> (Fake, UnboundedSender<GatewayEvent>, Calls) {
     let (f, gw) = three();
     *f.counts.lock().unwrap() = counts(&[("C1", true, 0, B, A), ("C2", false, 0, D, D)]);
     let calls = Calls(f.calls.clone());
     (f, gw, calls)
 }
 
-struct Calls(Arc<Mutex<Vec<String>>>);
+pub struct Calls(pub Arc<Mutex<Vec<String>>>);
 
 impl Calls {
     /// The marks sent once every delay is over.
-    async fn marks(&self) -> Vec<String> {
+    pub async fn marks(&self) -> Vec<String> {
         tokio::time::sleep(Duration::from_secs(3)).await;
+        self.now()
+    }
+
+    /// The marks sent so far.
+    pub fn now(&self) -> Vec<String> {
         let mut calls = self.0.lock().unwrap().clone();
         calls.retain(|c| c.starts_with("mark "));
         calls
@@ -319,13 +324,23 @@ async fn what_counted_as_read_is_marked_as_its_window_leaves() {
 
 /// C1 and C2 read; `E` came to C1 while its end was in view, so the second still runs. The last
 /// is what Slack counts.
-async fn watched() -> (
+pub async fn watched() -> (
     Run,
     UnboundedSender<GatewayEvent>,
     Calls,
     Arc<Mutex<Counts>>,
 ) {
-    let (f, gw) = three();
+    watched_on(three()).await
+}
+
+pub async fn watched_on(
+    (f, gw): (Fake, UnboundedSender<GatewayEvent>),
+) -> (
+    Run,
+    UnboundedSender<GatewayEvent>,
+    Calls,
+    Arc<Mutex<Counts>>,
+) {
     *f.counts.lock().unwrap() = counts(&[("C1", false, 0, B, B), ("C2", false, 0, D, D)]);
     let slack = f.counts.clone();
     let calls = Calls(f.calls.clone());
@@ -339,7 +354,7 @@ async fn watched() -> (
     (r, gw, calls, slack)
 }
 
-fn scrolled_away(channel: &str) -> Command {
+pub fn scrolled_away(channel: &str) -> Command {
     let channel = channel.into();
     Command::ScrolledAway { channel }
 }

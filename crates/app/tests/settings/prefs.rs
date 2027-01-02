@@ -191,6 +191,9 @@ fn keywords_save_on_enter() {
 #[test]
 fn schedule_weekdays_saves() {
     let mut rt = open_notifications();
+    // Below the exceptions.
+    rt.update(|_, tx| tx.scroll_into_view("notif-days"));
+    settle(&mut rt);
     rt.click("notif-days");
     rt.click("notif-days-weekdays");
     let Some(Command::SetSchedule(s)) = last(&rt).cloned() else {
@@ -203,6 +206,8 @@ fn schedule_weekdays_saves() {
     });
     settle(&mut rt);
     // A time pick keeps the days and changes the hour.
+    rt.update(|_, tx| tx.scroll_into_view("notif-from"));
+    settle(&mut rt);
     rt.click("notif-from");
     // The menu opens at the chosen time, further down.
     rt.update(|_, tx| tx.scroll_into_view("notif-from-2-0".to_string()));
