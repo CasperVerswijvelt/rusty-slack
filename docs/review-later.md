@@ -1102,8 +1102,7 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - A start with no window (at login, to the tray) on Windows and Linux now prepares the graphics device and drops it again, as Rune does for a window factory · alt: skip the screen fit for that start.
 - Where window buttons lie over the title bar, every menu and popover keeps 8 below the whole bar, even one that would open clear of the buttons · alt: push down only those that would reach a button.
 - On Linux a second SIGTERM or SIGINT ends the app at once, but a SIGHUP never does, and the first other signal after a SIGHUP waits too: a logout sends both, in either order, and would cut the cleanup short · alt: any second signal ends it.
-- A quit by signal that hangs is ended after 60 s, enough for the bounded waits of 8 workspaces (8 s and 6 s each) · alt: compute it from the workspace count.
-- A quit by signal that has not ended after 20 seconds is ended, for a display server that is gone · alt: wait for as long as it takes.
+- A quit by signal that hangs (a display server that is gone) is ended after 60 s, enough for the bounded waits of 8 workspaces (8 s and 6 s each) · alt: compute it from the workspace count.
 - Show in Explorer stays `explorer.exe /select,`: on the CI runner Explorer selects nothing however it is asked, so there is nothing to compare a change against · alt: call `SHOpenFolderAndSelectItems` (a Windows API dependency and unsafe code in core).
 - Linux records voice as WAV, about 5 MB a minute and at most 27 MB for the 5 minutes · alt: Opus in WebM · cost: libopus and a new file type.
 - A recording cut short by a crash on Linux is a WAV whose header says it holds no audio; GStreamer still plays it, other players may not once it is sent · alt: write the sizes into the header at the next start.
