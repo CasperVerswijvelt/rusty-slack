@@ -83,3 +83,25 @@ fn what_cannot_record_at_all_says_so() {
     assert_eq!(fault(refusing), refused(START_FAILED));
     assert_eq!(card("linux", Fault::Unsupported).title, UNSUPPORTED_HELP);
 }
+
+#[test]
+fn a_window_left_while_recording_says_so() {
+    let mut r = recording();
+    let effects = r.step("a", RecordEvent::Unfocused);
+    let note = "You left the window, so recording stopped";
+    assert_eq!(
+        effects,
+        [
+            RecordEffect::StopCapture,
+            RecordEffect::Announce(note.into())
+        ]
+    );
+    assert_eq!(r.view(&target("C1")).unwrap().note.as_deref(), Some(note));
+
+    let mut r = asking();
+    let effects = r.step("a", RecordEvent::Unfocused);
+    assert_eq!(
+        effects,
+        [RecordEffect::CancelCapture, RecordEffect::DeleteFiles]
+    );
+}
