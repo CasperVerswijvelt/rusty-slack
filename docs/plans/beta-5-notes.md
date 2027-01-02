@@ -221,12 +221,14 @@ Fifth beta of 0.2.0, with voice messages, a much larger Preferences, custom them
 - Text stays readable with any custom theme.
 - Screen readers can read the text of PDF pages in the preview.
 - On Windows and Linux, the spell check languages can be chosen.
+- Voice messages can be recorded on Windows and Linux.
+- Logging out keeps drafts and unsent recordings on Windows and Linux.
 
 ## Not finished yet
 
 - Buttons and menus of apps in channels, and app dialogs, still do not work. They are built but switched off until they have been checked against real Slack.
 - Video clips are not on for real accounts yet. The real camera, its permission prompt and the sound of a video are untested.
-- Voice and video recording are not available on Windows and Linux. Voice messages arrive in Slack as ordinary audio files, not as Slack clips.
+- Video recording is not available on Windows and Linux. Voice messages arrive in Slack as ordinary audio files, not as Slack clips.
 - Voice recording has only been tested with a fake microphone. The real microphone and the permission prompt are untested, so please report problems.
 - Much of what is new has only been tested on demo data and automated tests, not on a real account. This includes thread notifications, the sidebar actions and themes copied from Slack.
 - On Windows and Linux, clips have still never been played and spell check has not been tried.
