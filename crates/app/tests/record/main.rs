@@ -4,6 +4,7 @@
 #[path = "../clip_rig/mod.rs"]
 mod clip_rig;
 mod devices;
+mod focus;
 mod kept;
 mod marker;
 mod play;

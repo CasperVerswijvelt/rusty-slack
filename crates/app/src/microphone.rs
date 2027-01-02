@@ -170,7 +170,8 @@ mod tests {
             headless: false,
         };
         assert!(!real_camera_allowed(real));
-        // The factory makes them on macOS only, the devices themselves everywhere.
+        // `devices_for` makes them where a recorder is supported; the devices themselves are
+        // checked everywhere.
         let made = devices_for(|_| None, real, true);
         let own: Box<dyn Devices> = Box::new(RealDevices { camera: false });
         for devices in made.into_iter().chain([own]) {

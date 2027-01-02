@@ -65,7 +65,19 @@ fn what_cannot_record_at_all_says_so() {
     let no_libraries = "couldn't start recording from the microphone: PulseAudio: could not \
         load libpulse-simple.so.0: missing; ALSA: could not load libasound.so.2: missing";
     assert_eq!(fault(no_libraries), refused(Fault::Unsupported));
-    // A server that refuses is a failed start, which can be tried again.
+    // A refusal of the server is the card of a refusal.
+    let denied = "couldn't start recording from the microphone: PulseAudio: pa_simple_new \
+        failed: Access denied; ALSA: No such file or directory";
+    assert_eq!(fault(denied), refused(DENIED));
+    // Only Rune's own texts name an encoder, not a folder or a write that does.
+    for text in [
+        r"couldn't create C:\Users\ISAAC\AppData\a.m4a: The system cannot find the path.",
+        "couldn't write AAC sample: the disk is full",
+        "couldn't create Media Foundation sample: out of memory",
+    ] {
+        assert_eq!(fault(text), refused(START_FAILED), "{text}");
+    }
+    // A server that is not there is a failed start, which can be tried again.
     let refusing = "couldn't start recording from the microphone: PulseAudio: pa_simple_new \
         failed: Connection refused; ALSA: No such file or directory";
     assert_eq!(fault(refusing), refused(START_FAILED));

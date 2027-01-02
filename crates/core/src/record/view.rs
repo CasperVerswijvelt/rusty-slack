@@ -166,13 +166,14 @@ pub fn card(os: &str, fault: Fault) -> Card {
                 &[OpenSettings, Dismiss],
             ),
         },
+        // Linux has no such answer.
         Fault::Restricted(k) => {
             let detail = match os {
-                "windows" => "This PC doesn't allow it.",
-                "linux" => "This computer doesn't allow it.",
-                _ => "This Mac doesn't allow it.",
+                "windows" => Some("This PC doesn't allow it."),
+                "linux" => None,
+                _ => Some("This Mac doesn't allow it."),
             };
-            (cant(k), Some(detail), &[Dismiss])
+            (cant(k), detail, &[Dismiss])
         }
         Fault::NoDevice(k) => (format!("No {} found", device(k)), None, &[Dismiss]),
         Fault::StartFailed(k) => (
@@ -233,14 +234,22 @@ fn fault_of(error: &str, kind: RecordKind) -> Fault {
         Fault::NoDevice(RecordKind::Voice)
     } else if error.contains("no camera is connected") {
         Fault::NoDevice(RecordKind::Video)
-    } else if error.contains("access is denied") {
+    // PulseAudio's words for a server that refuses.
+    } else if error.contains("access is denied")
+        || error.contains("PulseAudio: pa_simple_new failed: Access denied")
+    {
         Fault::Denied(kind)
     } else if error.contains("access is restricted") {
         Fault::Restricted(kind)
-    // Rune's Windows recorder, before it opens the microphone or when it sets up the file.
-    } else if ["Media Foundation", "AAC", "PCM input type"]
-        .iter()
-        .any(|part| error.contains(part))
+    // Rune's Windows recorder without its encoder, before it opens the microphone or when it
+    // sets up the file. From the start of the text: a file's path can hold any word.
+    } else if [
+        "Media Foundation isn't installed",
+        "couldn't add AAC stream to sink writer",
+        "couldn't set PCM input type on sink writer",
+    ]
+    .iter()
+    .any(|start| error.starts_with(start))
     {
         Fault::NoEncoder
     } else if error.contains("libpulse-simple.so") && error.contains("libasound.so") {

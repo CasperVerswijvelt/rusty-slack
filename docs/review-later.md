@@ -1110,3 +1110,5 @@ What Slack documents and what is a guess: [reference/preferences.md](reference/p
 - Where Windows has no Media Foundation or AAC encoder the card says to install the Media Feature Pack · alt: record WAV there · cost: the file's name is chosen before the recorder can tell.
 - A Linux system with neither libpulse nor ALSA says recording is not available at the first press, not by a disabled button · alt: look for both libraries at launch.
 - Linux shows no settings button on a refused microphone and no Try again · alt: none, the record button works again after Dismiss.
+- On Linux a recording stops, and is kept, when its window loses the focus, since a covered window is not reported there. Our tray menu gets 10 seconds, and a recording started without the focus (by a screen reader) goes on until the window gets it and loses it again · alt: keep recording when covered · cost: a live microphone nobody sees.
+- Stop or bin while the microphone is still opening can hold the window for up to 5 seconds, as Rune waits for the device · alt: cancel on a thread of its own, which has to be ordered against deleting the file.

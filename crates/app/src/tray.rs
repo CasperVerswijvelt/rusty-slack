@@ -231,6 +231,7 @@ impl Shared {
                     None => {}
                 }
             }
+            TrayEvent::MenuOpened => self.app.update(|s, _| s.tray_menu_opened()),
             // The host that draws the icon came or went (Linux without a tray, Explorer).
             TrayEvent::HostChanged(shown) => {
                 // Without a tray a closed window has no way back (Windows, Linux).

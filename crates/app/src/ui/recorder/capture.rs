@@ -18,6 +18,16 @@ const TICK: WakeKey = WakeKey::new(3);
 /// thread to another place, takes a few frames.
 const UNSEEN_TICKS: u32 = 5;
 
+/// Ticks the window of a capture may be without the focus on Linux: long enough to hear that
+/// our tray menu took it.
+const LOST_TICKS: u32 = 3;
+
+/// And with that menu open: one left for another window must not keep the microphone on.
+const TRAY_TICKS: u32 = 100;
+
+/// A menu opened these many ticks before the focus went still counts as what took it.
+const TRAY_BEFORE: u32 = 10;
+
 pub(super) enum Device {
     Mic(Box<dyn MicCapture>),
     Camera(Box<dyn CameraCapture>),
@@ -337,6 +347,7 @@ impl State {
             }
         };
         self.recordings.unseen = 0;
+        self.recordings.lost = None;
         self.recordings.capture = Some(Capture {
             id: id.clone(),
             target: target.clone(),
@@ -463,6 +474,29 @@ impl State {
         true
     }
 
+    /// The window in turn got or lost the focus. Linux never says that a window is covered,
+    /// so there the focus stands for it. Only a change counts: a window that has not reported
+    /// yet keeps recording.
+    pub(in crate::ui) fn record_focus(&mut self, focused: bool) {
+        if self.os != "linux" || !self.records_here() {
+            return;
+        }
+        let r = &mut self.recordings;
+        r.lost = (!focused && r.capture.is_some()).then_some(0);
+        if focused {
+            r.tray_menu = None;
+        }
+    }
+
+    /// The window of the capture has been without the focus for too long.
+    fn left_window(&self) -> bool {
+        let r = &self.recordings;
+        r.lost.is_some_and(|lost| {
+            let menu = r.tray_menu.is_some_and(|menu| menu <= lost + TRAY_BEFORE);
+            lost >= if menu { TRAY_TICKS } else { LOST_TICKS }
+        })
+    }
+
     /// The window in turn went away (`known` says how): the poll's rule, now. What a camera
     /// still has to write, the main window waits for.
     pub(in crate::ui) fn record_away(&mut self, known: ScreenFlags, tx: &mut Tx) {
@@ -531,6 +565,12 @@ impl State {
         let freed = cancelled.take_if(|c| c.device.wait(Duration::ZERO));
         let mut swapped = freed.is_some();
         let mut ticked = false;
+        if due {
+            let r = &mut self.recordings;
+            for ticks in [&mut r.lost, &mut r.tray_menu].into_iter().flatten() {
+                *ticks = ticks.saturating_add(1);
+            }
+        }
         if let Some(c) = &self.recordings.capture {
             let (id, target) = (c.id.clone(), c.target.clone());
             let kind = c.device.kind();
@@ -560,6 +600,9 @@ impl State {
                     // Core stops or cancels a device that ended.
                     _ => self.record_event(&id, event, tx),
                 }
+            }
+            if self.left_window() {
+                self.record_event(&id, RecordEvent::Unfocused, tx);
             }
             let after = self.phase_of(&target);
             swapped |= before != after;

@@ -31,6 +31,7 @@ const NEAR_LIMIT: f64 = MAX_RECORD_SECONDS - 0.5;
 
 const LIMIT_NOTE: &str = "Reached the 5 minute limit";
 const INTERRUPTED_NOTE: &str = "The microphone changed, so recording stopped";
+const UNFOCUSED_NOTE: &str = "You left the window, so recording stopped";
 /// A camera, a microphone or a full disk can end a video.
 const STOPPED_EARLY_NOTE: &str = "Recording stopped early. What was recorded is kept.";
 const SAVE_FAILED_NOTE: &str = "Couldn't save the recording properly. It is kept.";
@@ -128,6 +129,8 @@ pub enum RecordEvent {
     Refused(Fault),
     /// The message box is no longer shown ([`recorder_shown`]).
     Hidden,
+    /// The window of the recorder lost the focus, which on Linux stands for covered.
+    Unfocused,
     /// The input went away; `duration` seconds were saved.
     Interrupted {
         duration: f64,
@@ -225,7 +228,9 @@ impl Record {
         let announce = |text: &str| Announce(text.to_string());
         match (&self.phase, event) {
             (P::Asking | P::Recording | P::Finishing, E::SignedOutByUser | E::Discard)
-            | (P::Asking, E::Stop | E::Hidden) => (vec![CancelCapture, DeleteFiles], true),
+            | (P::Asking, E::Stop | E::Hidden | E::Unfocused) => {
+                (vec![CancelCapture, DeleteFiles], true)
+            }
             (_, E::SignedOutByUser) | (P::Preview | P::Failed(_), E::Discard) => {
                 (vec![DeleteFiles], true)
             }
@@ -259,6 +264,14 @@ impl Record {
             (P::Recording, E::Stop | E::Hidden) => {
                 self.phase = P::Finishing;
                 (vec![StopCapture, announce("Recording stopped")], false)
+            }
+            // No cover to see, so the card says what stopped it.
+            (P::Recording, E::Unfocused) => {
+                self.phase = P::Finishing;
+                (
+                    vec![StopCapture, self.annotate(UNFOCUSED_NOTE.into())],
+                    false,
+                )
             }
             // Something was captured: it is kept, whatever went wrong.
             (P::Recording, E::Refused(fault)) => {

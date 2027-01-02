@@ -69,6 +69,10 @@ pub(super) struct Recordings {
     seen: bool,
     /// Ticks in a row the capture's card was not.
     unseen: u32,
+    /// Linux: ticks since the window of the capture lost the focus; `None` while it has it.
+    lost: Option<u32>,
+    /// Ticks since our tray menu opened, which takes the focus.
+    pub(super) tray_menu: Option<u32>,
     /// What the open sign-out confirm says of recordings.
     sign_out: SignOutNote,
     /// Spoken at the next poll.

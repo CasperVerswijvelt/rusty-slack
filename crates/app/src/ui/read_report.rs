@@ -24,6 +24,7 @@ impl State {
             self.front = None;
         }
         self.frame.focused = focused;
+        self.record_focus(focused);
         // Core first: it takes the reports below only from the window in front.
         self.sync_focus();
         // The window that was in front may hear of it later than this one.

@@ -210,6 +210,28 @@ fn hidden_while_recording_stops_and_keeps() {
 }
 
 #[test]
+fn a_window_left_while_recording_says_so() {
+    let mut r = recording();
+    let effects = r.step("a", RecordEvent::Unfocused);
+    let note = "You left the window, so recording stopped";
+    assert_eq!(
+        effects,
+        [
+            RecordEffect::StopCapture,
+            RecordEffect::Announce(note.into())
+        ]
+    );
+    assert_eq!(r.view(&target("C1")).unwrap().note.as_deref(), Some(note));
+
+    let mut r = asking();
+    let effects = r.step("a", RecordEvent::Unfocused);
+    assert_eq!(
+        effects,
+        [RecordEffect::CancelCapture, RecordEffect::DeleteFiles]
+    );
+}
+
+#[test]
 fn a_late_answer_for_an_old_id_starts_nothing() {
     let mut r = asking();
     r.step("a", RecordEvent::Discard);

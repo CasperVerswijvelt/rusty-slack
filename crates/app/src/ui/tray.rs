@@ -113,6 +113,11 @@ impl State {
         self.set_tray_icon(on);
     }
 
+    /// Our tray menu opens, which can take the window's focus.
+    pub fn tray_menu_opened(&mut self) {
+        self.recordings.tray_menu = Some(0);
+    }
+
     /// A pick in the tray menu (the window is already on its way back for those that need it).
     /// Quit is the sink's.
     pub fn tray_command(&mut self, cmd: TrayCommand, tx: &mut Tx) {

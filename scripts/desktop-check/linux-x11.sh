@@ -341,6 +341,28 @@ sys.exit(not 1 <= s <= 15)' "$file" 2>&1)
     { note "$(a11y dump | grep -E 'Position|Can.t play|voice clip' | tr -s ' ' | tr '\n' ';')"
       why="the preview does not play"; return 1; }
 }
+# Another window takes the focus and covers the app. X11 never says that a window is covered, so
+# the focus is what stops the recording.
+s_voice_covered() {
+  alive || { why="the process is gone"; return 1; }
+  click_node 1 'button' '^Remove voice clip' || { why="no bin"; return 1; }
+  click_node 1 'button' '^Record audio clip' || { why="no record button"; return 1; }
+  sleep 2
+  xmessage -title desktop-check-cover -geometry 1400x900+0+0 'covering the app' &
+  local cover=$! other
+  until_ok 10 xdotool search --onlyvisible --name '^desktop-check-cover$' ||
+    { why="no covering window"; kill "$cover"; return 1; }
+  other=$(xdotool search --onlyvisible --name '^desktop-check-cover$' | head -1)
+  xdotool windowactivate --sync "$other"
+  sleep 2
+  kill "$cover"
+  wait "$cover" 2>/dev/null
+  sleep 1
+  a11y find 'button' '^Play voice clip' >/dev/null || { why="still recording when covered"; return 1; }
+  local file
+  file=$(recording)
+  grep -q '"finished":true' "${file%.wav}.json" || { why="the recording was not kept"; return 1; }
+}
 s_voice_cut_short() {
   alive || { why="the process is gone"; return 1; }
   click_node 1 'button' '^Remove voice clip' || { why="no bin"; return 1; }
@@ -412,6 +434,7 @@ stop_app
 step ctrl-q s_ctrl_q
 stop_app
 step voice-recording s_voice
+step voice-covered s_voice_covered
 step voice-cut-short s_voice_cut_short
 stop_app
 pulseaudio --kill 2>/dev/null
